@@ -574,7 +574,7 @@ and passes one that only reads it.
 A few rules keep it unambiguous:
 
 - **A name the type does not have is tolerated**, and logged once as a warning. A release ready for an attribute
-  before the schema adds it declares it so, as [Deploying](deploying.md) shows for a change without downtime; or the
+  before the schema adds it declares it so, as [Deploying](deploying.md#without-downtime) shows for a change without downtime; or the
   name was left behind after the attribute was dropped, and can go. A misspelled name leaves the real attribute
   without a property, which is refused as any other.
 - **An attribute both ignored and mapped by a property is refused**: one of the two is a mistake.
