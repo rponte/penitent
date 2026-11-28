@@ -494,12 +494,23 @@ CustomerSummary summary(long id);
   position would silently swap two attributes of the same type.
 - **Other names:** `@PlsqlAttr("POSTAL_CODE")` on a component or property gives the Oracle name. It accepts more
   than one name, for a Java type that shows up with different spellings, such as a RECORD field and a cursor column.
-- **Every Oracle attribute needs a property.** Extra Java properties are fine, but a missing one is an error, since
-  its value would be lost:
+- **Every Oracle attribute needs a property, and every property its attribute.** A missing property is an error,
+  since the attribute's value would be lost:
 
   <!-- snippet: missing-attribute -->
   ```text
   normalizeAddress(Address): Address does not cover attribute(s) of POSTAL_ADDRESS_T: [ZIP_CODE VARCHAR2]. Available properties: [STREET, CITY]. Use @PlsqlAttr to declare the name.
+  ```
+
+  And so is a property that no attribute has, as after the attribute was dropped or renamed in the database:
+  reading, it would come back `null` as if the database had sent one, and writing, its value would be dropped. A
+  property of the application's own, a derived getter or a field it keeps for itself, is marked `@PlsqlTransient`,
+  and Penitent neither reads nor writes it: a bean keeps its initial value, a record's component gets `null`, or a
+  primitive's default.
+
+  <!-- snippet: types/transient -->
+  ```java
+  record Labeled(String street, String city, String zipCode, @PlsqlTransient String label) { }
   ```
 
 - **JavaBeans** need a no-argument constructor and setters to be read. Inherited properties count. A `boolean` or
@@ -596,7 +607,8 @@ The `status` column holds `'OPEN'` and `'CANCELLED'`, so the enum is read by its
 constant's name, see [enums by code](converters.md#enums-by-code).
 
 - **Columns without a property are ignored,** since a query often returns more than one screen needs. A row type
-  with no column in common with the cursor is an error.
+  with no column in common with the cursor is an error, and so is a property that no column has, which would come
+  back `null` as if read: mark it `@PlsqlTransient` if it is the application's own.
 - **A single-column cursor** can be read into a list of a scalar, as in `List<String> names()`.
 - **An OBJECT column** can be read into a composite property.
 - **An `OUT` cursor** is a `PlsqlOut<List<T>>`.

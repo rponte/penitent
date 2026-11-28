@@ -197,7 +197,8 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | RECORD containing RECORD, OBJECT and collections | Validated |
 | OBJECT containing OBJECT and collections | Validated |
 | Mapping to `record` and to JavaBean, matched by attribute name | Validated |
-| JavaBean with inherited properties or extra properties | Validated |
+| JavaBean with inherited properties, and with extra properties marked `@PlsqlTransient`: a field of its own, a derived getter, a record's component, a primitive's default | Validated |
+| A property of a record or a JavaBean that no attribute of its OBJECT, RECORD or `%ROWTYPE` has, or no column of its cursor, reading and writing, and with `validate`; `@PlsqlTransient` together with `@PlsqlAttr` | Not supported, with a clear error naming the property |
 | A JavaBean's `@PlsqlAttr` on a field of a superclass | Validated |
 | JavaBean `boolean` and `Boolean` properties read through `isX()`, in a `VARCHAR2(1)` and a `NUMBER(1)`, both ways; `@PlsqlBoolean` on the field, the `isX()` getter or the setter | Validated |
 | JavaBean with both `isX()` and `getX()` for one property | Not supported, with a clear error |
@@ -268,7 +269,7 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | Form | Status |
 |---|---|
 | `SYS_REFCURSOR` as return value, in a `List<T>` of `record` or JavaBean | Validated |
-| Columns without a property are ignored; no column matching is an error | Validated |
+| Columns without a property are ignored; no column matching, or a property no column has, is an error | Validated |
 | Empty cursor becomes an empty list | Validated |
 | Numeric column in `Boolean`, as `1`/`0`. Any other value is a `PlsqlMappingException` | Validated |
 | `BOOLEAN` column in `Boolean`, alone or in a row, including `null`, from driver 23 on | Validated |
