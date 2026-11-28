@@ -18,6 +18,8 @@ import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
+import io.github.rponte.penitent.PlsqlRoutine;
+import io.github.rponte.penitent.PlsqlTransient;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.integration.DocsTypesTest.Customers.Address;
 
@@ -53,6 +55,13 @@ class DocsTypesTest extends OracleIntegrationTest {
 
 		Address normalizeAddress(Address address);
 		// end-snippet
+
+		// snippet: types/transient
+		record Labeled(String street, String city, String zipCode, @PlsqlTransient String label) { }
+		// end-snippet
+
+		@PlsqlRoutine("NORMALIZE_ADDRESS")
+		Labeled normalizeLabeled(Labeled address);
 
 		// snippet: types/rowtype
 		public record Customer(Long id, String name, String taxId, String tier,
@@ -145,6 +154,14 @@ class DocsTypesTest extends OracleIntegrationTest {
 
 		assertThat(customers.deliveryDeadline(OffsetDateTime.parse("2025-03-10T18:00-03:00")))
 				.hasToString("2025-03-12T18:00-03:00");
+	}
+
+	@Test
+	@DisplayName("a @PlsqlTransient component: not sent, and read as null")
+	void transient_component() {
+		assertThat(customers.normalizeLabeled(
+				new Customers.Labeled("rua das flores 10", "Fortaleza", "60000-000", "Home")))
+				.isEqualTo(new Customers.Labeled("Rua Das Flores 10", "FORTALEZA", "60000000", null));
 	}
 
 	@Test

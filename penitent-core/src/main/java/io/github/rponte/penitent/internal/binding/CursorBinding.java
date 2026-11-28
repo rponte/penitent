@@ -113,6 +113,17 @@ public final class CursorBinding {
 					+ ". Available properties: " + properties.keySet()
 					+ ". Use @PlsqlAttr to declare the column name.");
 		}
+		java.util.Set<String> claimed = new java.util.HashSet<>();
+		columns.forEach(column -> claimed.add(column.property().name()));
+		List<String> unclaimed = JavaProperties.unclaimed(properties, claimed);
+		if (!unclaimed.isEmpty()) {
+			// columns no property claims are tolerated; a property no column fills would come back null, as if read
+			throw new PlsqlMappingException(javaType.getSimpleName() + " has "
+					+ (unclaimed.size() == 1 ? "a property" : "properties") + " that no column of the cursor has: "
+					+ unclaimed.stream().map(n -> javaType.getSimpleName() + "." + n).toList()
+					+ ", which would come back null, as if read. Map it to a column with @PlsqlAttr, or mark it"
+					+ " @PlsqlTransient if it is the application's own. Columns: " + columnLabels(metadata));
+		}
 
 		List<Object> rows = new ArrayList<>();
 		while (rs.next()) {
@@ -131,6 +142,14 @@ public final class CursorBinding {
 			rows.add(JavaProperties.instantiate(javaType, recordConstructor, assignments));
 		}
 		return rows;
+	}
+
+	private static List<String> columnLabels(ResultSetMetaData metadata) throws SQLException {
+		List<String> labels = new ArrayList<>();
+		for (int i = 1; i <= metadata.getColumnCount(); i++) {
+			labels.add(metadata.getColumnLabel(i));
+		}
+		return labels;
 	}
 
 	private List<Object> readScalars(ResultSet rs, Connection connection, ValueConversion conversion,

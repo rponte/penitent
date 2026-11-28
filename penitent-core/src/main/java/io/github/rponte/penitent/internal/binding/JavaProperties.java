@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import io.github.rponte.penitent.PlsqlAttr;
+import io.github.rponte.penitent.PlsqlTransient;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 
@@ -137,6 +138,10 @@ public final class JavaProperties {
 					return component.getAnnotation(type);
 				}
 			};
+			if (isTransient(javaType, component.getName(), component.getAnnotation(PlsqlTransient.class),
+					component.getAnnotation(PlsqlAttr.class))) {
+				continue;
+			}
 			register(byName, javaType, oracleNamesOf(component.getAnnotation(PlsqlAttr.class),
 					component.getName()), property);
 		}
@@ -190,6 +195,11 @@ public final class JavaProperties {
 				}
 			};
 			requireOnePlace(javaType, propertyName, method, writer);
+			if (isTransient(javaType, propertyName,
+					annotationOf(javaType, method, writer, propertyName, PlsqlTransient.class),
+					annotationOf(javaType, method, writer, propertyName, PlsqlAttr.class))) {
+				continue;
+			}
 			register(byName, javaType,
 					oracleNamesOf(annotationOf(javaType, method, writer, propertyName, PlsqlAttr.class),
 							propertyName),
@@ -248,6 +258,28 @@ public final class JavaProperties {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Whether the property is the application's own, {@link PlsqlTransient}: left out of the properties, so that
+	 * nothing reads or writes it. Together with {@link PlsqlAttr}, which names its attribute, it is a contradiction.
+	 */
+	private static boolean isTransient(Class<?> javaType, String propertyName, PlsqlTransient marked, PlsqlAttr named) {
+		if (marked != null && named != null) {
+			throw new PlsqlMappingException(javaType.getSimpleName() + "." + propertyName + " is @PlsqlTransient,"
+					+ " which says it has no attribute in the database, and @PlsqlAttr, which names one: keep one");
+		}
+		return marked != null;
+	}
+
+	/**
+	 * The names of the properties of {@code properties} that {@code claimed}, the names of the properties bound to
+	 * an attribute or a column, leaves out (#189): each property once, though it may be registered under several
+	 * Oracle names.
+	 */
+	static List<String> unclaimed(Map<String, JavaProperty> properties, java.util.Set<String> claimed) {
+		return properties.values().stream().map(JavaProperty::name).distinct().filter(n -> !claimed.contains(n))
+				.sorted().toList();
 	}
 
 	private static boolean isPenitents(Annotation annotation) {
@@ -360,6 +392,13 @@ public final class JavaProperties {
 			Object[] arguments = new Object[components.length];
 			for (Assignment assignment : assignments) {
 				arguments[indexOfComponent(components, assignment.javaName())] = assignment.value();
+			}
+			// a component nothing is read into, a @PlsqlTransient one, gets a primitive's default rather than null
+			for (int i = 0; i < components.length; i++) {
+				Class<?> type = components[i].getType();
+				if (arguments[i] == null && type.isPrimitive()) {
+					arguments[i] = java.lang.reflect.Array.get(java.lang.reflect.Array.newInstance(type, 1), 0);
+				}
 			}
 			try {
 				recordConstructor.setAccessible(true);

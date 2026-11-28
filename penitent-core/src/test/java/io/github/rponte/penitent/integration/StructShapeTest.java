@@ -111,12 +111,13 @@ class StructShapeTest extends OracleIntegrationTest {
 		assertThat(blocks.address()).isEqualTo(ADDRESS);
 	}
 
-	record Grown(java.math.BigDecimal a, java.math.BigDecimal b, java.math.BigDecimal c) {
+	/** SHAPE_T as the proxy first describes it, before it gains C. */
+	record Pair(java.math.BigDecimal a, java.math.BigDecimal b) {
 	}
 
 	@io.github.rponte.penitent.PlsqlPackage("SHAPE_PKG")
 	interface Shapes {
-		Grown make();
+		Pair make();
 	}
 
 	private static void ddl(String... statements) {
@@ -130,7 +131,7 @@ class StructShapeTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("a type that gained an attribute, read on a new connection: refused once, then read with its new shape")
+	@DisplayName("a type that gained an attribute, read on a new connection: refused once, then described again")
 	void type_gained_an_attribute() {
 		ddl("BEGIN EXECUTE IMMEDIATE 'DROP PACKAGE shape_pkg'; EXCEPTION WHEN OTHERS THEN NULL; END;",
 				"BEGIN EXECUTE IMMEDIATE 'DROP TYPE shape_t FORCE'; EXCEPTION WHEN OTHERS THEN NULL; END;",
@@ -146,7 +147,7 @@ class StructShapeTest extends OracleIntegrationTest {
 		config.setMaximumPoolSize(1);
 		try (com.zaxxer.hikari.HikariDataSource pool = new com.zaxxer.hikari.HikariDataSource(config)) {
 			Shapes shapes = PlsqlPackages.create(Shapes.class, pool);
-			assertThat(shapes.make()).isEqualTo(new Grown(java.math.BigDecimal.ONE, java.math.BigDecimal.valueOf(2), null));
+			assertThat(shapes.make()).isEqualTo(new Pair(java.math.BigDecimal.ONE, java.math.BigDecimal.valueOf(2)));
 
 			ddl("ALTER TYPE shape_t ADD ATTRIBUTE (c NUMBER) CASCADE",
 					"CREATE OR REPLACE PACKAGE BODY shape_pkg AS FUNCTION make RETURN shape_t IS"
@@ -157,8 +158,10 @@ class StructShapeTest extends OracleIntegrationTest {
 			assertThatThrownBy(shapes::make).isInstanceOf(PlsqlExecutionException.class)
 					.hasMessageContaining("SHAPE_T came back with 3 attributes")
 					.hasMessageContaining("described it with 2: [A, B]");
-			assertThat(shapes.make()).isEqualTo(new Grown(java.math.BigDecimal.ONE, java.math.BigDecimal.valueOf(2),
-					java.math.BigDecimal.valueOf(3)));
+			// described again, as it is now: Pair no longer covers it, and says so, rather than the old shape again
+			assertThatThrownBy(shapes::make)
+					.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
+					.hasMessageContaining("Pair does not cover attribute(s) of").hasMessageContaining("[C NUMBER]");
 		} finally {
 			ddl("DROP PACKAGE shape_pkg", "DROP TYPE shape_t FORCE");
 		}
