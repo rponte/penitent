@@ -23,6 +23,15 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- What a method maps is checked all the way down on its first call, whatever the values
+  ([#178](https://github.com/rponte/penitent/issues/178)): each nested type and each collection's element, as
+  `validate` checks it, so the two always agree. A nested type was bound the first time a value went through it, so a
+  class that did not fit it worked by chance while the value was `null`, and failed on the first row that was not, in
+  production, while `validate` refused the method. A block's `resultType` and `@PlsqlType` are checked on its first
+  call the same way. **Upgrading:** a method that works today only because a nested value is always `null` fails on its
+  first call, saying which class does not cover which attribute: map it, or declare the attribute in
+  `@PlsqlIgnoreAttributes`.
+
 - A property of a record or a JavaBean that no attribute of its type has, or no column of its cursor, is an error
   ([#189](https://github.com/rponte/penitent/issues/189)): coverage holds both ways now. It was ignored, without a word:
   reading, it came back `null` as if the database had sent one, and writing, its value was dropped, as after the

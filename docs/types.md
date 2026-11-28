@@ -513,6 +513,9 @@ CustomerSummary summary(long id);
   record Labeled(String street, String city, String zipCode, @PlsqlTransient String label) { }
   ```
 
+- **All the way down, on the first call.** These rules hold for each nested type and each collection's element, and
+  are checked on the method's first call, whatever the values, as [validation](validation.md) checks them: a nested
+  class that does not fit is refused then, even while its value is `null`, not on the first row that brings one.
 - **JavaBeans** need a no-argument constructor and setters to be read. Inherited properties count. A `boolean` or
   `Boolean` property can be read through `isX()` as well as `getX()`, but not through both: they may answer
   differently, as a `boolean` and a `Boolean` that is `null`, so the library refuses the class rather than pick one.
