@@ -8,6 +8,14 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- A property of a record or a JavaBean that no attribute of its type has, or no column of its cursor, is an error
+  ([#189](https://github.com/rponte/penitent/issues/189)): coverage holds both ways now. It was ignored, without a word:
+  reading, it came back `null` as if the database had sent one, and writing, its value was dropped, as after the
+  attribute was dropped or renamed while the application still maps it. `@PlsqlTransient`, new, marks a property of
+  the application's own, a derived getter or a field it keeps for itself, which Penitent neither reads nor writes; a
+  record's primitive component it leaves out gets the primitive's default. **Upgrading:** a property with no attribute
+  fails on the first call, and with `validate`, naming it: map it with `@PlsqlAttr`, or mark it `@PlsqlTransient`.
+
 - A JavaBean's property declares itself in one place, with no ambiguity
   ([#189](https://github.com/rponte/penitent/issues/189)). An annotation of Penitent's, as `@PlsqlAttr`, in two places
   of the same property, the field, the getter or the setter, is an error naming them, even when they agree: the

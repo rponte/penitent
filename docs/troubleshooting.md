@@ -137,8 +137,10 @@ normalizeAddress(Address): Address does not cover attribute(s) of POSTAL_ADDRESS
 
 **What to do:** add the property, or map a different name with `@PlsqlAttr("ZIP_CODE")`.
 
-Every Oracle attribute needs a Java property, matched by name: `zipCode` is `ZIP_CODE`. Extra Java properties are
-fine.
+Every Oracle attribute needs a Java property, matched by name: `zipCode` is `ZIP_CODE`. And every property needs
+its attribute: one that has none, as after the attribute was dropped or renamed, is refused with `... has a property
+that no attribute of ... has`. Map it with `@PlsqlAttr`, or mark it `@PlsqlTransient` if it is the application's
+own.
 
 ## A call fails after a deploy, while it worked before
 
