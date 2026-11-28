@@ -429,6 +429,13 @@ For an `IN OUT`, in a stub and in `verify`:
   `'Y'` on a method with `@PlsqlBoolean`, and an `Optional` answers its value, or `NULL` when empty. Time zones,
   intervals, a `RAW`, a `BLOB` and a `CLOB` above the 32 KB of a PL/SQL literal are written too; bytes above 16 KB are
   refused, since a `BLOB` cannot be joined in an expression ([#93](https://github.com/rponte/penitent/issues/93)).
+- **A class with `@PlsqlIgnoreAttributes`:** a stub can return it, set it in an `OUT`, or hold it nested, and the
+  attributes it ignores go `NULL` in the stub's value: what a stub answers with is the routine's output, which the
+  caller reads, as Java reads it, skipping those attributes; a PL/SQL caller of the stub sees `NULL` there. It is not
+  refused for lacking `writesNull`, which speaks of values written from: a stub's value is the test's own. An `IN` of
+  it is matched with `any()`, as any composite is. And the application's own call that sends it is refused all the
+  same, stubbed or not, as in production: see
+  [Attributes the class does not map](types.md#attributes-the-class-does-not-map).
 - **A `RECORD`, a `%ROWTYPE` and an `INDEX BY`:** PL/SQL has no constructor for these, so the stub writes a qualified
   expression: a `RECORD` as `"PLSQL_TEST"."FREIGHTS"."QUOTE_T"('CE', 24.9)`, in the order of its fields, whatever the
   order of the Java ones; an `INDEX BY` with named indexes from 1, `"PLSQL_TEST"."FREIGHTS"."IDS_T"(1 => 10, 2 =>

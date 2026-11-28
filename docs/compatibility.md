@@ -199,6 +199,10 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | Mapping to `record` and to JavaBean, matched by attribute name | Validated |
 | JavaBean with inherited properties, and with extra properties marked `@PlsqlTransient`: a field of its own, a derived getter, a record's component, a primitive's default | Validated |
 | A property of a record or a JavaBean that no attribute of its OBJECT, RECORD or `%ROWTYPE` has, or no column of its cursor, reading and writing, and with `validate`; `@PlsqlTransient` together with `@PlsqlAttr` | Not supported, with a clear error naming the property |
+| `@PlsqlIgnoreAttributes` on a record or a JavaBean: the attributes it names, of an OBJECT, a package RECORD or a `%ROWTYPE`, skipped reading and not described, a `REF` among them; at any depth, a nested type's and a block's `@PlsqlType` too | Validated |
+| A class with `@PlsqlIgnoreAttributes` written, an `IN`, an `IN OUT`, nested in a value sent or in a block: refused, by the call and by `validate`, unless `writesNull = true`, which sends `NULL` in the attributes ignored, as `UPDATE ... SET ROW` then stores | Validated |
+| A name in `@PlsqlIgnoreAttributes` that the type does not have: tolerated, a warning logged once per class and type; an attribute both ignored and mapped by a property: refused | Validated |
+| A stub of `penitent-test` that returns a class with `@PlsqlIgnoreAttributes`, sets it in an `OUT`, or holds it nested or in a collection: not refused, `NULL` in the attributes ignored, which a PL/SQL caller of the stub sees; an `IN` of it matched with `any()`, and the application's call that sends it refused all the same | Validated |
 | A JavaBean's `@PlsqlAttr` on a field of a superclass | Validated |
 | JavaBean `boolean` and `Boolean` properties read through `isX()`, in a `VARCHAR2(1)` and a `NUMBER(1)`, both ways; `@PlsqlBoolean` on the field, the `isX()` getter or the setter | Validated |
 | JavaBean with both `isX()` and `getX()` for one property | Not supported, with a clear error |
@@ -233,7 +237,7 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | `CLOB` when reading | `String` | Validated |
 | `CLOB` when writing | `String`, in a temporary LOB | Validated |
 | `BLOB` | `byte[]`, in a temporary LOB when writing | Validated |
-| `REF` to an object type, a pointer to a row of an object table, as an attribute or as a collection's element ([#125](https://github.com/rponte/penitent/issues/125)) | Refused with `PlsqlMappingException`, naming the attribute or the collection, by `validate` and by the call alike, even when the value is `null` | Not supported, with a clear error |
+| `REF` to an object type, a pointer to a row of an object table, as an attribute or as a collection's element ([#125](https://github.com/rponte/penitent/issues/125)) | Refused with `PlsqlMappingException`, naming the attribute or the collection, by `validate` and by the call alike, even when the value is `null`; an attribute the class names in `@PlsqlIgnoreAttributes` is skipped instead | Not supported, with a clear error |
 | A value of a composite that comes back with fewer attributes than the proxy described its type with, or more while of that type itself, as after the type changed, or as the database or the driver hands back its old shape; a subtype returned as its supertype is read by the supertype's attributes | Refused with `PlsqlExecutionException`, naming the type and both counts, after the routine ran; the proxy's types read again on the next call | Validated |
 
 ## Collections
