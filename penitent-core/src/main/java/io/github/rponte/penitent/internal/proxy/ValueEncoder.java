@@ -27,12 +27,24 @@ final class ValueEncoder {
 
 	/**
 	 * As {@link #encode}, without the temporary LOB that a call binds a text or bytes for a {@code CLOB} or a
-	 * {@code BLOB} through: for a tool that writes the value elsewhere, and not to the driver.
+	 * {@code BLOB} through: for a tool that writes the value elsewhere, and not to the driver, as the mocks of
+	 * {@code penitent-test}, which write a stub's answer as PL/SQL. A composite is encoded as a routine's output, which
+	 * is what a stub's value is: see {@link io.github.rponte.penitent.internal.binding.TypeBinding#toStruct(Object,
+	 * Connection, boolean)}.
 	 */
 	Object encodeForWriting(Object value, Argument target, PlsqlBoolean literals, String schema, Connection connection)
 			throws SQLException {
-		if (value == null || target.isStruct() || target.isCollection()) {
-			return encode(value, target, literals, schema, connection);
+		if (value == null) {
+			return null;
+		}
+		if (target.isStruct()) {
+			requireFinite(value, target);
+			return types.binding(value.getClass(), target.compositeType(schema), connection).toStruct(value, connection,
+					true);
+		}
+		if (target.isCollection()) {
+			requireFinite(value, target);
+			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection, true);
 		}
 		if (value instanceof Boolean flag) {
 			return encodeBoolean(flag, target, literals);
@@ -140,6 +152,12 @@ final class ValueEncoder {
 	 */
 	Object encodeCollection(Object value, CollectionType type, PlsqlBoolean literals, Connection connection)
 			throws SQLException {
+		return encodeCollection(value, type, literals, connection, false);
+	}
+
+	/** As {@link #encodeCollection(Object, CollectionType, PlsqlBoolean, Connection)}, as a routine's output if so. */
+	private Object encodeCollection(Object value, CollectionType type, PlsqlBoolean literals, Connection connection,
+			boolean asOutput) throws SQLException {
 
 		Object[] elements = toArray(value);
 		Object[] encoded = new Object[elements.length];
@@ -150,14 +168,14 @@ final class ValueEncoder {
 				encoded[i] = null;
 			} else if (type.compositeElement() != null) {
 				encoded[i] = types.binding(element.getClass(), type.compositeElement(), connection).toStruct(element,
-						connection);
+						connection, asOutput);
 			} else if (type.collectionElement() != null) {
 				if (!(element instanceof Collection<?>) && !element.getClass().isArray()) {
 					throw new PlsqlMappingException("an element of " + type.bindName() + " is a collection ("
 							+ type.collectionElement().bindName() + "), but the Java element is "
 							+ element.getClass().getName() + "; send a List or an array");
 				}
-				encoded[i] = encodeCollection(element, type.collectionElement(), literals, connection);
+				encoded[i] = encodeCollection(element, type.collectionElement(), literals, connection, asOutput);
 			} else {
 				// a TIMESTAMP WITH LOCAL TIME ZONE element is built by the library: see OracleTimeZoneCodec
 				encoded[i] = OracleTimeZoneCodec.forComposite(type.scalarElement(),

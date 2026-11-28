@@ -131,6 +131,24 @@ public final class CallLog {
 				+ " of the documentation", what, driverVersion, databaseVersion);
 	}
 
+	/** The classes and types {@link #ignoredAttributesAbsent} warned of: once each, whatever the proxy. */
+	private static final java.util.Set<String> IGNORED_ABSENT_WARNED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+	/**
+	 * At warn, once per class and type: {@code @PlsqlIgnoreAttributes} names attributes the type does not have.
+	 * Harmless, since there is nothing to skip, and expected of a release that is ready for an attribute before the
+	 * schema adds it; or a name left behind after the attribute was dropped, which can go.
+	 */
+	public static void ignoredAttributesAbsent(Class<?> javaType, String typeName, List<String> names) {
+		if (!IGNORED_ABSENT_WARNED.add(javaType.getName() + " " + typeName)) {
+			return;
+		}
+		CALLS.warn("{} ignores {}, which {} does not have, with @PlsqlIgnoreAttributes: there is nothing to skip, and"
+				+ " the class is read and written as the type is. As expected of a release ready for an attribute"
+				+ " before the schema adds it; otherwise, the name is left from an attribute dropped, and can go",
+				javaType.getSimpleName(), String.join(", ", names), typeName);
+	}
+
 	public void sent(String name, Object value) {
 		if (sent != null) {
 			sent.add(new String[] { name, format(value) });

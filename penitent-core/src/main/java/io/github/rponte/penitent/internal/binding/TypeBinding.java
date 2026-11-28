@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import io.github.rponte.penitent.PlsqlBoolean;
+import io.github.rponte.penitent.PlsqlIgnoreAttributes;
 import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.convert.PlsqlConvert;
 import io.github.rponte.penitent.convert.PlsqlConverters;
@@ -94,14 +95,24 @@ public final class TypeBinding {
 	private final CompositeType type;
 	private final String oracleTypeName;
 	private final List<Attribute> attributes;
+	/** Every attribute of the type, in Oracle's order, the ones the class ignores included: a Struct's width. */
+	private final List<String> attributeNames;
+	/** The attributes the class declares it does not map, with {@link PlsqlIgnoreAttributes} (#178). */
+	private final List<String> ignored;
+	/** Whether a value may be written all the same, {@code NULL} in {@link #ignored}. */
+	private final boolean writesNull;
 	private final Constructor<?> recordConstructor;
 	private final java.util.concurrent.ConcurrentMap<String, TypeBinding> nested = new java.util.concurrent.ConcurrentHashMap<>();
 	private final PlsqlConverters converters;
 	/** The proxy's types, which its nested bindings read too, built on demand (#169). */
 	private final TypeDescriptions types;
 
-	private TypeBinding(Class<?> javaType, CompositeType type, List<Attribute> attributes,
-			Constructor<?> recordConstructor, PlsqlConverters converters, TypeDescriptions types) {
+	private TypeBinding(Class<?> javaType, CompositeType type, List<Attribute> attributes, List<String> attributeNames,
+			List<String> ignored, boolean writesNull, Constructor<?> recordConstructor, PlsqlConverters converters,
+			TypeDescriptions types) {
+		this.attributeNames = attributeNames;
+		this.ignored = ignored;
+		this.writesNull = writesNull;
 		this.converters = converters;
 		this.types = types;
 		this.javaType = javaType;
@@ -133,20 +144,49 @@ public final class TypeBinding {
 	 * before any call. {@code visited} keeps a tree that references itself from recursing forever.
 	 */
 	public void resolveNested(Connection connection) {
-		resolveNested(connection, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+		resolveNested(connection, false);
 	}
 
-	private void resolveNested(Connection connection, java.util.Set<TypeBinding> visited) {
+	/**
+	 * As {@link #resolveNested(Connection)}, and, if {@code sent}, as a value that is written, an {@code IN} or an
+	 * {@code IN OUT}: refusing, at any depth, a class that ignores attributes without {@code writesNull}, as sending
+	 * it would.
+	 */
+	public void resolveNested(Connection connection, boolean sent) {
+		resolveNested(connection, sent, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+	}
+
+	private void resolveNested(Connection connection, boolean sent, java.util.Set<TypeBinding> visited) {
 		if (!visited.add(this)) {
 			return;
 		}
+		if (sent) {
+			requireWritable();
+		}
 		for (Attribute attribute : attributes) {
 			if (attribute.shape() instanceof Shape.Composite) {
-				nestedBinding(attribute, connection).resolveNested(connection, visited);
+				nestedBinding(attribute, connection).resolveNested(connection, sent, visited);
 			} else if (attribute.shape() instanceof Shape.CollectionOf collection && collection.element() != null) {
-				elementBinding(attribute, connection).resolveNested(connection, visited);
+				elementBinding(attribute, connection).resolveNested(connection, sent, visited);
 			}
 		}
+	}
+
+	/**
+	 * Fails if the class ignores attributes, with {@link PlsqlIgnoreAttributes}, and does not declare
+	 * {@code writesNull}: writing it would send {@code NULL} in them, which a routine that writes from the value, as
+	 * {@code UPDATE ... SET ROW}, would store, emptying them, without a word (#178).
+	 */
+	private void requireWritable() {
+		if (ignored.isEmpty() || writesNull) {
+			return;
+		}
+		String names = ignored.stream().map(n -> "\"" + n + "\"").collect(java.util.stream.Collectors.joining(", "));
+		throw new PlsqlMappingException(javaType.getSimpleName() + " ignores " + String.join(", ", ignored) + " of "
+				+ type.bindName() + ", with @PlsqlIgnoreAttributes, so it can be read, but not sent: Penitent would have"
+				+ " to send NULL there, and a routine that writes from the value, as UPDATE ... SET ROW, would empty "
+				+ (ignored.size() == 1 ? "it" : "them") + ", without a word. If the routines that receive it expect"
+				+ " NULL there, declare @PlsqlIgnoreAttributes(value = { " + names + " }, writesNull = true)");
 	}
 
 	String oracleTypeName() {
@@ -162,16 +202,35 @@ public final class TypeBinding {
 
 		String oracleType = type.bindName();
 		requireDeclaredTypeToAgree(javaType, type);
-		List<OracleAttribute> oracleAttributes = readAttributes(types, dictionary, type);
-		requireNoJson(type, oracleAttributes);
+		PlsqlIgnoreAttributes ignoring = javaType.getAnnotation(PlsqlIgnoreAttributes.class);
+		java.util.Set<String> toIgnore = new java.util.LinkedHashSet<>();
+		if (ignoring != null) {
+			for (String name : ignoring.value()) {
+				toIgnore.add(JavaProperties.key(name));
+			}
+		}
+		List<OracleAttribute> oracleAttributes = readAttributes(types, dictionary, type, toIgnore);
+		requireNoJson(type, oracleAttributes.stream().filter(a -> !toIgnore.contains(JavaProperties.key(a.name())))
+				.toList());
 
 		Map<String, JavaProperty> properties = JavaProperties.of(javaType);
 
 		List<Attribute> bound = new ArrayList<>();
 		List<String> mismatched = new ArrayList<>();
+		List<String> ignored = new ArrayList<>();
 
 		for (OracleAttribute attr : oracleAttributes) {
 			JavaProperty property = properties.get(JavaProperties.key(attr.name()));
+			if (toIgnore.contains(JavaProperties.key(attr.name()))) {
+				if (property != null) {
+					throw new PlsqlMappingException(javaType.getSimpleName() + " ignores " + attr.name() + " of "
+							+ oracleType + ", with @PlsqlIgnoreAttributes, and maps it too, with "
+							+ javaType.getSimpleName() + "." + property.name() + ": one of the two is a mistake. Keep"
+							+ " the property to read and write it, or the name in @PlsqlIgnoreAttributes to leave it");
+				}
+				ignored.add(attr.name());
+				continue;
+			}
 			if (property == null) {
 				mismatched.add(attr.name() + " " + attr.typeName());
 				continue;
@@ -217,7 +276,17 @@ public final class TypeBinding {
 			throw new PlsqlMappingException(javaType.getSimpleName() + " does not cover attribute(s) of "
 					+ oracleType + ": " + mismatched
 					+ ". Available properties: " + properties.keySet()
-					+ ". Use @PlsqlAttr to declare the name.");
+					+ ". Use @PlsqlAttr to declare the name, or @PlsqlIgnoreAttributes on the class for an attribute it"
+					+ " does not map.");
+		}
+		if (ignoring != null) {
+			java.util.Set<String> present = new java.util.HashSet<>();
+			oracleAttributes.forEach(a -> present.add(JavaProperties.key(a.name())));
+			List<String> absent = java.util.Arrays.stream(ignoring.value())
+					.filter(name -> !present.contains(JavaProperties.key(name))).toList();
+			if (!absent.isEmpty()) {
+				io.github.rponte.penitent.internal.log.CallLog.ignoredAttributesAbsent(javaType, oracleType, absent);
+			}
 		}
 
 		java.util.Set<String> claimed = new java.util.HashSet<>();
@@ -235,7 +304,9 @@ public final class TypeBinding {
 		}
 
 		Constructor<?> ctor = javaType.isRecord() ? JavaProperties.canonicalConstructor(javaType) : null;
-		return new TypeBinding(javaType, type, List.copyOf(bound), ctor, converters, types);
+		return new TypeBinding(javaType, type, List.copyOf(bound),
+				oracleAttributes.stream().map(OracleAttribute::name).toList(), List.copyOf(ignored),
+				ignoring != null && ignoring.writesNull(), ctor, converters, types);
 	}
 
 	/** A composite attribute has its own attributes, and the converter applies to those. */
@@ -314,10 +385,15 @@ public final class TypeBinding {
 	 * See {@link CompositeType} for the table of the three.
 	 */
 	private static List<OracleAttribute> readAttributes(TypeDescriptions types, Dictionary dictionary,
-			CompositeType type) {
+			CompositeType type, java.util.Set<String> toIgnore) {
 		// a %ROWTYPE's column of an object type or a collection has its type's owner, and is one in the record too
 		List<OracleAttribute> attributes = new java.util.ArrayList<>();
 		for (Dictionary.Attribute attribute : types.composite(type, dictionary).attributes()) {
+			if (toIgnore.contains(JavaProperties.key(attribute.name()))) {
+				// ignored: neither read nor written, so its type is neither described nor checked, a REF's included
+				attributes.add(new OracleAttribute(attribute.position(), attribute.name(), attribute.typeName(), null));
+				continue;
+			}
 			if (attribute.isRef()) {
 				// not the object it points to, which it was read as before, and a type refers to itself only so
 				throw new PlsqlMappingException("attribute " + attribute.name() + " of " + type.simpleName()
@@ -382,9 +458,22 @@ public final class TypeBinding {
 
 	/** Java → {@link Struct}, with the attributes in the order Oracle declares them. */
 	public Struct toStruct(Object source, Connection connection) throws SQLException {
-		Object[] values = new Object[attributes.size()];
+		return toStruct(source, connection, false);
+	}
+
+	/**
+	 * As {@link #toStruct(Object, Connection)}; if {@code asOutput}, as a routine's output, the value a stub of
+	 * {@code penitent-test} answers with, returned or set in an {@code OUT}: read by whoever called the routine, never
+	 * written from, so a class that ignores attributes is not refused, at any depth, and they go {@code NULL} (#178).
+	 */
+	public Struct toStruct(Object source, Connection connection, boolean asOutput) throws SQLException {
+		if (!asOutput) {
+			requireWritable();
+		}
+		// as wide as the type: an attribute the class ignores goes NULL, which writesNull allowed
+		Object[] values = new Object[attributeNames.size()];
 		for (Attribute attribute : attributes) {
-			values[attribute.attrNo() - 1] = encodeAttribute(attribute, read(source, attribute), connection);
+			values[attribute.attrNo() - 1] = encodeAttribute(attribute, read(source, attribute), connection, asOutput);
 		}
 		try {
 			return connection.createStruct(TypeNameIntegration.compositeNameOf(connection, type),
@@ -407,7 +496,8 @@ public final class TypeBinding {
 				.toList().toString();
 	}
 
-	private Object encodeAttribute(Attribute attribute, Object raw, Connection connection) throws SQLException {
+	private Object encodeAttribute(Attribute attribute, Object raw, Connection connection, boolean asOutput)
+			throws SQLException {
 		// a TIMESTAMP WITH LOCAL TIME ZONE attribute is built by the library: see OracleTimeZoneCodec
 		if (attribute.converter() != null && !attribute.converter().elementWise()) {
 			return TemporaryLobs.forLob(attribute.oracleType(), OracleTimeZoneCodec.forComposite(attribute.oracleType(),
@@ -419,10 +509,10 @@ public final class TypeBinding {
 			return null;
 		}
 		if (attribute.isComposite()) {
-			return nestedBinding(attribute, connection).toStruct(raw, connection);
+			return nestedBinding(attribute, connection).toStruct(raw, connection, asOutput);
 		}
 		if (attribute.isCollection()) {
-			return encodeCollectionAttribute(attribute, raw, connection);
+			return encodeCollectionAttribute(attribute, raw, connection, asOutput);
 		}
 		// withContext names the attribute when the value is refused, such as a date beyond Oracle's range
 		return TemporaryLobs.forLob(attribute.oracleType(), OracleTimeZoneCodec.forComposite(attribute.oracleType(),
@@ -430,8 +520,8 @@ public final class TypeBinding {
 						ScalarCodec.encode(raw, attribute.conversion()))), connection), connection);
 	}
 
-	private Object encodeCollectionAttribute(Attribute attribute, Object raw, Connection connection)
-			throws SQLException {
+	private Object encodeCollectionAttribute(Attribute attribute, Object raw, Connection connection,
+			boolean asOutput) throws SQLException {
 
 		Shape.CollectionOf collection = (Shape.CollectionOf) attribute.shape();
 		requireNotOfCollections(attribute, collection);
@@ -453,7 +543,7 @@ public final class TypeBinding {
 			} else if (source[i] == null) {
 				encoded[i] = null;
 			} else if (collection.element() != null) {
-				encoded[i] = elementBinding(attribute, connection).toStruct(source[i], connection);
+				encoded[i] = elementBinding(attribute, connection).toStruct(source[i], connection, asOutput);
 			} else {
 				// the element inherits the attribute's conversion: that is how a List<Enum> becomes a VARCHAR2_LIST
 				encoded[i] = OracleTimeZoneCodec.forComposite(collection.elementTypeName(),
@@ -502,9 +592,8 @@ public final class TypeBinding {
 		Object[] values = attributesOf(struct, connection);
 		// read by the binding's positions, a value of another shape would run past its end, or fill the wrong properties;
 		// a subtype, as a CHILD_T returned as its BASE_T, has more, after its supertype's, which are the ones read
-		if (values.length < attributes.size() || values.length > attributes.size() && isOfThisType(struct)) {
-			throw new StructShapeMismatch(oracleTypeName, values.length,
-					attributes.stream().map(Attribute::oracleName).toList());
+		if (values.length < attributeNames.size() || values.length > attributeNames.size() && isOfThisType(struct)) {
+			throw new StructShapeMismatch(oracleTypeName, values.length, attributeNames);
 		}
 		return instantiate(values, connection);
 	}

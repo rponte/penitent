@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.PlsqlBoolean;
+import io.github.rponte.penitent.PlsqlIgnoreAttributes;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
@@ -62,6 +63,31 @@ class DocsTypesTest extends OracleIntegrationTest {
 
 		@PlsqlRoutine("NORMALIZE_ADDRESS")
 		Labeled normalizeLabeled(Labeled address);
+
+		// snippet: types/ignore-attributes
+		@PlsqlIgnoreAttributes("ZIP_CODE")
+		public record CityAddress(String street, String city) {
+		}
+		// end-snippet
+
+		// snippet: types/ignore-attributes-writes-null
+		@PlsqlIgnoreAttributes(value = "ZIP_CODE", writesNull = true)
+		public record CityAddressToSend(String street, String city) {
+		}
+		// end-snippet
+
+		/** The summary, its address read as a CityAddress. */
+		record CitySummary(Long customerId, String name, CityAddress address, List<String> tags) {
+		}
+
+		@PlsqlRoutine("SUMMARY")
+		CitySummary citySummary(long id);
+
+		@PlsqlRoutine("NORMALIZE_ADDRESS")
+		CityAddress normalizeCity(CityAddress address);
+
+		@PlsqlRoutine("NORMALIZE_ADDRESS")
+		CityAddress normalizeCityToSend(CityAddressToSend address);
 
 		// snippet: types/rowtype
 		public record Customer(Long id, String name, String taxId, String tier,
@@ -154,6 +180,17 @@ class DocsTypesTest extends OracleIntegrationTest {
 
 		assertThat(customers.deliveryDeadline(OffsetDateTime.parse("2025-03-10T18:00-03:00")))
 				.hasToString("2025-03-12T18:00-03:00");
+	}
+
+	@Test
+	@DisplayName("@PlsqlIgnoreAttributes: read without ZIP_CODE; sending refused, unless writesNull")
+	void ignore_attributes() {
+		assertThat(customers.citySummary(1).address()).isEqualTo(new Customers.CityAddress("Rua das Flores 10", "Fortaleza"));
+		assertThatThrownBy(() -> customers.normalizeCity(new Customers.CityAddress("rua das flores 10", "Fortaleza")))
+				.isInstanceOf(PlsqlMappingException.class)
+				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "types.md#ignored-attribute-sent"));
+		assertThat(customers.normalizeCityToSend(new Customers.CityAddressToSend("rua das flores 10", "Fortaleza")))
+				.isEqualTo(new Customers.CityAddress("Rua Das Flores 10", "FORTALEZA"));
 	}
 
 	@Test
