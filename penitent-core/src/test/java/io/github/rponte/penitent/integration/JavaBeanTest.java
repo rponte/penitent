@@ -75,8 +75,9 @@ class JavaBeanTest extends OracleIntegrationTest {
 		}
 	}
 
-	/** {@code getComputed} does not match any attribute of the type. */
+	/** {@code getComputed} does not match any attribute of the type: the application's own, so marked. */
 	public static class WithExtraProperty extends Inherited {
+		@io.github.rponte.penitent.PlsqlTransient
 		public String getComputed() {
 			return "x";
 		}
@@ -237,7 +238,7 @@ class JavaBeanTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("a property without a matching attribute is ignored")
+	@DisplayName("a property without a matching attribute, marked @PlsqlTransient, is left alone (#189)")
 	void extra_property() {
 		WithExtraProperty value = new WithExtraProperty();
 		value.setStreet("Street A");

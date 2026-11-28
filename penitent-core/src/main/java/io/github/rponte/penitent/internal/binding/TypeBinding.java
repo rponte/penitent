@@ -220,6 +220,20 @@ public final class TypeBinding {
 					+ ". Use @PlsqlAttr to declare the name.");
 		}
 
+		java.util.Set<String> claimed = new java.util.HashSet<>();
+		bound.forEach(attribute -> claimed.add(attribute.javaName()));
+		List<String> unclaimed = JavaProperties.unclaimed(properties, claimed);
+		if (!unclaimed.isEmpty()) {
+			// reading, it would come back null as if the database had sent one; writing, its value would be dropped
+			throw new PlsqlMappingException(javaType.getSimpleName() + " has "
+					+ (unclaimed.size() == 1 ? "a property" : "properties") + " that no attribute of " + oracleType
+					+ " has: " + unclaimed.stream().map(n -> javaType.getSimpleName() + "." + n).toList()
+					+ ". Reading, it would come back null, and writing, its value would be dropped, without a word, as"
+					+ " after the attribute was dropped or renamed in the database. Map it to an attribute with"
+					+ " @PlsqlAttr, or mark it @PlsqlTransient if it is the application's own. Attributes: "
+					+ oracleAttributes.stream().map(OracleAttribute::name).toList());
+		}
+
 		Constructor<?> ctor = javaType.isRecord() ? JavaProperties.canonicalConstructor(javaType) : null;
 		return new TypeBinding(javaType, type, List.copyOf(bound), ctor, converters, types);
 	}
