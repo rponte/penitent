@@ -33,6 +33,8 @@ final class TypeCache {
 	private final ConcurrentMap<String, CollectionType> collectionTypes = new ConcurrentHashMap<>();
 	private final ConcurrentMap<String, BlockMetadata.DeclaredType> declaredTypes = new ConcurrentHashMap<>();
 	private final ConcurrentMap<Class<?>, CursorBinding> cursors = new ConcurrentHashMap<>();
+	/** The methods whose types were checked all the way down, on a first call or by validate (#178). */
+	private final java.util.Set<java.lang.reflect.Method> checked = ConcurrentHashMap.newKeySet();
 
 	TypeCache(PlsqlConverters converters) {
 		this.converters = converters;
@@ -74,8 +76,24 @@ final class TypeCache {
 				k -> BlockMetadata.declaredType(descriptions, new Dictionary(connection), schema, declared));
 	}
 
+	/** Whether {@code method}'s types were checked, since they were last read. */
+	boolean checked(java.lang.reflect.Method method) {
+		return checked.contains(method);
+	}
+
+	/** {@code method}'s types were checked: a failure leaves it unmarked, so that the next call checks them again. */
+	void markChecked(java.lang.reflect.Method method) {
+		checked.add(method);
+	}
+
+	/** {@code method}'s types are to be checked again, as after its routine was described again. */
+	void uncheck(java.lang.reflect.Method method) {
+		checked.remove(method);
+	}
+
 	/** Forgets every type it read, after one changed in the database: the next use reads them again. */
 	void clear() {
+		checked.clear();
 		bindings.clear();
 		descriptions.clear();
 		collectionTypes.clear();

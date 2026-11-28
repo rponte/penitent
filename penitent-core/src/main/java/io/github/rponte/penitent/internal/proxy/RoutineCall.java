@@ -20,6 +20,7 @@ import io.github.rponte.penitent.PlsqlSchema;
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.Caches;
+import io.github.rponte.penitent.internal.binding.TypeBinding;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
@@ -128,6 +129,7 @@ final class RoutineCall {
 		boolean described = routines.containsKey(method) || !signatures.isEmpty();
 		RoutineMetadata routine = Caches.get(routines, method, m -> describe(m, connection, false));
 		requireToAgree(method, routine, arguments.length);
+		checkTypes(method, routine, connection);
 		try {
 			return call(routine, method, arguments, ReturnType.of(method) != void.class, connection);
 		} catch (SqlFailure e) {
@@ -170,8 +172,9 @@ final class RoutineCall {
 				return failure;
 			}
 			routines.remove(method, routine);
-			// a deploy may also have moved the package, or pointed a synonym elsewhere
+			// a deploy may also have moved the package, or pointed a synonym elsewhere; and the types read again
 			names.clear();
+			types.uncheck(method);
 			RoutineMetadata fresh;
 			try {
 				fresh = Caches.get(routines, method, m -> describe(m, connection, true));
@@ -265,7 +268,18 @@ final class RoutineCall {
 	void validate(Method method, Connection connection) {
 		RoutineMetadata routine = Caches.get(routines, method, m -> describe(m, connection, false));
 		requireToAgree(method, routine, method.getParameterCount());
+		checkTypes(method, routine, connection);
+	}
 
+	/**
+	 * Checks, all the way down, the composites and collections {@code method} reads and sends, whatever the values:
+	 * on its first call, and with {@code validate}, which so agree, always (#178). What it sends, an {@code IN} or an
+	 * {@code IN OUT}, is checked as written too. Once per method, until the proxy's types are read again.
+	 */
+	private void checkTypes(Method method, RoutineMetadata routine, Connection connection) {
+		if (types.checked(method)) {
+			return;
+		}
 		java.lang.reflect.Parameter[] javaParameters = method.getParameters();
 		List<Argument> parameters = routine.parameters();
 		for (int i = 0; i < javaParameters.length; i++) {
@@ -286,6 +300,7 @@ final class RoutineCall {
 			requireReadable(JavaTarget.ofReturn(method, types.converters()), routine.returnValue().get(), routine,
 					connection);
 		}
+		types.markChecked(method);
 	}
 
 	/** What reading the value back would check first, and the composites it would land in. */
@@ -320,7 +335,10 @@ final class RoutineCall {
 	private void resolveComposites(Class<?> javaType, java.lang.reflect.Type generic, Argument argument,
 			String schema, Connection connection, boolean sent) {
 		if (argument.isStruct()) {
-			types.binding(javaType, argument.compositeType(schema), connection).resolveNested(connection, sent);
+			TypeBinding binding = types.binding(javaType, argument.compositeType(schema), connection);
+			if (sent) {
+				binding.requireSendable();
+			}
 		} else if (argument.isCollection()) {
 			CollectionType collection = types.collectionType(argument, schema, connection);
 			if ("JSON".equals(collection.scalarElement())) {
@@ -337,7 +355,10 @@ final class RoutineCall {
 			return;
 		}
 		if (collection.compositeElement() != null && element instanceof Class<?> elementClass) {
-			types.binding(elementClass, collection.compositeElement(), connection).resolveNested(connection, sent);
+			TypeBinding binding = types.binding(elementClass, collection.compositeElement(), connection);
+			if (sent) {
+				binding.requireSendable();
+			}
 		} else if (collection.collectionElement() != null) {
 			resolveElements(collection.collectionElement(), RoutineMetadata.elementTypeOf(element), connection, sent);
 		}

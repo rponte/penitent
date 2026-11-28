@@ -25,7 +25,8 @@ import io.github.rponte.penitent.internal.metadata.TypeDescription.TypeName;
  *
  * <p><b>Reading ahead raises nothing.</b> A type read ahead that is not there is kept as not there, as reading it on
  * demand would; and a failure reading ahead stops it, quietly, leaving the rest to be read on demand. Only what is
- * asked for raises, when it is asked for: a problem deep in a type shows when it did before (#178).
+ * asked for raises, when it is asked for, so that the error names the type a binding asks for. Since a method's first
+ * call binds what it maps all the way down (#178), that is still that first call, whatever the values.
  */
 public final class TypeDescriptions {
 
