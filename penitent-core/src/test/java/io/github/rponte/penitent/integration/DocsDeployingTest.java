@@ -17,6 +17,7 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.SQLExceptionOverride;
 
+import io.github.rponte.penitent.PlsqlIgnoreAttributes;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.exception.PlsqlExecutionException;
@@ -42,6 +43,63 @@ class DocsDeployingTest extends OracleIntegrationTest {
 
 	record Pair(BigDecimal a, BigDecimal b) {
 	}
+
+	/** Release 1, ready for EMAIL before the schema adds it. */
+	interface Release1 {
+		// snippet: deploying/evolve-step-1
+		@PlsqlIgnoreAttributes(value = "EMAIL", writesNull = true)
+		record Customer(Long id, String name) {
+		}
+		// end-snippet
+
+		@PlsqlPackage("EVOLVE_PKG")
+		interface Customers {
+			Customer find();
+
+			String save(Customer pCustomer);
+		}
+	}
+
+	/** Release 2, which maps EMAIL, once the schema has it. */
+	interface Release2 {
+		// snippet: deploying/evolve-step-3
+		record Customer(Long id, String name, String email) {
+		}
+		// end-snippet
+
+		@PlsqlPackage("EVOLVE_PKG")
+		interface Customers {
+			Customer find();
+
+			String save(Customer pCustomer);
+		}
+	}
+
+	/** A release that no longer maps EMAIL, before the schema drops it. */
+	interface Leaving {
+		// snippet: deploying/evolve-drop-step-1
+		@PlsqlIgnoreAttributes("EMAIL")
+		record Customer(Long id, String name) {
+		}
+		// end-snippet
+
+		@PlsqlPackage("EVOLVE_PKG")
+		interface Customers {
+			Customer find();
+		}
+	}
+
+	private static final String EVOLVE_SPEC = "CREATE OR REPLACE PACKAGE evolve_pkg AS FUNCTION find RETURN evolve_t;"
+			+ " FUNCTION save(p_customer evolve_t) RETURN VARCHAR2; END;";
+
+	private static final String EVOLVE_BODY_WITHOUT = "CREATE OR REPLACE PACKAGE BODY evolve_pkg AS"
+			+ " FUNCTION find RETURN evolve_t IS BEGIN RETURN evolve_t(1, 'Ana'); END;"
+			+ " FUNCTION save(p_customer evolve_t) RETURN VARCHAR2 IS BEGIN RETURN p_customer.name; END; END;";
+
+	private static final String EVOLVE_BODY_WITH = "CREATE OR REPLACE PACKAGE BODY evolve_pkg AS"
+			+ " FUNCTION find RETURN evolve_t IS BEGIN RETURN evolve_t(1, 'Ana', 'ana@example.com'); END;"
+			+ " FUNCTION save(p_customer evolve_t) RETURN VARCHAR2 IS"
+			+ " BEGIN RETURN p_customer.name || '/' || NVL(p_customer.email, 'NULL'); END; END;";
 
 	record Triple(BigDecimal a, BigDecimal b, BigDecimal c) {
 	}
@@ -224,6 +282,57 @@ class DocsDeployingTest extends OracleIntegrationTest {
 				ResultSet rows = s.executeQuery("SELECT COUNT(*) FROM deploy_log")) {
 			rows.next();
 			assertThat(rows.getInt(1)).as("the row inserted before the call, undone with the session").isZero();
+		}
+	}
+
+	@Test
+	@DisplayName("an attribute added without downtime: release 1 ready for it, the DDL, the pool renewed, release 2")
+	void attribute_added_without_downtime() {
+		ddl("BEGIN EXECUTE IMMEDIATE 'DROP PACKAGE evolve_pkg'; EXCEPTION WHEN OTHERS THEN NULL; END;",
+				"BEGIN EXECUTE IMMEDIATE 'DROP TYPE evolve_t FORCE'; EXCEPTION WHEN OTHERS THEN NULL; END;",
+				"CREATE TYPE evolve_t AS OBJECT (id NUMBER, name VARCHAR2(30))", EVOLVE_SPEC, EVOLVE_BODY_WITHOUT);
+		try (HikariDataSource hikari = pool(new HikariConfig())) {
+			// step 1: release 1 runs, before the schema has EMAIL
+			Release1.Customers release1 = PlsqlPackages.create(Release1.Customers.class, hikari);
+			assertThat(release1.find()).isEqualTo(new Release1.Customer(1L, "Ana"));
+			assertThat(release1.save(new Release1.Customer(1L, "Ana"))).isEqualTo("Ana");
+
+			// step 2: the schema gains EMAIL, at the end, nullable; the pool's connections renewed right after
+			ddl("ALTER TYPE evolve_t ADD ATTRIBUTE (email VARCHAR2(100)) CASCADE", EVOLVE_BODY_WITH);
+			hikari.getHikariPoolMXBean().softEvictConnections();
+			// described before the change: refused once, the value not of the shape it described, then read again
+			assertThatThrownBy(release1::find).isInstanceOf(PlsqlExecutionException.class)
+					.hasMessageContaining("came back with 3 attributes, but this proxy described it with 2");
+			assertThat(release1.find()).isEqualTo(new Release1.Customer(1L, "Ana"));
+			assertThat(release1.save(new Release1.Customer(1L, "Ana"))).isEqualTo("Ana/NULL");
+
+			// step 3: release 2 maps EMAIL
+			Release2.Customers release2 = PlsqlPackages.create(Release2.Customers.class, hikari);
+			assertThat(release2.find()).isEqualTo(new Release2.Customer(1L, "Ana", "ana@example.com"));
+			assertThat(release2.save(new Release2.Customer(1L, "Ana", "x@example.com"))).isEqualTo("Ana/x@example.com");
+		} finally {
+			ddl("DROP PACKAGE evolve_pkg", "DROP TYPE evolve_t FORCE");
+		}
+	}
+
+	@Test
+	@DisplayName("an attribute dropped without downtime: a release that no longer maps it, the DDL, the pool renewed")
+	void attribute_dropped_without_downtime() {
+		ddl("BEGIN EXECUTE IMMEDIATE 'DROP PACKAGE evolve_pkg'; EXCEPTION WHEN OTHERS THEN NULL; END;",
+				"BEGIN EXECUTE IMMEDIATE 'DROP TYPE evolve_t FORCE'; EXCEPTION WHEN OTHERS THEN NULL; END;",
+				"CREATE TYPE evolve_t AS OBJECT (id NUMBER, name VARCHAR2(30), email VARCHAR2(100))", EVOLVE_SPEC,
+				EVOLVE_BODY_WITH);
+		try (HikariDataSource hikari = pool(new HikariConfig())) {
+			Leaving.Customers leaving = PlsqlPackages.create(Leaving.Customers.class, hikari);
+			assertThat(leaving.find()).isEqualTo(new Leaving.Customer(1L, "Ana"));
+
+			ddl("ALTER TYPE evolve_t DROP ATTRIBUTE email CASCADE", EVOLVE_BODY_WITHOUT);
+			hikari.getHikariPoolMXBean().softEvictConnections();
+			assertThatThrownBy(leaving::find).isInstanceOf(PlsqlExecutionException.class)
+					.hasMessageContaining("came back with 2 attributes, but this proxy described it with 3");
+			assertThat(leaving.find()).isEqualTo(new Leaving.Customer(1L, "Ana"));
+		} finally {
+			ddl("DROP PACKAGE evolve_pkg", "DROP TYPE evolve_t FORCE");
 		}
 	}
 }
