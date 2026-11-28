@@ -22,6 +22,8 @@ import java.lang.annotation.Target;
  * <p>It goes on the field, preferably, the getter or the setter, in one place only, or on a record's component; not
  * together with {@link PlsqlAttr}, which says the opposite. It does not make a property ahead of its attribute work,
  * as one mapping an attribute a later deploy adds: map it once the database has it.
+ *
+ * @see PlsqlIgnoreAttributes for the other side, an attribute of the database the class does not map
  */
 @Retention(RUNTIME)
 @Target({ FIELD, METHOD, RECORD_COMPONENT })

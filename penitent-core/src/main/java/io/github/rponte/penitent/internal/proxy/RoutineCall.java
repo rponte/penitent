@@ -271,11 +271,15 @@ final class RoutineCall {
 		for (int i = 0; i < javaParameters.length; i++) {
 			Argument parameter = parameters.get(i);
 			if (parameter.isOut()) {
-				requireReadable(JavaTarget.ofOut(method, javaParameters[i], parameter, types.converters()), parameter,
-						routine, connection);
+				JavaTarget target = JavaTarget.ofOut(method, javaParameters[i], parameter, types.converters());
+				requireReadable(target, parameter, routine, connection);
+				if (parameter.isIn() && target.converter() == null) {
+					// an IN OUT is sent too, so a class that may not be written is refused, as the call would
+					resolveComposites(target.type(), target.generic(), parameter, routine.schema(), connection, true);
+				}
 			} else if (RoutineMetadata.converterOf(method, javaParameters[i], types.converters()) == null) {
 				resolveComposites(javaParameters[i].getType(), javaParameters[i].getParameterizedType(), parameter,
-						routine.schema(), connection);
+						routine.schema(), connection, true);
 			}
 		}
 		if (routine.returnValue().isPresent()) {
@@ -292,7 +296,7 @@ final class RoutineCall {
 			ValueDecoder.requireList(target, routine.qualifiedName(), "a collection");
 		}
 		if (target.converter() == null) {
-			resolveComposites(target.type(), target.generic(), argument, routine.schema(), connection);
+			resolveComposites(target.type(), target.generic(), argument, routine.schema(), connection, false);
 		}
 	}
 
@@ -309,29 +313,33 @@ final class RoutineCall {
 		}
 	}
 
-	/** A composite, or a collection of composites at any depth, with the Java type the method declares for it. */
+	/**
+	 * A composite, or a collection of composites at any depth, with the Java type the method declares for it; if
+	 * {@code sent}, as a value written, an {@code IN} or an {@code IN OUT}.
+	 */
 	private void resolveComposites(Class<?> javaType, java.lang.reflect.Type generic, Argument argument,
-			String schema, Connection connection) {
+			String schema, Connection connection, boolean sent) {
 		if (argument.isStruct()) {
-			types.binding(javaType, argument.compositeType(schema), connection).resolveNested(connection);
+			types.binding(javaType, argument.compositeType(schema), connection).resolveNested(connection, sent);
 		} else if (argument.isCollection()) {
 			CollectionType collection = types.collectionType(argument, schema, connection);
 			if ("JSON".equals(collection.scalarElement())) {
 				throw new PlsqlMappingException((argument.isReturnValue() ? "the return value" : argument.name()) + " is "
 						+ RoutineValidation.JSON_COLLECTION);
 			}
-			resolveElements(collection, RoutineMetadata.elementTypeOf(generic), connection);
+			resolveElements(collection, RoutineMetadata.elementTypeOf(generic), connection, sent);
 		}
 	}
 
-	private void resolveElements(CollectionType collection, java.lang.reflect.Type element, Connection connection) {
+	private void resolveElements(CollectionType collection, java.lang.reflect.Type element, Connection connection,
+			boolean sent) {
 		if (element == null) {
 			return;
 		}
 		if (collection.compositeElement() != null && element instanceof Class<?> elementClass) {
-			types.binding(elementClass, collection.compositeElement(), connection).resolveNested(connection);
+			types.binding(elementClass, collection.compositeElement(), connection).resolveNested(connection, sent);
 		} else if (collection.collectionElement() != null) {
-			resolveElements(collection.collectionElement(), RoutineMetadata.elementTypeOf(element), connection);
+			resolveElements(collection.collectionElement(), RoutineMetadata.elementTypeOf(element), connection, sent);
 		}
 	}
 
