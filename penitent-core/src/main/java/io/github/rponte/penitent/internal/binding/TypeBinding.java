@@ -17,7 +17,6 @@ import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.driver.DriverBoundary;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
-import io.github.rponte.penitent.internal.Caches;
 import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
@@ -71,8 +70,11 @@ public final class TypeBinding {
 	/**
 	 * An attribute of the composite type, already resolved to how it is read and written in Java.
 	 *
-	 * <p>The binding of a composite attribute is resolved when it is used, not here, because types
-	 * may reference each other in a tree, and resolving everything up front would recurse.
+	 * <p>{@code nested} is the binding of a composite attribute, or of a collection attribute's element, built with
+	 * this one, all the way down (#178): a class that does not fit a nested type is refused on the method's first
+	 * call, whatever the values, as {@code validate} refuses it. The tree is finite: Oracle refuses a type that holds
+	 * itself other than through a {@code REF} ({@code PLS-00318}, {@code ORA-04055}), and Penitent does not follow a
+	 * {@code REF}.
 	 *
 	 * <p>{@code javaElementType} only applies to {@link Shape.CollectionOf}: it is the {@code T} of a
 	 * {@code List<T>} or {@code T[]} declared in Java, because the dictionary gives the element's
@@ -80,7 +82,13 @@ public final class TypeBinding {
 	 */
 	private record Attribute(int attrNo, String oracleName, String oracleType, String javaName, Class<?> javaType,
 			Class<?> javaElementType, Method reader, Method writer, ValueConversion conversion, Shape shape,
-			AppliedConverter converter) {
+			AppliedConverter converter, TypeBinding nested) {
+
+		/** The same attribute, with the binding of its composite, or of its collection's element. */
+		Attribute with(TypeBinding binding) {
+			return new Attribute(attrNo, oracleName, oracleType, javaName, javaType, javaElementType, reader, writer,
+					conversion, shape, converter, binding);
+		}
 
 		boolean isComposite() {
 			return shape instanceof Shape.Composite;
@@ -102,19 +110,12 @@ public final class TypeBinding {
 	/** Whether a value may be written all the same, {@code NULL} in {@link #ignored}. */
 	private final boolean writesNull;
 	private final Constructor<?> recordConstructor;
-	private final java.util.concurrent.ConcurrentMap<String, TypeBinding> nested = new java.util.concurrent.ConcurrentHashMap<>();
-	private final PlsqlConverters converters;
-	/** The proxy's types, which its nested bindings read too, built on demand (#169). */
-	private final TypeDescriptions types;
 
 	private TypeBinding(Class<?> javaType, CompositeType type, List<Attribute> attributes, List<String> attributeNames,
-			List<String> ignored, boolean writesNull, Constructor<?> recordConstructor, PlsqlConverters converters,
-			TypeDescriptions types) {
+			List<String> ignored, boolean writesNull, Constructor<?> recordConstructor) {
 		this.attributeNames = attributeNames;
 		this.ignored = ignored;
 		this.writesNull = writesNull;
-		this.converters = converters;
-		this.types = types;
 		this.javaType = javaType;
 		this.type = type;
 		this.oracleTypeName = type.qualifiedBindName();
@@ -122,52 +123,15 @@ public final class TypeBinding {
 		this.recordConstructor = recordConstructor;
 	}
 
-	/** The binding of the composite attribute, resolved the first time it is requested. */
-	private TypeBinding nestedBinding(Attribute attribute, Connection connection) {
-		Shape.Composite composite = (Shape.Composite) attribute.shape();
-		return Caches.get(nested, attribute.oracleName(),
-				k -> TypeBinding.of(types, new Dictionary(connection), attribute.javaType(), composite.type(),
-						converters));
-	}
-
-	/** The binding of the <b>element</b> of a collection attribute. */
-	private TypeBinding elementBinding(Attribute attribute, Connection connection) {
-		Shape.CollectionOf collection = (Shape.CollectionOf) attribute.shape();
-		return Caches.get(nested, attribute.oracleName() + "[]",
-				k -> TypeBinding.of(types, new Dictionary(connection), attribute.javaElementType(),
-						collection.element(), converters));
-	}
-
 	/**
-	 * Resolves now, all the way down, the bindings of the composite attributes, which otherwise are
-	 * resolved the first time a value goes through them: this is how a validation finds a mismatch
-	 * before any call. {@code visited} keeps a tree that references itself from recursing forever.
+	 * Fails if this class, or one it holds at any depth, may not be written: as a value an {@code IN} or an
+	 * {@code IN OUT} sends, for {@code validate} and a method's first call, which check it whatever the values.
 	 */
-	public void resolveNested(Connection connection) {
-		resolveNested(connection, false);
-	}
-
-	/**
-	 * As {@link #resolveNested(Connection)}, and, if {@code sent}, as a value that is written, an {@code IN} or an
-	 * {@code IN OUT}: refusing, at any depth, a class that ignores attributes without {@code writesNull}, as sending
-	 * it would.
-	 */
-	public void resolveNested(Connection connection, boolean sent) {
-		resolveNested(connection, sent, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
-	}
-
-	private void resolveNested(Connection connection, boolean sent, java.util.Set<TypeBinding> visited) {
-		if (!visited.add(this)) {
-			return;
-		}
-		if (sent) {
-			requireWritable();
-		}
+	public void requireSendable() {
+		requireWritable();
 		for (Attribute attribute : attributes) {
-			if (attribute.shape() instanceof Shape.Composite) {
-				nestedBinding(attribute, connection).resolveNested(connection, sent, visited);
-			} else if (attribute.shape() instanceof Shape.CollectionOf collection && collection.element() != null) {
-				elementBinding(attribute, connection).resolveNested(connection, sent, visited);
+			if (attribute.nested() != null) {
+				attribute.nested().requireSendable();
 			}
 		}
 	}
@@ -199,6 +163,18 @@ public final class TypeBinding {
 	 */
 	public static TypeBinding of(TypeDescriptions types, Dictionary dictionary, Class<?> javaType, CompositeType type,
 			PlsqlConverters converters) {
+		return of(types, dictionary, javaType, type, converters, 0);
+	}
+
+	/** How deep a type may nest: well beyond any, a bound should the dictionary ever describe a cycle. */
+	private static final int MAX_DEPTH = 32;
+
+	private static TypeBinding of(TypeDescriptions types, Dictionary dictionary, Class<?> javaType, CompositeType type,
+			PlsqlConverters converters, int depth) {
+		if (depth > MAX_DEPTH) {
+			throw new PlsqlMappingException(type.bindName() + " nests more than " + MAX_DEPTH
+					+ " levels deep, as only a type that holds itself would");
+		}
 
 		String oracleType = type.bindName();
 		requireDeclaredTypeToAgree(javaType, type);
@@ -269,7 +245,7 @@ public final class TypeBinding {
 			bound.add(new Attribute(attr.attrNo(), attr.name(), attr.typeName(), property.name(), property.type(),
 					property.elementType(), property.reader(), property.writer(),
 					conversionOf(attr, property.annotation(PlsqlBoolean.class)),
-					attr.shape(), applied));
+					attr.shape(), applied, null));
 		}
 
 		if (!mismatched.isEmpty()) {
@@ -303,10 +279,35 @@ public final class TypeBinding {
 					+ oracleAttributes.stream().map(OracleAttribute::name).toList());
 		}
 
+		// once this type is checked, the ones it holds, all the way down: refused now, whatever the values
+		List<Attribute> nested = new ArrayList<>(bound.size());
+		for (Attribute attribute : bound) {
+			nested.add(attribute.with(nestedOf(types, dictionary, attribute, converters, depth)));
+		}
+
 		Constructor<?> ctor = javaType.isRecord() ? JavaProperties.canonicalConstructor(javaType) : null;
-		return new TypeBinding(javaType, type, List.copyOf(bound),
+		return new TypeBinding(javaType, type, List.copyOf(nested),
 				oracleAttributes.stream().map(OracleAttribute::name).toList(), List.copyOf(ignored),
-				ignoring != null && ignoring.writesNull(), ctor, converters, types);
+				ignoring != null && ignoring.writesNull(), ctor);
+	}
+
+	/**
+	 * The binding of {@code attribute}'s composite, or of its collection's element, if it has one: none for a scalar,
+	 * or an attribute a converter writes and reads whole, or element by element.
+	 */
+	private static TypeBinding nestedOf(TypeDescriptions types, Dictionary dictionary, Attribute attribute,
+			PlsqlConverters converters, int depth) {
+		if (attribute.converter() != null) {
+			return null;
+		}
+		if (attribute.shape() instanceof Shape.Composite composite) {
+			return of(types, dictionary, attribute.javaType(), composite.type(), converters, depth + 1);
+		}
+		if (attribute.shape() instanceof Shape.CollectionOf collection && collection.element() != null
+				&& attribute.javaElementType() != null) {
+			return of(types, dictionary, attribute.javaElementType(), collection.element(), converters, depth + 1);
+		}
+		return null;
 	}
 
 	/** A composite attribute has its own attributes, and the converter applies to those. */
@@ -509,7 +510,7 @@ public final class TypeBinding {
 			return null;
 		}
 		if (attribute.isComposite()) {
-			return nestedBinding(attribute, connection).toStruct(raw, connection, asOutput);
+			return attribute.nested().toStruct(raw, connection, asOutput);
 		}
 		if (attribute.isCollection()) {
 			return encodeCollectionAttribute(attribute, raw, connection, asOutput);
@@ -543,7 +544,7 @@ public final class TypeBinding {
 			} else if (source[i] == null) {
 				encoded[i] = null;
 			} else if (collection.element() != null) {
-				encoded[i] = elementBinding(attribute, connection).toStruct(source[i], connection, asOutput);
+				encoded[i] = attribute.nested().toStruct(source[i], connection, asOutput);
 			} else {
 				// the element inherits the attribute's conversion: that is how a List<Enum> becomes a VARCHAR2_LIST
 				encoded[i] = OracleTimeZoneCodec.forComposite(collection.elementTypeName(),
@@ -646,7 +647,7 @@ public final class TypeBinding {
 		}
 		try {
 			if (attribute.isComposite()) {
-				return nestedBinding(attribute, connection).fromStruct((Struct) raw, connection);
+				return attribute.nested().fromStruct((Struct) raw, connection);
 			}
 			if (attribute.isCollection()) {
 				return decodeCollectionAttribute(attribute, raw, connection);
@@ -702,7 +703,7 @@ public final class TypeBinding {
 			} else if (element == null) {
 				decoded.add(null);
 			} else if (collection.element() != null) {
-				decoded.add(elementBinding(attribute, connection).fromStruct((Struct) element, connection));
+				decoded.add(attribute.nested().fromStruct((Struct) element, connection));
 			} else {
 				decoded.add(ScalarCodec.decode(element, attribute.javaElementType(), attribute.conversion(), connection));
 			}

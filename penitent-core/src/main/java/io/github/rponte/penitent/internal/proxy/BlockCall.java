@@ -21,6 +21,7 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.binding.JavaProperties;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
+import io.github.rponte.penitent.internal.binding.TypeBinding;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
@@ -78,7 +79,11 @@ final class BlockCall {
 
 		CallLog log = CallLog.block(method, metadata.sql());
 		try {
-			Object result = call(method, metadata, byName, parametersByName, expectsResult, connection, log);
+			// one per call: it reads the session's schema once, for the check and the call alike
+			SessionTypes sessionTypes = new SessionTypes(connection);
+			checkTypes(method, metadata, parameters, sessionTypes, connection);
+			Object result = call(method, metadata, byName, parametersByName, expectsResult, sessionTypes, connection,
+					log);
 			log.completed();
 			return result;
 		} catch (RuntimeException e) {
@@ -88,9 +93,8 @@ final class BlockCall {
 	}
 
 	private Object call(Method method, BlockMetadata metadata, Map<String, Object> byName,
-			Map<String, java.lang.reflect.Parameter> parametersByName, boolean expectsResult, Connection connection,
-			CallLog log) {
-		SessionTypes sessionTypes = new SessionTypes(connection);
+			Map<String, java.lang.reflect.Parameter> parametersByName, boolean expectsResult, SessionTypes sessionTypes,
+			Connection connection, CallLog log) {
 		try (CallableStatement statement = connection.prepareCall(metadata.sql())) {
 
 			List<String> placeholders = metadata.placeholders();
@@ -160,6 +164,44 @@ final class BlockCall {
 			}
 			return types.declaredType(schema, declared, connection);
 		}
+	}
+
+	/**
+	 * Checks, all the way down, the composites the block reads, its {@code resultType}, and the ones it sends, its
+	 * parameters' {@code @PlsqlType}, whatever the values: on its first call (#178). A block's {@code validate} reads no
+	 * dictionary, so the first call is where its types are checked. Once per method, until the proxy's types are read
+	 * again.
+	 */
+	private void checkTypes(Method method, BlockMetadata metadata, java.lang.reflect.Parameter[] parameters,
+			SessionTypes sessionTypes, Connection connection) {
+		if (types.checked(method)) {
+			return;
+		}
+		if (!metadata.cursorResult() && !metadata.resultType().isBlank()) {
+			bindingsOf(sessionTypes.of(metadata.resultType()), method.getGenericReturnType(), connection);
+		}
+		for (java.lang.reflect.Parameter parameter : parameters) {
+			String declared = declaredTypeOf(parameter, parameter.getType());
+			if (declared != null) {
+				bindingsOf(sessionTypes.of(declared), parameter.getParameterizedType(), connection)
+						.forEach(TypeBinding::requireSendable);
+			}
+		}
+		types.markChecked(method);
+	}
+
+	/** The binding of {@code declared}, a composite, or of its element, a collection of composites, for {@code java}. */
+	private List<TypeBinding> bindingsOf(BlockMetadata.DeclaredType declared, java.lang.reflect.Type java,
+			Connection connection) {
+		if (declared.isCollection()) {
+			java.lang.reflect.Type element = RoutineMetadata.elementTypeOf(java);
+			return declared.collection().compositeElement() != null && element instanceof Class<?> elementClass
+					? List.of(types.binding(elementClass, declared.collection().compositeElement(), connection))
+					: List.of();
+		}
+		return java instanceof Class<?> javaClass && JavaProperties.isComposite(javaClass)
+				? List.of(types.binding(javaClass, declared.composite(), connection))
+				: List.of();
 	}
 
 	/**
