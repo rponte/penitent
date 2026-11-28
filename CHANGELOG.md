@@ -6,6 +6,21 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `@PlsqlIgnoreAttributes`, on a record or a JavaBean, names attributes of its OBJECT, RECORD or `%ROWTYPE` that the
+  class does not map, as Oracle names them ([#178](https://github.com/rponte/penitent/issues/178)): a wide legacy type,
+  or one with an attribute Penitent does not map, as a `REF`, without a property declared only to pass `null`.
+  Reading, they are skipped, and their types neither described nor checked. Writing, an `IN`, an `IN OUT`, an
+  element or a nested value sent, the class is refused, by the call and by `validate`, since Penitent would send
+  `NULL` in them, which a routine that writes from the value, as `UPDATE ... SET ROW`, would store; `writesNull = true`
+  allows it. A name the type does not have is tolerated, with a warning once per class and type, as a release ready for
+  an attribute before the schema adds it declares it; an attribute both ignored and mapped is refused. The message of
+  an attribute no property covers names it.
+  In `penitent-test`, a stub that returns such a class, or sets it in an `OUT`, is not refused: its value is the
+  routine's output, which the caller reads, and the attributes ignored go `NULL` in it; the application's call that
+  sends the class is refused all the same.
+
 ### Changed
 
 - A property of a record or a JavaBean that no attribute of its type has, or no column of its cursor, is an error

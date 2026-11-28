@@ -132,10 +132,17 @@ Penitent refuses a conversion that would lose information: a `NULL` turned into 
 
 <!-- snippet: missing-attribute -->
 ```text
-normalizeAddress(Address): Address does not cover attribute(s) of POSTAL_ADDRESS_T: [ZIP_CODE VARCHAR2]. Available properties: [STREET, CITY]. Use @PlsqlAttr to declare the name.
+normalizeAddress(Address): Address does not cover attribute(s) of POSTAL_ADDRESS_T: [ZIP_CODE VARCHAR2]. Available properties: [STREET, CITY]. Use @PlsqlAttr to declare the name, or @PlsqlIgnoreAttributes on the class for an attribute it does not map.
 ```
 
-**What to do:** add the property, or map a different name with `@PlsqlAttr("ZIP_CODE")`.
+**What to do:** add the property, or map a different name with `@PlsqlAttr("ZIP_CODE")`. If the class does not
+map the attribute on purpose, name it in `@PlsqlIgnoreAttributes("ZIP_CODE")` on the class: see
+[Attributes the class does not map](types.md#attributes-the-class-does-not-map).
+
+A class that ignores attributes can be read, but sending it, as an `IN` or an `IN OUT`, is refused with
+`... ignores ZIP_CODE of POSTAL_ADDRESS_T, with @PlsqlIgnoreAttributes, so it can be read, but not sent`: Penitent
+would send `NULL` there, and a routine that writes the value as a whole would empty the column. Declare
+`writesNull = true` only if the routines that receive it expect `NULL` there; otherwise, map the attribute.
 
 Every Oracle attribute needs a Java property, matched by name: `zipCode` is `ZIP_CODE`. And every property needs
 its attribute: one that has none, as after the attribute was dropped or renamed, is refused with `... has a property

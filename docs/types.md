@@ -499,7 +499,7 @@ CustomerSummary summary(long id);
 
   <!-- snippet: missing-attribute -->
   ```text
-  normalizeAddress(Address): Address does not cover attribute(s) of POSTAL_ADDRESS_T: [ZIP_CODE VARCHAR2]. Available properties: [STREET, CITY]. Use @PlsqlAttr to declare the name.
+  normalizeAddress(Address): Address does not cover attribute(s) of POSTAL_ADDRESS_T: [ZIP_CODE VARCHAR2]. Available properties: [STREET, CITY]. Use @PlsqlAttr to declare the name, or @PlsqlIgnoreAttributes on the class for an attribute it does not map.
   ```
 
   And so is a property that no attribute has, as after the attribute was dropped or renamed in the database:
@@ -526,6 +526,60 @@ CustomerSummary summary(long id);
 - **`@PlsqlType("POSTAL_ADDRESS_T")`** on the class is optional for a routine, and must agree with the dictionary if
   present. It is required in an [anonymous block](anonymous-blocks.md), which has no signature in the dictionary,
   and it breaks a tie between two overloads that take different OBJECT types.
+
+### Attributes the class does not map
+
+A legacy type is often wider than what the application uses: a table of fifty columns, or an attribute of a type
+Penitent does not map, as an `XMLTYPE` or a `REF`. Rather than a property declared only to pass `null`, name those
+attributes on the class, as Oracle names them, with `@PlsqlIgnoreAttributes`:
+
+<!-- snippet: types/ignore-attributes -->
+```java
+@PlsqlIgnoreAttributes("ZIP_CODE")
+public record CityAddress(String street, String city) {
+}
+```
+
+What it does depends on the direction:
+
+| The value is | What happens to `ZIP_CODE` |
+|---|---|
+| **read**: a return value, an `OUT`, an element read | skipped: it is neither read nor checked, whatever its type |
+| **written**: an `IN`, an `IN OUT`, an element sent | **refused**, since Penitent would have to send `NULL` in it |
+
+Writing is refused because the `NULL` is not harmless: a routine that writes from the value, as
+`UPDATE customers SET ROW = p_customer`, would empty the column, and nothing would say so. The call fails before it
+runs:
+
+<!-- snippet: ignored-attribute-sent -->
+```text
+normalizeCity(CityAddress): CityAddress ignores ZIP_CODE of POSTAL_ADDRESS_T, with @PlsqlIgnoreAttributes, so it can be read, but not sent: Penitent would have to send NULL there, and a routine that writes from the value, as UPDATE ... SET ROW, would empty it, without a word. If the routines that receive it expect NULL there, declare @PlsqlIgnoreAttributes(value = { "ZIP_CODE" }, writesNull = true)
+```
+
+When the routines that receive it expect `NULL` there, say so, and the value is sent with `NULL` in `ZIP_CODE`:
+
+<!-- snippet: types/ignore-attributes-writes-null -->
+```java
+@PlsqlIgnoreAttributes(value = "ZIP_CODE", writesNull = true)
+public record CityAddressToSend(String street, String city) {
+}
+```
+
+`validate` says the same as the call: it refuses a method that sends such a class without `writesNull`, at any depth,
+and passes one that only reads it.
+
+A few rules keep it unambiguous:
+
+- **A name the type does not have is tolerated**, and logged once as a warning. A release ready for an attribute
+  before the schema adds it declares it so, as [Deploying](deploying.md) shows for a change without downtime; or the
+  name was left behind after the attribute was dropped, and can go. A misspelled name leaves the real attribute
+  without a property, which is refused as any other.
+- **An attribute both ignored and mapped by a property is refused**: one of the two is a mistake.
+- **Its effect is the class's own**, wherever it is used: a nested type, a collection's element, a block's
+  `@PlsqlType`. A class nested in another one that is sent is sent too.
+
+`@PlsqlIgnoreAttributes` speaks of the database's attributes. Its counterpart for a Java property the database does
+not have is `@PlsqlTransient`, [above](#how-attributes-are-matched).
 
 ## Collections
 
