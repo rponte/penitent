@@ -14,13 +14,15 @@ parameter, a table gets a column. Most changes need nothing from you. In short:
 | an object type | the next call says what changed | update the Java type, and renew the pool's connections, [as below](#recovering-without-a-restart) |
 | the table of a `%ROWTYPE`, a column added | **a session that reads the `%ROWTYPE` again can break it for every session after it**, until a DBA clears the shared pool | read [below](#a-composite-type) before adding a column under a running application |
 | the package a synonym points to, as a blue/green deploy does | the next call goes to the new one | nothing, if both packages have the same signatures |
+| an object type's attributes, with two releases of the application running | the release that does not know the change is refused | ready that release first, [without downtime](#without-downtime) |
 
 ## Before and after a deploy
 
 - **Before:** prefer packages without state, and bind by name where the order of a routine's parameters could
   change.
 - **During:** a change of signature or type is a change of the application's contract with the database: deploy it
-  with the application, not under it. Replace a package's spec and body in the same script, at a quiet moment, since
+  with the application, not under it; or, while two releases of the application run, in the steps of
+  [Without downtime](#without-downtime). Replace a package's spec and body in the same script, at a quiet moment, since
   the DDL waits for every call in progress and the calls after it wait behind it.
 - **At the end of the migration:** compile what it left invalid, [as below](#a-compilation-that-fails).
 - **After:** update the methods and types that no longer fit, as the calls' errors say, and renew the pool's
@@ -217,6 +219,120 @@ synonym's target, since the dictionary only knows real names.
 
 A synonym with no schema declared resolves in the session's schema, as PL/SQL's does: one with
 `ALTER SESSION SET CURRENT_SCHEMA` may reach another object.
+
+## Without downtime
+
+With downtime, the application and the schema are deployed together, and Penitent's strictness is what you want:
+anything that no longer matches is a deploy's mistake, shown at once. Without downtime, in a rolling deploy or
+blue/green, two releases of the application run against the same schema for a while, and the schema changes while
+the older one still runs. Doing that safely is a strategy of whoever evolves the database's contract, its routines
+and types, as an API's: Penitent does not make it for you, and does not stand in the way of it.
+
+The rule that makes it work is an API's, as Protobuf's: **ready the readers before the writers.** A release that will
+meet a change is deployed before the change, declaring it; then the schema changes; then a release uses it.
+
+### Adding an attribute
+
+An object type gains an attribute, `EMAIL`. A release that does not map it is refused once the type has it, since
+every attribute needs a property. So the steps are:
+
+1. **Release 1 declares the attribute it does not map yet**, before the schema has it. Penitent tolerates a name the
+   type does not have, and logs it once as a warning:
+
+   <!-- snippet: deploying/evolve-step-1 -->
+   ```java
+   @PlsqlIgnoreAttributes(value = "EMAIL", writesNull = true)
+   record Customer(Long id, String name) {
+   }
+   ```
+
+   `writesNull = true` only if the routines that receive a `Customer` accept a `NULL` in `EMAIL`: release 1 has no
+   value for it, so it sends `NULL`, and a routine that writes the value whole, as `UPDATE ... SET ROW`, would empty
+   what release 2 wrote. Without it, release 1 still reads `Customer`, and refuses to send one.
+
+2. **The schema gains the attribute**, at the end and nullable: `ALTER TYPE customer_t ADD ATTRIBUTE (email
+   VARCHAR2(100)) CASCADE`. Then **renew the pool's connections**, in every instance, right after the DDL, [as
+   below](#when-a-type-changed): each connection keeps the type as it first used it, and release 1 is refused on the
+   connections that do not.
+
+3. **Release 2 maps it**, and the annotation goes:
+
+   <!-- snippet: deploying/evolve-step-3 -->
+   ```java
+   record Customer(Long id, String name, String email) {
+   }
+   ```
+
+Measured on Oracle 23ai, 21c and 19c, with drivers 23 and 19, a pool of one connection kept across the DDL:
+
+| Release 1, after the attribute is added | On the connections it had | On connections renewed |
+|---|---|---|
+| reads a `Customer` | works | works |
+| sends a `Customer` | `ORA-03101: invalid input data`; on 21c, `ORA-00600 [kope2_readstr232]`, the connection closed | works, `NULL` in `EMAIL` |
+| a new proxy reads one | refused: `came back with 2 attributes, but this proxy described it with 3`; works on 21c | works |
+
+On renewed connections, **the first call of each proxy that described the type before the change is refused once**,
+measured on every version: `... came back with 3 attributes, but this proxy described it with 2`, the routine having
+run, its result not read. The proxy then reads the type again, and the next call works. So renew the connections at a
+quiet moment, and let a caller that may repeat its work do so, as [Errors](errors.md#when-the-driver-fails-itself)
+says.
+
+### Why a default value does not help
+
+A column's `DEFAULT`, a RECORD field's `:= 42`, an object type's constructor that sets a value: none of them applies
+to a composite sent from Java. The driver sends every attribute, `NULL` for one Java does not know, and builds an
+object without calling its constructor; and a value that leaves an attribute out is refused by the database. Measured
+on every version supported, a `Struct` sent with `c` null:
+
+| Where the default is | `c` received |
+|---|---|
+| an object type's constructor, `self.c := 42` | `NULL` |
+| a RECORD field, `c NUMBER := 42` | `NULL` |
+| a column, `DEFAULT 42`, through `INSERT INTO t VALUES p_row` | `NULL` |
+| a column, through `UPDATE t SET ROW = p_row`, over `7` | `NULL`: the `7` is gone |
+
+A default protects a caller that leaves a value out, which a scalar parameter added at the end with `DEFAULT` lets
+the older release do, as [above](#the-signature). A composite from Java never leaves one out: what protects a value
+the older release cannot send is the routine, which treats a `NULL` as not given, or a contract versioned, below.
+
+### Dropping an attribute
+
+The same order, the other way: the readers first.
+
+1. **A release stops mapping it**, and declares it, while the schema still has it:
+
+   <!-- snippet: deploying/evolve-drop-step-1 -->
+   ```java
+   @PlsqlIgnoreAttributes("EMAIL")
+   record Customer(Long id, String name) {
+   }
+   ```
+
+2. **The schema drops it**, `ALTER TYPE customer_t DROP ATTRIBUTE email CASCADE`, and the pool's connections are
+   renewed: on the connections it had, the driver fails reading the type, measured on every version, until they are;
+   then each proxy's first call is refused once, as above, and the next works.
+
+3. **A later release removes the name**, which Penitent warns about once, as a name the type does not have.
+
+### Renaming, changing a type, and other rules
+
+- **Add an attribute at the end, and nullable.** The older release sends `NULL` there, if it sends the type at all.
+- **Never change an attribute's type in place**, nor a parameter's: add one, move the callers, drop the old one.
+- **A rename is an addition and a removal**: add the new name, write both while two releases run, drop the old one,
+  each in the steps above.
+- **When a routine must not receive a `NULL` there, version the contract**: a new routine, an overload, a new type,
+  as an API's new version, and the older release keeps calling the old one. A blue/green by
+  [synonym](#a-synonym-pointed-elsewhere) switches the callers.
+- **A routine's signature**: a parameter added at the end with `DEFAULT` is compatible; bind
+  [by name](routines.md#by-position-or-by-name) where the order may change.
+- **A `%ROWTYPE` is the table's contract**, and changes with it: a column added under a running release can break
+  the type for every session, [as above](#a-column-added-to-the-table-of-a-rowtype). Prefer an object type or a
+  package RECORD for a routine others call, so that the table can change behind it.
+
+### Checking before the deploy
+
+Run the older release's [validation](validation.md) against the migrated schema, in CI, before the deploy: what it
+refuses is what would fail in production while both releases run, as an attribute neither mapped nor declared.
 
 ## Recovering without a restart
 

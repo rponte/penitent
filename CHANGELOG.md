@@ -136,6 +136,13 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- [Deploying](docs/deploying.md#without-downtime) has a guide to changing an object type without downtime, while two
+  releases of the application run ([#184](https://github.com/rponte/penitent/issues/184), C1): the readers first,
+  with `@PlsqlIgnoreAttributes`, then the schema, the pool's connections renewed, then a release that maps the change;
+  measured, adding an attribute and dropping one. It says why a default value does not protect a composite sent from
+  Java, measured, and the rules of evolving a contract: at the end and nullable, no type changed in place, a rename as
+  an addition and a removal, a contract versioned when a routine must not receive a `NULL`.
+
 - [Deploying](docs/deploying.md) said what the measures of [#184](https://github.com/rponte/penitent/issues/184)
   contradict or add to. A column added to the table of a `%ROWTYPE` did not only close the connection that read it
   again: that read can break the `%ROWTYPE` for every session after it, until the shared pool is cleared, or, with
