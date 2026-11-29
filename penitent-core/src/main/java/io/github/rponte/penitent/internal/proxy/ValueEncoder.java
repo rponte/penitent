@@ -10,8 +10,10 @@ import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.binding.TemporaryLobs;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
+import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
+import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
@@ -178,8 +180,11 @@ final class ValueEncoder {
 				encoded[i] = encodeCollection(element, type.collectionElement(), literals, connection, asOutput);
 			} else {
 				// a TIMESTAMP WITH LOCAL TIME ZONE element is built by the library: see OracleTimeZoneCodec
+				// an element of another kind than the collection's, converted in Java or refused (#199)
+				Object sent = TextConversions.toSend(element, OracleScalar.of(type.scalarElement()),
+						"an element of " + type.bindName().replace("\"", ""));
 				encoded[i] = OracleTimeZoneCodec.forComposite(type.scalarElement(),
-						encodeElement(element, i, type, literals), connection);
+						encodeElement(sent, i, type, literals), connection);
 			}
 		}
 		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, type.bindName()),

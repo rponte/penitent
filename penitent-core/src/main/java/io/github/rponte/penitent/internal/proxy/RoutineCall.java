@@ -24,7 +24,9 @@ import io.github.rponte.penitent.internal.binding.TypeBinding;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
+import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
+import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.driver.Carrier;
 import io.github.rponte.penitent.internal.driver.Carriers;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
@@ -226,6 +228,11 @@ final class RoutineCall {
 		Object unwrapped = value instanceof java.util.Optional<?> optional ? optional.orElse(null) : value;
 		Object converted = converted(RoutineMetadata.converterOfReturn(method, types.converters()), unwrapped,
 				"the return value", routine);
+		if (!target.isJson() && !target.isStruct() && !target.isCollection()) {
+			// a stub's value follows the rules a call's does (#199)
+			converted = TextConversions.toSend(converted, scalarOf(target), "the return value of "
+					+ routine.qualifiedName());
+		}
 		if (target.isJson()) {
 			// a JSON value as its text, checked and written as a parameter's is (see toDatabase): a stub refuses what a
 			// call refuses, and a Map, a List or a scalar becomes its text
@@ -562,7 +569,10 @@ final class RoutineCall {
 		Object converted = converted(RoutineMetadata.converterOf(method, javaParameter, types.converters()), value,
 				parameter.name(), routine);
 		if (!parameter.isJson()) {
-			return converted;
+			// a scalar of another kind than its target's, converted in Java or refused, whatever the session (#199)
+			return parameter.isStruct() || parameter.isCollection() ? converted
+					: TextConversions.toSend(converted, scalarOf(parameter),
+							parameter.name() + " of " + routine.qualifiedName());
 		}
 		try {
 			return JsonCodec.text(converted);
@@ -619,6 +629,11 @@ final class RoutineCall {
 			// the form with a type name is for named types: with an empty name, a RAW yields ORA-17012
 			statement.registerOutParameter(position, Jdbc.sqlTypeOf(argument));
 		}
+	}
+
+	/** The Oracle type of {@code argument}, as {@link TextConversions} decides by. */
+	static OracleScalar scalarOf(Argument argument) {
+		return new OracleScalar(argument.dataType(), argument.plsType(), null, null);
 	}
 
 	private void bindValue(CallableStatement statement, int position, Object value, Argument parameter,

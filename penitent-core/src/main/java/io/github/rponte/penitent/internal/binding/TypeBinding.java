@@ -21,9 +21,11 @@ import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
+import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
+import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.CompositeType;
 import io.github.rponte.penitent.internal.metadata.Dictionary;
@@ -82,12 +84,12 @@ public final class TypeBinding {
 	 */
 	private record Attribute(int attrNo, String oracleName, String oracleType, String javaName, Class<?> javaType,
 			Class<?> javaElementType, Method reader, Method writer, ValueConversion conversion, Shape shape,
-			AppliedConverter converter, TypeBinding nested) {
+			AppliedConverter converter, TypeBinding nested, OracleScalar scalar) {
 
 		/** The same attribute, with the binding of its composite, or of its collection's element. */
 		Attribute with(TypeBinding binding) {
 			return new Attribute(attrNo, oracleName, oracleType, javaName, javaType, javaElementType, reader, writer,
-					conversion, shape, converter, binding);
+					conversion, shape, converter, binding, scalar);
 		}
 
 		boolean isComposite() {
@@ -132,8 +134,30 @@ public final class TypeBinding {
 		for (Attribute attribute : attributes) {
 			if (attribute.nested() != null) {
 				attribute.nested().requireSendable();
+			} else {
+				requireSendableType(attribute);
 			}
 		}
+	}
+
+	/** Fails if a scalar attribute, or a collection's scalar element, has no single conversion to its type (#199). */
+	private void requireSendableType(Attribute attribute) {
+		boolean whole = attribute.converter() != null && !attribute.converter().elementWise();
+		Class<?> sent = whole ? attribute.converter().databaseType() : attribute.javaType();
+		OracleScalar target = attribute.scalar();
+		if (attribute.shape() instanceof Shape.CollectionOf collection) {
+			sent = attribute.converter() != null ? attribute.converter().databaseType() : attribute.javaElementType();
+			target = OracleScalar.of(collection.elementTypeName());
+		}
+		String refusal = TextConversions.sentRefusal(target, sent);
+		if (refusal != null) {
+			throw new PlsqlMappingException(where(attribute) + " is " + refusal);
+		}
+	}
+
+	/** The attribute, as a message names it: {@code N of PLSQL_TEST.ORDER_T}. */
+	private String where(Attribute attribute) {
+		return attribute.oracleName() + " of " + oracleTypeName.replace("\"", "");
 	}
 
 	/**
@@ -245,7 +269,7 @@ public final class TypeBinding {
 			bound.add(new Attribute(attr.attrNo(), attr.name(), attr.typeName(), property.name(), property.type(),
 					property.elementType(), property.reader(), property.writer(),
 					conversionOf(attr, property.annotation(PlsqlBoolean.class)),
-					attr.shape(), applied, null));
+					attr.shape(), applied, null, new OracleScalar(attr.typeName(), null, attr.precision(), attr.scale())));
 		}
 
 		if (!mismatched.isEmpty()) {
@@ -343,7 +367,8 @@ public final class TypeBinding {
 		}
 	}
 
-	private record OracleAttribute(int attrNo, String name, String typeName, Shape shape) {
+	private record OracleAttribute(int attrNo, String name, String typeName, Shape shape, Integer precision,
+			Integer scale) {
 
 		boolean isBoolean() {
 			return "BOOLEAN".equals(typeName) || "PL/SQL BOOLEAN".equals(typeName);
@@ -392,7 +417,8 @@ public final class TypeBinding {
 		for (Dictionary.Attribute attribute : types.composite(type, dictionary).attributes()) {
 			if (toIgnore.contains(JavaProperties.key(attribute.name()))) {
 				// ignored: neither read nor written, so its type is neither described nor checked, a REF's included
-				attributes.add(new OracleAttribute(attribute.position(), attribute.name(), attribute.typeName(), null));
+				attributes.add(new OracleAttribute(attribute.position(), attribute.name(), attribute.typeName(), null,
+						attribute.precision(), attribute.scale()));
 				continue;
 			}
 			if (attribute.isRef()) {
@@ -403,7 +429,7 @@ public final class TypeBinding {
 			}
 			attributes.add(new OracleAttribute(attribute.position(), attribute.name(), attribute.typeName(),
 					shapeOf(types, dictionary, type.schema(), attribute.typePackage(), attribute.typeOwner(),
-							attribute.typeName())));
+							attribute.typeName()), attribute.precision(), attribute.scale()));
 		}
 
 		if (attributes.isEmpty()) {
@@ -503,7 +529,8 @@ public final class TypeBinding {
 		if (attribute.converter() != null && !attribute.converter().elementWise()) {
 			return TemporaryLobs.forLob(attribute.oracleType(), OracleTimeZoneCodec.forComposite(attribute.oracleType(),
 					withContext(attribute, () -> withinNumber(attribute.oracleType(), ScalarCodec.encode(
-							attribute.converter().toDatabase(raw), attribute.conversion()))),
+							TextConversions.toSend(attribute.converter().toDatabase(raw), attribute.scalar(),
+									where(attribute)), attribute.conversion()))),
 					connection), connection);
 		}
 		if (raw == null) {
@@ -515,10 +542,12 @@ public final class TypeBinding {
 		if (attribute.isCollection()) {
 			return encodeCollectionAttribute(attribute, raw, connection, asOutput);
 		}
-		// withContext names the attribute when the value is refused, such as a date beyond Oracle's range
+		// withContext names the attribute when the value is refused, such as a date beyond Oracle's range; a value of
+		// another kind than the attribute's is converted in Java, or refused, whatever the session (#199)
+		Object sent = TextConversions.toSend(raw, attribute.scalar(), where(attribute));
 		return TemporaryLobs.forLob(attribute.oracleType(), OracleTimeZoneCodec.forComposite(attribute.oracleType(),
 				withContext(attribute, () -> withinNumber(attribute.oracleType(),
-						ScalarCodec.encode(raw, attribute.conversion()))), connection), connection);
+						ScalarCodec.encode(sent, attribute.conversion()))), connection), connection);
 	}
 
 	private Object encodeCollectionAttribute(Attribute attribute, Object raw, Connection connection,
@@ -536,10 +565,13 @@ public final class TypeBinding {
 
 		for (int i = 0; i < source.length; i++) {
 			Object element = source[i];
+			OracleScalar elementType = OracleScalar.of(collection.elementTypeName());
+			String where = "an element of " + where(attribute);
 			if (attribute.converter() != null) {
 				encoded[i] = OracleTimeZoneCodec.forComposite(collection.elementTypeName(),
 						withContext(attribute, () -> withinNumber(collection.elementTypeName(), ScalarCodec.encode(
-								attribute.converter().toDatabase(element), attribute.conversion()))),
+								TextConversions.toSend(attribute.converter().toDatabase(element), elementType, where),
+								attribute.conversion()))),
 						connection);
 			} else if (source[i] == null) {
 				encoded[i] = null;
@@ -547,9 +579,10 @@ public final class TypeBinding {
 				encoded[i] = attribute.nested().toStruct(source[i], connection, asOutput);
 			} else {
 				// the element inherits the attribute's conversion: that is how a List<Enum> becomes a VARCHAR2_LIST
+				Object sent = TextConversions.toSend(element, elementType, where);
 				encoded[i] = OracleTimeZoneCodec.forComposite(collection.elementTypeName(),
 						withContext(attribute, () -> withinNumber(collection.elementTypeName(),
-								ScalarCodec.encode(element, attribute.conversion()))), connection);
+								ScalarCodec.encode(sent, attribute.conversion()))), connection);
 			}
 		}
 		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, collection.bindName()),

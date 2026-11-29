@@ -58,7 +58,16 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 * parameter, a detail that costs a wrong arity to anyone who does not know it.
 	 */
 	public record Argument(int position, String name, String dataType, String inOut, String typeOwner, String typeName,
-			String typeSubname, boolean defaulted) {
+			String typeSubname, boolean defaulted, String plsType) {
+
+		/**
+		 * {@code plsType} is {@code ALL_ARGUMENTS.PLS_TYPE}, the PL/SQL type as declared, which tells an {@code INTEGER}
+		 * from a {@code NUMBER}, both of {@code DATA_TYPE} {@code NUMBER}; or {@code null} (#199).
+		 */
+		public Argument(int position, String name, String dataType, String inOut, String typeOwner, String typeName,
+				String typeSubname, boolean defaulted) {
+			this(position, name, dataType, inOut, typeOwner, typeName, typeSubname, defaulted, null);
+		}
 
 		public boolean isReturnValue() {
 			return position == 0;

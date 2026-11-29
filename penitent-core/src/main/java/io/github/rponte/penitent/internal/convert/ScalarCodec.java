@@ -156,6 +156,10 @@ public final class ScalarCodec {
 	/** JDBC → Java, guided by the type Java declared. */
 	public static Object decode(Object value, Class<?> targetType, ValueConversion conversion, Connection connection) {
 		try {
+			if (targetType == String.class && value instanceof TIMESTAMPLTZ) {
+				// an instant, written in UTC: in the session's zone, which is the JVM's, it would differ by machine (#199)
+				return TextConversions.isoText(unwrapOracleTimestamp(value, connection), true);
+			}
 			return convert(unwrapOracleTimestamp(value, connection), targetType, conversion);
 		} catch (IllegalArgumentException | ArithmeticException e) {
 			throw new ConversionException("cannot convert '" + value + "' to " + targetType.getName()
@@ -172,6 +176,10 @@ public final class ScalarCodec {
 	 */
 	public static Object read(CallableStatement statement, int position, Class<?> declared) throws SQLException {
 		Object value = isLocalTemporal(declared) ? statement.getObject(position, declared) : statement.getObject(position);
+		if (declared == String.class && value instanceof java.sql.Date) {
+			// a DATE has a time, which a java.sql.Date's text leaves out: read as what it is, to be written whole (#199)
+			value = statement.getObject(position, LocalDateTime.class);
+		}
 		// Driver 21 returns false for a null BOOLEAN, and only wasNull() tells them apart.
 		return value instanceof Boolean && statement.wasNull() ? null : value;
 	}
@@ -294,6 +302,13 @@ public final class ScalarCodec {
 		}
 		if (targetType == Boolean.class || targetType == boolean.class) {
 			return new BooleanConverter(conversion).fromDatabase(value);
+		}
+		if (targetType == String.class) {
+			// a date or a time into a String: ISO 8601, one form whatever the path, its time kept (#199)
+			String iso = TextConversions.isoText(value, false);
+			if (iso != null) {
+				return iso;
+			}
 		}
 		BuiltInConverter<?> converter = BY_TYPE.get(targetType);
 		if (converter != null) {

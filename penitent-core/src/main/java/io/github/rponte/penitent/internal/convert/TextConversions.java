@@ -1,0 +1,246 @@
+package io.github.rponte.penitent.internal.convert;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.temporal.ChronoField;
+import java.util.Locale;
+
+import io.github.rponte.penitent.exception.PlsqlMappingException;
+
+/**
+ * A value sent as another kind than the Oracle type it goes to, a text to a number, a number to a text, a date to a
+ * text, a text to a date: converted in Java, the same whatever the session, where there is one conversion; refused,
+ * saying how to state the format, where only the developer knows it (#199).
+ *
+ * <p>Oracle converted such a value itself, by the session's NLS settings, which the driver takes from the JVM's
+ * locale and zone at logon: the same call answered differently by where the JVM ran, failing on one machine, writing
+ * {@code 1,5} instead of {@code 1.5} on another, or rounding a decimal into an integer, silently. Penitent knows every
+ * target's type from the dictionary, so it converts before the database does:
+ *
+ * <ul>
+ * <li><b>a numeric text to a number</b>, read as {@link BigDecimal} reads it, a point as the decimal separator, an
+ * optional sign and exponent, the blanks at its ends ignored, an empty text as {@code NULL}; anything else refused;</li>
+ * <li><b>a decimal to an integer</b> refused, rather than rounded;</li>
+ * <li><b>an integer to a text</b> written as its digits; <b>a decimal</b> refused, its separator the routine's to
+ * know, which may read it back by its own session;</li>
+ * <li><b>a date or a time to a text</b>, <b>a text to a date or a time</b>, <b>a text to a {@code RAW}</b> and
+ * <b>a text to a {@code BOOLEAN}</b> refused: the format, the encoding or the literals are the developer's to
+ * state.</li>
+ * </ul>
+ *
+ * <p>Reading, the other way, a date or a time read into a {@code String} is written in ISO 8601 by
+ * {@link #isoText}, one form whatever its path, its time kept, and an instant of a {@code TIMESTAMP WITH LOCAL TIME
+ * ZONE} in UTC rather than in the session's zone.
+ */
+public final class TextConversions {
+
+	private TextConversions() {
+	}
+
+	/**
+	 * Why sending a {@code javaType} to {@code target} is refused whatever the value, or {@code null}: what
+	 * {@code validate} and a method's first call check, before any value.
+	 */
+	public static String sentRefusal(OracleScalar target, Class<?> javaType) {
+		if (javaType == null) {
+			return null;
+		}
+		if (target.isText() && isDateTime(javaType)) {
+			return dateToText(target, articled(javaType));
+		}
+		if (CharSequence.class.isAssignableFrom(javaType)) {
+			if (target.isDateTime()) {
+				return textToDate(target);
+			}
+			if (target.isRaw()) {
+				return textToRaw(target);
+			}
+			if (target.isBoolean()) {
+				return textToBoolean(target);
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * {@code value}, as it is sent to {@code target}: converted in Java, or as it is; refused, naming {@code what},
+	 * as {@code "P_VALUE of PKG.F"}, when no single conversion exists.
+	 */
+	public static Object toSend(Object value, OracleScalar target, String what) {
+		if (value == null) {
+			return null;
+		}
+		String refusal = sentRefusal(target, value.getClass());
+		if (refusal != null) {
+			throw refused(what, refusal);
+		}
+		if (target.isNumber() && value instanceof CharSequence text) {
+			value = numberOf(text.toString(), target, what);
+			if (value == null) {
+				return null;
+			}
+		}
+		if (target.isInteger() && hasFraction(value)) {
+			throw refused(what, target.withArticle() + ", an integer, and " + plain(value) + " has a fraction, which"
+					+ " Oracle would round, silently: send an integer, rounding it in Java as it is meant, as"
+					+ " value.setScale(0, RoundingMode.HALF_UP)");
+		}
+		if (target.isText() && isNumber(value)) {
+			if (hasFraction(value) || !isFinite(value)) {
+				throw refused(what, target.withArticle() + ", and " + plain(value) + " has a fraction: its text would"
+						+ " need a decimal separator, which Oracle would take from the session, by the JVM's locale, and"
+						+ " which the routine may read back by its own. Format it in Java and send a String, as"
+						+ " value.toPlainString() or with the separator the routine expects, or declare a converter with"
+						+ " @PlsqlConvert");
+			}
+			return integral(value).toPlainString();
+		}
+		return value;
+	}
+
+	private static PlsqlMappingException refused(String what, String why) {
+		return new PlsqlMappingException(what + " is " + why);
+	}
+
+	/** A number's text, as {@link BigDecimal} reads it, the blanks at its ends ignored: {@code null} for an empty one. */
+	private static BigDecimal numberOf(String text, OracleScalar target, String what) {
+		String trimmed = text.strip();
+		if (trimmed.isEmpty()) {
+			// as Oracle takes an empty text, NULL
+			return null;
+		}
+		try {
+			return new BigDecimal(trimmed);
+		} catch (NumberFormatException e) {
+			String doubles = target.isBinaryFloatingPoint()
+					? "; for a NaN or an infinity, send a Double, as Double.NaN" : "";
+			throw refused(what, target.withArticle() + ", and '" + text + "' is not a number read the same way on every"
+					+ " session: write it with a point as the decimal separator and no group separator, as 1.5, or send"
+					+ " a BigDecimal" + doubles + ". Oracle would read it by the session's NLS settings, which come from"
+					+ " the JVM's locale, so that 1,5 is a number on some machines and an error on others");
+		}
+	}
+
+	private static String dateToText(OracleScalar target, String javaType) {
+		return target.withArticle() + ", and " + javaType + " would be written in the session's date format, which comes"
+				+ " from the JVM's locale, and which the routine may not expect: format it in Java and send a String, as"
+				+ " value.format(DateTimeFormatter.ofPattern(\"dd/MM/yyyy\")), or declare a converter with @PlsqlConvert;"
+				+ " or declare the parameter a DATE, if the routine is the application's";
+	}
+
+	private static String textToDate(OracleScalar target) {
+		return target.withArticle() + ", and a String would be read in the session's date format, which comes from the"
+				+ " JVM's locale: send a java.time value, as a LocalDate, a LocalDateTime or an OffsetDateTime, parsing"
+				+ " the text in Java with the format it is written in, or declare a converter with @PlsqlConvert";
+	}
+
+	private static String textToRaw(OracleScalar target) {
+		return target.withArticle() + ", and Oracle would read a String as hexadecimal, \"1A\" as one byte: send a"
+				+ " byte[], as text.getBytes(StandardCharsets.UTF_8), or HexFormat.of().parseHex(text) for hexadecimal";
+	}
+
+	private static String textToBoolean(OracleScalar target) {
+		return target.withArticle() + ", and a String has no truth value Oracle reads: send a Boolean, or declare the"
+				+ " literals the text stands for with @PlsqlBoolean";
+	}
+
+	private static boolean isNumber(Object value) {
+		return value instanceof Number;
+	}
+
+	private static boolean isFinite(Object value) {
+		return !(value instanceof Double d && !Double.isFinite(d)) && !(value instanceof Float f && !Float.isFinite(f));
+	}
+
+	/** Whether {@code value}, a number, is not a whole one: {@code 42.0} is one, {@code 1.5} is not. */
+	private static boolean hasFraction(Object value) {
+		if (value instanceof BigDecimal decimal) {
+			return decimal.signum() != 0 && decimal.stripTrailingZeros().scale() > 0;
+		}
+		if (value instanceof Double || value instanceof Float) {
+			double d = ((Number) value).doubleValue();
+			return Double.isFinite(d) && d != Math.rint(d);
+		}
+		return false;
+	}
+
+	private static BigDecimal integral(Object value) {
+		if (value instanceof BigDecimal decimal) {
+			return decimal.signum() == 0 ? BigDecimal.ZERO : decimal.stripTrailingZeros();
+		}
+		if (value instanceof BigInteger integer) {
+			return new BigDecimal(integer);
+		}
+		if (value instanceof Double || value instanceof Float) {
+			return new BigDecimal(value.toString()).stripTrailingZeros();
+		}
+		return BigDecimal.valueOf(((Number) value).longValue());
+	}
+
+	private static String plain(Object value) {
+		return value instanceof BigDecimal decimal ? decimal.toPlainString() : String.valueOf(value);
+	}
+
+	private static boolean isDateTime(Class<?> type) {
+		return type == LocalDate.class || type == LocalDateTime.class || type == LocalTime.class
+				|| type == OffsetDateTime.class || type == OffsetTime.class || type == ZonedDateTime.class
+				|| type == Instant.class || java.util.Date.class.isAssignableFrom(type);
+	}
+
+	private static String articled(Class<?> type) {
+		String name = type.getSimpleName();
+		return ("AEIOU".indexOf(name.charAt(0)) >= 0 ? "an " : "a ") + name;
+	}
+
+	private static final DateTimeFormatter LOCAL = new DateTimeFormatterBuilder()
+			.append(DateTimeFormatter.ISO_LOCAL_DATE).appendLiteral('T').appendPattern("HH:mm:ss")
+			.appendFraction(ChronoField.NANO_OF_SECOND, 0, 9, true).toFormatter(Locale.ROOT);
+
+	private static final DateTimeFormatter OFFSET = new DateTimeFormatterBuilder().append(LOCAL)
+			.appendOffset("+HH:MM", "Z").toFormatter(Locale.ROOT);
+
+	/**
+	 * A date or a time read from the database, written into a {@code String}: ISO 8601, the seconds always, the
+	 * fraction when there is one, the offset of a value that has one, its region after it, as
+	 * {@code 2026-11-28T13:45:00-03:00[America/Sao_Paulo]}; and a {@code TIMESTAMP WITH LOCAL TIME ZONE}, an instant,
+	 * in UTC, as {@code 2026-11-28T16:45:00Z}, not in the session's zone, which is the JVM's. {@code null} for a value
+	 * that is not a date or a time.
+	 *
+	 * @param localTimeZone whether it is a {@code TIMESTAMP WITH LOCAL TIME ZONE}, read in the session's zone
+	 */
+	public static String isoText(Object value, boolean localTimeZone) {
+		if (value instanceof java.sql.Timestamp timestamp) {
+			return LOCAL.format(timestamp.toLocalDateTime());
+		}
+		if (value instanceof java.sql.Date date) {
+			return LOCAL.format(new java.sql.Timestamp(date.getTime()).toLocalDateTime());
+		}
+		if (value instanceof LocalDateTime dateTime) {
+			return LOCAL.format(dateTime);
+		}
+		if (value instanceof LocalDate date) {
+			return LOCAL.format(date.atStartOfDay());
+		}
+		if (value instanceof ZonedDateTime zoned) {
+			if (localTimeZone) {
+				return OFFSET.format(zoned.withZoneSameInstant(ZoneOffset.UTC).toOffsetDateTime());
+			}
+			String offset = OFFSET.format(zoned.toOffsetDateTime());
+			return zoned.getZone() instanceof ZoneOffset ? offset : offset + "[" + zoned.getZone().getId() + "]";
+		}
+		if (value instanceof OffsetDateTime offset) {
+			return OFFSET.format(localTimeZone ? offset.withOffsetSameInstant(ZoneOffset.UTC) : offset);
+		}
+		return null;
+	}
+}

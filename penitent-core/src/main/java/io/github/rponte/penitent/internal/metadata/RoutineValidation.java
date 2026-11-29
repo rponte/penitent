@@ -10,7 +10,9 @@ import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
+import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
+import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
@@ -74,8 +76,16 @@ public final class RoutineValidation {
 		List<Argument> params = routine.parameters();
 
 		for (int i = 0; i < javaParameters.length; i++) {
-			requireTemporalTypeToAgree(method, params.get(i),
-					RoutineMetadata.sentTypeOf(method, javaParameters[i], converters));
+			Class<?> sent = RoutineMetadata.sentTypeOf(method, javaParameters[i], converters);
+			requireTemporalTypeToAgree(method, params.get(i), sent);
+			if (params.get(i).isIn() && !params.get(i).isStruct() && !params.get(i).isCollection()) {
+				// a pair with no single conversion, refused before any value (#199)
+				String refusal = TextConversions.sentRefusal(new OracleScalar(params.get(i).dataType(),
+						params.get(i).plsType(), null, null), sent);
+				if (refusal != null) {
+					throw new PlsqlMappingException(nameOf(params.get(i)) + " is " + refusal);
+				}
+			}
 		}
 		if (ReturnType.of(method) != void.class) {
 			AppliedConverter applied = RoutineMetadata.converterOfReturn(method, converters);

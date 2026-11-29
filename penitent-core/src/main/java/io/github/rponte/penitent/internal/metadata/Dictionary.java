@@ -279,7 +279,8 @@ public final class Dictionary {
 							rs.getString("type_owner"),
 							rs.getString("type_name"),
 							rs.getString("type_subname"),
-							"Y".equals(rs.getString("defaulted"))));
+							"Y".equals(rs.getString("defaulted")),
+							rs.getString("pls_type")));
 				}
 				return null;
 			}, binds.toArray());
@@ -302,7 +303,7 @@ public final class Dictionary {
 					   where owner = ? and object_name = ? and procedure_name in (:names)
 					   group by procedure_name)
 					select a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
-					       a.type_owner, a.type_name, a.type_subname, a.defaulted, v.versions
+					       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type, v.versions
 					  from all_arguments a
 					  join versions v on v.procedure_name = a.object_name
 					 where a.owner = ? and a.package_name = ? and a.object_name in (:names) and a.data_level = 0
@@ -317,7 +318,7 @@ public final class Dictionary {
 				     and object_type in ('FUNCTION', 'PROCEDURE')
 				   group by object_name)
 				select a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
-				       a.type_owner, a.type_name, a.type_subname, a.defaulted, v.versions
+				       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type, v.versions
 				  from all_arguments a
 				  join versions v on v.object_name = a.object_name
 				 where a.owner = ? and a.package_name is null and a.object_name in (:names) and a.data_level = 0
@@ -378,16 +379,22 @@ public final class Dictionary {
 	// ── Types ────────────────────────────────────────────────────────────────────────────────────────────
 
 	/**
-	 * One attribute of a composite, or a column of a {@code %ROWTYPE}: its position, name and type, and the type's
-	 * modifier, {@code REF} for a pointer to a row of an object table, or null.
+	 * One attribute of a composite, or a column of a {@code %ROWTYPE}: its position, name and type, the type's
+	 * modifier, {@code REF} for a pointer to a row of an object table, or null; and a number's precision and scale, as
+	 * {@code NUMBER(5,0)}, or null (#199).
 	 */
 	public record Attribute(int position, String name, String typeName, String typeOwner, String typePackage,
-			String modifier) {
+			String modifier, Integer precision, Integer scale) {
 
 		/** Whether it is an object-relational {@code REF}, a pointer to a row of an object table, not the object. */
 		public boolean isRef() {
 			return "REF".equals(modifier);
 		}
+	}
+
+	private static Integer integerOrNull(java.sql.ResultSet rs, String column) throws SQLException {
+		int value = rs.getInt(column);
+		return rs.wasNull() ? null : value;
 	}
 
 	/** What a collection holds: its element's owner, package and name, as the dictionary lists them, and modifier. */
@@ -453,14 +460,14 @@ public final class Dictionary {
 			String sql = switch (kind) {
 				case OBJECT -> """
 						select type_name, attr_no, attr_name, attr_type_name, attr_type_owner,
-						       null as attr_type_package, attr_type_mod
+						       null as attr_type_package, attr_type_mod, precision as attr_precision, scale as attr_scale
 						  from all_type_attrs
 						 where owner = ? and type_name in (:names)
 						 order by type_name, attr_no
 						""";
 				case PLSQL_RECORD -> """
 						select type_name, attr_no, attr_name, attr_type_name, attr_type_owner, attr_type_package,
-						       attr_type_mod
+						       attr_type_mod, precision as attr_precision, scale as attr_scale
 						  from all_plsql_type_attrs
 						 where owner = ? and package_name = ? and type_name in (:names)
 						 order by type_name, attr_no
@@ -468,7 +475,8 @@ public final class Dictionary {
 				case ROWTYPE -> """
 						select table_name as type_name, column_id as attr_no, column_name as attr_name,
 						       data_type as attr_type_name, data_type_owner as attr_type_owner,
-						       null as attr_type_package, data_type_mod as attr_type_mod
+						       null as attr_type_package, data_type_mod as attr_type_mod,
+						       data_precision as attr_precision, data_scale as attr_scale
 						  from all_tab_columns
 						 where owner = ? and table_name in (:names) and column_id is not null
 						 order by table_name, column_id
@@ -478,7 +486,8 @@ public final class Dictionary {
 					.computeIfAbsent(rs.getString("type_name"), k -> new ArrayList<>())
 					.add(new Attribute(rs.getInt("attr_no"), rs.getString("attr_name"), rs.getString("attr_type_name"),
 							rs.getString("attr_type_owner"), rs.getString("attr_type_package"),
-							rs.getString("attr_type_mod"))), binds.toArray());
+							rs.getString("attr_type_mod"), integerOrNull(rs, "attr_precision"),
+							integerOrNull(rs, "attr_scale"))), binds.toArray());
 		}
 		return attributes;
 	}
