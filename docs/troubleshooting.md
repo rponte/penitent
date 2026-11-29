@@ -128,6 +128,16 @@ deliveryDeadline(LocalDateTime): P_ORDERED_AT of SHOP.CUSTOMERS_PKG.DELIVERY_DEA
 Penitent refuses a conversion that would lose information: a `NULL` turned into `0`, an unknown flag turned into
 `false`, a time zone dropped. See [Types](types.md).
 
+**A value of another kind than its Oracle type**, a text for a number, a number or a date for a text, a text for a
+date, is refused when it has no single conversion: `... is a NUMBER, and '1,5' is not a number read the same way on
+every session`, `... is a PLS_INTEGER, an integer, and 1.5 has a fraction, which Oracle would round, silently`,
+`... is a VARCHAR2, and 1.5 has a fraction: its text would need a decimal separator`, `... is a VARCHAR2, and a
+LocalDate would be written in the session's date format`, `... is a DATE, and a String would be read in the session's
+date format`. Oracle would convert such a value by the session's NLS settings, which come from the JVM's locale, so
+that the call would answer differently by where the JVM runs. The message says how to state the format: the Java
+type of the Oracle type, a `String` formatted in Java, a converter with `@PlsqlConvert`. [A value of another kind than
+its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type) has every case.
+
 ## A composite is missing an attribute
 
 <!-- snippet: missing-attribute -->

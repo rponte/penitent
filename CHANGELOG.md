@@ -6,6 +6,28 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A value sent as another kind than its Oracle type is converted in Java where there is one conversion, the same on
+  every machine, or refused before the call, saying how to state the format, where only the developer knows it
+  ([#199](https://github.com/rponte/penitent/issues/199)). Oracle converted it itself, by the session's NLS
+  settings, which the driver takes from the JVM's locale and time zone: the same call answered differently by where
+  the JVM ran. Now, as a parameter, an `IN OUT`, an attribute, a field, an element or a stub's value: a numeric text
+  to a number is read as `BigDecimal` reads it, `"1.5"` on every session, an empty text as `NULL`; any other text to a
+  number, as `"1,5"` or `"NaN"`, is refused; a decimal to an integer type, `PLS_INTEGER`, `INTEGER`, `NUMBER(p,0)`, is
+  refused, rather than rounded silently; an integer to a text type is written as its digits, a `CLOB` included; a
+  decimal to a text, a date or a time to a text, a text to a date, a `RAW` or a `BOOLEAN` are refused, a pair refused
+  whatever the value by `validate` too. An `IN OUT` `String` for a `NUMBER` works, which the driver refused with
+  `ORA-17012`. Reading, a date or a time into a `String` is written in ISO 8601, one form whatever the path, the time
+  of a `DATE` returned kept, which it lost, and a `TIMESTAMP WITH LOCAL TIME ZONE` in UTC, not in the session's zone.
+  A text to an `INTERVAL`, which Oracle reads the same on every session, and a block's binds, which have no type in
+  the dictionary, are as before. **Upgrading:** a text with a comma for a number, a decimal for an integer or a text
+  type, a date for a text, a text for a date, a `RAW` or a `BOOLEAN`, fail on the call, or with `validate`, naming the
+  parameter or the attribute and how to state the format: the Java type of the Oracle type, a `String` formatted in
+  Java, or a converter with `@PlsqlConvert`. A date read into a `String` reads `2026-11-28T13:45:00`, where a return
+  value read `2026-11-28` and a cursor `2026-11-28 13:45:00.0`.
+
+
 ## [0.33.0]
 
 Composite types are covered both ways, and checked all the way down on a method's first call, whatever the values:
