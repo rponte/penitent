@@ -6,6 +6,36 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.33.0]
+
+Composite types are covered both ways, and checked all the way down on a method's first call, whatever the values:
+`@PlsqlIgnoreAttributes` names the attributes a class does not map, and `@PlsqlTransient` the properties the database
+does not have. Describing routines and types reads the dictionary in far fewer queries, the names resolved by Oracle
+itself. Calls are sent in named notation, and a routine named through a synonym is called through it, so a
+blue/green switch is followed. A deploy under a running application is told for what it is: a package left invalid,
+a type replaced, a value of an old shape; and Deploying has a guide to changing a type without downtime.
+
+### Upgrading from 0.32.0
+
+1. A property of a record or a JavaBean that no attribute of its type has, or no column of its cursor, fails on the
+   first call and with `validate`, naming it: map it with `@PlsqlAttr`, or mark it `@PlsqlTransient` if it is the
+   application's own, as a derived getter.
+2. A method that worked only because a nested value was always `null`, its class not fitting the nested type, fails
+   on its first call: map the attribute, or declare it in `@PlsqlIgnoreAttributes`.
+3. An annotation of Penitent's in two places of a JavaBean's property, the field and the getter, is an error, even
+   when they agree; and so is an annotated field that no getter reads by its name: keep it in one place, the field
+   preferably.
+4. An attribute that is an object-relational `REF` is refused, even when `null`: pass the object itself, follow the
+   `REF` in PL/SQL, or declare the attribute in `@PlsqlIgnoreAttributes`.
+5. `ORA-21700` is a `PlsqlExecutionException`, no longer a `PlsqlRoutineRaisedException`.
+6. A routine named through a synonym is called through it: a synonym with no schema declared resolves in the
+   session's schema, as PL/SQL's does.
+7. Calls are sent in named notation: a parameter renamed while the application runs fails one call without running,
+   and the next uses the new name; a tool that reads the logged SQL sees the names.
+8. A proxy resolves its package once, where its first describe found it; a routine this user sees but may not execute,
+   through a synonym, is refused naming the synonym.
+9. `penitent-test`: the mocks' schema stays at version 2, so there is nothing to apply again.
+
 ### Added
 
 - `@PlsqlIgnoreAttributes`, on a record or a JavaBean, names attributes of its OBJECT, RECORD or `%ROWTYPE` that the
@@ -73,14 +103,15 @@ All notable changes to this project are listed here. The format follows
   parameters and the bindings of their values read that description, instead of each asking the dictionary again
   ([#169](https://github.com/rponte/penitent/issues/169)). The first call of a routine that takes a collection of
   OBJECT goes from 9 dictionary queries to 6, a collection of collections from 11 to 7, and validating an interface
-  of 38 methods from 8 to 4. A type is still read when it is first used, so a problem deep in one shows when it did.
+  of 38 methods from 8 to 4.
 
 - The types a type refers to, through its attributes or its element, are read ahead, a level at a time, each kind in
   a query per owner and package, and a collection's element, its element's type name and its `INDEX BY` in one query
   ([#169](https://github.com/rponte/penitent/issues/169)). The first call of a routine that takes a nested OBJECT
   goes from 11 dictionary queries to 6, a RECORD with a RECORD, an OBJECT and collections from 14 to 9, and a
   collection of OBJECT from 6 to 5. Reading ahead raises nothing: a type read ahead that is not there, or a failure
-  reading ahead, shows only when the type is asked for, as before.
+  reading ahead, shows when the type is asked for, which is a method's first call, since that checks its types all the
+  way down (#178).
 
 - An attribute that is an object-relational `REF`, a pointer to a row of an object table, and a collection of `REF`s,
   are refused with a `PlsqlMappingException` that names them, by `validate` and by the call alike
@@ -624,7 +655,8 @@ driven by the database dictionary: see the [README](https://github.com/rponte/pe
 
 - Spring Boot 4.1.2 for the versions the library is built and tested with.
 
-[Unreleased]: https://github.com/rponte/penitent/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/rponte/penitent/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/rponte/penitent/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/rponte/penitent/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/rponte/penitent/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/rponte/penitent/compare/v0.29.0...v0.30.0

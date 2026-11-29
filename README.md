@@ -32,7 +32,7 @@ Penitent is opinionated by design. It prioritizes:
 - **Explicit over implicit** — No hidden retries, no silent fallbacks, no commits of its own: a proxy behaves the same from its first call to its last
 - **Plain Java over frameworks** — Interfaces, records and lists; the core needs only the JDK, the Oracle driver and SLF4J's API
 
-The version is `0.32.0`. Every feature in the [compatibility table](docs/compatibility.md) has a test against a real
+The version is `0.33.0`. Every feature in the [compatibility table](docs/compatibility.md) has a test against a real
 Oracle, but the library is in `0.x`, so the public API may still change between minor versions. The documentation is
 at [rponte.github.io/penitent](https://rponte.github.io/penitent/).
 
@@ -52,7 +52,7 @@ it:
 <dependency>
     <groupId>io.github.rponte</groupId>
     <artifactId>penitent-spring-boot-starter</artifactId>
-    <version>0.32.0</version>
+    <version>0.33.0</version>
 </dependency>
 <dependency>
     <groupId>com.oracle.database.jdbc</groupId>
