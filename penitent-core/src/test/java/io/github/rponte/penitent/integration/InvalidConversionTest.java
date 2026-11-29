@@ -196,13 +196,14 @@ class InvalidConversionTest extends OracleIntegrationTest {
 	void value_that_does_not_fit() {
 		Composites composites = pkg(Composites.class);
 
+		// a text for a number is read in Java (#199), so the refusal names the attribute, its type and how to write it
 		assertThatThrownBy(() -> composites.numberAsText(new NumberAsText("Street A", "abc")))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("a value does not fit in")
-				.hasMessageContaining("ADDRESS_T")
-				.hasMessageContaining("NUM=String");
+				.hasMessageContaining("NUM of PLSQL_TEST.ADDRESS_T is a NUMBER(6,0)")
+				.hasMessageContaining("'abc' is not a number");
 		assertThatThrownBy(() -> composites.elementAsText(List.of("abc")))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("an element does not fit in");
+				.hasMessageContaining("an element of")
+				.hasMessageContaining("'abc' is not a number");
 	}
 }

@@ -1,0 +1,101 @@
+package io.github.rponte.penitent.internal.convert;
+
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * The Oracle type a scalar value goes to, as the dictionary spells it: a parameter's {@code DATA_TYPE} and
+ * {@code PLS_TYPE}, an attribute's type with its precision and scale, a collection's element type. What
+ * {@link TextConversions} decides by, so that every path a value takes follows the same rules (#199).
+ *
+ * <p>The dictionary spells one type in several ways: a {@code PLS_INTEGER} parameter is {@code BINARY_INTEGER}, its
+ * {@code PLS_TYPE} {@code PLS_INTEGER}; an {@code INTEGER} parameter is a {@code NUMBER}, told apart by its
+ * {@code PLS_TYPE} only; a RECORD's field is {@code PL/SQL PLS INTEGER}; an object's attribute {@code INTEGER}, or a
+ * {@code NUMBER} of scale 0. Measured the same on 23ai and 19c.
+ *
+ * @param type the type, as {@code NUMBER}, {@code VARCHAR2} or {@code TIMESTAMP(6) WITH TIME ZONE}
+ * @param plsType a parameter's {@code PLS_TYPE}, or {@code null}
+ * @param precision a number's precision, or {@code null}
+ * @param scale a number's scale, or {@code null}
+ */
+public record OracleScalar(String type, String plsType, Integer precision, Integer scale) {
+
+	private static final Set<String> INTEGERS = Set.of("BINARY_INTEGER", "PLS_INTEGER", "INTEGER", "INT", "SMALLINT",
+			"NATURAL", "NATURALN", "POSITIVE", "POSITIVEN", "SIGNTYPE", "SIMPLE_INTEGER", "PL/SQL PLS INTEGER",
+			"PL/SQL BINARY INTEGER");
+
+	private static final Set<String> NUMBERS = Set.of("NUMBER", "FLOAT", "BINARY_DOUBLE", "BINARY_FLOAT", "REAL",
+			"DOUBLE PRECISION", "DECIMAL", "DEC", "NUMERIC");
+
+	private static final Set<String> TEXTS = Set.of("VARCHAR2", "VARCHAR", "CHAR", "NCHAR", "NVARCHAR2", "CLOB", "NCLOB",
+			"LONG", "CHARACTER");
+
+	public static OracleScalar of(String type) {
+		return new OracleScalar(type, null, null, null);
+	}
+
+	private String base() {
+		String upper = type == null ? "" : type.toUpperCase(Locale.ROOT);
+		int parenthesis = upper.indexOf('(');
+		return parenthesis < 0 ? upper : (upper.substring(0, parenthesis) + upper.substring(upper.indexOf(')') + 1)).trim();
+	}
+
+	/** A whole number: a PL/SQL integer, an {@code INTEGER}, or a {@code NUMBER} of scale 0. */
+	public boolean isInteger() {
+		return INTEGERS.contains(base()) || (plsType != null && INTEGERS.contains(plsType))
+				|| ("NUMBER".equals(base()) && scale != null && scale == 0);
+	}
+
+	public boolean isNumber() {
+		return isInteger() || NUMBERS.contains(base());
+	}
+
+	public boolean isText() {
+		return TEXTS.contains(base());
+	}
+
+	/** {@code DATE}, or any {@code TIMESTAMP}. */
+	public boolean isDateTime() {
+		return base().equals("DATE") || base().startsWith("TIMESTAMP");
+	}
+
+	public boolean isRaw() {
+		return base().equals("RAW") || base().equals("LONG RAW");
+	}
+
+	public boolean isBoolean() {
+		return base().equals("BOOLEAN") || base().equals("PL/SQL BOOLEAN");
+	}
+
+	public boolean isBinaryFloatingPoint() {
+		return base().equals("BINARY_DOUBLE") || base().equals("BINARY_FLOAT");
+	}
+
+	/** As a message names it: {@code PLS_INTEGER} for a parameter or a field, {@code NUMBER(5,0)} for a column. */
+	public String shown() {
+		// an integer's PLS_TYPE names it, PLS_INTEGER for a BINARY_INTEGER; an NVARCHAR2's, VARCHAR2, would not
+		if (plsType != null && !plsType.equals(type) && INTEGERS.contains(plsType)) {
+			return plsType;
+		}
+		String base = base();
+		if (base.equals("PL/SQL PLS INTEGER")) {
+			return "PLS_INTEGER";
+		}
+		if (base.equals("PL/SQL BINARY INTEGER")) {
+			return "BINARY_INTEGER";
+		}
+		if (base.equals("NUMBER") && precision != null) {
+			return "NUMBER(" + precision + "," + (scale == null ? 0 : scale) + ")";
+		}
+		return type;
+	}
+
+	/** {@link #shown()} with its article: "a NUMBER", "an INTEGER", "an NVARCHAR2". */
+	public String withArticle() {
+		String shown = shown();
+		char first = shown.isEmpty() ? 'X' : shown.charAt(0);
+		boolean vowel = "AEIOU".indexOf(first) >= 0;
+		boolean spelled = first == 'N' && shown.length() > 1 && "AEIOU".indexOf(shown.charAt(1)) < 0;
+		return (vowel || spelled ? "an " : "a ") + shown;
+	}
+}
