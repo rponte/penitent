@@ -101,6 +101,16 @@ countTags(List): parameter tags is a List; in a block, declare its Oracle type w
 The same goes for a `List`, array, `record` or JavaBean parameter without `@PlsqlType`, and for a `List` `:result`
 without `resultType` and without `OPEN :result FOR`.
 
+### Binds have no type of their own
+
+A scalar bind of a block has no Oracle type in the dictionary, so Penitent cannot convert it for its target, as it
+does for a routine's parameter ([Types](types.md#a-value-of-another-kind-than-its-oracle-type)): it sends it as its
+Java type, and where the block uses it decides. A `String` used as a number, or a number written into text, is then
+converted by Oracle, by the session's NLS settings, which come from the JVM's locale. The block's SQL is yours, so
+convert there, with the format stated: `to_number(:amount, '999999.99', 'NLS_NUMERIC_CHARACTERS=''.,''')`,
+`to_char(:day, 'DD/MM/YYYY')`. Or bind the type the block expects, a `BigDecimal` or a `LocalDate`. A composite with
+`@PlsqlType` follows the rules of its attributes, as everywhere.
+
 ## Validation
 
 [`PlsqlPackages.validate`](validation.md) checks a block's placeholders against the method: each `:name` needs a

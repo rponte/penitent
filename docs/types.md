@@ -62,6 +62,75 @@ LOBs cross.
 
 For a type of your own, such as a `TaxId` value object, write a [converter](converters.md).
 
+### A value of another kind than its Oracle type
+
+Legacy code often keeps a number as a `String`, or sends a `BigDecimal` to a routine that takes a `VARCHAR2`. Oracle
+would convert such a value itself, by the session's NLS settings, which the Oracle driver takes from the JVM's
+locale and time zone when it connects: the same call would then answer differently by where the JVM runs, `1,5` a
+number on one machine and an error on another, `1.5` written as `1,5`, a date as `28-NOV-26` or `28/11/26`, a
+decimal rounded into an integer without a word. So Penitent never leaves it to the session. It knows every target's
+type from the dictionary, and converts in Java where there is one conversion, the same on every machine, or refuses
+before the call, saying how to state the format, where only you know it:
+
+| You send | to | Penitent |
+|---|---|---|
+| a numeric text: `"1.5"`, `"-0.25"`, `" 42 "`, `"1e3"`, `"007"` | a `NUMBER`, a `FLOAT`, a `BINARY_DOUBLE` | reads it as `BigDecimal` reads it, a point as the decimal separator, an optional sign and exponent, the blanks at its ends ignored |
+| an empty text, `""` | a number | sends `NULL`, as Oracle takes it |
+| any other text: `"1,5"`, `"1.234,5"`, `"1 000"`, `"abc"`, `"NaN"` | a number | **refuses it**: a comma is a decimal separator on some sessions only. Send a `BigDecimal`, or a `Double` for a NaN or an infinity |
+| a decimal, as a text or a number: `1.5` | an integer, `PLS_INTEGER`, `BINARY_INTEGER`, `INTEGER`, `NUMBER(p,0)` | **refuses it**, rather than let Oracle round it. Round it in Java as you mean it, as `value.setScale(0, RoundingMode.HALF_UP)` |
+| an integer, as a text or a number: `42`, `42.00`, `1E+25` | an integer | sends it |
+| an integer: `42`, `1234567` | a `VARCHAR2`, a `CHAR`, an `NVARCHAR2`, a `CLOB` | writes its digits, `42`, the same on every session |
+| a decimal: `1.5`, `0.25` | a text | **refuses it**: its text needs a decimal separator, which the routine may read back by its own session |
+| a date or a time: `LocalDate`, `LocalDateTime`, `OffsetDateTime`, `Date`, `Timestamp` | a text | **refuses it**: the routine expects a format of its own, which only you know |
+| a `String` | a `DATE`, a `TIMESTAMP`, one `WITH (LOCAL) TIME ZONE` | **refuses it**: send a `java.time` value, parsing the text in Java with its format |
+| a `String` | a `RAW` | **refuses it**: Oracle would read it as hexadecimal, `"1A"` as one byte. Send a `byte[]` |
+| a `String` | a `BOOLEAN` | **refuses it**: send a `Boolean`, or declare the text's literals with [`@PlsqlBoolean`](#booleans) |
+| a `String` | an `INTERVAL` | sends it, since Oracle reads it the same on every session: its literal, `"+01 02:03:04.5"`, `"01-02"`, or ISO 8601, `"P1DT2H3M4.5S"`, `"P1Y2M"`. A `Duration` or a `Period` says it better |
+
+The rules are the same wherever the value goes: a parameter, an `IN OUT`, an attribute of an OBJECT, a field of a
+RECORD, a collection's element, and a stub of [penitent-test](testing.md). A pair refused whatever the value, as a
+`LocalDate` sent to a `VARCHAR2`, is refused by [validation](validation.md) too, before any call; one refused by its
+value, as `"1,5"`, on the call, which does not run. The message names the parameter or the attribute, its Oracle
+type and the value, as `P_AMOUNT of SHOP.ORDERS_PKG.PAY is a NUMBER, and '1,5' is not a number read the same way on
+every session: write it with a point as the decimal separator and no group separator, as 1.5, or send a BigDecimal`.
+
+When a value is refused, state its format, one of these ways, best first:
+
+1. **The Java type of the Oracle type:** a `BigDecimal` or a `Long` for a number, a `LocalDate` for a `DATE`, a
+   `String` for a `VARCHAR2`. Nothing is converted at all.
+2. **The routine's type, when the routine is yours:** a date taken as a `VARCHAR2` with no need is better declared a
+   `DATE`, for every caller, PL/SQL ones included.
+3. **Formatted in Java, and sent as a `String`:** `date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))`, or a
+   number with the separator the routine reads. A `String` to a `VARCHAR2` is not converted, so nothing is refused.
+4. **A [converter](converters.md#at-a-single-point) on the parameter, with `@PlsqlConvert`:** a
+   `PlsqlConverter<LocalDate, String>` that formats and parses with the routine's format, the method keeping its
+   type. On the parameter, not in the registry: the registry applies a converter by its Java type, everywhere, a
+   `DATE` parameter's `LocalDate` too. What fits the registry is a value object of your own, used only where a routine
+   expects that format.
+5. **An [anonymous block](anonymous-blocks.md) that converts in PL/SQL**, as `to_char(:day, 'DD/MM/YYYY')`.
+
+Fixing the session's NLS, as below, does not lift a refusal: it happens in Java, before the database.
+
+**Reading, the other way,** a date or a time read into a `String`, from a return value, an `OUT`, an attribute or a
+cursor's column, is written in ISO 8601, one form whatever its path: `2026-11-28T13:45:00` for a `DATE`, its time
+kept; `2026-11-28T13:45:00.123` for a `TIMESTAMP`; `2026-11-28T13:45:00-03:00`, and
+`2026-11-28T13:45:00-03:00[America/Sao_Paulo]` for a region, for a `TIMESTAMP WITH TIME ZONE`; and a
+`TIMESTAMP WITH LOCAL TIME ZONE`, an instant, in UTC, `2026-11-28T16:45:00Z`, not in the session's zone, which is the
+JVM's. A number read into a `String` is its text with a point, as `1.5`.
+
+- **A decimal with more places than a `NUMBER(p,s)` keeps**, as `1.234` in a `NUMBER(15,2)`, is rounded by Oracle, as
+  a column with a scale is meant to be: Penitent refuses a fraction for an integer only, where rounding changes what
+  the value means.
+- **An `INTERVAL DAY TO SECOND` parameter keeps 6 digits of a second's fraction**, rounding the rest, and an
+  `INTERVAL YEAR TO MONTH` 2 digits of years, refusing more with `ORA-01873`: Oracle's defaults for a parameter.
+- **In an [anonymous block](anonymous-blocks.md#binds-have-no-type-of-their-own),** a bind has no type in the
+  dictionary, so Penitent sends it as its Java type, and the block's SQL is where to convert it, as
+  `to_number(:amount, '999999.99', 'NLS_NUMERIC_CHARACTERS=''.,''')`.
+- **Your own SQL and routines, on the same connections,** still convert by the session: fix their NLS settings, if
+  they rely on them, with the pool's connection init SQL, as `spring.datasource.hikari.connection-init-sql`, knowing
+  what your routines expect. Penitent does not change the session: it is the connection's, and the routines' own
+  conversions would change with it.
+
 ## Booleans
 
 Oracle 23ai has a native `BOOLEAN`, and it maps to a Java `boolean` with no setup. Older schemas store booleans as
