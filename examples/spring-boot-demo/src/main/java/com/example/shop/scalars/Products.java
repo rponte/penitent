@@ -10,7 +10,7 @@ import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 
 /**
- * {@code PRODUCTS_PKG}, of {@code V1_1__products_pkg.sql}: each method calls the routine of the same name in
+ * {@code PRODUCTS_PKG}, of {@code R__products_pkg.sql}: each method calls the routine of the same name in
  * SNAKE_CASE, and Penitent reads the Oracle types from the dictionary. The starter registers it as a bean, because it
  * is in the application's packages.
  */

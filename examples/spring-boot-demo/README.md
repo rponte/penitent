@@ -85,14 +85,25 @@ enabling editions fails with `ORA-38819`.
 
 ## The examples
 
-Each one is a package of `com.example.shop`, with its PL/SQL next to it in `src/main/resources`, as
-`com/example/shop/<example>/V<n>_<m>__<what>.sql`, and its tests in `src/test/java`. The tables more than one example
-uses are in `com/example/shop/V0_1__shop_tables.sql`.
+Each one is a package of `com.example.shop`, with the interfaces that map the PL/SQL, and its tests in
+`src/test/java`. The PL/SQL is one schema, in `src/main/resources/com/example/shop`, which Flyway creates in three
+kinds of file:
+
+- **Tables and types, as versioned migrations,** `V0_<n>__<what>.sql`, applied once each, in order: they change by
+  `ALTER`, a step at a time, as a table keeps its rows, and `CREATE OR REPLACE TYPE` fails with `ORA-02303` once a
+  table or another type depends on the type.
+- **Packages, as repeatable migrations,** `R__<package>.sql`, the spec and the body in one file: Flyway applies one
+  again whenever its file changes, after the versioned ones, so a package is changed where it is written.
+- **`afterMigrate.sql`, a callback** that Flyway runs after every migrate, which compiles what the migrations left
+  `INVALID`: a type altered invalidates the packages that use it, whose files did not change, and repeatable
+  migrations run in the order of their names, so a package created before one it uses is left invalid. Penitent
+  refuses to call an invalid package, as [Deploying](https://github.com/rponte/penitent/blob/main/docs/deploying.md#a-compilation-that-fails)
+  explains; `MigrationsTest` checks that nothing is left so.
 
 | Example | What it shows | Code | Tests |
 |---|---|---|---|
-| 1. Scalars | `NUMBER`, `VARCHAR2`, `DATE`, `TIMESTAMP` and `BOOLEAN`, both ways; an `OUT` and an `IN OUT` with `PlsqlOut`; `NULL` as `Optional` and sent as `null`, and refused in a primitive; a flag stored as `'S'`/`'N'` with `@PlsqlBoolean` | [`Products`](src/main/java/com/example/shop/scalars/Products.java), [`products_pkg`](src/main/resources/com/example/shop/scalars/V1_1__products_pkg.sql) | [`ProductsTest`](src/test/java/com/example/shop/scalars/ProductsTest.java) |
-| 2. Composites | an OBJECT type inside another, both ways; a package RECORD holding an OBJECT and a collection; a `%ROWTYPE` into a record and into a JavaBean, and sent; `@PlsqlAttr` for an attribute of another name; a `null` OBJECT both ways, and a RECORD left empty with `null` fields; `@PlsqlIgnoreAttributes`, read, refused when sent, and sent with `writesNull = true`; a record missing an attribute refused by `validate` | [`Customers`](src/main/java/com/example/shop/composites/Customers.java), [`address_t` and `customer_card_t`](src/main/resources/com/example/shop/composites/V2_2__address_types.sql), [`customers_pkg`](src/main/resources/com/example/shop/composites/V2_3__customers_pkg.sql) | [`CustomersTest`](src/test/java/com/example/shop/composites/CustomersTest.java) |
+| 1. Scalars | `NUMBER`, `VARCHAR2`, `DATE`, `TIMESTAMP` and `BOOLEAN`, both ways; an `OUT` and an `IN OUT` with `PlsqlOut`; `NULL` as `Optional` and sent as `null`, and refused in a primitive; a flag stored as `'S'`/`'N'` with `@PlsqlBoolean` | [`Products`](src/main/java/com/example/shop/scalars/Products.java), [`products_pkg`](src/main/resources/com/example/shop/R__products_pkg.sql) | [`ProductsTest`](src/test/java/com/example/shop/scalars/ProductsTest.java) |
+| 2. Composites | an OBJECT type inside another, both ways; a package RECORD holding an OBJECT and a collection; a `%ROWTYPE` into a record and into a JavaBean, and sent; `@PlsqlAttr` for an attribute of another name; a `null` OBJECT both ways, and a RECORD left empty with `null` fields; `@PlsqlIgnoreAttributes`, read, refused when sent, and sent with `writesNull = true`; a record missing an attribute refused by `validate` | [`Customers`](src/main/java/com/example/shop/composites/Customers.java), [`customers`](src/main/resources/com/example/shop/V0_2__customers_tables.sql), [`address_t` and `customer_card_t`](src/main/resources/com/example/shop/V0_3__address_types.sql), [`customers_pkg`](src/main/resources/com/example/shop/R__customers_pkg.sql) | [`CustomersTest`](src/test/java/com/example/shop/composites/CustomersTest.java) |
 
 Coming next: collections and cursors, converters, JSON, stand-alone routines, anonymous blocks, Oracle's own
 packages, overloads and defaults, transactions, errors, Bean Validation, Resilience4j, a controller tested with mocks,

@@ -10,9 +10,8 @@ All notable changes to this project are listed here. The format follows
 
 - A Spring Boot demo application, in `examples/spring-boot-demo`, that shows Penitent at work, each feature in an
   example with the tests that prove it, against Oracle 23ai in a container
-  ([#207](https://github.com/rponte/penitent/issues/207)). Its first example maps scalars: numbers, texts, dates,
-  timestamps and booleans, `OUT` and `IN OUT` parameters, `NULL` both ways, and a `'S'`/`'N'` flag with
-  `@PlsqlBoolean`.
+  ([#207](https://github.com/rponte/penitent/issues/207)). The examples are added one by one, as the issue lists
+  them.
 - A JavaBean with both `isX()` and `getX()` for one property is mapped when one of them is marked `@PlsqlTransient`,
   which leaves that reader out, as Hibernate does with `@Transient`
   ([#198](https://github.com/rponte/penitent/issues/198)): the other one maps the property, with the field's and the
