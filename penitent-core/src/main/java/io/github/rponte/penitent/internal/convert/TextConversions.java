@@ -103,12 +103,43 @@ public final class TextConversions {
 	}
 
 	/**
+	 * Why {@code javaType}, declared for a value of {@code target}, is refused, or {@code null} (#206): a type Penitent
+	 * does not carry, without a converter, which the driver refused with its own error, was refused after the routine
+	 * ran, or written as its {@code toString()}.
+	 *
+	 * @param registered the Java types of the registry's converters, to say when one is of a supertype or a subtype
+	 */
+	public static String unknownRefusal(OracleScalar target, Class<?> javaType,
+			java.util.Collection<Class<?>> registered) {
+		if (javaType == null || !target.isSimple() || ScalarCodec.isCarried(javaType)) {
+			return null;
+		}
+		String name = javaType.getSimpleName();
+		StringBuilder why = new StringBuilder(target.withArticle()).append(", and ").append(name)
+				.append(" is not a type Penitent carries: declare a converter, as PlsqlConverter<").append(name)
+				.append(", ").append(target.javaTypeFor()).append(">, with @PlsqlConvert or in a registry");
+		for (Class<?> converted : registered) {
+			if (converted != javaType && (converted.isAssignableFrom(javaType) || javaType.isAssignableFrom(converted))) {
+				why.append("; a converter applies to its exact type: the registry's for ")
+						.append(converted.getSimpleName()).append(" does not apply to ").append(name);
+			}
+		}
+		return why.toString();
+	}
+
+	/**
 	 * {@code value}, as it is sent to {@code target}: converted in Java, or as it is; refused, naming {@code what},
 	 * as {@code "P_VALUE of PKG.F"}, when no single conversion exists.
 	 */
 	public static Object toSend(Object value, OracleScalar target, String what) {
 		if (value == null) {
 			return null;
+		}
+		if (target.isSimple() && !ScalarCodec.isCarriedValue(value.getClass())) {
+			// declared as a type Penitent carries a subtype of, as Object or CharSequence, holding another (#206)
+			throw refused(what, target.withArticle() + ", and the value is " + articled(value.getClass())
+					+ ", which is not a type Penitent carries: send " + articledName(target.javaTypeFor())
+					+ ", or declare a converter with @PlsqlConvert or in a registry");
 		}
 		String refusal = sentRefusal(target, value.getClass());
 		if (refusal != null) {
@@ -240,7 +271,10 @@ public final class TextConversions {
 	}
 
 	private static String articled(Class<?> type) {
-		String name = type.getSimpleName();
+		return articledName(type.getSimpleName());
+	}
+
+	static String articledName(String name) {
 		return ("AEIOU".indexOf(name.charAt(0)) >= 0 ? "an " : "a ") + name;
 	}
 

@@ -16,11 +16,18 @@ public record AppliedConverter(PlsqlConverter<Object, Object> converter, Class<?
 		boolean elementWise) {
 
 	public Object toDatabase(Object value) {
+		Object converted;
 		try {
-			return converter.toDatabase(value);
+			converted = converter.toDatabase(value);
 		} catch (RuntimeException e) {
 			throw failure("write", value, e);
 		}
+		// a raw type lets a converter return another type than its D, which went to the database as it was (#206)
+		if (converted != null && !wrapper(databaseType).isInstance(converted)) {
+			throw new ScalarCodec.ConversionException(name() + " returned " + shown(converted) + ", where its D is "
+					+ databaseType.getSimpleName());
+		}
+		return converted;
 	}
 
 	public Object fromDatabase(Object value) {
@@ -30,11 +37,25 @@ public record AppliedConverter(PlsqlConverter<Object, Object> converter, Class<?
 		} catch (RuntimeException e) {
 			throw failure("read", value, e);
 		}
+		if (converted != null && !wrapper(declared).isInstance(converted)) {
+			throw new ScalarCodec.ConversionException(name() + " returned " + shown(converted) + ", where its J is "
+					+ declared.getSimpleName());
+		}
 		if (converted == null && declared.isPrimitive()) {
 			throw new ScalarCodec.ConversionException(name() + " returned null for a primitive " + declared.getName()
 					+ "; declare the wrapper type");
 		}
 		return converted;
+	}
+
+	private static String shown(Object value) {
+		String name = value.getClass().getSimpleName();
+		String article = "AEIOU".indexOf(name.charAt(0)) >= 0 ? "an " : "a ";
+		return (value instanceof CharSequence ? "'" + value + "'" : String.valueOf(value)) + ", " + article + name;
+	}
+
+	private static Class<?> wrapper(Class<?> type) {
+		return type.isPrimitive() ? java.lang.invoke.MethodType.methodType(type).wrap().returnType() : type;
 	}
 
 	private ScalarCodec.ConversionException failure(String direction, Object value, RuntimeException cause) {

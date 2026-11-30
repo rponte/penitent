@@ -88,6 +88,36 @@ public final class ScalarCodec {
 		return type.isPrimitive() || type.isEnum() || type == Boolean.class || BY_TYPE.containsKey(type);
 	}
 
+	/**
+	 * Whether a value declared as {@code type} can cross to and from a scalar Oracle type (#206): a type Penitent
+	 * converts, {@code java.sql.Date}, which the driver gives a {@code DATE} as, or a type one of them is a subtype of, as
+	 * {@code CharSequence}, {@code Number} or {@code Object}, whose value is then checked by {@link #isCarriedValue}.
+	 */
+	public static boolean isCarried(Class<?> type) {
+		if (isScalar(type) || type == java.sql.Date.class || type.isAssignableFrom(Boolean.class)) {
+			return true;
+		}
+		for (Class<?> carried : BY_TYPE.keySet()) {
+			if (!carried.isPrimitive() && type.isAssignableFrom(carried)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Whether a value of {@code type}, as sent, is one Penitent converts: a {@code java.sql.Date} as a {@code Date}. */
+	public static boolean isCarriedValue(Class<?> type) {
+		if (Enum.class.isAssignableFrom(type) || type == Boolean.class) {
+			return true;
+		}
+		for (Class<?> carried : BY_TYPE.keySet()) {
+			if (!carried.isPrimitive() && carried.isAssignableFrom(type)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** Java → JDBC. {@code conversion} describes what the attribute/parameter expects. */
 	@SuppressWarnings({ "unchecked", "rawtypes" })
 	public static Object encode(Object value, ValueConversion conversion) {

@@ -158,9 +158,15 @@ public final class CursorBinding {
 	 * A text column read into a date or a time, refused by the column's type, as the cursor opens, with rows or none
 	 * (#199): its format is the developer's to know.
 	 */
-	private static void requireReadable(ResultSetMetaData metadata, int column, Class<?> type, String what)
+	private void requireReadable(ResultSetMetaData metadata, int column, Class<?> type, String what)
 			throws SQLException {
-		String refusal = TextConversions.readRefusal(OracleScalar.of(metadata.getColumnTypeName(column)), type);
+		OracleScalar source = OracleScalar.of(metadata.getColumnTypeName(column));
+		// a type Penitent does not carry, refused by the column's type (#206)
+		String unknown = TextConversions.unknownRefusal(source, type, ConverterLookup.javaTypes(converters));
+		if (unknown != null) {
+			throw new PlsqlMappingException(what + " is " + unknown);
+		}
+		String refusal = TextConversions.readRefusal(source, type);
 		if (refusal != null) {
 			throw new PlsqlMappingException(what + " is " + refusal);
 		}

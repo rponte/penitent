@@ -147,7 +147,8 @@ class PlsqlConvertersTest {
 	void declaration_errors() throws Exception {
 		assertThatThrownBy(() -> PlsqlConverters.of(new TaxIdConverter(), new InheritedTaxIdConverter()))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("more than one converter");
+				.hasMessageContaining("PlsqlConverters.of has two converters for TaxId, TaxIdConverter and"
+						+ " InheritedTaxIdConverter: keep one, or add the other with PlsqlConverters.with");
 		assertThatThrownBy(() -> PlsqlConverters.of(new GenericConverter<TaxId>()))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("PlsqlConverter.of");

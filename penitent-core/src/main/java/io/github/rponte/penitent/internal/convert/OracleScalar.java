@@ -85,6 +85,43 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 		return base().equals("BOOLEAN") || base().equals("PL/SQL BOOLEAN");
 	}
 
+	/**
+	 * A scalar Penitent converts a Java value to and from: a text, a number, a date or a time, an interval, a
+	 * {@code RAW}, a {@code BLOB}, a {@code BOOLEAN}, a {@code ROWID}; not an OBJECT, a collection, a cursor, a
+	 * {@code JSON} or a type of its own (#206).
+	 */
+	public boolean isSimple() {
+		String base = base();
+		return isText() || isNumber() || isDateTime() || isRaw() || isBoolean() || isDayToSecond() || isYearToMonth()
+				|| base.equals("BLOB") || base.equals("ROWID") || base.equals("UROWID");
+	}
+
+	/** The Java type a value of this type is carried as, for a message: {@code String} for a {@code VARCHAR2}. */
+	public String javaTypeFor() {
+		if (isText() || base().endsWith("ROWID")) {
+			return "String";
+		}
+		if (isNumber()) {
+			return "BigDecimal";
+		}
+		if (isDayToSecond()) {
+			return "Duration";
+		}
+		if (isYearToMonth()) {
+			return "Period";
+		}
+		if (base().equals("DATE")) {
+			return "LocalDate";
+		}
+		if (isDateTime()) {
+			return base().contains(" WITH ") ? "OffsetDateTime" : "LocalDateTime";
+		}
+		if (isBoolean()) {
+			return "Boolean";
+		}
+		return "byte[]";
+	}
+
 	public boolean isBinaryFloatingPoint() {
 		return base().equals("BINARY_DOUBLE") || base().equals("BINARY_FLOAT");
 	}

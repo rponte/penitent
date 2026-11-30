@@ -266,8 +266,23 @@ public final class TypeBinding {
 				throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is " + attr.typeName() + ", and "
 						+ javaType.getSimpleName() + "." + property.name() + ": " + refusal);
 			}
-			// a date or a time for a text, refused as the binding is made, since it writes and reads it (#199)
+			// a type Penitent does not carry, which was written as its toString() (#206); a date or a time for a
+			// text (#199): refused as the binding is made, since it writes and reads the attribute
 			boolean ofCollection = attr.shape() instanceof Shape.CollectionOf;
+			boolean scalarElements = ofCollection && ((Shape.CollectionOf) attr.shape()).element() == null
+					&& !((Shape.CollectionOf) attr.shape()).ofCollections();
+			String unknown = attr.shape() instanceof Shape.Scalar
+					? TextConversions.unknownRefusal(new OracleScalar(attr.typeName(), null, null, null),
+							sent != null ? sent : property.type(), ConverterLookup.javaTypes(converters))
+					: scalarElements && property.elementType() != null
+							? TextConversions.unknownRefusal(((Shape.CollectionOf) attr.shape()).scalar(),
+									sent != null ? sent : property.elementType(), ConverterLookup.javaTypes(converters))
+							: null;
+			if (unknown != null) {
+				throw new PlsqlMappingException(attr.name() + " of " + type.qualifiedBindName().replace("\"", "")
+						+ ", which " + javaType.getSimpleName() + "." + property.name() + " maps, is "
+						+ (ofCollection ? "a collection whose element is " : "") + unknown);
+			}
 			String textRefusal = ofCollection
 					? TextConversions.bothWaysRefusal(((Shape.CollectionOf) attr.shape()).scalar(),
 							sent != null ? sent : property.elementType())

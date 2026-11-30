@@ -57,9 +57,6 @@ class SpringPlsqlPackagesTest {
 
 		void lockTable();
 
-		@PlsqlRoutine("INSERT_ITEM")
-		void typeTheDriverRefuses(java.net.URI id);
-
 		Address echoAddress(Address value);
 
 		List<String> echoNames(List<String> value);
@@ -272,14 +269,23 @@ class SpringPlsqlPackagesTest {
 		}
 	}
 
+	/**
+	 * The driver's {@code ORA-17004}, a type it refuses while binding, which Spring has no category for. Penitent
+	 * refuses such a type before the driver sees it since #206, so the failure is given to the translator as the driver
+	 * gave it.
+	 */
 	@Test
 	@DisplayName("an uncategorized database failure is still an UncategorizedSQLException")
 	void uncategorized_failure() {
-		// the driver refuses the type before calling the database (ORA-17004), and Spring has no category for that
-		assertThatThrownBy(() -> fixture.typeTheDriverRefuses(java.net.URI.create("urn:x")))
-				.isInstanceOf(UncategorizedSQLException.class)
+		SQLException driver = new SQLException("ORA-17004: Invalid column type", "99999", 17004);
+
+		RuntimeException translated = new SpringPlsqlExceptionTranslator(dataSource).translate(
+				new io.github.rponte.penitent.exception.PlsqlFailure("call fixture.insert_item(?)", driver,
+						io.github.rponte.penitent.exception.PlsqlFailure.Phase.PREPARATION));
+
+		assertThat(translated).isInstanceOf(UncategorizedSQLException.class)
 				.isNotInstanceOf(PlsqlRoutineRaisedException.class)
-				.hasRootCauseInstanceOf(SQLException.class);
+				.hasRootCause(driver);
 	}
 
 	@Test
@@ -362,8 +368,6 @@ class SpringPlsqlPackagesTest {
 			Fixture view = PlsqlPackages.using(fixture, connection);
 
 			assertThatThrownBy(view::sqlInvalid).isInstanceOf(BadSqlGrammarException.class);
-			assertThatThrownBy(() -> view.typeTheDriverRefuses(java.net.URI.create("urn:x")))
-					.isInstanceOf(UncategorizedSQLException.class);
 			assertThatThrownBy(view::raiseError)
 					.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(20100));
 			assertThat(connection.isClosed()).as("the view never closes the connection").isFalse();
