@@ -4,7 +4,7 @@ import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlRoutine;
 
 /**
- * {@code CUSTOMERS_PKG}, of {@code V2_3__customers_pkg.sql}: OBJECT types, a RECORD and a {@code %ROWTYPE}, each as a
+ * {@code CUSTOMERS_PKG}, of {@code R__customers_pkg.sql}: OBJECT types, a RECORD and a {@code %ROWTYPE}, each as a
  * record or a JavaBean whose properties Penitent matches to the attributes by name. It reads the types from the
  * dictionary, all the way down, on each method's first call, and at startup, as the validation checks every method.
  */

@@ -1,5 +1,5 @@
--- The shop's tables, which more than one example uses. Each example's packages are in its own folder, next to the
--- Java interface that maps them.
+-- The products, which products_pkg reads and writes. Tables and types are versioned migrations, changed a step at a
+-- time; the packages are repeatable migrations, R__<package>.sql.
 
 CREATE TABLE products (
     id          NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

@@ -2,7 +2,8 @@ spring:
   application:
     name: penitent-spring-boot-demo
   flyway:
-    # each example's PL/SQL next to its Java, as com/example/shop/<example>/V<n>_<m>__<what>.sql
+    # the tables and types as versioned migrations, V0_<n>__<what>.sql, the packages as repeatable ones,
+    # R__<package>.sql, and afterMigrate.sql, which compiles what a migration left invalid
     locations: classpath:com/example/shop
 
 penitent:
