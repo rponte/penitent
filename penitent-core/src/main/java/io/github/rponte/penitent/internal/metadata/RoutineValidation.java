@@ -397,7 +397,8 @@ public final class RoutineValidation {
 		if (textRefusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is a collection whose element is " + textRefusal);
 		}
-		if (!Temporal.class.isAssignableFrom(element)) {
+		// java.util.Date, java.sql.Date and Timestamp too, as for a parameter and an attribute (#204)
+		if (!Temporal.class.isAssignableFrom(element) && !java.util.Date.class.isAssignableFrom(element)) {
 			return;
 		}
 		String refusal = ScalarCodec.temporalRefusal(oracleElement, element);
