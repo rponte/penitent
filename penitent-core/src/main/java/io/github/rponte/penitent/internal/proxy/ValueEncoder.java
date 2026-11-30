@@ -181,7 +181,7 @@ final class ValueEncoder {
 			} else {
 				// a TIMESTAMP WITH LOCAL TIME ZONE element is built by the library: see OracleTimeZoneCodec
 				// an element of another kind than the collection's, converted in Java or refused (#199)
-				Object sent = TextConversions.toSend(element, OracleScalar.of(type.scalarElement()),
+				Object sent = TextConversions.toSend(element, type.scalar(),
 						"an element of " + type.bindName().replace("\"", ""));
 				encoded[i] = OracleTimeZoneCodec.forComposite(type.scalarElement(),
 						encodeElement(sent, i, type, literals), connection);

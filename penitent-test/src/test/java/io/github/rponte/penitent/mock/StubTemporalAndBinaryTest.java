@@ -185,7 +185,7 @@ class StubTemporalAndBinaryTest {
 		Extras mock = mocks.mock(Extras.class);
 		assertThatThrownBy(() -> when(mock.warrantyOf(BigDecimal.ONE)).thenReturn(Period.of(1, 2, 3)))
 				.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
-				.hasMessageContaining("the value it returns is INTERVAL YEAR TO MONTH: Period P1Y2M3D has days, which"
-						+ " INTERVAL YEAR TO MONTH does not store");
+				.hasMessageContaining("the return value of PLSQL_TEST.FREIGHT_EXTRAS.WARRANTY_OF is an INTERVAL YEAR(2) TO"
+						+ " MONTH, and the Period P1Y2M3D has days, which an INTERVAL YEAR TO MONTH does not hold");
 	}
 }

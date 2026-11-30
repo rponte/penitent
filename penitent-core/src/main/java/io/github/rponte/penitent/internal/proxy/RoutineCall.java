@@ -421,9 +421,10 @@ final class RoutineCall {
 		// a wrong arity has its own message, at call time
 		if (method.getParameterCount() <= routine.parameters().size()) {
 			RoutineValidation validation = new RoutineValidation(routine);
+			// an element's type first: a text read into a date is refused whatever else the collection has (#199)
+			validation.requireTemporalElementsToAgree(method, types.descriptions(), dictionary, types.converters());
 			validation.requireCollectionsToBeSupported(method, types.descriptions(), dictionary, types.converters());
 			validation.requireConvertersToFit(method, types.descriptions(), dictionary, types.converters());
-			validation.requireTemporalElementsToAgree(method, types.descriptions(), dictionary, types.converters());
 			validation.requireNestingToAgree(method, types.descriptions(), dictionary);
 			validation.requireJsonToBeSupported(method, DriverProfile.of(connection));
 			validation.requireJsonTypesToFit(method, types.converters());
@@ -633,7 +634,10 @@ final class RoutineCall {
 
 	/** The Oracle type of {@code argument}, as {@link TextConversions} decides by. */
 	static OracleScalar scalarOf(Argument argument) {
-		return new OracleScalar(argument.dataType(), argument.plsType(), null, null);
+		// a formal parameter's precision is not checked, as Oracle documents, but an INTERVAL's is (#199)
+		boolean interval = argument.dataType().startsWith("INTERVAL");
+		return new OracleScalar(argument.dataType(), argument.plsType(), interval ? argument.precision() : null,
+				interval ? argument.scale() : null);
 	}
 
 	private void bindValue(CallableStatement statement, int position, Object value, Argument parameter,

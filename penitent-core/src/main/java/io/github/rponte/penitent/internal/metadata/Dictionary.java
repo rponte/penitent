@@ -280,7 +280,9 @@ public final class Dictionary {
 							rs.getString("type_name"),
 							rs.getString("type_subname"),
 							"Y".equals(rs.getString("defaulted")),
-							rs.getString("pls_type")));
+							rs.getString("pls_type"),
+							integerOrNull(rs, "data_precision"),
+							integerOrNull(rs, "data_scale")));
 				}
 				return null;
 			}, binds.toArray());
@@ -303,7 +305,8 @@ public final class Dictionary {
 					   where owner = ? and object_name = ? and procedure_name in (:names)
 					   group by procedure_name)
 					select a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
-					       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type, v.versions
+					       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type, a.data_precision, a.data_scale,
+				       v.versions
 					  from all_arguments a
 					  join versions v on v.procedure_name = a.object_name
 					 where a.owner = ? and a.package_name = ? and a.object_name in (:names) and a.data_level = 0
@@ -318,7 +321,8 @@ public final class Dictionary {
 				     and object_type in ('FUNCTION', 'PROCEDURE')
 				   group by object_name)
 				select a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
-				       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type, v.versions
+				       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type, a.data_precision, a.data_scale,
+				       v.versions
 				  from all_arguments a
 				  join versions v on v.object_name = a.object_name
 				 where a.owner = ? and a.package_name is null and a.object_name in (:names) and a.data_level = 0
@@ -398,7 +402,13 @@ public final class Dictionary {
 	}
 
 	/** What a collection holds: its element's owner, package and name, as the dictionary lists them, and modifier. */
-	public record Element(String owner, String packageName, String name, String modifier) {
+	public record Element(String owner, String packageName, String name, String modifier, Integer precision,
+			Integer scale) {
+
+		/** {@code precision} and {@code scale}: a scalar element's, as an INTERVAL DAY(3) TO SECOND(2)'s (#199). */
+		public Element(String owner, String packageName, String name, String modifier) {
+			this(owner, packageName, name, modifier, null, null);
+		}
 
 		/** Whether the collection holds object-relational {@code REF}s, pointers to rows, not the objects. */
 		public boolean isRef() {
@@ -506,18 +516,20 @@ public final class Dictionary {
 			binds.addAll(chunk);
 			query((packageName != null
 					? """
-							select type_name, elem_type_owner, elem_type_package, elem_type_name, elem_type_mod, index_by
+							select type_name, elem_type_owner, elem_type_package, elem_type_name, elem_type_mod, index_by,
+							       precision, scale
 							  from all_plsql_coll_types
 							 where owner = ? and package_name = ? and type_name in (:names)
 							"""
 					: """
 							select type_name, elem_type_owner, null as elem_type_package, elem_type_name, elem_type_mod,
-							       null as index_by
+							       null as index_by, precision, scale
 							  from all_coll_types
 							 where owner = ? and type_name in (:names)
 							""").replace(":names", marks(chunk.size())), (rs, n) -> found.put(rs.getString("type_name"),
 					new CollectionOf(new Element(rs.getString("elem_type_owner"), rs.getString("elem_type_package"),
-							rs.getString("elem_type_name"), rs.getString("elem_type_mod")), rs.getString("index_by"))),
+							rs.getString("elem_type_name"), rs.getString("elem_type_mod"), integerOrNull(rs, "precision"),
+							integerOrNull(rs, "scale")), rs.getString("index_by"))),
 					binds.toArray());
 		}
 		return found;

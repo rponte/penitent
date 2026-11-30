@@ -78,10 +78,11 @@ public final class RoutineValidation {
 		for (int i = 0; i < javaParameters.length; i++) {
 			Class<?> sent = RoutineMetadata.sentTypeOf(method, javaParameters[i], converters);
 			requireTemporalTypeToAgree(method, params.get(i), sent);
-			if (params.get(i).isIn() && !params.get(i).isStruct() && !params.get(i).isCollection()) {
-				// a pair with no single conversion, refused before any value (#199)
-				String refusal = TextConversions.sentRefusal(new OracleScalar(params.get(i).dataType(),
-						params.get(i).plsType(), null, null), sent);
+			if (!params.get(i).isStruct() && !params.get(i).isCollection()) {
+				// a pair with no single conversion, refused before any value (#199): an OUT only reads it
+				OracleScalar target = new OracleScalar(params.get(i).dataType(), params.get(i).plsType(), null, null);
+				String refusal = params.get(i).isIn() ? TextConversions.sentRefusal(target, sent)
+						: TextConversions.readRefusal(target, sent);
 				if (refusal != null) {
 					throw new PlsqlMappingException(nameOf(params.get(i)) + " is " + refusal);
 				}
@@ -91,7 +92,16 @@ public final class RoutineValidation {
 			AppliedConverter applied = RoutineMetadata.converterOfReturn(method, converters);
 			Class<?> received = applied == null || applied.elementWise() ? ReturnType.of(method)
 					: applied.databaseType();
-			routine.returnValue().ifPresent(value -> requireTemporalTypeToAgree(method, value, received));
+			routine.returnValue().ifPresent(value -> {
+				requireTemporalTypeToAgree(method, value, received);
+				// a text read into a date or a time, refused before any value (#199)
+				String refusal = value.isStruct() || value.isCollection() ? null
+						: TextConversions.readRefusal(new OracleScalar(value.dataType(), value.plsType(), null, null),
+								received);
+				if (refusal != null) {
+					throw new PlsqlMappingException(nameOf(value) + " is " + refusal);
+				}
+			});
 		}
 	}
 
@@ -360,10 +370,20 @@ public final class RoutineValidation {
 			AppliedConverter applied, TypeDescriptions types, Dictionary dictionary) {
 		Class<?> element = applied != null && applied.elementWise() ? applied.databaseType()
 				: RoutineMetadata.elementClassOf(declared);
-		if (!argument.isCollection() || element == null || !Temporal.class.isAssignableFrom(element)) {
+		if (!argument.isCollection() || element == null) {
 			return;
 		}
 		String oracleElement = RoutineMetadata.elementTypeNameOf(types, dictionary, argument, routine.schema());
+		// a date or a time in a collection of texts, both ways (#199): sent only by an IN, read by the others
+		OracleScalar scalar = OracleScalar.of(oracleElement);
+		String textRefusal = argument.isIn() && !argument.isOut() ? TextConversions.sentRefusal(scalar, element)
+				: TextConversions.readRefusal(scalar, element);
+		if (textRefusal != null) {
+			throw new PlsqlMappingException(nameOf(argument) + " is a collection whose element is " + textRefusal);
+		}
+		if (!Temporal.class.isAssignableFrom(element)) {
+			return;
+		}
 		String refusal = ScalarCodec.temporalRefusal(oracleElement, element);
 		if (refusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is a collection of " + oracleElement + ", and "

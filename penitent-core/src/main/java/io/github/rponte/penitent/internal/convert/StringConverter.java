@@ -1,5 +1,6 @@
 package io.github.rponte.penitent.internal.convert;
 
+import java.math.BigDecimal;
 import java.sql.Blob;
 import java.sql.Clob;
 import java.sql.ResultSet;
@@ -24,6 +25,10 @@ final class StringConverter implements BuiltInConverter<String> {
 		if (raw instanceof Blob || raw instanceof Struct || raw instanceof java.sql.Array
 				|| raw instanceof ResultSet || raw.getClass().isArray()) {
 			throw new ScalarCodec.ConversionException("cannot convert " + raw.getClass().getName() + " to String");
+		}
+		if (raw instanceof BigDecimal number) {
+			// its digits, as 0.0000001: toString() writes 1E-7 below 10^-6 (#199)
+			return number.toPlainString();
 		}
 		return raw.toString();
 	}

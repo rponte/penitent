@@ -48,10 +48,28 @@ public final class OracleArrays {
 	 */
 	public static Object[] elements(Array array, Class<?> javaElement) throws SQLException {
 		// the driver's own class, behind the boundary's proxy (#147)
-		return (javaElement == ZonedDateTime.class || ScalarCodec.isLocalTemporal(javaElement))
-				&& DriverBoundary.real(array) instanceof ARRAY oracle
-						? oracleArray(oracle)
-						: (Object[]) array.getArray();
+		if (!(DriverBoundary.real(array) instanceof ARRAY oracle)) {
+			return (Object[]) array.getArray();
+		}
+		if (javaElement == ZonedDateTime.class || ScalarCodec.isLocalTemporal(javaElement)) {
+			return oracleArray(oracle);
+		}
+		if (javaElement == String.class) {
+			// a date written into a String is read from the driver's own type, as a LocalDateTime is; any other
+			// element as before (#199)
+			// a copy: getArray() gives a typed array, as a Timestamp[], which holds no driver type
+			Object[] typed = (Object[]) array.getArray();
+			Object[] elements = java.util.Arrays.copyOf(typed, typed.length, Object[].class);
+			Object[] own = oracleArray(oracle);
+			for (int i = 0; i < elements.length; i++) {
+				if (own[i] instanceof oracle.sql.DATE || own[i] instanceof oracle.sql.TIMESTAMP
+						|| own[i] instanceof oracle.sql.TIMESTAMPTZ || own[i] instanceof oracle.sql.TIMESTAMPLTZ) {
+					elements[i] = own[i];
+				}
+			}
+			return elements;
+		}
+		return (Object[]) array.getArray();
 	}
 
 	/** A call on the driver's own class, which the boundary's proxy cannot stand for: guarded as at the boundary. */

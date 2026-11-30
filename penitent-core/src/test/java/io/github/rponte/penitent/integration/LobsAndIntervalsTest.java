@@ -106,8 +106,10 @@ class LobsAndIntervalsTest extends OracleIntegrationTest {
 	void period_with_days() {
 		assertThatThrownBy(() -> lobs.echoIntervalYm(Period.of(1, 2, 3)))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessage("echoIntervalYm(Period): P_VALUE is INTERVAL YEAR TO MONTH: Period P1Y2M3D has days, which"
-						+ " INTERVAL YEAR TO MONTH does not store");
+				// named as every value of another kind is (#199, #203): the routine, the type with its precision
+				.hasMessage("echoIntervalYm(Period): P_VALUE of PLSQL_TEST.FIXTURE_LOBS.ECHO_INTERVAL_YM is an INTERVAL YEAR(2) TO"
+						+ " MONTH, and the Period P1Y2M3D has days, which an INTERVAL YEAR TO MONTH does not hold: send years"
+						+ " and months only, or a Duration to an INTERVAL DAY TO SECOND");
 	}
 
 	@Test

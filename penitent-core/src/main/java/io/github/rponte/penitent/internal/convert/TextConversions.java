@@ -33,6 +33,8 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * <li><b>a decimal to an integer</b> refused, rather than rounded;</li>
  * <li><b>an integer to a text</b> written as its digits; <b>a decimal</b> refused, its separator the routine's to
  * know, which may read it back by its own session;</li>
+ * <li><b>a text to an {@code INTERVAL}</b> read as Oracle reads its literal and ISO 8601, and refused where Oracle
+ * would refuse it, or lose a part of it, silently: see {@link IntervalText};</li>
  * <li><b>a date or a time to a text</b>, <b>a text to a date or a time</b>, <b>a text to a {@code RAW}</b> and
  * <b>a text to a {@code BOOLEAN}</b> refused: the format, the encoding or the literals are the developer's to
  * state.</li>
@@ -73,6 +75,34 @@ public final class TextConversions {
 	}
 
 	/**
+	 * Why reading {@code source}, an Oracle text, into {@code javaType}, a date or a time, is refused, or {@code null}
+	 * (#199): the text's format is the developer's to know. The driver read some forms only, a return value or an
+	 * {@code OUT} into a {@code LocalDate} or a {@code LocalDateTime}, dropping a time or an offset without a word,
+	 * and the session another text by its NLS settings, in a block.
+	 */
+	public static String readRefusal(OracleScalar source, Class<?> javaType) {
+		return textDateRefusal(source, javaType, "would be read from its text");
+	}
+
+	/**
+	 * {@link #readRefusal} for a value that goes both ways, an attribute or a field, whose binding writes it and reads
+	 * it.
+	 */
+	public static String bothWaysRefusal(OracleScalar source, Class<?> javaType) {
+		return textDateRefusal(source, javaType, "would be written into its text and read from it");
+	}
+
+	private static String textDateRefusal(OracleScalar source, Class<?> javaType, String how) {
+		if (javaType == null || !source.isText() || !isDateTime(javaType)) {
+			return null;
+		}
+		return source.withArticle() + ", and " + articled(javaType) + " " + how + " by a format the text does not"
+				+ " state, which only you know: declare a String and parse it in Java with that format, as"
+				+ " LocalDate.parse(text, DateTimeFormatter.ofPattern(\"dd/MM/yyyy\")), or declare a converter with"
+				+ " @PlsqlConvert; or declare the value a DATE, if the routine is the application's";
+	}
+
+	/**
 	 * {@code value}, as it is sent to {@code target}: converted in Java, or as it is; refused, naming {@code what},
 	 * as {@code "P_VALUE of PKG.F"}, when no single conversion exists.
 	 */
@@ -83,6 +113,18 @@ public final class TextConversions {
 		String refusal = sentRefusal(target, value.getClass());
 		if (refusal != null) {
 			throw refused(what, refusal);
+		}
+		if (target.isDayToSecond() && value instanceof CharSequence text) {
+			return IntervalText.duration(text.toString(), target, what);
+		}
+		if (target.isYearToMonth() && value instanceof CharSequence text) {
+			return IntervalText.period(text.toString(), target, what);
+		}
+		if (target.isDayToSecond() && value instanceof java.time.Duration duration) {
+			return IntervalText.checked(duration, target, what);
+		}
+		if (target.isYearToMonth() && value instanceof java.time.Period period) {
+			return IntervalText.checked(period, target, what);
 		}
 		if (target.isNumber() && value instanceof CharSequence text) {
 			value = numberOf(text.toString(), target, what);
