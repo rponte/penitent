@@ -13,6 +13,7 @@ so you can tell overloads apart, and then says what was looked up and what exist
 | `parameter names are not in the bytecode` | [Parameter names are missing](#parameter-names-are-missing) |
 | `parameter ... looks for ..., which ... does not have` | [Binding by name fails](#binding-by-name-fails-for-an-interface-that-used-to-work) |
 | `cannot convert`, `does not fit in`, `has no time zone` | [A value does not convert](#a-value-does-not-convert) |
+| `is not a number read the same way`, `would be read from its text`, `is not an interval read the same way`, `more than it holds` | [A value does not convert](#a-value-does-not-convert) |
 | `does not cover attribute(s)` | [A composite is missing an attribute](#a-composite-is-missing-an-attribute) |
 | `changed since this proxy described it`, `ORA-04068`, `ORA-17049` | [A call fails after a deploy](#a-call-fails-after-a-deploy-while-it-worked-before) |
 | a wrong result after a deploy, with no error | [A call returns a wrong value after a deploy](#a-call-returns-a-wrong-value-after-a-deploy-with-no-error) |
@@ -137,6 +138,13 @@ date format`. Oracle would convert such a value by the session's NLS settings, w
 that the call would answer differently by where the JVM runs. The message says how to state the format: the Java
 type of the Oracle type, a `String` formatted in Java, a converter with `@PlsqlConvert`. [A value of another kind than
 its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type) has every case.
+
+The same goes the other way: a text read into a date or a time, `... is a VARCHAR2, and a LocalDate would be read
+from its text by a format the text does not state`, refused whatever the text, `NULL` included; read it as a `String`
+and parse it with its format. And for an interval, read by its type's precision: `... is an INTERVAL DAY(2) TO
+SECOND(6), and '1 day' is not an interval read the same way everywhere`, `... and 'P1Y2M3D' has days, which an
+INTERVAL YEAR TO MONTH does not hold`, `... and the Duration PT2400H is 100 days, more than it holds, up to 99 days`,
+`... has 9 digits of a second's fraction, which Oracle would round, silently`.
 
 ## A composite is missing an attribute
 

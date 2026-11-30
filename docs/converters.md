@@ -157,7 +157,8 @@ To register converters for every interface at once, put them in [Settings](setti
   purpose for a `TIMESTAMP`, but one with `D = OffsetDateTime` is still rejected. `D` is also what picks the version of
   an overloaded routine. And `D` follows the rules of [a value of another kind than its Oracle
   type](types.md#a-value-of-another-kind-than-its-oracle-type): a converter with `D = String` on a `DATE` parameter is
-  refused, as a `String` sent to a `DATE` is, while one on a `VARCHAR2` parameter is how a date's format is stated.
+  refused, as a `String` sent to a `DATE` is, while one on a `VARCHAR2` parameter is how a date's format is stated;
+  and a converter with `D = LocalDate` on a `VARCHAR2` is refused, as a text read into a date is.
 - **Scalar values only.** A converter does not replace a whole OBJECT, RECORD or cursor row: each attribute or column
   has its own. A collection must have a scalar element, and a converter on the element of a cursor, as in
   `List<TaxId>`, makes it a cursor of that scalar, read from its only column.

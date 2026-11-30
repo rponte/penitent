@@ -50,13 +50,17 @@ you do not fix one only to find the next:
 
 - **What a call checks before running:** the routine exists, procedure or function, the number of parameters, their
   types and directions, and the composite types the method declares, **all the way down**: each nested type and each
-  collection's element, whether a value goes through it or not, and whether what is sent may be written. A method's
+  collection's element, whether a value goes through it or not, and whether what is sent may be written. A pair of
+  kinds with no single conversion, whatever the value, is refused too, both ways: a date sent to a text, a text sent
+  to a date, a text read into a date, as [a value of another kind than its Oracle
+  type](types.md#a-value-of-another-kind-than-its-oracle-type) lists. A method's
   first call checks exactly the same, so validation and the first call always agree: validation only does it sooner,
   for every method at once.
 - **For an anonymous block,** which has no signature in the dictionary, only its placeholders, against the method's
   parameters; the types of its `@PlsqlType` and `resultType` are checked all the way down on its first call.
-- **What depends on a value stays for the call:** a cursor's columns, which only exist when the query runs, and a
-  composite sent as a subclass of the declared type.
+- **What depends on a value stays for the call:** a cursor's columns, which only exist when the query runs, and are
+  checked as it opens, a text column read into a date included; a value refused by what it is, as `"1,5"` for a number
+  or a `Duration` beyond its interval's precision; and a composite sent as a subclass of the declared type.
 - **A database failure is not a mapping error:** it stops the validation, and arrives translated as on a call.
 
 <div class="admonition warning" markdown>
