@@ -103,13 +103,60 @@ without `resultType` and without `OPEN :result FOR`.
 
 ### Binds have no type of their own
 
-A scalar bind of a block has no Oracle type in the dictionary, so Penitent cannot convert it for its target, as it
-does for a routine's parameter ([Types](types.md#a-value-of-another-kind-than-its-oracle-type)): it sends it as its
-Java type, and where the block uses it decides. A `String` used as a number, or a number written into text, is then
-converted by Oracle, by the session's NLS settings, which come from the JVM's locale. The block's SQL is yours, so
-convert there, with the format stated: `to_number(:amount, '999999.99', 'NLS_NUMERIC_CHARACTERS=''.,''')`,
-`to_char(:day, 'DD/MM/YYYY')`. Or bind the type the block expects, a `BigDecimal` or a `LocalDate`. A composite with
-`@PlsqlType` follows the rules of its attributes, as everywhere.
+A routine's parameter has its Oracle type in the dictionary, so Penitent converts a value for it in Java, the same on
+every machine ([Types](types.md#a-value-of-another-kind-than-its-oracle-type)). A block's bind has none: Penitent
+sends and reads it as its Java type, and where the block uses it decides. When the two kinds differ, Oracle converts,
+by the session's NLS settings, which the driver takes from the JVM's locale. The same block then answers differently
+on another machine:
+
+<!-- snippet: blocks/text -->
+```java
+public interface CustomerBlocks {
+
+    // a String: Oracle writes the DATE into it by the session
+    @PlsqlBlock("begin select born_on into :result from customers where id = :id; end;")
+    String bornOnAsText(long id);
+
+    // the type it is
+    @PlsqlBlock("begin select born_on into :result from customers where id = :id; end;")
+    LocalDate bornOn(long id);
+
+    // a text in a format of your own, stated in the block
+    @PlsqlBlock("begin select to_char(born_on, 'YYYY-MM-DD') into :result from customers where id = :id; end;")
+    String bornOnIso(long id);
+}
+```
+
+<!-- snippet: blocks/text-call -->
+```java
+CustomerBlocks blocks = PlsqlPackages.create(CustomerBlocks.class, dataSource);
+
+blocks.bornOnAsText(1);   // "12-APR-90" on a JVM in the United States, "12/04/90" on one in Brazil
+blocks.bornOn(1);         // 1990-04-12, on every machine
+blocks.bornOnIso(1);      // "1990-04-12", on every machine
+```
+
+A `String` `:result` gets the text Oracle writes, the same as plain JDBC on that session. Measured on a session in the
+United States and one in Brazil:
+
+| The value | United States | Brazil |
+|---|---|---|
+| A `DATE`, 2026-11-28 13:45:07 | `28-NOV-26`: the time and the century lost | `28/11/26` |
+| A `TIMESTAMP` | `28-NOV-26 01.45.07.000000000 PM` | `28/11/26 13:45:07,000000000` |
+| A `NUMBER`, -0.25 | `-.25` | `-,25` |
+| A `BINARY_DOUBLE` NaN, infinity | `Nan`, `Inf` | `Nan`, `Inf` |
+| An `INTERVAL DAY TO SECOND` | `+000000001 02:03:04.500000000` | the same |
+| A `VARCHAR2`, `28/11/2026`, into a `LocalDate` | an error, `ORA-01843`, as the month 28 | `2026-11-28` |
+
+The way out is the same in both directions:
+
+- **Declare the type it is,** a `LocalDate`, a `LocalDateTime`, a `BigDecimal`, for a `:result` as for a parameter:
+  Penitent then reads it as it reads a routine's, the same on every machine.
+- **Or state the format in the block,** whose SQL is yours: `to_char(born_on, 'YYYY-MM-DD')` to write a text,
+  `to_number(:amount, '999999.99', 'NLS_NUMERIC_CHARACTERS=''.,''')` or `to_date(:day, 'YYYY-MM-DD')` to read one.
+
+A composite with `@PlsqlType` follows the rules of its attributes, as everywhere: they have their types in the
+dictionary.
 
 ## Validation
 

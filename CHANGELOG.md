@@ -18,15 +18,45 @@ All notable changes to this project are listed here. The format follows
   refused, rather than rounded silently; an integer to a text type is written as its digits, a `CLOB` included; a
   decimal to a text, a date or a time to a text, a text to a date, a `RAW` or a `BOOLEAN` are refused, a pair refused
   whatever the value by `validate` too. An `IN OUT` `String` for a `NUMBER` works, which the driver refused with
-  `ORA-17012`. Reading, a date or a time into a `String` is written in ISO 8601, one form whatever the path, the time
-  of a `DATE` returned kept, which it lost, and a `TIMESTAMP WITH LOCAL TIME ZONE` in UTC, not in the session's zone.
-  A text to an `INTERVAL`, which Oracle reads the same on every session, and a block's binds, which have no type in
-  the dictionary, are as before. **Upgrading:** a text with a comma for a number, a decimal for an integer or a text
-  type, a date for a text, a text for a date, a `RAW` or a `BOOLEAN`, fail on the call, or with `validate`, naming the
-  parameter or the attribute and how to state the format: the Java type of the Oracle type, a `String` formatted in
-  Java, or a converter with `@PlsqlConvert`. A date read into a `String` reads `2026-11-28T13:45:00`, where a return
-  value read `2026-11-28` and a cursor `2026-11-28 13:45:00.0`.
+  `ORA-17012`. A text to an `INTERVAL` is read in Java, Oracle's literal and ISO 8601 as Oracle reads them, by the
+  target's precision from the dictionary; refused, what Oracle refused as the routine's error, in the session's
+  language, and what it lost without a word: `"P1Y2M3D"` to an `INTERVAL YEAR TO MONTH`, which it read as a year and
+  two months, `"PT1H"` as zero, a fraction beyond the precision, which it rounded. An ISO 8601 text in an attribute,
+  a field or an element works, which failed in the driver.
+- A value read into a `String` is written in one form, whatever its path and its session. A date or a time in ISO
+  8601: the time of a `DATE` returned kept, which it lost; a `TIMESTAMP` returned or `OUT`, and a `DATE` or a
+  `TIMESTAMP` in a cursor or an element, no longer moved by the JVM's time zone, `02:30` read as `03:30` on the day
+  the clocks jump, nor stripped of the era of a year before Christ; a `TIMESTAMP WITH LOCAL TIME ZONE` in UTC, which
+  an attribute, a field or an element gave in the JVM's zone; an element's region kept. A `NUMBER` as its digits,
+  `0.0000001`, which read `1E-7`. A block's `:result`, whose bind has no type in the dictionary, is the text Oracle
+  writes by the session, as before, now shown with examples in Anonymous blocks.
+- **Upgrading:** a text with a comma for a number, a decimal for an integer or a text type, a date for a text, a text
+  for a date, a `RAW` or a `BOOLEAN`, an interval's text in neither of Oracle's forms or beyond its type, fail on the
+  call, or with `validate`, naming the parameter or the attribute and how to state the format: the Java type of the
+  Oracle type, a `String` formatted in Java, or a converter with `@PlsqlConvert`. A date read into a `String` reads
+  `2026-11-28T13:45:00`, where a return value read `2026-11-28` and a cursor `2026-11-28 13:45:00.0`; a small
+  `NUMBER` reads `0.0000001`, where it read `1E-7`.
+- A text read into a date or a time is refused, as a date sent to a text is: a `VARCHAR2`, a `CHAR`, an
+  `NVARCHAR2`, an `NCHAR`, a `CLOB` or an `NCLOB` read into a `LocalDate`, a `LocalDateTime`, an `OffsetDateTime`, a
+  `ZonedDateTime`, an `Instant`, a `Date` or a `Timestamp`, by the type, whatever the text, `NULL` included: before the
+  call and by `validate` for a return value, an `OUT`, an `IN OUT`, an attribute, a field and an element, as a cursor
+  opens for its column, with rows or none. A return value or an `OUT` read into a `LocalDate` or a `LocalDateTime` was
+  read by the driver, which dropped a time and an offset without a word. **Upgrading:** read such a value as a
+  `String` and parse it in Java with its format, or declare a `PlsqlConverter<LocalDate, String>` with
+  `@PlsqlConvert`.
 
+
+### Fixed
+
+- A `Duration` or a `Period` sent to an `INTERVAL` is checked by the type's precision, read from the dictionary, in
+  every path: a parameter, an `IN OUT`, an attribute, a field, an element, a stub's value
+  ([#203](https://github.com/rponte/penitent/issues/203)). More digits of a second's fraction than the type keeps,
+  which Oracle rounded silently, and more days or years than it holds, which Oracle refused as the routine's error,
+  failed with `ORA-00600` in an attribute and closed the connection in an element, are refused before the call,
+  naming the precision. A `Period` of 12 months or more goes as a year and the months left, as Oracle reads the text
+  `P14M`, where it was stored with 14 in the months, and 1200 months as `+00-55`. **Upgrading:** a `Duration` with
+  more precision than its `INTERVAL` keeps fails on the call; round it in Java, as `value.truncatedTo(ChronoUnit.MICROS)`
+  for a `SECOND(6)`.
 
 ## [0.33.0]
 
