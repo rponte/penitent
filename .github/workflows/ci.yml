@@ -66,3 +66,35 @@ jobs:
           name: test-reports-java-${{ matrix.driver.java }}-${{ matrix.driver.artifact }}${{ matrix.driver.version && format('-{0}', matrix.driver.version) || '' }}-${{ matrix.database }}
           path: '**/target/surefire-reports/'
           retention-days: 7
+
+  demo:
+    # the demo application, examples/spring-boot-demo, a project of its own, run against this build's snapshot
+    # instead of the release its POM names: a change of the library that breaks an example fails here, in its own
+    # pull request. One job, on Java 21, which the demo needs, and on Oracle 23ai, which its tests start: the build's
+    # matrix covers the other Javas, drivers and databases
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      # the snapshot into the local repository, where the demo finds it; the build job runs the library's tests
+      - run: ./mvnw -B install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
+
+      - name: Run the demo against the snapshot
+        run: |
+          version=$(./mvnw -q -B help:evaluate -Dexpression=project.version -DforceStdout)
+          cd examples/spring-boot-demo
+          ./mvnw -B verify -Dpenitent.version="$version"
+
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-demo
+          path: examples/spring-boot-demo/target/surefire-reports/
+          retention-days: 7

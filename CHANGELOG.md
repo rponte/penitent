@@ -6,6 +6,14 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A Spring Boot demo application, in `examples/spring-boot-demo`, that shows Penitent at work, each feature in an
+  example with the tests that prove it, against Oracle 23ai in a container
+  ([#207](https://github.com/rponte/penitent/issues/207)). Its first example maps scalars: numbers, texts, dates,
+  timestamps and booleans, `OUT` and `IN OUT` parameters, `NULL` both ways, and a `'S'`/`'N'` flag with
+  `@PlsqlBoolean`.
+
 ### Changed
 
 - A value sent as another kind than its Oracle type is converted in Java where there is one conversion, the same on
