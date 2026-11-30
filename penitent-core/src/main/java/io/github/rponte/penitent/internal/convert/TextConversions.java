@@ -81,6 +81,11 @@ public final class TextConversions {
 	 * and the session another text by its NLS settings, in a block.
 	 */
 	public static String readRefusal(OracleScalar source, Class<?> javaType) {
+		if (isRawAsText(source, javaType)) {
+			return source.withArticle() + ", and a String would be read from it as hexadecimal, \"1A\" for one byte:"
+					+ " declare a byte[], and read it as new String(bytes, StandardCharsets.UTF_8), or"
+					+ " HexFormat.of().formatHex(bytes) for hexadecimal";
+		}
 		return textDateRefusal(source, javaType, "would be read from its text");
 	}
 
@@ -89,7 +94,20 @@ public final class TextConversions {
 	 * it.
 	 */
 	public static String bothWaysRefusal(OracleScalar source, Class<?> javaType) {
+		if (isRawAsText(source, javaType)) {
+			return source.withArticle() + ", and a String would be written as hexadecimal and read from it as"
+					+ " hexadecimal, \"1A\" for one byte: declare a byte[], as text.getBytes(StandardCharsets.UTF_8)"
+					+ " and new String(bytes, StandardCharsets.UTF_8), or HexFormat for hexadecimal";
+		}
 		return textDateRefusal(source, javaType, "would be written into its text and read from it");
+	}
+
+	/**
+	 * A {@code RAW} or a {@code LONG RAW} read into a {@code String} (#124): Oracle gives the bytes as hexadecimal,
+	 * where the developer may mean the text they hold; as when sending one, the library does not pick.
+	 */
+	private static boolean isRawAsText(OracleScalar source, Class<?> javaType) {
+		return javaType != null && source.isRaw() && CharSequence.class.isAssignableFrom(javaType);
 	}
 
 	private static String textDateRefusal(OracleScalar source, Class<?> javaType, String how) {

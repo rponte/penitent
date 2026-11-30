@@ -72,8 +72,19 @@ All notable changes to this project are listed here. The format follows
 
 - A `LONG RAW` return value, `OUT` and `IN OUT` failed whatever the value, read as text: `cannot convert
   java.lang.String to byte[]`, and `ORA-17012` for an `IN OUT` ([#124](https://github.com/rponte/penitent/issues/124)).
-  They are read as a `byte[]`, as a `RAW`; a `LONG RAW` declared as a `String`, which came back as hexadecimal text, is
-  refused, as for a `RAW`.
+  They are read as a `byte[]`, as a `RAW`.
+- A `RAW` or a `LONG RAW` declared as a `String` is refused on every path, sent and read, before the call and by
+  `validate` ([#124](https://github.com/rponte/penitent/issues/124)): a `RAW` read, as a return value, an `OUT`, a
+  cursor's column, an element, an attribute or a field, was refused only after the routine ran, `cannot convert [B to
+  String`, and a `LONG RAW` return value came back as hexadecimal text. Oracle reads a text as hexadecimal and gives the bytes back the same way, where
+  the developer may mean the text's own bytes: declare a `byte[]`. **Upgrading:** a method that read a `LONG RAW`
+  into a `String` gets the bytes as a `byte[]`, `HexFormat.of().formatHex(bytes)` for the same text.
+- A `LONG RAW` field of a RECORD, read or sent, and a collection of `LONG RAW` sent fail in Oracle, `ORA-00600`, or in
+  the driver, `ORA-17072`, whatever the value: refused before the call and by `validate`, naming `RAW(32767)` or `BLOB`
+  ([#124](https://github.com/rponte/penitent/issues/124)). A collection of `LONG RAW` read works.
+- A RECORD's `LONG` field and a collection's `LONG` element, which the dictionary names `PL/SQL LONG`, are checked as
+  texts, as a `VARCHAR2` is: read into a date, refused before the call
+  ([#124](https://github.com/rponte/penitent/issues/124)).
 
 - A `Duration` or a `Period` sent to an `INTERVAL` is checked by the type's precision, read from the dictionary, in
   every path: a parameter, an `IN OUT`, an attribute, a field, an element, a stub's value

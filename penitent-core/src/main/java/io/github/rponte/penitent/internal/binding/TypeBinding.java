@@ -283,6 +283,13 @@ public final class TypeBinding {
 						+ ", which " + javaType.getSimpleName() + "." + property.name() + " maps, is "
 						+ (ofCollection ? "a collection whose element is " : "") + unknown);
 			}
+			// a LONG RAW field of a RECORD, which no class can map (#124): an OBJECT type cannot have one
+			if (attr.shape() instanceof Shape.Scalar && OracleScalar.of(attr.typeName()).isLongRaw()) {
+				throw new PlsqlMappingException(attr.name() + " of " + type.qualifiedBindName().replace("\"", "")
+						+ ", which " + javaType.getSimpleName() + "." + property.name() + " maps, is a LONG RAW, which"
+						+ " Oracle does not carry in a RECORD: read, it fails with ORA-00600 on the server, and sent,"
+						+ " with ORA-17072 in the driver; declare the field a RAW(32767) or a BLOB");
+			}
 			String textRefusal = ofCollection
 					? TextConversions.bothWaysRefusal(((Shape.CollectionOf) attr.shape()).scalar(),
 							sent != null ? sent : property.elementType())

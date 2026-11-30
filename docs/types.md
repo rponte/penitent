@@ -828,10 +828,16 @@ What Oracle cannot store is refused before the call, in Java, with one message o
     after it;
   - **a parameter, a return value, an `OUT`:** up to the 32,767 bytes PL/SQL holds, as a `VARCHAR2`; an `IN OUT`, up
     to 32,766 bytes ([#215](https://github.com/rponte/penitent/issues/215));
-  - **a field of a RECORD and an element of a collection:** up to the 32,760 bytes of a PL/SQL `LONG` variable;
+  - **a `LONG` field of a RECORD and element of a collection:** up to the 32,760 bytes of a PL/SQL `LONG` variable;
+  - **a `LONG RAW` inside a composite:** a RECORD's field is refused both ways, and a collection's element when sent,
+    before the call and by `validate`: Oracle fails reading the field with `ORA-00600`, and the driver sending either
+    with `ORA-17072`, whatever the value. A collection of `LONG RAW` read works. Declare them `RAW(32767)` or `BLOB`;
   - **an OBJECT's attribute:** Oracle does not allow a `LONG` in an object type.
 
-  A `LONG RAW` declared as a `String` is refused, as a `RAW` is, rather than read as hexadecimal text.
+  A `RAW` or a `LONG RAW` declared as a `String` is refused, sent and read, on every path, before the call and by
+  `validate`: Oracle reads a text as hexadecimal and gives the bytes back as hexadecimal, `"CAFE"` as two bytes, where
+  you may mean the text's own. Declare a `byte[]`, and convert it as you mean it, `new String(bytes, UTF_8)` or
+  `HexFormat.of().formatHex(bytes)`.
 
 - **A date beyond Oracle's range fails before the call,** with a `PlsqlMappingException` that names the value and
   where it is: a parameter, an attribute, an element or a block's bind. Oracle's dates go from January 1, 4712 BC to

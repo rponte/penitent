@@ -63,6 +63,15 @@ class LongTypeTest extends OracleIntegrationTest {
 		@PlsqlRoutine("VIEW_TEXT") List<ViewText> viewText();
 	}
 
+	/** A RECORD's LONG field read into a date: a text, whose format only the developer knows (#199). */
+	public record DatedNote(java.time.LocalDate text) {
+	}
+
+	@PlsqlPackage("LNG_PKG")
+	interface NoteAsDate {
+		@PlsqlRoutine("NOTE_OF") DatedNote noteOf(String text);
+	}
+
 	/** A LONG RAW read into a String, which came back as hexadecimal text before #124. */
 	@PlsqlPackage("LNG_PKG")
 	interface BytesAsText {
@@ -264,17 +273,30 @@ class LongTypeTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("a LONG RAW into a String: refused as a RAW is, sent and read, where it came back as hexadecimal text")
+	@DisplayName("a LONG RAW into a String: refused before the call, sent and read, where it came back as hexadecimal")
 	void long_raw_as_text() {
 		BytesAsText asText = pkg(BytesAsText.class);
 		org.assertj.core.api.Assertions.assertThatThrownBy(() -> asText.bytesOf(new byte[] { 1, 2, (byte) 255 }))
 				.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
-				.hasMessage("bytesOf(byte[]): the return value of PLSQL_TEST.LNG_PKG.BYTES_OF: cannot convert [B to"
-						+ " String");
+				.hasMessage("bytesOf(byte[]): the return value of PLSQL_TEST.LNG_PKG.BYTES_OF is a LONG RAW, and a"
+						+ " String would be read from it as hexadecimal, \"1A\" for one byte: declare a byte[], and read"
+						+ " it as new String(bytes, StandardCharsets.UTF_8), or HexFormat.of().formatHex(bytes) for"
+						+ " hexadecimal");
 		org.assertj.core.api.Assertions.assertThatThrownBy(() -> asText.bytesLength("01FF"))
 				.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
 				.hasMessageStartingWith("bytesLength(String): P_BYTES of PLSQL_TEST.LNG_PKG.BYTES_LENGTH is a LONG RAW,"
 						+ " and Oracle would read a String as hexadecimal");
+	}
+
+	@Test
+	@DisplayName("a RECORD's LONG field, which the dictionary names PL/SQL LONG, is a text: read into a date, refused")
+	void a_long_field_is_a_text() {
+		NoteAsDate asDate = pkg(NoteAsDate.class);
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> asDate.noteOf("2026-11-30"))
+				.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
+				.hasMessageContaining("TEXT of PLSQL_TEST.LNG_PKG.NOTE, which DatedNote.text maps, is a LONG, and"
+						+ " a LocalDate would be written into its text and read from it by a format the text does not"
+						+ " state");
 	}
 
 	@Test
