@@ -1,0 +1,98 @@
+# Penitent Spring Boot demo
+
+A Spring Boot application that shows [Penitent](https://github.com/rponte/penitent) at work: a small shop, whose
+customers, products and orders live in PL/SQL packages, called from Java interfaces. Each example is a package of
+its own, with the interface that maps the PL/SQL, the migration that creates it, and the tests that prove what it
+does, against a real Oracle.
+
+It is a plain Spring Boot project: copy this folder alone, and it builds with Penitent from Maven Central.
+
+## Running it
+
+You need Java 21 and Docker. The tests start Oracle 23ai in a container, through Testcontainers, so there is nothing
+to install or configure:
+
+```
+./mvnw verify
+```
+
+The first run downloads the Oracle image (`gvenzl/oracle-free:23.26.3-slim-faststart`, about 1 GB compressed). One
+container serves every test of the run, and goes away when it ends.
+
+To start the application on that same container:
+
+```
+./mvnw spring-boot:test-run
+```
+
+It creates the schema with Flyway and, having nothing to serve yet, stops. Against a database of your own, run
+`ShopApplication` with `spring.datasource.url`, `spring.datasource.username` and `spring.datasource.password` pointing
+at a schema with the [grants](#grants) below.
+
+Every call shows up in the log, as the `io.github.rponte.penitent.call` logger writes it at `DEBUG`, which
+`application.yaml` turns on; and in the tests, with the values sent and read, as `io.github.rponte.penitent.bind`
+writes them at `TRACE`, which `src/test/resources/config/application.yaml` adds. `CallLogTest` checks it:
+
+```text
+DEBUG Calling routine     : SHOP.PRODUCTS_PKG.NAME_OF <- Products.nameOf
+DEBUG -> SQL              : {? = call SHOP.PRODUCTS_PKG.NAME_OF(P_ID => ?)}
+TRACE -> with bind values : P_ID=6
+TRACE <- result           : 'Wireless mouse'
+DEBUG <- completed        : 2 ms
+```
+
+## Penitent's version
+
+The demo uses the last release of Penitent, `0.33.0`, in the `penitent.version` property of `pom.xml`. To try it with
+a snapshot of the library, install it from the repository's root and pass its version, which the root's `pom.xml`
+says:
+
+```
+cd ../..
+./mvnw install -DskipTests
+cd examples/spring-boot-demo
+./mvnw verify -Dpenitent.version=$(../../mvnw -q -f ../../pom.xml help:evaluate -Dexpression=project.version -DforceStdout)
+```
+
+The library's CI does the same on every pull request, so a change that breaks an example fails there.
+
+## Grants
+
+The schema, `SHOP`, has only the privileges it needs, granted one by one: what to ask a DBA for. The tests create it
+with `src/test/resources/db/init/01_shop_user.sql`, which says why each one is there, and `ReadmeGrantsTest` checks
+that this table is what the database granted, no more and no less.
+
+| Grant | What for | Who needs it |
+|---|---|---|
+| `CREATE SESSION` | connecting | the application |
+| `CREATE TABLE` | the tables of the examples, and Flyway's history of the migrations | the migrations |
+| `CREATE SEQUENCE` | sequences, as an identity column creates one | the migrations |
+| `CREATE VIEW` | views over the tables | the migrations |
+| `CREATE PROCEDURE` | packages, and stand-alone functions and procedures | the migrations |
+| `CREATE TYPE` | OBJECT types and collections | the migrations |
+| `CREATE SYNONYM` | another name for an object | the migrations |
+| `QUOTA UNLIMITED ON USERS` | room for the tables' rows | the migrations |
+| `CREATE ANY EDITION` | an edition for each test that mocks a routine | the tests, granted by `PlsqlMocks.prepare` |
+| `DROP ANY EDITION` | dropping that edition when the test ends | the tests, granted by `PlsqlMocks.prepare` |
+
+### Editions, and a rule for the schema
+
+Penitent's mocks, in `penitent-test`, rewrite a routine in an edition of the test's own, so the tests enable editions
+on `SHOP` once, with `PlsqlMocks.prepare`, right after Flyway's migrations. That cannot be undone, and it holds a rule
+for every example: **no object that editions do not cover may depend on the demo's packages**, such as a trigger, a
+materialized view, a virtual column, a function-based index, or the body of an OBJECT type that calls them. With one,
+enabling editions fails with `ORA-38819`.
+
+## The examples
+
+Each one is a package of `com.example.shop`, with its PL/SQL next to it in `src/main/resources`, as
+`com/example/shop/<example>/V<n>_<m>__<what>.sql`, and its tests in `src/test/java`. The tables more than one example
+uses are in `com/example/shop/V0_1__shop_tables.sql`.
+
+| Example | What it shows | Code | Tests |
+|---|---|---|---|
+| 1. Scalars | `NUMBER`, `VARCHAR2`, `DATE`, `TIMESTAMP` and `BOOLEAN`, both ways; an `OUT` and an `IN OUT` with `PlsqlOut`; `NULL` as `Optional` and sent as `null`, and refused in a primitive; a flag stored as `'S'`/`'N'` with `@PlsqlBoolean` | [`Products`](src/main/java/com/example/shop/scalars/Products.java), [`products_pkg`](src/main/resources/com/example/shop/scalars/V1_1__products_pkg.sql) | [`ProductsTest`](src/test/java/com/example/shop/scalars/ProductsTest.java) |
+
+Coming next: composites (OBJECT types, RECORDs, `%ROWTYPE`), collections and cursors, converters, JSON, stand-alone
+routines, anonymous blocks, Oracle's own packages, overloads and defaults, transactions, errors, Bean Validation,
+Resilience4j, a controller tested with mocks, validation at startup, and the mocks of `penitent-test`.
