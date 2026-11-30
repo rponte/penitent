@@ -92,7 +92,23 @@ uses are in `com/example/shop/V0_1__shop_tables.sql`.
 | Example | What it shows | Code | Tests |
 |---|---|---|---|
 | 1. Scalars | `NUMBER`, `VARCHAR2`, `DATE`, `TIMESTAMP` and `BOOLEAN`, both ways; an `OUT` and an `IN OUT` with `PlsqlOut`; `NULL` as `Optional` and sent as `null`, and refused in a primitive; a flag stored as `'S'`/`'N'` with `@PlsqlBoolean` | [`Products`](src/main/java/com/example/shop/scalars/Products.java), [`products_pkg`](src/main/resources/com/example/shop/scalars/V1_1__products_pkg.sql) | [`ProductsTest`](src/test/java/com/example/shop/scalars/ProductsTest.java) |
+| 2. Composites | an OBJECT type inside another, both ways; a package RECORD holding an OBJECT and a collection; a `%ROWTYPE` into a record and into a JavaBean, and sent; `@PlsqlAttr` for an attribute of another name; a `null` OBJECT both ways, and a RECORD left empty with `null` fields; `@PlsqlIgnoreAttributes`, read, refused when sent, and sent with `writesNull = true`; a record missing an attribute refused by `validate` | [`Customers`](src/main/java/com/example/shop/composites/Customers.java), [`address_t` and `customer_card_t`](src/main/resources/com/example/shop/composites/V2_2__address_types.sql), [`customers_pkg`](src/main/resources/com/example/shop/composites/V2_3__customers_pkg.sql) | [`CustomersTest`](src/test/java/com/example/shop/composites/CustomersTest.java) |
 
-Coming next: composites (OBJECT types, RECORDs, `%ROWTYPE`), collections and cursors, converters, JSON, stand-alone
-routines, anonymous blocks, Oracle's own packages, overloads and defaults, transactions, errors, Bean Validation,
-Resilience4j, a controller tested with mocks, validation at startup, and the mocks of `penitent-test`.
+Coming next: collections and cursors, converters, JSON, stand-alone routines, anonymous blocks, Oracle's own
+packages, overloads and defaults, transactions, errors, Bean Validation, Resilience4j, a controller tested with mocks,
+validation at startup, and the mocks of `penitent-test`.
+
+### Composites
+
+- **Nothing in Java names an Oracle type.** A record or a JavaBean maps an OBJECT, a RECORD or a `%ROWTYPE` by the
+  names of its attributes, `customerId` to `CUSTOMER_ID`, or `postalCode` to `ZIP` with `@PlsqlAttr("ZIP")`, never
+  by position; the dictionary says which type each parameter has.
+- **Every attribute needs a property, and every property its attribute,** all the way down: a `%ROWTYPE` record
+  maps every column of the table. `validate`, which the application runs at startup, refuses a class that leaves one
+  out, naming it. A column the record does not map is named with `@PlsqlIgnoreAttributes`: read, it is skipped;
+  sent, the record is refused, since `NULL` would go in its place and `UPDATE ... SET ROW` would empty it, unless
+  `writesNull = true` says that is what the routine expects.
+- **A RECORD is never `NULL` in PL/SQL:** one the routine leaves empty comes back with every field `null`, its
+  collection too. A whole OBJECT can be `null`, both ways.
+- **The demo's OBJECT types keep to attributes:** a member method that called one of the demo's packages would break
+  the [rule for the schema](#editions-and-a-rule-for-the-schema).
