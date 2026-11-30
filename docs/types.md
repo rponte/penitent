@@ -633,13 +633,32 @@ CustomerSummary summary(long id);
   are checked on the method's first call, whatever the values, as [validation](validation.md) checks them: a nested
   class that does not fit is refused then, even while its value is `null`, not on the first row that brings one.
 - **JavaBeans** need a no-argument constructor and setters to be read. Inherited properties count. A `boolean` or
-  `Boolean` property can be read through `isX()` as well as `getX()`, but not through both: they may answer
-  differently, as a `boolean` and a `Boolean` that is `null`, so the library refuses the class rather than pick one.
-  `@PlsqlBoolean` and `@PlsqlAttr` go on the field, preferably, or on the getter or the setter, a superclass's
-  too: **in one place only**. The same annotation in two places, even agreeing, is an error, and so is an annotated
-  field that no getter reads by its name, as a field `rua` behind `getStreet()`: Penitent finds a property's field by
-  the property's name, and would ignore the annotation. Values are always read and written through the getter and
-  the setter, never through the field.
+  `Boolean` property can be read through `isX()` as well as `getX()`. `@PlsqlBoolean` and `@PlsqlAttr` go on the
+  field, preferably, or on the getter or the setter, a superclass's too: **in one place only**. The same annotation in
+  two places, even agreeing, is an error, and so is an annotated field that no getter reads by its name, as a field
+  `rua` behind `getStreet()`: Penitent finds a property's field by the property's name, and would ignore the
+  annotation. Values are always read and written through the getter and the setter, never through the field.
+
+  With both `isX()` and `getX()`, the two may answer differently, as a `boolean` and a `Boolean` that is `null`, so
+  the library does not pick one: mark the one that does not map `@PlsqlTransient`, as Hibernate has it, and the other
+  one maps the property, with the field's and the setter's annotations; the setter must take that reader's type.
+  Neither marked, the class is refused. Both marked, or the mark on the field or on the setter, the whole property is
+  the application's own.
+
+  <!-- snippet: types/twin-readers -->
+  ```java
+  public class CustomerStatus {
+      private Boolean active;
+
+      @PlsqlTransient // a convenience of the application's: getActive() maps ACTIVE, null included
+      public boolean isActive() { return Boolean.TRUE.equals(active); }
+
+      public Boolean getActive() { return active; }
+
+      public void setActive(Boolean active) { this.active = active; }
+  }
+  ```
+
 - **Inheritance:** an OBJECT type created `UNDER` another works too.
 - **`null`:** a whole OBJECT can be `null`. A RECORD cannot be null in PL/SQL, so it comes back with null fields.
 - **`@PlsqlType("POSTAL_ADDRESS_T")`** on the class is optional for a routine, and must agree with the dictionary if

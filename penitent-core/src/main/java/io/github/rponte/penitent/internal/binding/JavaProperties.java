@@ -150,13 +150,23 @@ public final class JavaProperties {
 
 	private static Map<String, JavaProperty> ofBean(Class<?> javaType) {
 		Map<String, JavaProperty> byName = new LinkedHashMap<>();
-		Map<String, Method> readers = new LinkedHashMap<>();
+		Map<String, List<Method>> readers = new LinkedHashMap<>();
 		for (Method method : javaType.getMethods()) {
 			String propertyName = propertyNameOf(method);
-			if (propertyName == null) {
+			if (propertyName != null) {
+				List<Method> named = readers.computeIfAbsent(propertyName, k -> new ArrayList<>());
+				// a method seen twice, as a bridge method that getMethods returns next to its override, has the same
+				// name and is not a second reader: the later one counts, as it did before twins were told apart
+				named.removeIf(m -> m.getName().equals(method.getName()));
+				named.add(method);
+			}
+		}
+		for (Map.Entry<String, List<Method>> entry : readers.entrySet()) {
+			String propertyName = entry.getKey();
+			Method method = readerOf(javaType, propertyName, entry.getValue());
+			if (method == null) {
 				continue;
 			}
-			refuseTwoReaders(javaType, propertyName, readers.put(propertyName, method), method);
 			Method writer = writerFor(javaType, propertyName, method.getReturnType());
 			JavaProperty property = new JavaProperty() {
 				@Override
@@ -266,10 +276,14 @@ public final class JavaProperties {
 	 */
 	private static boolean isTransient(Class<?> javaType, String propertyName, PlsqlTransient marked, PlsqlAttr named) {
 		if (marked != null && named != null) {
-			throw new PlsqlMappingException(javaType.getSimpleName() + "." + propertyName + " is @PlsqlTransient,"
-					+ " which says it has no attribute in the database, and @PlsqlAttr, which names one: keep one");
+			throw transientAndNamed(javaType, propertyName);
 		}
 		return marked != null;
+	}
+
+	private static PlsqlMappingException transientAndNamed(Class<?> javaType, String propertyName) {
+		return new PlsqlMappingException(javaType.getSimpleName() + "." + propertyName + " is @PlsqlTransient,"
+				+ " which says it has no attribute in the database, and @PlsqlAttr, which names one: keep one");
 	}
 
 	/**
@@ -303,18 +317,64 @@ public final class JavaProperties {
 	}
 
 	/**
-	 * {@code isX()} and {@code getX()} both read {@code x}, and may answer differently, as a {@code boolean} and a
-	 * {@code Boolean} that is null: the library does not pick one. A method seen twice, as a bridge method that
-	 * {@code getMethods} returns next to its override, has the same name and is not a second reader.
+	 * The reader of the property, or {@code null} when the whole property is the application's own. With one reader,
+	 * that one. {@code isX()} and {@code getX()} both read {@code x}, and may answer differently, as a {@code boolean}
+	 * and a {@code Boolean} that is null: the library does not pick one, and, as Hibernate does, leaves out the reader
+	 * marked {@link PlsqlTransient} on itself (#198). Both marked, or the mark on the field or a setter, which belong
+	 * to the property and not to one reader, the whole property is left out; neither, the class is refused.
 	 */
-	private static void refuseTwoReaders(Class<?> javaType, String propertyName, Method previous, Method reader) {
-		if (previous != null && !previous.getName().equals(reader.getName())) {
-			String[] names = { previous.getName(), reader.getName() };
-			java.util.Arrays.sort(names);
-			throw new PlsqlMappingException(javaType.getSimpleName() + ": " + names[0] + "() and " + names[1]
-					+ "() both read the property " + propertyName + ", and may answer differently; keep one of them,"
-					+ " or map the type with a record or another class");
+	private static Method readerOf(Class<?> javaType, String propertyName, List<Method> readers) {
+		if (readers.size() == 1) {
+			return readers.get(0);
 		}
+		List<Method> marked = readers.stream().filter(r -> r.isAnnotationPresent(PlsqlTransient.class)).toList();
+		for (Method reader : marked) {
+			for (Annotation annotation : reader.getAnnotations()) {
+				if (isPenitents(annotation) && annotation.annotationType() != PlsqlTransient.class) {
+					throw new PlsqlMappingException(javaType.getSimpleName() + "." + reader.getName() + "() is"
+							+ " @PlsqlTransient, which leaves it out, and @" + annotation.annotationType().getSimpleName()
+							+ ", which only a reader that maps uses: keep one");
+				}
+			}
+		}
+		List<AnnotatedElement> propertyMarks = new ArrayList<>();
+		Field field = fieldOf(javaType, propertyName);
+		List<AnnotatedElement> propertyPlaces = new ArrayList<>();
+		propertyPlaces.add(field);
+		for (Method reader : readers) {
+			propertyPlaces.add(writerFor(javaType, propertyName, reader.getReturnType()));
+		}
+		for (AnnotatedElement place : propertyPlaces) {
+			if (place != null && place.isAnnotationPresent(PlsqlTransient.class) && !propertyMarks.contains(place)) {
+				propertyMarks.add(place);
+			}
+		}
+		if (!propertyMarks.isEmpty() && !marked.isEmpty()) {
+			List<String> where = new ArrayList<>();
+			propertyMarks.forEach(place -> where.add(placeName(place)));
+			marked.forEach(reader -> where.add(placeName(reader)));
+			throw new PlsqlMappingException(javaType.getSimpleName() + "." + propertyName + " declares @PlsqlTransient"
+					+ " in more than one place: " + String.join(" and ", where) + "; on a reader, it leaves that"
+					+ " reader out, and on the field or the setter, the whole property: keep one");
+		}
+		if (!propertyMarks.isEmpty() || marked.size() == readers.size()) {
+			propertyPlaces.addAll(readers);
+			for (AnnotatedElement place : propertyPlaces) {
+				if (place != null && place.isAnnotationPresent(PlsqlAttr.class)) {
+					throw transientAndNamed(javaType, propertyName);
+				}
+			}
+			return null;
+		}
+		List<Method> unmarked = readers.stream().filter(r -> !marked.contains(r)).toList();
+		if (unmarked.size() > 1) {
+			String[] names = unmarked.stream().map(Method::getName).sorted().toArray(String[]::new);
+			throw new PlsqlMappingException(javaType.getSimpleName() + ": " + names[0] + "() and " + names[1]
+					+ "() both read the property " + propertyName + ", and may answer differently; mark the one that"
+					+ " does not map @PlsqlTransient, keep one of them, or map the type with a record or another"
+					+ " class");
+		}
+		return unmarked.get(0);
 	}
 
 	private static String propertyNameOf(Method method) {
@@ -412,8 +472,7 @@ public final class JavaProperties {
 			Object instance = javaType.getDeclaredConstructor().newInstance();
 			for (Assignment assignment : assignments) {
 				if (assignment.writer() == null) {
-					throw new PlsqlMappingException(javaType.getSimpleName() + "." + assignment.javaName()
-							+ " has no setter, and the value read from the database would be discarded");
+					throw noSetter(javaType, assignment.javaName());
 				}
 				assignment.writer().invoke(instance, assignment.value());
 			}
@@ -427,6 +486,30 @@ public final class JavaProperties {
 	}
 
 	/** An already decoded value, with the Java target it belongs to. */
+	/**
+	 * The property has no setter that takes what its getter returns. A setter of another type, as a
+	 * {@code setActive(boolean)} next to a {@code Boolean getActive()}, is named, so that it is not taken for missing.
+	 */
+	private static PlsqlMappingException noSetter(Class<?> javaType, String propertyName) {
+		String setter = "set" + Character.toUpperCase(propertyName.charAt(0)) + propertyName.substring(1);
+		List<String> others = java.util.Arrays.stream(javaType.getMethods())
+				.filter(m -> m.getName().equals(setter) && m.getParameterCount() == 1)
+				.map(m -> setter + "(" + m.getParameterTypes()[0].getSimpleName() + ")").sorted().toList();
+		if (others.isEmpty()) {
+			return new PlsqlMappingException(javaType.getSimpleName() + "." + propertyName
+					+ " has no setter, and the value read from the database would be discarded");
+		}
+		return new PlsqlMappingException(javaType.getSimpleName() + "." + propertyName + " has no setter that takes"
+				+ " what its getter returns, " + JavaProperties.readerTypeName(javaType, propertyName) + ", and the"
+				+ " value read from the database would be discarded: " + String.join(" and ", others)
+				+ " takes another type");
+	}
+
+	private static String readerTypeName(Class<?> javaType, String propertyName) {
+		return ofBean(javaType).values().stream().filter(p -> p.name().equals(propertyName)).findFirst()
+				.map(p -> p.type().getSimpleName()).orElse("?");
+	}
+
 	interface Assignment {
 		String javaName();
 
