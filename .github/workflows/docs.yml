@@ -46,7 +46,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+
+      # a cache of its own: the Javadoc needs a third of what the build does, and setup-java's cache, under one key
+      # for every workflow, made it the build's too (#182)
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-docs-${{ hashFiles('pom.xml', 'penitent-*/pom.xml') }}
+          restore-keys: |
+            maven-docs-
 
       - uses: actions/setup-python@v7
         with:
