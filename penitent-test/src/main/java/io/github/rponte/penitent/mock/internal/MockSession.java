@@ -252,23 +252,25 @@ public final class MockSession implements RowTypes {
 		try (Connection connection = connection()) {
 			if (returns) {
 				action = new Stub.Return(literal(handler.encodeReturn(method, ((Stub.Return) action).value(),
-						connection), connection), true);
+						connection), routine.returnValue().orElseThrow(), connection), true);
 			}
 			for (int i : outs) {
 				matchers.set(i, new Matcher.Out(literal(handler.encodeParameter(method, i,
-						((Matcher.Out) matchers.get(i)).value(), connection), connection)));
+						((Matcher.Out) matchers.get(i)).value(), connection), routine.parameters().get(i), connection)));
 			}
 			for (int i : equals) {
 				matchers.set(i, new Matcher.Equal(literal(handler.encodeParameter(method, i,
-						((Matcher.Equal) matchers.get(i)).value(), connection), connection)));
+						((Matcher.Equal) matchers.get(i)).value(), connection), routine.parameters().get(i), connection)));
 			}
 			for (int i : inOuts) {
 				Matcher.InOut inOut = (Matcher.InOut) matchers.get(i);
 				matchers.set(i, new Matcher.InOut(
 						inOut.cameIn() == null ? null
-								: literal(handler.encodeParameter(method, i, inOut.cameIn(), connection), connection),
+								: literal(handler.encodeParameter(method, i, inOut.cameIn(), connection),
+										routine.parameters().get(i), connection),
 						inOut.goesOut() == null ? null
-								: literal(handler.encodeParameter(method, i, inOut.goesOut(), connection), connection)));
+								: literal(handler.encodeParameter(method, i, inOut.goesOut(), connection),
+										routine.parameters().get(i), connection)));
 			}
 		} catch (SQLException e) {
 			throw new IllegalStateException("failed to write the stub of " + routine.qualifiedName() + " as PL/SQL: "
@@ -278,7 +280,11 @@ public final class MockSession implements RowTypes {
 	}
 
 	/** A value the core encoded, written as PL/SQL. */
-	private PlsqlLiterals.Written literal(Object encoded, Connection connection) throws SQLException {
+	private PlsqlLiterals.Written literal(Object encoded, RoutineMetadata.Argument argument, Connection connection)
+			throws SQLException {
+		if (encoded instanceof String text && BodyRewriter.national(argument)) {
+			return new PlsqlLiterals.Written(PlsqlLiterals.nationalText(text, BodyRewriter.lob(argument)));
+		}
 		return PlsqlLiterals.constructor(encoded, driverName -> markOf(driverName, connection), connection);
 	}
 

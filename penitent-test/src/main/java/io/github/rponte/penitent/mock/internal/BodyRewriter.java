@@ -107,6 +107,11 @@ final class BodyRewriter {
 				code.append("    l_penitent_flag_").append(i + 1).append(" VARCHAR2(5) := CASE WHEN ")
 						.append(recorded.get(i).name()).append(" THEN 'true' WHEN NOT ").append(recorded.get(i).name())
 						.append(" THEN 'false' END;\n");
+			} else if (national(recorded.get(i))) {
+				// a national text, converted whole by PL/SQL: taken into SQL as it is, one of 16,383 characters of three
+				// bytes in the database's character set came out with four characters more (#215)
+				code.append("    l_penitent_text_").append(i + 1).append(" CLOB := TO_CLOB(")
+						.append(recorded.get(i).name()).append(");\n");
 			}
 		}
 		code.append("  BEGIN\n");
@@ -120,6 +125,7 @@ final class BodyRewriter {
 				RoutineMetadata.Argument argument = recorded.get(i);
 				arguments.add(composite(argument) ? "'" + NOT_RECORDED + "'"
 						: argument.isBoolean() ? "l_penitent_flag_" + (i + 1)
+						: national(argument) ? "l_penitent_text_" + (i + 1)
 						: argument.isJson() ? recordedJson(argument.name()) : argument.name());
 			}
 			code.append(arguments);
@@ -200,6 +206,12 @@ final class BodyRewriter {
 	 */
 	static String recordedJson(String name) {
 		return "JSON_OBJECT('v' VALUE " + name + " ABSENT ON NULL)";
+	}
+
+	/** An {@code NVARCHAR2}, an {@code NCHAR} or an {@code NCLOB}: a text in the national character set. */
+	static boolean national(RoutineMetadata.Argument argument) {
+		String type = argument.dataType();
+		return type.equals("NVARCHAR2") || type.equals("NCHAR") || type.equals("NCLOB");
 	}
 
 	/** A {@code CLOB}, an {@code NCLOB} or a {@code BLOB}, which PL/SQL does not compare with {@code =}. */

@@ -70,6 +70,21 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A routine's text or bytes parameter is sent up to the 32,767 bytes PL/SQL holds, and refused above
+  ([#215](https://github.com/rponte/penitent/issues/215)). An `IN OUT` `VARCHAR2`, `CHAR`, `LONG`, `RAW` or `LONG RAW`
+  failed with `ORA-17012` from 32,767 bytes, one below PL/SQL's limit, where the driver sends the value as a LOB: its
+  output is registered as one. An `IN` or `IN OUT` above the limit, counted in the database's character set, failed
+  with `ORA-06502` as if the routine had raised it: refused before the call, naming the parameter, the size, and a
+  `CLOB` or a `BLOB`. An `NVARCHAR2` is sent and read in the national character set, which PL/SQL holds it in: sent
+  in the database's, a text of more than 10,922 characters of three bytes failed, though the parameter holds 16,383,
+  and a return value or an `OUT` of 16,383 failed with `ORA-06502`; above 16,383 characters in `AL16UTF16`, refused
+  naming an `NCLOB`. **Upgrading:** a call that sent too large a value fails with a `PlsqlMappingException`, before
+  the call, where it was a `PlsqlRoutineRaisedException` with `ORA-06502`.
+- `penitent-test`: a stub of an `NVARCHAR2`, an `NCHAR` or an `NCLOB` writes its text as a national literal, and
+  records it whole: a text of 16,383 characters of three bytes in the database's character set failed the stub's
+  `RETURN` with `ORA-06502`, and was recorded with four characters more, so that `verify` did not find the call
+  ([#215](https://github.com/rponte/penitent/issues/215)).
+
 - A `LONG RAW` return value, `OUT` and `IN OUT` failed whatever the value, read as text: `cannot convert
   java.lang.String to byte[]`, and `ORA-17012` for an `IN OUT` ([#124](https://github.com/rponte/penitent/issues/124)).
   They are read as a `byte[]`, as a `RAW`.

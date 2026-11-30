@@ -508,15 +508,23 @@ final class RoutineCall {
 							throw new PlsqlMappingException(parameter.name() + " of " + routine.qualifiedName()
 									+ " is " + parameter.inOut() + "; pass a PlsqlOut, not null");
 						}
+						// from 32,767 bytes the driver sends the value as a LOB, and the output must match (#215)
+						boolean sentAsLob = false;
 						if (parameter.isIn()) {
-							bindValue(statement, position, toDatabase(((PlsqlOut<?>) args[i]).get(), method,
-									javaParameters[i], parameter, routine), parameter, literals, routine.schema(),
+							Object bound = bindValue(statement, position, toDatabase(((PlsqlOut<?>) args[i]).get(),
+									method, javaParameters[i], parameter, routine), parameter, literals, routine,
 									connection, log, carriers);
+							sentAsLob = PlsqlSizes.sentAsLob(bound, parameter, connection);
 						}
-						registerOut(statement, position, parameter, routine.schema(), connection, carriers);
+						if (sentAsLob) {
+							statement.registerOutParameter(position, parameter.dataType().endsWith("RAW") ? Types.BLOB
+									: Types.CLOB);
+						} else {
+							registerOut(statement, position, parameter, routine.schema(), connection, carriers);
+						}
 					} else {
 						bindValue(statement, position, toDatabase(args[i], method, javaParameters[i], parameter,
-								routine), parameter, literals, routine.schema(), connection, log, carriers);
+								routine), parameter, literals, routine, connection, log, carriers);
 					}
 				} catch (DriverFailure e) {
 					throw bindingFailure(e, parameter.name() + " of " + routine.qualifiedName(), sql);
@@ -640,10 +648,14 @@ final class RoutineCall {
 				interval ? argument.scale() : null);
 	}
 
-	private void bindValue(CallableStatement statement, int position, Object value, Argument parameter,
-			PlsqlBoolean literals, String schema, Connection connection, CallLog log, Carriers carriers)
+	/** Binds {@code value} to {@code parameter}, and returns it as bound. */
+	private Object bindValue(CallableStatement statement, int position, Object value, Argument parameter,
+			PlsqlBoolean literals, RoutineMetadata routine, Connection connection, CallLog log, Carriers carriers)
 			throws SQLException {
+		String schema = routine.schema();
 		Object bindable = encoder.encode(value, parameter, literals, schema, connection);
+		// what PL/SQL cannot hold, before the call (#215)
+		PlsqlSizes.requireWithin(bindable, parameter, routine.qualifiedName(), connection);
 		log.sent(parameter.name(), bindable);
 		Optional<Carrier> carrier = carriers.of(parameter);
 		if (bindable == null) {
@@ -658,10 +670,15 @@ final class RoutineCall {
 		} else if (ValueEncoder.binaryFloatingPoint(parameter) && bindable instanceof Number number) {
 			// bound with its type: as the default NUMBER, a NaN or an infinity fails in the driver
 			Jdbc.setBinaryFloatingPoint(statement, position, number, parameter.dataType());
+		} else if (bindable instanceof String text && "NVARCHAR2".equals(parameter.dataType())) {
+			// in the national character set, which PL/SQL holds it in: sent in the database's, a text failed above
+			// 32,767 bytes there, 10,922 characters of three bytes, though the parameter holds 16,383 (#215)
+			statement.setNString(position, text);
 		} else {
 			// as the parameter's type, which an IN OUT is registered with (#204)
 			statement.setObject(position, ScalarCodec.forDriver(bindable, parameter.dataType()));
 		}
+		return bindable;
 	}
 
 	/**
