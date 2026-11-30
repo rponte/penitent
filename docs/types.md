@@ -16,7 +16,7 @@ section. The [compatibility table](compatibility.md) lists every pair of types t
 | `VARCHAR2`, `CHAR`, `NVARCHAR2`, `ROWID` | `String`, an enum by its `name()`, `UUID` |
 | `CLOB` | `String`, `java.sql.Clob` |
 | `BLOB`, `RAW` | `byte[]`, and `java.sql.Blob` for a `BLOB` |
-| `DATE` | `LocalDate`, `LocalDateTime` |
+| `DATE` | `LocalDate`, `LocalDateTime`, `java.sql.Date` |
 | `TIMESTAMP` | `LocalDateTime` |
 | `TIMESTAMP WITH TIME ZONE`, `TIMESTAMP WITH LOCAL TIME ZONE` | `OffsetDateTime`, `ZonedDateTime`, `Instant` |
 | `INTERVAL DAY TO SECOND`, `INTERVAL YEAR TO MONTH` | `Duration`, `Period` |
@@ -241,8 +241,13 @@ A few more details:
   and time, never through the JVM's time zone, so a time that the zone skips when daylight saving time starts, such
   as 02:30, arrives unchanged. The session's language and territory, which the driver takes from the JVM's locale, do
   not change any value either.
-- **`java.util.Date`, `java.sql.Date` and `java.sql.Timestamp` are the exception:** they hold an instant in the JVM's
-  time zone. Prefer `java.time`.
+- **`java.util.Date` and `java.sql.Timestamp` are the exception:** they hold an instant in the JVM's time zone. Prefer
+  `java.time`. A `java.sql.Date` goes by its date, as a `LocalDate` does: `java.sql.Date.valueOf("2018-11-04")`, made
+  in São Paulo, where that day has no midnight, arrives as `2018-11-04`, not at `01:00`.
+- **A time of day alone, `LocalTime`, `OffsetTime` or `java.sql.Time`, is refused in every path,** a block's binds
+  and `:result` and a single-column cursor included: Oracle has no type for it, so a `DATE`, an
+  `INTERVAL DAY TO SECOND` or a text that keeps one is the application's choice, stated with a
+  [converter](converters.md). Sent as it was, the driver gave it a date of its own making, `1970-01-01`.
 
 ## JSON
 

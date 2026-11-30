@@ -68,6 +68,17 @@ All notable changes to this project are listed here. The format follows
   own. **Upgrading:** a method that declares such a type fails on its first call, or with `validate`: declare a
   converter, with `@PlsqlConvert` or in a registry.
 
+- `java.sql.Date` is a built-in scalar, by its date, in every path
+  ([#204](https://github.com/rponte/penitent/issues/204)): sent as a `DATE` at midnight without the JVM's time zone,
+  where `2018-11-04`, made in São Paulo, which has no midnight that day, went as `01:00`; read as an element, a
+  cursor's column, a single-column cursor and from a `TIMESTAMP`, as a `LocalDate` is, where it was refused after the
+  call. `LocalTime`, `OffsetTime` and `java.sql.Time`, which have no Oracle type, are refused in every path, a block's
+  binds and `:result` and a single-column cursor included, where a block sent one with a date the driver made up,
+  `1970-01-01`, and a cursor read one as a bean. An `IN OUT` `DATE` or `TIMESTAMP` takes any Java date type, built as
+  the parameter's type, where the driver refused the other one with `ORA-17012`. An element of a `java.util.Date`, a
+  `java.sql.Date` or a `Timestamp` to a type with a time zone is refused, as a parameter is. **Upgrading:** a block
+  that binds or returns a time of day fails on its first call: declare a converter.
+
 ## [0.33.0]
 
 Composite types are covered both ways, and checked all the way down on a method's first call, whatever the values:
