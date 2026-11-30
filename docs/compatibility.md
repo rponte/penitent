@@ -8,8 +8,9 @@ Java 21.
 
 | Status | Meaning |
 |---|---|
-| **Validated** | Has an active test in the library's build. A regression breaks the build. |
-| **Not supported** | Fails with an exception. The message does not always explain the cause. |
+| ✅ **Validated** | Works as the row says, and has an active test in the library's build. A regression breaks the build. |
+| ⚠️ **Validated, with a caveat** | Works as the row says, with a condition or a loss it names: by the session, by the driver or the database, as Oracle does, or measured by hand. |
+| ❌ **Not supported** | Fails with an exception. "With a clear error" means a deliberate refusal, its message guaranteed by a test; without it, the message does not always explain the cause. |
 
 The rows marked "with a clear error" are deliberate rejections: the rejection is the current behavior, and an active
 test guarantees the message. There are no `@Disabled` tests left; the few plain "Not supported" rows are gaps without
@@ -26,10 +27,10 @@ in 19.
 
 | Driver | Artifacts | Status |
 |---|---|---|
-| 23.26.3 | `ojdbc17`, `ojdbc11`, `ojdbc8` | Validated: the whole suite |
-| 21.24.0.0 | `ojdbc11`, `ojdbc8` | Validated: the whole suite, with the differences below |
-| 19.33.0.0 | `ojdbc10`, `ojdbc8` | Validated: the whole suite, with the differences below |
-| 18.x and older | | Not measured |
+| 23.26.3 | `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ Validated: the whole suite |
+| 21.24.0.0 | `ojdbc11`, `ojdbc8` | ✅ Validated: the whole suite, with the differences below |
+| 19.33.0.0 | `ojdbc10`, `ojdbc8` | ✅ Validated: the whole suite, with the differences below |
+| 18.x and older | | ⚠️ Not measured |
 
 Before driver 23, the driver does some things differently. The library works around them, so that the same code
 gives the same result on every version, except for one case the driver cannot do at all. These apply to drivers 21
@@ -37,22 +38,22 @@ and 19:
 
 | Before driver 23, the driver… | What the library does | Status |
 |---|---|---|
-| converts `LocalDateTime` and `LocalDate` through the JVM's time zone, in both directions: 02:30 on the day the clocks jump becomes 03:30 | Builds and reads the bytes of `DATE` and `TIMESTAMP` itself, without a time zone | Validated |
-| has no `java.time` methods for intervals | Builds and reads the bytes of `INTERVAL` itself | Validated |
-| fails with `ClassCastException` reading a `TIMESTAMP WITH LOCAL TIME ZONE` behind a pool | Reads the bytes itself (see driver 19 below), and asks the driver's own connection, not the pool's proxy, for the time zones | Validated |
-| refuses the standard `Types.BOOLEAN` ("Invalid column type: 16"), and reads a `null` `BOOLEAN` as `false` | Binds `BOOLEAN` as `OracleTypes.PLSQL_BOOLEAN` on every version, and asks the driver whether the value was `null` | Validated |
-| does not resolve `SCHEMA.TABLE%ROWTYPE`, because it puts the whole name in quotes | Binds `"SCHEMA".TABLE%ROWTYPE`, which every version resolves | Validated |
-| cannot read a `BOOLEAN` column in a cursor opened in PL/SQL: it fails inside, before the library sees the data, and leaves the connection unusable. The database converts the column to `NUMBER` for such a driver only in a plain query, which a cursor is not | Cannot make it work, because the query is yours. It discards the connection, so that the pool replaces it, and fails with a `PlsqlExecutionException` that says so. Convert the column in the query, as in `CASE WHEN flag THEN 'Y' WHEN NOT flag THEN 'N' END`, which keeps `null`, and read it into a `Boolean` | Not supported, with a clear error; the conversion in the query is Validated |
-| writes its error messages without the `ORA-` number and without the link to the error's page | Nothing: the messages reach you as the driver writes them. `getErrorCode()` is the same on every version | Validated |
+| converts `LocalDateTime` and `LocalDate` through the JVM's time zone, in both directions: 02:30 on the day the clocks jump becomes 03:30 | Builds and reads the bytes of `DATE` and `TIMESTAMP` itself, without a time zone | ✅ Validated |
+| has no `java.time` methods for intervals | Builds and reads the bytes of `INTERVAL` itself | ✅ Validated |
+| fails with `ClassCastException` reading a `TIMESTAMP WITH LOCAL TIME ZONE` behind a pool | Reads the bytes itself (see driver 19 below), and asks the driver's own connection, not the pool's proxy, for the time zones | ✅ Validated |
+| refuses the standard `Types.BOOLEAN` ("Invalid column type: 16"), and reads a `null` `BOOLEAN` as `false` | Binds `BOOLEAN` as `OracleTypes.PLSQL_BOOLEAN` on every version, and asks the driver whether the value was `null` | ✅ Validated |
+| does not resolve `SCHEMA.TABLE%ROWTYPE`, because it puts the whole name in quotes | Binds `"SCHEMA".TABLE%ROWTYPE`, which every version resolves | ✅ Validated |
+| cannot read a `BOOLEAN` column in a cursor opened in PL/SQL: it fails inside, before the library sees the data, and leaves the connection unusable. The database converts the column to `NUMBER` for such a driver only in a plain query, which a cursor is not | Cannot make it work, because the query is yours. It discards the connection, so that the pool replaces it, and fails with a `PlsqlExecutionException` that says so. Convert the column in the query, as in `CASE WHEN flag THEN 'Y' WHEN NOT flag THEN 'N' END`, which keeps `null`, and read it into a `Boolean` | ❌ Not supported, with a clear error; the conversion in the query is Validated |
+| writes its error messages without the `ORA-` number and without the link to the error's page | Nothing: the messages reach you as the driver writes them. `getErrorCode()` is the same on every version | ✅ Validated |
 
 Driver 19 also differs in the two types with a time zone. The library reads their bytes itself on every driver, as
 driver 23 does, and builds them where driver 19 gets them wrong:
 
 | Driver 19… | What the library does | Status |
 |---|---|---|
-| has no `toZonedDateTime()` for a `TIMESTAMP WITH TIME ZONE`, only methods that give an `OffsetDateTime` and lose the region | Reads the instant and the time zone from the bytes, and the region's name from the driver's `ZONEIDMAP`, the same table on every version | Validated |
-| has no `zonedDateTimeValue` for a `TIMESTAMP WITH LOCAL TIME ZONE`, and converts it through `java.util.Calendar`, with a fixed offset of the session | Reads the database's local time from the bytes, and moves it to the session's time zone | Validated |
-| stores a `TIMESTAMP WITH LOCAL TIME ZONE` attribute of an OBJECT, or element of a collection, at the value's local time without its offset: 10:30-03:00 became 10:30 UTC, three hours off, without any error | Builds the bytes itself, at the value's local time in the database's time zone. A parameter does not have the problem | Validated |
+| has no `toZonedDateTime()` for a `TIMESTAMP WITH TIME ZONE`, only methods that give an `OffsetDateTime` and lose the region | Reads the instant and the time zone from the bytes, and the region's name from the driver's `ZONEIDMAP`, the same table on every version | ✅ Validated |
+| has no `zonedDateTimeValue` for a `TIMESTAMP WITH LOCAL TIME ZONE`, and converts it through `java.util.Calendar`, with a fixed offset of the session | Reads the database's local time from the bytes, and moves it to the session's time zone | ✅ Validated |
+| stores a `TIMESTAMP WITH LOCAL TIME ZONE` attribute of an OBJECT, or element of a collection, at the value's local time without its offset: 10:30-03:00 became 10:30 UTC, three hours off, without any error | Builds the bytes itself, at the value's local time in the database's time zone. A parameter does not have the problem | ✅ Validated |
 
 ## Database versions
 
@@ -61,9 +62,9 @@ code from one to another. The whole suite runs against each database below, with
 
 | Database | Image | Status |
 |---|---|---|
-| Oracle 23ai | `gvenzl/oracle-free:23.26.3-slim-faststart` | Validated: the whole suite |
-| Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | Validated: the whole suite, with the differences below |
-| Oracle 19c | `ghcr.io/oracle/adb-free:latest` (19.33) | Validated: the whole suite, with the differences below |
+| Oracle 23ai | `gvenzl/oracle-free:23.26.3-slim-faststart` | ✅ Validated: the whole suite |
+| Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | ✅ Validated: the whole suite, with the differences below |
+| Oracle 19c | `ghcr.io/oracle/adb-free:latest` (19.33) | ✅ Validated: the whole suite, with the differences below |
 
 Oracle 19c is measured on Oracle's Autonomous Database Free, the 19c image Oracle publishes for anyone to pull. It is
 Enterprise Edition with a recent release update and the same PL/SQL as any other 19c. The tests run as a regular
@@ -75,8 +76,8 @@ the field of a RECORD and a block's `:result`, with `true`, `false` and `null`.
 
 | Before Oracle 23ai… | What the library does | Status |
 |---|---|---|
-| the database has no SQL `BOOLEAN`: no `BOOLEAN` attribute of an OBJECT, no `BOOLEAN` column, no `select true` | Nothing to do: the database refuses the DDL or the query. Map the attribute or the column as `VARCHAR2` or `NUMBER`, which the library reads into a `Boolean`, by `Y`/`N` or `1`/`0` | Not supported by the database |
-| with driver 23 or later, a `null` `BOOLEAN` that comes back, as a return value, an `OUT`, an `IN OUT` or a block's `:result`, reads as `true` or `false`. `true` and `false` themselves read right, and so does a `BOOLEAN` that goes in, `null` included | Warns, once per method, in the `io.github.rponte.penitent.call` log, at `WARN`. It cannot read the value right: see [below](#a-null-boolean-from-driver-23-before-23ai) | Not supported by the driver, with a warning |
+| the database has no SQL `BOOLEAN`: no `BOOLEAN` attribute of an OBJECT, no `BOOLEAN` column, no `select true` | Nothing to do: the database refuses the DDL or the query. Map the attribute or the column as `VARCHAR2` or `NUMBER`, which the library reads into a `Boolean`, by `Y`/`N` or `1`/`0` | ❌ Not supported by the database |
+| with driver 23 or later, a `null` `BOOLEAN` that comes back, as a return value, an `OUT`, an `IN OUT` or a block's `:result`, reads as `true` or `false`. `true` and `false` themselves read right, and so does a `BOOLEAN` that goes in, `null` included | Warns, once per method, in the `io.github.rponte.penitent.call` log, at `WARN`. It cannot read the value right: see [below](#a-null-boolean-from-driver-23-before-23ai) | ❌ Not supported by the driver, with a warning |
 
 ### A null BOOLEAN from driver 23 before 23ai
 
@@ -118,8 +119,6 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 
 ## Scalar types as parameters and return values
 
-✅ works as described · ⚠️ works, as the row states, but the result depends on the session, the driver or the database · ❌ refused, with a clear error
-
 | Oracle type | Java type | Status |
 |---|---|---|
 | `NUMBER` | `BigDecimal`, `Integer`, `Long`, `Double`, `int` | ✅ Validated |
@@ -131,9 +130,9 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | `BINARY_DOUBLE_NAN` as return value | `Double` | ✅ Validated |
 | `NaN` and the infinities sent to a `BINARY_DOUBLE` or a `BINARY_FLOAT`: as `IN`, `IN OUT`, an attribute of an object type, an element of a collection and a parameter of a block, bound through the driver's `setBinaryDouble` and `setBinaryFloat` | `Double`, `Float` | ✅ Validated, on drivers 23, 21 and 19 |
 | `NaN` or an infinity sent to a `NUMBER` | `Double`, `Float` | ❌ Rejected with `PlsqlMappingException`, before the call, naming the parameter: `NUMBER` holds neither |
-| A number at `NUMBER`'s edges, a magnitude of `1E-130` and of `9.` followed by 40 nines `E+125`, positive and negative, and 0 | `BigDecimal`, `BigInteger`, `Double` | Arrives exactly | ✅ Validated |
-| A number beyond `NUMBER`'s range, too large or too small, as a parameter, `IN OUT`, an attribute, an element or a block's parameter. Before #141's fix, the driver refused it while binding with a message of its own: `ORA-17001`, SQLState `72000`, with driver 23, "Internal Error", SQLState `99999`, with drivers 21 and 19, `ORA-17059` for an attribute, and a bare `IllegalArgumentException` for a `Double` | `BigDecimal`, `BigInteger`, `Double`, `Float` | Rejected with `PlsqlMappingException`, before the call, naming the value and where it is, the same on every driver. A `BINARY_DOUBLE` or `BINARY_FLOAT` takes it | ✅ Validated |
-| A number with more digits than `NUMBER` holds | `BigDecimal` | Digits beyond 40 dropped, with no error, as Oracle does | ✅ Validated |
+| A number at `NUMBER`'s edges, a magnitude of `1E-130` and of `9.` followed by 40 nines `E+125`, positive and negative, and 0 | `BigDecimal`, `BigInteger`, `Double` | ✅ Validated: arrives exactly |
+| A number beyond `NUMBER`'s range, too large or too small, as a parameter, `IN OUT`, an attribute, an element or a block's parameter. Before #141's fix, the driver refused it while binding with a message of its own: `ORA-17001`, SQLState `72000`, with driver 23, "Internal Error", SQLState `99999`, with drivers 21 and 19, `ORA-17059` for an attribute, and a bare `IllegalArgumentException` for a `Double` | `BigDecimal`, `BigInteger`, `Double`, `Float` | ❌ Refused with `PlsqlMappingException`, before the call, naming the value and where it is, the same on every driver; a `BINARY_DOUBLE` or `BINARY_FLOAT` takes it |
+| A number with more digits than `NUMBER` holds | `BigDecimal` | ⚠️ Validated: digits beyond 40 dropped, with no error, as Oracle does |
 | `VARCHAR2` | `String`, enum by `name()`, `Boolean` by `Y`/`N` | ✅ Validated |
 | `VARCHAR2` up to 32 KB | `String` | ✅ Validated |
 | `VARCHAR2` with a value other than `Y` and `N` | `Boolean` | ❌ Validated: `PlsqlMappingException` citing the value |
@@ -207,288 +206,295 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 
 | Form | Status |
 |---|---|
-| OBJECT, package RECORD and `%ROWTYPE`, as parameter and return value | Validated |
-| `%ROWTYPE` of a table with a virtual column, which it keeps, and an invisible one, which it leaves out as PL/SQL does; and with an OBJECT, a nested table and a `VARRAY` as columns, `null` included, in and back, in a collection and from a block; a cursor over such a table, `SELECT *` leaving the invisible column out and a query naming it having it | Validated |
-| RECORD containing RECORD, OBJECT and collections | Validated |
-| OBJECT containing OBJECT and collections | Validated |
-| Mapping to `record` and to JavaBean, matched by attribute name | Validated |
-| JavaBean with inherited properties, and with extra properties marked `@PlsqlTransient`: a field of its own, a derived getter, a record's component, a primitive's default | Validated |
-| A property of a record or a JavaBean that no attribute of its OBJECT, RECORD or `%ROWTYPE` has, or no column of its cursor, reading and writing, and with `validate`; `@PlsqlTransient` together with `@PlsqlAttr` | Not supported, with a clear error naming the property |
-| `@PlsqlIgnoreAttributes` on a record or a JavaBean: the attributes it names, of an OBJECT, a package RECORD or a `%ROWTYPE`, skipped reading and not described, a `REF` among them; at any depth, a nested type's and a block's `@PlsqlType` too | Validated |
-| A class with `@PlsqlIgnoreAttributes` written, an `IN`, an `IN OUT`, nested in a value sent or in a block: refused, by the call and by `validate`, unless `writesNull = true`, which sends `NULL` in the attributes ignored, as `UPDATE ... SET ROW` then stores | Validated |
-| A name in `@PlsqlIgnoreAttributes` that the type does not have: tolerated, a warning logged once per class and type; an attribute both ignored and mapped by a property: refused | Validated |
-| An object type's attribute added, then one dropped, while a release that does not map it runs, in the steps of [Without downtime](deploying.md#without-downtime): the release ready first with `@PlsqlIgnoreAttributes`, the DDL, the pool's connections renewed; then a release that maps it | Validated |
-| A stub of `penitent-test` that returns a class with `@PlsqlIgnoreAttributes`, sets it in an `OUT`, or holds it nested or in a collection: not refused, `NULL` in the attributes ignored, which a PL/SQL caller of the stub sees; an `IN` of it matched with `any()`, and the application's call that sends it refused all the same | Validated |
-| A JavaBean's `@PlsqlAttr` on a field of a superclass | Validated |
-| JavaBean `boolean` and `Boolean` properties read through `isX()`, in a `VARCHAR2(1)` and a `NUMBER(1)`, both ways; `@PlsqlBoolean` on the field, the `isX()` getter or the setter | Validated |
-| JavaBean with both `isX()` and `getX()` for one property | Not supported, with a clear error |
-| A JavaBean's `@PlsqlAttr` or other annotation of Penitent's in two places of one property, the field, the getter or the setter, even agreeing; or on a field that no getter reads by its name | Not supported, with a clear error naming the places, or the field |
-| OBJECT inheritance (`UNDER`) | Validated |
-| `null` in place of a whole OBJECT | Validated |
-| `null` in place of a RECORD or `%ROWTYPE` | Validated: a RECORD is never null in PL/SQL, and comes back with null fields |
-| Driver addressing, probed without the library: RECORD as `PACKAGE.TYPE`, `%ROWTYPE` as `TABLE%ROWTYPE`, package collection as `PACKAGE.TYPE`, and the names that fail (`ORA-17060`, `ORA-17074`) | Validated |
-| Names that need quotes, created as `CREATE TABLE "Mixed"` or `CREATE TYPE "Two Words_T"`: a `%ROWTYPE`, an OBJECT, a package RECORD, a RECORD of a package with such a name, a schema collection and a package collection of a `%ROWTYPE`, through an interface and a block's `@PlsqlType`, each next to an unquoted namesake of another shape, which they do not reach | Validated: such a name is bound with every part in quotes, the one spelling drivers 23, 21 and 19 all resolve |
-| Names whose quotes hold a dot, created as `CREATE TYPE "Dot.T"`: a `%ROWTYPE`, an OBJECT and a collection of it, a package RECORD, a package collection of a `%ROWTYPE` and a RECORD of a package with such a name, through an interface and a block's `@PlsqlType`, on drivers 23, 21 and 19 | Validated |
-| Names whose quotes hold a double quote | Not supported by the database: Oracle refuses a double quote in any name, quoted or not, with `ORA-25716` on 23ai ([Database Object Names and Qualifiers](https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Database-Object-Names-and-Qualifiers.html)) |
-| JavaBean without a default constructor, when reading | Not supported, with a clear error |
-| JavaBean without a setter, when reading | Not supported, with a clear error |
+| OBJECT, package RECORD and `%ROWTYPE`, as parameter and return value | ✅ Validated |
+| `%ROWTYPE` of a table with a virtual column, which it keeps, and an invisible one, which it leaves out as PL/SQL does; and with an OBJECT, a nested table and a `VARRAY` as columns, `null` included, in and back, in a collection and from a block; a cursor over such a table, `SELECT *` leaving the invisible column out and a query naming it having it | ✅ Validated |
+| RECORD containing RECORD, OBJECT and collections | ✅ Validated |
+| OBJECT containing OBJECT and collections | ✅ Validated |
+| Mapping to `record` and to JavaBean, matched by attribute name | ✅ Validated |
+| JavaBean with inherited properties, and with extra properties marked `@PlsqlTransient`: a field of its own, a derived getter, a record's component, a primitive's default | ✅ Validated |
+| A property of a record or a JavaBean that no attribute of its OBJECT, RECORD or `%ROWTYPE` has, or no column of its cursor, reading and writing, and with `validate`; `@PlsqlTransient` together with `@PlsqlAttr` | ❌ Not supported, with a clear error naming the property |
+| `@PlsqlIgnoreAttributes` on a record or a JavaBean: the attributes it names, of an OBJECT, a package RECORD or a `%ROWTYPE`, skipped reading and not described, a `REF` among them; at any depth, a nested type's and a block's `@PlsqlType` too | ✅ Validated |
+| A class with `@PlsqlIgnoreAttributes` written, an `IN`, an `IN OUT`, nested in a value sent or in a block: refused, by the call and by `validate`, unless `writesNull = true`, which sends `NULL` in the attributes ignored, as `UPDATE ... SET ROW` then stores | ✅ Validated |
+| A name in `@PlsqlIgnoreAttributes` that the type does not have: tolerated, a warning logged once per class and type; an attribute both ignored and mapped by a property: refused | ✅ Validated |
+| An object type's attribute added, then one dropped, while a release that does not map it runs, in the steps of [Without downtime](deploying.md#without-downtime): the release ready first with `@PlsqlIgnoreAttributes`, the DDL, the pool's connections renewed; then a release that maps it | ✅ Validated |
+| A stub of `penitent-test` that returns a class with `@PlsqlIgnoreAttributes`, sets it in an `OUT`, or holds it nested or in a collection: not refused, `NULL` in the attributes ignored, which a PL/SQL caller of the stub sees; an `IN` of it matched with `any()`, and the application's call that sends it refused all the same | ✅ Validated |
+| A JavaBean's `@PlsqlAttr` on a field of a superclass | ✅ Validated |
+| JavaBean `boolean` and `Boolean` properties read through `isX()`, in a `VARCHAR2(1)` and a `NUMBER(1)`, both ways; `@PlsqlBoolean` on the field, the `isX()` getter or the setter | ✅ Validated |
+| JavaBean with both `isX()` and `getX()` for one property | ❌ Not supported, with a clear error |
+| A JavaBean's `@PlsqlAttr` or other annotation of Penitent's in two places of one property, the field, the getter or the setter, even agreeing; or on a field that no getter reads by its name | ❌ Not supported, with a clear error naming the places, or the field |
+| OBJECT inheritance (`UNDER`) | ✅ Validated |
+| `null` in place of a whole OBJECT | ✅ Validated |
+| `null` in place of a RECORD or `%ROWTYPE` | ✅ Validated: a RECORD is never null in PL/SQL, and comes back with null fields |
+| Driver addressing, probed without the library: RECORD as `PACKAGE.TYPE`, `%ROWTYPE` as `TABLE%ROWTYPE`, package collection as `PACKAGE.TYPE`, and the names that fail (`ORA-17060`, `ORA-17074`) | ✅ Validated |
+| Names that need quotes, created as `CREATE TABLE "Mixed"` or `CREATE TYPE "Two Words_T"`: a `%ROWTYPE`, an OBJECT, a package RECORD, a RECORD of a package with such a name, a schema collection and a package collection of a `%ROWTYPE`, through an interface and a block's `@PlsqlType`, each next to an unquoted namesake of another shape, which they do not reach | ✅ Validated: such a name is bound with every part in quotes, the one spelling drivers 23, 21 and 19 all resolve |
+| Names whose quotes hold a dot, created as `CREATE TYPE "Dot.T"`: a `%ROWTYPE`, an OBJECT and a collection of it, a package RECORD, a package collection of a `%ROWTYPE` and a RECORD of a package with such a name, through an interface and a block's `@PlsqlType`, on drivers 23, 21 and 19 | ✅ Validated |
+| Names whose quotes hold a double quote | ❌ Not supported by the database: Oracle refuses a double quote in any name, quoted or not, with `ORA-25716` on 23ai ([Database Object Names and Qualifiers](https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Database-Object-Names-and-Qualifiers.html)) |
+| JavaBean without a default constructor, when reading | ❌ Not supported, with a clear error |
+| JavaBean without a setter, when reading | ❌ Not supported, with a clear error |
 
 ## Attributes of composite types
 
 | Attribute type | Java type | Status |
 |---|---|---|
-| `NUMBER`, `VARCHAR2`, `DATE`, enum | Types from the scalar table | Validated |
-| `VARCHAR2` | `Boolean` by `Y`/`N`, or by the literals of `@PlsqlBoolean`, such as `S`/`N` | Validated |
-| `NUMBER` | `Boolean` as `1`/`0`, or by the literals of `@PlsqlBoolean` | Validated |
-| `CHAR(1)` in a `%ROWTYPE` | `boolean` by the literals of `@PlsqlBoolean` on the record component | Validated |
-| `TIMESTAMP` | `LocalDateTime` | Validated |
-| `TIMESTAMP WITH TIME ZONE` | `OffsetDateTime`, `ZonedDateTime` (keeps the region), `Instant` | Validated |
-| `TIMESTAMP WITH LOCAL TIME ZONE` | `OffsetDateTime`, `Instant` | Validated |
-| Type with time zone in `LocalDateTime` | Rejected with `PlsqlMappingException` | Validated |
-| `DATE` or `TIMESTAMP` in `Instant`, `OffsetDateTime` or `ZonedDateTime` | Rejected with `PlsqlMappingException` | Validated |
-| `RAW` | `byte[]` | Validated |
-| `CHAR`, `NVARCHAR2` | `String` | Validated |
-| `BINARY_DOUBLE` | `Double` | Validated |
-| `BOOLEAN` in RECORD or OBJECT | `Boolean`, in both directions, including `null`. `@PlsqlBoolean` has no effect | Validated |
-| `CLOB` when reading | `String` | Validated |
-| `CLOB` when writing | `String`, in a temporary LOB | Validated |
-| `BLOB` | `byte[]`, in a temporary LOB when writing | Validated |
-| `REF` to an object type, a pointer to a row of an object table, as an attribute or as a collection's element ([#125](https://github.com/rponte/penitent/issues/125)) | Refused with `PlsqlMappingException`, naming the attribute or the collection, by `validate` and by the call alike, even when the value is `null`; an attribute the class names in `@PlsqlIgnoreAttributes` is skipped instead | Not supported, with a clear error |
-| A value of a composite that comes back with fewer attributes than the proxy described its type with, or more while of that type itself, as after the type changed, or as the database or the driver hands back its old shape; a subtype returned as its supertype is read by the supertype's attributes | Refused with `PlsqlExecutionException`, naming the type and both counts, after the routine ran; the proxy's types read again on the next call | Validated |
+| `NUMBER`, `VARCHAR2`, `DATE`, enum | Types from the scalar table | ✅ Validated |
+| `VARCHAR2` | `Boolean` by `Y`/`N`, or by the literals of `@PlsqlBoolean`, such as `S`/`N` | ✅ Validated |
+| `NUMBER` | `Boolean` as `1`/`0`, or by the literals of `@PlsqlBoolean` | ✅ Validated |
+| `CHAR(1)` in a `%ROWTYPE` | `boolean` by the literals of `@PlsqlBoolean` on the record component | ✅ Validated |
+| `TIMESTAMP` | `LocalDateTime` | ✅ Validated |
+| `TIMESTAMP WITH TIME ZONE` | `OffsetDateTime`, `ZonedDateTime` (keeps the region), `Instant` | ✅ Validated |
+| `TIMESTAMP WITH LOCAL TIME ZONE` | `OffsetDateTime`, `Instant` | ✅ Validated |
+| Type with time zone in `LocalDateTime` | Rejected with `PlsqlMappingException` | ✅ Validated |
+| `DATE` or `TIMESTAMP` in `Instant`, `OffsetDateTime` or `ZonedDateTime` | Rejected with `PlsqlMappingException` | ✅ Validated |
+| `RAW` | `byte[]` | ✅ Validated |
+| `CHAR`, `NVARCHAR2` | `String` | ✅ Validated |
+| `BINARY_DOUBLE` | `Double` | ✅ Validated |
+| `BOOLEAN` in RECORD or OBJECT | `Boolean`, in both directions, including `null`. `@PlsqlBoolean` has no effect | ✅ Validated |
+| `CLOB` when reading | `String` | ✅ Validated |
+| `CLOB` when writing | `String`, in a temporary LOB | ✅ Validated |
+| `BLOB` | `byte[]`, in a temporary LOB when writing | ✅ Validated |
+| `REF` to an object type, a pointer to a row of an object table, as an attribute or as a collection's element ([#125](https://github.com/rponte/penitent/issues/125)) | Refused with `PlsqlMappingException`, naming the attribute or the collection, by `validate` and by the call alike, even when the value is `null`; an attribute the class names in `@PlsqlIgnoreAttributes` is skipped instead | ❌ Not supported, with a clear error |
+| A value of a composite that comes back with fewer attributes than the proxy described its type with, or more while of that type itself, as after the type changed, or as the database or the driver hands back its old shape; a subtype returned as its supertype is read by the supertype's attributes | Refused with `PlsqlExecutionException`, naming the type and both counts, after the routine ran; the proxy's types read again on the next call | ✅ Validated |
 
 ## Collections
 
 | Form | Status |
 |---|---|
-| Schema-level `TABLE` and `VARRAY` of scalars | Validated |
-| Schema-level `TABLE` of OBJECT | Validated |
-| Package-level `TABLE` of scalars, RECORD or `%ROWTYPE` | Validated |
-| Empty collection and `null` element | Validated |
-| `NULL` return value becomes an empty list | Validated |
-| `List<T>`, `T[]` or primitive array parameter | Validated |
-| `List<Boolean>` as parameter and return value, with `@PlsqlBoolean` on the parameter or on the method | Validated |
-| `Set<T>` parameter | Validated |
-| `List<T>` or `T[]` attribute | Validated |
-| `VARRAY` attribute | Validated |
-| `List<T>` return value | Validated |
-| `ArrayList<T>` return value | Validated |
-| `T[]`, `Set<T>` or `Collection<T>` return value | Not supported, with a clear error |
-| `null` in place of the whole collection | Validated: a `NULL` return value becomes an empty list |
-| `TABLE` and `VARRAY` of `TIMESTAMP` with time zone, in a `List` or array of `OffsetDateTime`, `ZonedDateTime` (keeps the region) or `Instant`, including in `OUT` and attributes | Validated |
-| `LocalDateTime` element in a collection with time zone, or an element with time zone in a plain `TIMESTAMP` collection: rejected before the call | Validated |
-| Collection of collections (`TABLE OF NAME_LIST_T`) in `List<List<T>>` or `T[][]`, in both directions, in the schema or in a package spec, at any depth, including `null` inner elements | Validated |
-| Java element that does not match the levels of the collection, such as `List<String>` for a collection of collections: rejected before the call | Validated |
-| Collection of collections as an attribute of an OBJECT or RECORD | Not supported, with a clear error |
-| `INDEX BY PLS_INTEGER` as return value, `OUT` and RECORD field, in `List<T>`: the values, in index order, and the indexes are lost | Validated |
-| `INDEX BY PLS_INTEGER` as an `IN` or `IN OUT` parameter, or written to a RECORD field: rejected, because the driver numbers from 0, not from 1 | Not supported, with a clear error |
-| `INDEX BY VARCHAR2`: rejected, because the driver does not write it and, when reading, loses the keys. No `Map` | Not supported, with a clear error |
-| `INDEX BY` read into `List<ZonedDateTime>`: rejected, because the driver would deliver nulls. Use `OffsetDateTime` or `Instant` | Not supported, with a clear error |
+| Schema-level `TABLE` and `VARRAY` of scalars | ✅ Validated |
+| Schema-level `TABLE` of OBJECT | ✅ Validated |
+| Package-level `TABLE` of scalars, RECORD or `%ROWTYPE` | ✅ Validated |
+| Empty collection and `null` element | ✅ Validated |
+| `NULL` return value becomes an empty list | ✅ Validated |
+| `List<T>`, `T[]` or primitive array parameter | ✅ Validated |
+| `List<Boolean>` as parameter and return value, with `@PlsqlBoolean` on the parameter or on the method | ✅ Validated |
+| `Set<T>` parameter | ✅ Validated |
+| `List<T>` or `T[]` attribute | ✅ Validated |
+| `VARRAY` attribute | ✅ Validated |
+| `List<T>` return value | ✅ Validated |
+| `ArrayList<T>` return value | ✅ Validated |
+| `T[]`, `Set<T>` or `Collection<T>` return value | ❌ Not supported, with a clear error |
+| `null` in place of the whole collection | ✅ Validated: a `NULL` return value becomes an empty list |
+| `TABLE` and `VARRAY` of `TIMESTAMP` with time zone, in a `List` or array of `OffsetDateTime`, `ZonedDateTime` (keeps the region) or `Instant`, including in `OUT` and attributes | ✅ Validated |
+| `LocalDateTime` element in a collection with time zone, or an element with time zone in a plain `TIMESTAMP` collection: rejected before the call | ✅ Validated |
+| Collection of collections (`TABLE OF NAME_LIST_T`) in `List<List<T>>` or `T[][]`, in both directions, in the schema or in a package spec, at any depth, including `null` inner elements | ✅ Validated |
+| Java element that does not match the levels of the collection, such as `List<String>` for a collection of collections: rejected before the call | ✅ Validated |
+| Collection of collections as an attribute of an OBJECT or RECORD | ❌ Not supported, with a clear error |
+| `INDEX BY PLS_INTEGER` as return value, `OUT` and RECORD field, in `List<T>`: the values, in index order, and the indexes are lost | ✅ Validated |
+| `INDEX BY PLS_INTEGER` as an `IN` or `IN OUT` parameter, or written to a RECORD field: rejected, because the driver numbers from 0, not from 1 | ❌ Not supported, with a clear error |
+| `INDEX BY VARCHAR2`: rejected, because the driver does not write it and, when reading, loses the keys. No `Map` | ❌ Not supported, with a clear error |
+| `INDEX BY` read into `List<ZonedDateTime>`: rejected, because the driver would deliver nulls. Use `OffsetDateTime` or `Instant` | ❌ Not supported, with a clear error |
 
 ## Cursors
 
 | Form | Status |
 |---|---|
-| `SYS_REFCURSOR` as return value, in a `List<T>` of `record` or JavaBean | Validated |
-| Columns without a property are ignored; no column matching, or a property no column has, is an error | Validated |
-| Empty cursor becomes an empty list | Validated |
-| Numeric column in `Boolean`, as `1`/`0`. Any other value is a `PlsqlMappingException` | Validated |
-| `BOOLEAN` column in `Boolean`, alone or in a row, including `null`, from driver 23 on | Validated |
-| `BOOLEAN` column before driver 23: see [Driver versions](#driver-versions) | Not supported, with a clear error |
-| Strongly typed `REF CURSOR` | Validated |
-| `Set<T>` or `Collection<T>` return value | Not supported, with a clear error |
-| `CLOB` column in `String` | Validated |
-| `JSON` column in `String`, `null` included, from Oracle 21c on, with driver 21 or later | Validated |
-| `JSON` column in a `Map<String, Object>`, a `List<Object>`, a number or a `Boolean` of a record or a JavaBean, `null` included, with driver 21 or later; a `Map` or a `List` with other type arguments is refused | Validated |
-| `TIMESTAMP` column in `LocalDateTime` | Validated |
-| Column with time zone in `OffsetDateTime`, `ZonedDateTime` or `Instant` | Validated |
-| Column with time zone in `LocalDateTime`, or `TIMESTAMP` in `Instant`: rejected when reading, with the column in the message | Validated |
-| OBJECT column in a `record` or JavaBean property; a `NULL` one becomes `null` | Validated |
-| Collection column in a `List<T>` property: select its elements with `TABLE()`, or return it inside an OBJECT column | Not supported, with a clear error |
-| `BLOB` or OBJECT column in `String` | Not supported, with a clear error |
-| Column matching a property without a setter | Not supported, with a clear error |
-| Cursor of a scalar (`List<String>`, `List<BigDecimal>`, or any type of the scalar table, or with a converter on the element), read from its only column | Validated |
-| Cursor of a scalar with more than one column: `PlsqlMappingException` naming the columns | Validated, with a clear error |
+| `SYS_REFCURSOR` as return value, in a `List<T>` of `record` or JavaBean | ✅ Validated |
+| Columns without a property are ignored; no column matching, or a property no column has, is an error | ✅ Validated |
+| Empty cursor becomes an empty list | ✅ Validated |
+| Numeric column in `Boolean`, as `1`/`0`. Any other value is a `PlsqlMappingException` | ✅ Validated |
+| `BOOLEAN` column in `Boolean`, alone or in a row, including `null`, from driver 23 on | ✅ Validated |
+| `BOOLEAN` column before driver 23: see [Driver versions](#driver-versions) | ❌ Not supported, with a clear error |
+| Strongly typed `REF CURSOR` | ✅ Validated |
+| `Set<T>` or `Collection<T>` return value | ❌ Not supported, with a clear error |
+| `CLOB` column in `String` | ✅ Validated |
+| `JSON` column in `String`, `null` included, from Oracle 21c on, with driver 21 or later | ✅ Validated |
+| `JSON` column in a `Map<String, Object>`, a `List<Object>`, a number or a `Boolean` of a record or a JavaBean, `null` included, with driver 21 or later; a `Map` or a `List` with other type arguments is refused | ✅ Validated |
+| `TIMESTAMP` column in `LocalDateTime` | ✅ Validated |
+| Column with time zone in `OffsetDateTime`, `ZonedDateTime` or `Instant` | ✅ Validated |
+| Column with time zone in `LocalDateTime`, or `TIMESTAMP` in `Instant`: rejected when reading, with the column in the message | ✅ Validated |
+| OBJECT column in a `record` or JavaBean property; a `NULL` one becomes `null` | ✅ Validated |
+| Collection column in a `List<T>` property: select its elements with `TABLE()`, or return it inside an OBJECT column | ❌ Not supported, with a clear error |
+| `BLOB` or OBJECT column in `String` | ❌ Not supported, with a clear error |
+| Column matching a property without a setter | ❌ Not supported, with a clear error |
+| Cursor of a scalar (`List<String>`, `List<BigDecimal>`, or any type of the scalar table, or with a converter on the element), read from its only column | ✅ Validated |
+| Cursor of a scalar with more than one column: `PlsqlMappingException` naming the columns | ❌ Validated, with a clear error |
 
 ## Routines
 
 | Form | Status |
 |---|---|
-| Package function and procedure | Validated |
-| Name by the camelCase → SNAKE_CASE convention, or by `@PlsqlRoutine` | Validated |
-| Session schema or `@PlsqlPackage(schema=...)` | Validated |
-| Parameter with `DEFAULT` at the end of the list, omitted: one Java method per way of calling, including through overloads with the same name | Validated |
-| `null` in a parameter with `DEFAULT`: goes as `NULL`, and Oracle does not replace it with the default | Validated |
-| Omitting a parameter with `DEFAULT` in the middle of the list | With `BY_NAME`, validated. By position, not supported |
-| Binding by name (`bind = BY_NAME`): by Java name or by `@PlsqlParam`, in any order, with `OUT` and `IN OUT` | Validated |
-| Every routine call in named notation, by position too: `F(P_A => ?, P_B => ?)`, the names of the routine as the proxy described it, the log naming each value. Measured on 23ai, 21c and 19c, drivers 23 and 19: the same result as a call by position, with overloads by type, `DEFAULT` parameters left out at the end, quoted names, `OUT`, and a package of `SYS`, `DBMS_APPLICATION_INFO`; an overload that differs only by a parameter's name resolves, where a call by position was ambiguous ([#159](https://github.com/rponte/penitent/issues/159)) | Validated |
-| Binding by position, after the routine changed while the application runs: a parameter with `DEFAULT` inserted in the middle, of the same type or another, and two parameters that swap places, get the values meant for them; a renamed parameter fails one call without running, with `PLS-00306`, and the next uses the new name. Before #159, the first three ran with the values in other parameters, with no error, and the rename ran with the value in the renamed one | Validated |
-| A call that fails after the routine changed, while the method still fits it, as a parameter renamed binding by position: a `PlsqlExecutionException` that names the routine, says it was described again, that the call did not run and the next uses the new signature, with the parameters before and now; Oracle's `PLS-00306` follows, as its cause and its code. A `PLS-00306` the routine raises itself, the signature the same: as Oracle says it, and the dictionary read again at most once a second for it, not on every call ([#165](https://github.com/rponte/penitent/issues/165)) | Validated |
-| `BY_NAME`: Java parameter with no match, duplicate name, or required parameter with no match | Not supported, with a clear error |
-| `BY_NAME`: overload that differs only in a parameter name | Validated |
-| `SYS` packages | Validated |
-| `OUT` and `IN OUT` with `PlsqlOut<T>`: scalar, `BOOLEAN`, OBJECT, RECORD, `%ROWTYPE`, collection and, for `OUT`, cursor | Validated |
-| Function with an `OUT` parameter | Validated |
-| `@PlsqlBoolean` on `PlsqlOut<Boolean>`, in both directions | Validated |
-| `PlsqlOut` picks between the `IN` and `OUT` versions of an overload | Validated |
-| `OUT` parameter without `PlsqlOut`, `PlsqlOut` on an `IN` parameter, or untyped `PlsqlOut` | Not supported, with a clear error |
-| If the call fails, the `PlsqlOut` keeps its previous value | Validated |
-| Overloaded routine, with the version picked by the Java method's signature | Validated |
-| Overload with `boolean`: the most restrictive version wins, `BOOLEAN`, then `NUMBER`, then `VARCHAR2` | Validated |
-| Overload with `@PlsqlBoolean` on the parameter: the literals pick text or number, and `BOOLEAN` comes last | Validated |
-| Overload with more than one version fitting the method and none more restrictive in every parameter | Not supported, with a clear error. For OBJECT, `@PlsqlType` breaks the tie |
-| Interface that inherits methods from another | Validated |
-| Package accessed through a private, public or chained synonym | Validated |
-| A routine named through a synonym is called through it, and described at its target: a private or public synonym, of a package or a standalone function, with the schema declared or not, pointed to another package while the proxy exists, goes there on the next call, and on once the old one is dropped; to a package of another signature, or with a RECORD of its own, the call fails once, saying where the synonym points now, and the next one works | Validated |
-| Package and types in another schema | Validated |
-| Package with a quoted name (lower case), with `@PlsqlPackage("\"name\"")`; unquoted, the name is read in upper case | Validated |
-| Standalone function and procedure, with `@PlsqlSchema`: by position and `BY_NAME`, with `OUT`, omitted `DEFAULT`, no parameters, through a synonym, with an explicit schema, and next to `@PlsqlBlock` methods | Validated |
-| `@PlsqlPackage` and `@PlsqlSchema` on the same interface, or `@PlsqlPackage("")` | Not supported, with a clear error when the proxy is created |
+| Package function and procedure | ✅ Validated |
+| Name by the camelCase → SNAKE_CASE convention, or by `@PlsqlRoutine` | ✅ Validated |
+| Session schema or `@PlsqlPackage(schema=...)` | ✅ Validated |
+| Parameter with `DEFAULT` at the end of the list, omitted: one Java method per way of calling, including through overloads with the same name | ✅ Validated |
+| `null` in a parameter with `DEFAULT`: goes as `NULL`, and Oracle does not replace it with the default | ✅ Validated |
+| Omitting a parameter with `DEFAULT` in the middle of the list | ⚠️ With `BY_NAME`, validated. By position, not supported |
+| Binding by name (`bind = BY_NAME`): by Java name or by `@PlsqlParam`, in any order, with `OUT` and `IN OUT` | ✅ Validated |
+| Every routine call in named notation, by position too: `F(P_A => ?, P_B => ?)`, the names of the routine as the proxy described it, the log naming each value. Measured on 23ai, 21c and 19c, drivers 23 and 19: the same result as a call by position, with overloads by type, `DEFAULT` parameters left out at the end, quoted names, `OUT`, and a package of `SYS`, `DBMS_APPLICATION_INFO`; an overload that differs only by a parameter's name resolves, where a call by position was ambiguous ([#159](https://github.com/rponte/penitent/issues/159)) | ✅ Validated |
+| Binding by position, after the routine changed while the application runs: a parameter with `DEFAULT` inserted in the middle, of the same type or another, and two parameters that swap places, get the values meant for them; a renamed parameter fails one call without running, with `PLS-00306`, and the next uses the new name. Before #159, the first three ran with the values in other parameters, with no error, and the rename ran with the value in the renamed one | ✅ Validated |
+| A call that fails after the routine changed, while the method still fits it, as a parameter renamed binding by position: a `PlsqlExecutionException` that names the routine, says it was described again, that the call did not run and the next uses the new signature, with the parameters before and now; Oracle's `PLS-00306` follows, as its cause and its code. A `PLS-00306` the routine raises itself, the signature the same: as Oracle says it, and the dictionary read again at most once a second for it, not on every call ([#165](https://github.com/rponte/penitent/issues/165)) | ✅ Validated |
+| `BY_NAME`: Java parameter with no match, duplicate name, or required parameter with no match | ❌ Not supported, with a clear error |
+| `BY_NAME`: overload that differs only in a parameter name | ✅ Validated |
+| `SYS` packages | ✅ Validated |
+| `OUT` and `IN OUT` with `PlsqlOut<T>`: scalar, `BOOLEAN`, OBJECT, RECORD, `%ROWTYPE`, collection and, for `OUT`, cursor | ✅ Validated |
+| Function with an `OUT` parameter | ✅ Validated |
+| `@PlsqlBoolean` on `PlsqlOut<Boolean>`, in both directions | ✅ Validated |
+| `PlsqlOut` picks between the `IN` and `OUT` versions of an overload | ✅ Validated |
+| `OUT` parameter without `PlsqlOut`, `PlsqlOut` on an `IN` parameter, or untyped `PlsqlOut` | ❌ Not supported, with a clear error |
+| If the call fails, the `PlsqlOut` keeps its previous value | ✅ Validated |
+| Overloaded routine, with the version picked by the Java method's signature | ✅ Validated |
+| Overload with `boolean`: the most restrictive version wins, `BOOLEAN`, then `NUMBER`, then `VARCHAR2` | ✅ Validated |
+| Overload with `@PlsqlBoolean` on the parameter: the literals pick text or number, and `BOOLEAN` comes last | ✅ Validated |
+| Overload with more than one version fitting the method and none more restrictive in every parameter | ❌ Not supported, with a clear error. For OBJECT, `@PlsqlType` breaks the tie |
+| Interface that inherits methods from another | ✅ Validated |
+| Package accessed through a private, public or chained synonym | ✅ Validated |
+| A routine named through a synonym is called through it, and described at its target: a private or public synonym, of a package or a standalone function, with the schema declared or not, pointed to another package while the proxy exists, goes there on the next call, and on once the old one is dropped; to a package of another signature, or with a RECORD of its own, the call fails once, saying where the synonym points now, and the next one works | ✅ Validated |
+| Package and types in another schema | ✅ Validated |
+| Package with a quoted name (lower case), with `@PlsqlPackage("\"name\"")`; unquoted, the name is read in upper case | ✅ Validated |
+| Standalone function and procedure, with `@PlsqlSchema`: by position and `BY_NAME`, with `OUT`, omitted `DEFAULT`, no parameters, through a synonym, with an explicit schema, and next to `@PlsqlBlock` methods | ✅ Validated |
+| `@PlsqlPackage` and `@PlsqlSchema` on the same interface, or `@PlsqlPackage("")` | ❌ Not supported, with a clear error when the proxy is created |
 
 ## Anonymous blocks (`@PlsqlBlock`)
 
 | Form | Status |
 |---|---|
-| Scalar parameters matched by name, including repeated ones | Validated |
-| `@PlsqlParam` | Validated |
-| Scalar or `BOOLEAN` `:result`, or composite with `resultType` | Validated |
-| Collection `:result`, with `resultType` naming the collection: scalars, OBJECT or collections; `NULL` becomes an empty list | Validated |
-| Cursor `:result`, opened with `OPEN :result FOR` or declared with `resultType = "SYS_REFCURSOR"`, of `record`, JavaBean or scalar | Validated |
-| `List` `:result` without `resultType` and without `OPEN :result FOR` (in a comment or literal it does not count) | Not supported, with a clear error |
-| Cursor or collection `:result` declared as something other than `List<T>`, or composite `resultType` declared as a `List` | Not supported, with a clear error |
-| Block without output | Validated |
-| Block inconsistent with the method signature | Validated, with a clear error |
-| `PlsqlOut` in a block: the only output is `:result` | Not supported, with a clear error |
-| `null` as parameter | Validated |
-| `boolean` or `Boolean` parameter, including `null`: goes as a PL/SQL `BOOLEAN` | Validated |
-| `@PlsqlBoolean` on the parameter or on the method: replaces `BOOLEAN` with the literal | Validated |
-| Composite or collection parameter, with `@PlsqlType` on the parameter or on the composite's class: OBJECT, collection of scalars, of OBJECT or of collections, and `null` | Validated |
-| A block's `@PlsqlType` and `resultType` naming a type of another schema, `SCHEMA.TYPE`, `SCHEMA.PACKAGE.TYPE` and `SCHEMA.TABLE%ROWTYPE`, or reached through a private synonym of an OBJECT, a collection, a package or a table, resolved as PL/SQL resolves them; one that does not exist, refused naming it; on 23ai, 21c and 19c | Validated |
-| A block's `@PlsqlType` resolved by Oracle itself, `DBMS_UTILITY.NAME_RESOLVE`, in a round trip whatever the synonyms: through a public synonym, a synonym of a synonym, a package's public synonym, a view's `%ROWTYPE`; with the schema named, no public synonym counts | Validated |
-| Composite or collection parameter without `@PlsqlType` | Not supported, with a clear error |
-| `:` inside a string literal, including `q'[...]'`, a comment or a quoted identifier: not a placeholder | Validated |
-| `?` inside a string literal and a comment | Validated |
+| Scalar parameters matched by name, including repeated ones | ✅ Validated |
+| `@PlsqlParam` | ✅ Validated |
+| Scalar or `BOOLEAN` `:result`, or composite with `resultType` | ✅ Validated |
+| Collection `:result`, with `resultType` naming the collection: scalars, OBJECT or collections; `NULL` becomes an empty list | ✅ Validated |
+| Cursor `:result`, opened with `OPEN :result FOR` or declared with `resultType = "SYS_REFCURSOR"`, of `record`, JavaBean or scalar | ✅ Validated |
+| `List` `:result` without `resultType` and without `OPEN :result FOR` (in a comment or literal it does not count) | ❌ Not supported, with a clear error |
+| Cursor or collection `:result` declared as something other than `List<T>`, or composite `resultType` declared as a `List` | ❌ Not supported, with a clear error |
+| Block without output | ✅ Validated |
+| Block inconsistent with the method signature | ❌ Validated, with a clear error |
+| `PlsqlOut` in a block: the only output is `:result` | ❌ Not supported, with a clear error |
+| `null` as parameter | ✅ Validated |
+| `boolean` or `Boolean` parameter, including `null`: goes as a PL/SQL `BOOLEAN` | ✅ Validated |
+| `@PlsqlBoolean` on the parameter or on the method: replaces `BOOLEAN` with the literal | ✅ Validated |
+| Composite or collection parameter, with `@PlsqlType` on the parameter or on the composite's class: OBJECT, collection of scalars, of OBJECT or of collections, and `null` | ✅ Validated |
+| A block's `@PlsqlType` and `resultType` naming a type of another schema, `SCHEMA.TYPE`, `SCHEMA.PACKAGE.TYPE` and `SCHEMA.TABLE%ROWTYPE`, or reached through a private synonym of an OBJECT, a collection, a package or a table, resolved as PL/SQL resolves them; one that does not exist, refused naming it; on 23ai, 21c and 19c | ✅ Validated |
+| A block's `@PlsqlType` resolved by Oracle itself, `DBMS_UTILITY.NAME_RESOLVE`, in a round trip whatever the synonyms: through a public synonym, a synonym of a synonym, a package's public synonym, a view's `%ROWTYPE`; with the schema named, no public synonym counts | ✅ Validated |
+| Composite or collection parameter without `@PlsqlType` | ❌ Not supported, with a clear error |
+| `:` inside a string literal, including `q'[...]'`, a comment or a quoted identifier: not a placeholder | ✅ Validated |
+| `?` inside a string literal and a comment | ✅ Validated |
 
 ## Error handling
 
 | Situation | Behavior | Status |
 |---|---|---|
-| Nonexistent routine, package or standalone routine, wrong arity, procedure × function | `PlsqlMappingException` saying what the database expects | Validated |
-| A package or standalone routine left INVALID by a failed compilation, which lists none of its routines: `PlsqlMappingException` saying it is INVALID and how to compile it, not that it does not exist; on 19c, resolving its name compiles it, and the call works | `PlsqlMappingException` | Validated |
-| Attribute without a property, mismatched `@PlsqlType`, duplicate Oracle name | `PlsqlMappingException` naming the problem | Validated |
-| Any mapping error of a method, in a call or in `validate` | The message starts with `method(types): `, once, and the detail does not repeat the method; the routines that exist are listed once each, overloads included | Validated |
-| `RAISE_APPLICATION_ERROR` | `PlsqlRoutineRaisedException` with Oracle's message in `getMessage()`, the unsigned number in `getCode()` and the text in `getReason()`, including multi-line text. The `SQLException` is kept as the cause | Validated |
-| `RAISE` of an exception with `EXCEPTION_INIT` in the `-20000` to `-20999` range | `PlsqlRoutineRaisedException` with the code, and an empty `getReason()`: nobody supplied a text | Validated |
-| A value the driver does not accept in an attribute or element, such as text in a `NUMBER` | `PlsqlMappingException` with the Oracle type and the attributes, instead of a driver exception | Validated |
-| Native error during execution: `NO_DATA_FOUND`, `TOO_MANY_ROWS`, `ZERO_DIVIDE`, `VALUE_ERROR`, number and date conversion, user-defined exception without `EXCEPTION_INIT`, null collection and object, `CASE_NOT_FOUND`, constraints, value too large, invalid dynamic SQL and `ORA-21000` | `PlsqlRoutineRaisedException`, with the native code | Validated |
-| Code not listed in `PlsqlFailure`, during execution, sent by the database | `PlsqlRoutineRaisedException`. Includes infrastructure errors the list does not anticipate | Validated by the rule, without triggering the error |
-| An error the driver raises itself, in the client, during execution, whatever its code: `ORA-17001`, `ORA-17004`, driver 23's `ORA-18722`; and a failure of the driver itself, which Penitent wraps with code 0 after discarding the connection. Only an error the database sent carries `oracle.jdbc.OracleDatabaseException` as its cause, measured with drivers 19, 21 and 23 | `PlsqlExecutionException`, never `PlsqlRoutineRaisedException`. Before #141's fix, a code outside the driver's old range, and the failure with code 0, were the routine's | Validated |
-| A runtime exception or an `AssertionError` the driver throws of its own, outside `execute()` too: binding a value, registering an `OUT`, building an object type or a collection; reading the return value, an `OUT`, a cursor's rows, a `Struct`'s attributes, an `Array`'s elements; writing or freeing a temporary LOB; preparing or closing the statement; reading the dictionary; in a routine and in a block. A converter's own failure, and a failure while the call log reads a value | Binding: `PlsqlMappingException` naming the parameter, the connection kept. Anywhere else: `PlsqlExecutionException` naming the call, "SCHEMA.PKG.ROUTINE: the Oracle driver failed itself in ...", the connection discarded. Freeing a LOB after the call: ignored. The original is the cause. A converter's failure: `PlsqlMappingException`, the connection kept; the log's: ignored. Any other `Error`, such as a `StackOverflowError`: as it is. Before #147's fix, each escaped bare. Validated with a driver made to fail in each place, through a JDK proxy, as a pool's would be; the real cases known, such as a cursor with a `JSON` column on driver 19, fail in `execute()` | Validated |
-| A constraint the routine declares on a formal parameter, broken at entry: `POSITIVE`, `NATURAL` or a `RANGE` below or above, `SIMPLE_INTEGER` or a `NOT NULL` subtype with `null`, `PLS_INTEGER` beyond its range; and on its return value | `PlsqlRoutineRaisedException`, codes `6502` and `1426`, the stack only at `line 1`: the routine's contract | Validated |
-| A size or a precision on a formal parameter: a `VARCHAR2(3)` or `NUMBER(3)` subtype, a column's `%TYPE` | Not checked, as Oracle documents: any value arrives, and fails only where the routine stores it, as the routine's error. A `VARCHAR2(3)` subtype on a return value is not checked either; a `NUMBER(3)` one is | Validated |
-| `PlsqlFailure` codes actually triggered: `ORA-00054`, `ORA-04063`, `ORA-06550` (also in dynamic SQL), `ORA-17004` | `PlsqlExecutionException` | Validated |
-| Other `PlsqlFailure` codes and ranges, such as `ORA-00060`, `ORA-01013` and `ORA-03113` | `PlsqlExecutionException` | Validated by the rule, without triggering the error |
-| Failure reading the dictionary or preparing the call | `PlsqlExecutionException`, even with a code that would belong to the routine | Validated |
-| Error reading a cursor returned by the routine, such as a division by zero in the query | `PlsqlRoutineRaisedException`, with the native code. When reading, the same `PlsqlFailure` list applies | Validated |
-| Custom translator (`PlsqlExceptionTranslator`) | Decides every exception, and receives the `PlsqlFailure` | Validated |
-| Failure obtaining the connection | Goes through the same translator | Validated |
-| Package with an invalid body | Exception with `ORA-04063` as the cause | Validated |
-| Value that does not convert (enum, number, decimal or `Integer` overflow) | `PlsqlMappingException` with the routine, the attribute or the column, and the value. The original cause is preserved | Validated |
+| Nonexistent routine, package or standalone routine, wrong arity, procedure × function | `PlsqlMappingException` saying what the database expects | ✅ Validated |
+| A package or standalone routine left INVALID by a failed compilation, which lists none of its routines: `PlsqlMappingException` saying it is INVALID and how to compile it, not that it does not exist; on 19c, resolving its name compiles it, and the call works | `PlsqlMappingException` | ✅ Validated |
+| Attribute without a property, mismatched `@PlsqlType`, duplicate Oracle name | `PlsqlMappingException` naming the problem | ✅ Validated |
+| Any mapping error of a method, in a call or in `validate` | The message starts with `method(types): `, once, and the detail does not repeat the method; the routines that exist are listed once each, overloads included | ✅ Validated |
+| `RAISE_APPLICATION_ERROR` | `PlsqlRoutineRaisedException` with Oracle's message in `getMessage()`, the unsigned number in `getCode()` and the text in `getReason()`, including multi-line text. The `SQLException` is kept as the cause | ✅ Validated |
+| `RAISE` of an exception with `EXCEPTION_INIT` in the `-20000` to `-20999` range | `PlsqlRoutineRaisedException` with the code, and an empty `getReason()`: nobody supplied a text | ✅ Validated |
+| A value the driver does not accept in an attribute or element, such as text in a `NUMBER` | `PlsqlMappingException` with the Oracle type and the attributes, instead of a driver exception | ✅ Validated |
+| Native error during execution: `NO_DATA_FOUND`, `TOO_MANY_ROWS`, `ZERO_DIVIDE`, `VALUE_ERROR`, number and date conversion, user-defined exception without `EXCEPTION_INIT`, null collection and object, `CASE_NOT_FOUND`, constraints, value too large, invalid dynamic SQL and `ORA-21000` | `PlsqlRoutineRaisedException`, with the native code | ✅ Validated |
+| Code not listed in `PlsqlFailure`, during execution, sent by the database | `PlsqlRoutineRaisedException`. Includes infrastructure errors the list does not anticipate | ⚠️ Validated by the rule, without triggering the error |
+| An error the driver raises itself, in the client, during execution, whatever its code: `ORA-17001`, `ORA-17004`, driver 23's `ORA-18722`; and a failure of the driver itself, which Penitent wraps with code 0 after discarding the connection. Only an error the database sent carries `oracle.jdbc.OracleDatabaseException` as its cause, measured with drivers 19, 21 and 23 | `PlsqlExecutionException`, never `PlsqlRoutineRaisedException`. Before #141's fix, a code outside the driver's old range, and the failure with code 0, were the routine's | ✅ Validated |
+| A runtime exception or an `AssertionError` the driver throws of its own, outside `execute()` too: binding a value, registering an `OUT`, building an object type or a collection; reading the return value, an `OUT`, a cursor's rows, a `Struct`'s attributes, an `Array`'s elements; writing or freeing a temporary LOB; preparing or closing the statement; reading the dictionary; in a routine and in a block. A converter's own failure, and a failure while the call log reads a value | Binding: `PlsqlMappingException` naming the parameter, the connection kept. Anywhere else: `PlsqlExecutionException` naming the call, "SCHEMA.PKG.ROUTINE: the Oracle driver failed itself in ...", the connection discarded. Freeing a LOB after the call: ignored. The original is the cause. A converter's failure: `PlsqlMappingException`, the connection kept; the log's: ignored. Any other `Error`, such as a `StackOverflowError`: as it is. Before #147's fix, each escaped bare. Validated with a driver made to fail in each place, through a JDK proxy, as a pool's would be; the real cases known, such as a cursor with a `JSON` column on driver 19, fail in `execute()` | ✅ Validated |
+| A constraint the routine declares on a formal parameter, broken at entry: `POSITIVE`, `NATURAL` or a `RANGE` below or above, `SIMPLE_INTEGER` or a `NOT NULL` subtype with `null`, `PLS_INTEGER` beyond its range; and on its return value | `PlsqlRoutineRaisedException`, codes `6502` and `1426`, the stack only at `line 1`: the routine's contract | ✅ Validated |
+| A size or a precision on a formal parameter: a `VARCHAR2(3)` or `NUMBER(3)` subtype, a column's `%TYPE` | Not checked, as Oracle documents: any value arrives, and fails only where the routine stores it, as the routine's error. A `VARCHAR2(3)` subtype on a return value is not checked either; a `NUMBER(3)` one is | ✅ Validated |
+| `PlsqlFailure` codes actually triggered: `ORA-00054`, `ORA-04063`, `ORA-06550` (also in dynamic SQL), `ORA-17004` | `PlsqlExecutionException` | ✅ Validated |
+| Other `PlsqlFailure` codes and ranges, such as `ORA-00060`, `ORA-01013` and `ORA-03113` | `PlsqlExecutionException` | ⚠️ Validated by the rule, without triggering the error |
+| Failure reading the dictionary or preparing the call | `PlsqlExecutionException`, even with a code that would belong to the routine | ✅ Validated |
+| Error reading a cursor returned by the routine, such as a division by zero in the query | `PlsqlRoutineRaisedException`, with the native code. When reading, the same `PlsqlFailure` list applies | ✅ Validated |
+| Custom translator (`PlsqlExceptionTranslator`) | Decides every exception, and receives the `PlsqlFailure` | ✅ Validated |
+| Failure obtaining the connection | Goes through the same translator | ✅ Validated |
+| Package with an invalid body | Exception with `ORA-04063` as the cause | ✅ Validated |
+| Value that does not convert (enum, number, decimal or `Integer` overflow) | `PlsqlMappingException` with the routine, the attribute or the column, and the value. The original cause is preserved | ✅ Validated |
 
 ## Converters
 
 | Situation | Status |
 |---|---|
-| `@PlsqlConvert` on parameter, return value, `OUT`, `IN OUT`, attribute, cursor column and block | Validated |
-| `PlsqlConverters` for the type across the whole interface, with the annotation winning | Validated |
-| `List<J>` and `J[]`, per element, as parameter, return value and attribute | Validated |
-| `NULL` and null elements go through the converter; a whole null collection does not | Validated |
-| `ofNullable` keeps `null` without calling the function | Validated |
-| Converter failure: `PlsqlMappingException` with the converter, the value and the point | Validated |
-| Converter returning `null` for a primitive: `PlsqlMappingException` | Validated |
-| Time zone validation and overload selection by `D` | Validated |
-| Converter on an OBJECT, RECORD or collection of composites: rejected | Validated |
-| Converter on the element of a cursor (`List<J>`): a cursor of that scalar, read from its only column | Validated |
-| With `penitent-spring` | Validated |
-| Enum by code (`PlsqlConverter.enumByCode`, `PlsqlEnumCodeConverter`): text or numeric code, per element, with `@PlsqlConvert`, and a code padded by `CHAR` | Validated |
-| Enum by code: duplicate code, constant without a code, unknown code | Not supported, with a clear error |
-| One-way converter, or converter as a Spring bean | Not supported |
+| `@PlsqlConvert` on parameter, return value, `OUT`, `IN OUT`, attribute, cursor column and block | ✅ Validated |
+| `PlsqlConverters` for the type across the whole interface, with the annotation winning | ✅ Validated |
+| `List<J>` and `J[]`, per element, as parameter, return value and attribute | ✅ Validated |
+| `NULL` and null elements go through the converter; a whole null collection does not | ✅ Validated |
+| `ofNullable` keeps `null` without calling the function | ✅ Validated |
+| Converter failure: `PlsqlMappingException` with the converter, the value and the point | ✅ Validated |
+| Converter returning `null` for a primitive: `PlsqlMappingException` | ✅ Validated |
+| Time zone validation and overload selection by `D` | ✅ Validated |
+| Converter on an OBJECT, RECORD or collection of composites: rejected | ✅ Validated |
+| Converter on the element of a cursor (`List<J>`): a cursor of that scalar, read from its only column | ✅ Validated |
+| With `penitent-spring` | ✅ Validated |
+| Enum by code (`PlsqlConverter.enumByCode`, `PlsqlEnumCodeConverter`): text or numeric code, per element, with `@PlsqlConvert`, and a code padded by `CHAR` | ✅ Validated |
+| Enum by code: duplicate code, constant without a code, unknown code | ❌ Not supported, with a clear error |
+| Several converters in one registry, one per Java type; `with` replacing the converter of the same type; a converter for a type Penitent carries, as `LocalDate`, replacing its built-in conversion everywhere | ✅ Validated |
+| A converter applies to its exact type: one for an interface does not apply to a type that implements it, nor the other way around, and the refusal says so | ✅ Validated |
+| `CharSequence`, `Number` or `Object` declared for a scalar: a value Penitent carries goes, as before ([#206](https://github.com/rponte/penitent/issues/206)) | ✅ Validated |
+| A Java type Penitent does not carry, as a record, a class, `Year`, `StringBuilder` or an interface, without a converter: refused by its type, `null` included, before the call and by `validate`, for a parameter, an `IN OUT`, an `OUT`, a return value, an attribute, a field and an element, the routine not run; for a cursor's column as it opens, empty or not; the message names the converter to declare. Before #206, a value sent failed with the driver's `ORA-17004`, one read was refused after the routine ran, and an attribute or an element sent was written as its `toString()`, `TaxId[value=x]`, without a word | ❌ Not supported, with a clear error |
+| A value Penitent does not carry in a `CharSequence`, `Number` or `Object`, as a `StringBuilder`: refused on the call, by the value, before the routine runs | ❌ Not supported, with a clear error |
+| Two converters for the same Java type in `PlsqlConverters.of`, to the same `D` or not; a `null` converter | ❌ Not supported, with a clear error |
+| A converter whose `D` Penitent does not carry, refused when it is registered or its annotation is first used; one that returns another type than its `D` or its `J`, through a raw type, refused on the call. Before #206, the first failed with the driver's `ORA-17004` and the second was sent as it was | ❌ Not supported, with a clear error |
+| One-way converter, or converter as a Spring bean | ❌ Not supported |
 
 ## Transactions and connections
 
 | Situation | Status |
 |---|---|
-| A connection per call from the `DataSource`, given back after a call, a routine error, a mapping error, a cursor read and a validation | Validated |
-| The library never commits, rolls back or changes auto-commit | Validated |
-| Pool in auto-commit: each call commits on its own; a failed call undoes only its own work | Validated |
-| Pool without auto-commit and nothing that commits: the call succeeds and its work is lost when the pool takes the connection back | Validated |
-| On the application's connection: calls and plain JDBC share the transaction; `OUT` and cursors read uncommitted work; a failed call leaves the rest pending | Validated |
-| `PlsqlPackages.using`: every call and `validate` on the given connection, routines and blocks; the connection is never closed, committed or rolled back | Validated |
-| `PlsqlPackages.using`: shares the dictionary cache both ways, the settings and the translator; reads nothing to be created; one view per transaction in a loop reads the dictionary once in all | Validated |
-| `PlsqlPackages.using`: a view of a view; a closed connection fails as a translated connection failure; `null` and a foreign object rejected | Validated |
-| `PlsqlPackages.using`: an unreferenced view is collected while the interface lives on | Validated |
-| `PlsqlPackages.using` on an interface of `SpringPlsqlPackages`: Spring's exceptions kept (`BadSqlGrammarException`, `UncategorizedSQLException`, `PessimisticLockingFailureException`), routine errors as `PlsqlRoutineRaisedException`; inside a Spring transaction, the view runs on its own connection, not the transaction's | Validated |
-| A routine's own `COMMIT` or `ROLLBACK` ends the caller's transaction, with and without Spring; a `ROLLBACK` erases savepoints, and a failing Spring nested transaction then reports `ORA-01086` | Validated |
-| An autonomous transaction commits only its own work; a cursor opened before the routine's `COMMIT` is read whole | Validated |
-| With `penitent-spring`: routines and `JdbcTemplate` committed and rolled back together; a routine error caught inside the transaction undoes only that call | Validated |
-| `PlsqlTransactions`: commit when the block returns; rollback on a `RuntimeException`, a checked exception, an `Error` or `setRollbackOnly`; the exception comes out as thrown; `runWithResult` returns the value | Validated |
-| `PlsqlTransactions`: a failed commit (`ORA-02091`) is rolled back and translated, with the `TRANSACTION` phase; a connection that cannot be obtained is translated and the block does not run; rollback and close failures are suppressed into the block's failure | Validated |
-| `PlsqlTransactions`: the connection goes back to the pool in every case, with auto-commit restored by the block itself, and left off when it was off | Validated |
-| `PlsqlTransactions`: `tx.connection()` refuses `commit`, `rollback()`, `setAutoCommit`, `close` and `abort`, allows savepoints and `unwrap` | Validated |
-| `PlsqlTransactions`: refuses a proxy of the same `DataSource` without `tx.using`, a view or the connection after the block or from another thread, and a nested block; a proxy of another `DataSource`, or of a wrapper of the same one, runs on its own, since the `DataSource` is compared by identity | Validated |
-| `PlsqlTransactions`: a routine's own `COMMIT` commits the block's work so far | Validated |
-| `PlsqlTransactions` with `penitent-spring`: a block inside a Spring transaction is refused before it takes a connection, and Spring's rollback still undoes the rest; a block outside any Spring transaction runs side by side with them | Validated |
-| `PlsqlTransactions` with `penitent-spring`: a Spring transaction that begins inside a block is refused before it takes a connection, and the block rolls back; `@EnablePlsqlPackages` and the starter add the refusal once to each transaction manager in the context, the one Spring Boot creates included, also when both are present | Validated |
-| `PlsqlTransactions` with the starter: a `@Transactional` method, through the proxy Spring Boot creates, is refused inside a block before it takes a connection, and a block inside one is refused before it takes its own | Validated |
-| `PlsqlTransactions` with `penitent-spring`: an interface of `SpringPlsqlPackages` of the block's `DataSource` is refused without `tx.using`, and runs in the block's session through it; one of another `DataSource` runs on its own | Validated |
-| An object type changed under a pool of HikariCP: the connection that bound it keeps the old type in the driver (`ORA-17049`), which HikariCP keeps by itself; `softEvictConnections()`, or an `SQLExceptionOverride` returning `MUST_EVICT` for 17049 and 3101, gives a connection that reads the new type; on 23ai, 21c and 19c | Validated |
-| A routine changed after the proxy described it, as a deploy does: a parameter added, renamed when binding by name, a function turned into a procedure, or the routine removed: the call that fails says the routine changed since the proxy described it, with what no longer fits, and the calls after it are refused before they run; a `PLS-00306` raised inside the routine, when nothing changed, stays as Oracle says it; on 23ai, 21c and 19c; with `penitent-spring`, a `PlsqlMappingException`, not the `BadSqlGrammarException` of `ORA-06550` | Validated |
-| An object type changed after the proxy described it: the call says the type changed, with the attributes the Java type lacks, or, on 21c, whose `ORA-00600` closes the connection, the next call does; `ORA-17049` keeps its code and says to renew the connections; on 23ai, 21c and 19c | Validated |
-| A package body with state recompiled: `ORA-04068` once on the connection, as a `PlsqlExecutionException` with `getCode()` 4068, and the new body on the next call; on 23ai, 21c and 19c | Validated |
-| `SESSION_EXIT_ON_PACKAGE_STATE_ERROR` set with HikariCP's `connectionInitSql`: `ORA-00028` instead of `ORA-04068`, the transaction's earlier work undone, and a new connection with the new body, on 23ai; on an Autonomous Database 19c, `ORA-01031: insufficient privileges` | Validated on 23ai; measured by hand on 19c |
+| A connection per call from the `DataSource`, given back after a call, a routine error, a mapping error, a cursor read and a validation | ✅ Validated |
+| The library never commits, rolls back or changes auto-commit | ✅ Validated |
+| Pool in auto-commit: each call commits on its own; a failed call undoes only its own work | ✅ Validated |
+| Pool without auto-commit and nothing that commits: the call succeeds and its work is lost when the pool takes the connection back | ✅ Validated |
+| On the application's connection: calls and plain JDBC share the transaction; `OUT` and cursors read uncommitted work; a failed call leaves the rest pending | ✅ Validated |
+| `PlsqlPackages.using`: every call and `validate` on the given connection, routines and blocks; the connection is never closed, committed or rolled back | ✅ Validated |
+| `PlsqlPackages.using`: shares the dictionary cache both ways, the settings and the translator; reads nothing to be created; one view per transaction in a loop reads the dictionary once in all | ✅ Validated |
+| `PlsqlPackages.using`: a view of a view; a closed connection fails as a translated connection failure; `null` and a foreign object rejected | ✅ Validated |
+| `PlsqlPackages.using`: an unreferenced view is collected while the interface lives on | ✅ Validated |
+| `PlsqlPackages.using` on an interface of `SpringPlsqlPackages`: Spring's exceptions kept (`BadSqlGrammarException`, `UncategorizedSQLException`, `PessimisticLockingFailureException`), routine errors as `PlsqlRoutineRaisedException`; inside a Spring transaction, the view runs on its own connection, not the transaction's | ✅ Validated |
+| A routine's own `COMMIT` or `ROLLBACK` ends the caller's transaction, with and without Spring; a `ROLLBACK` erases savepoints, and a failing Spring nested transaction then reports `ORA-01086` | ✅ Validated |
+| An autonomous transaction commits only its own work; a cursor opened before the routine's `COMMIT` is read whole | ✅ Validated |
+| With `penitent-spring`: routines and `JdbcTemplate` committed and rolled back together; a routine error caught inside the transaction undoes only that call | ✅ Validated |
+| `PlsqlTransactions`: commit when the block returns; rollback on a `RuntimeException`, a checked exception, an `Error` or `setRollbackOnly`; the exception comes out as thrown; `runWithResult` returns the value | ✅ Validated |
+| `PlsqlTransactions`: a failed commit (`ORA-02091`) is rolled back and translated, with the `TRANSACTION` phase; a connection that cannot be obtained is translated and the block does not run; rollback and close failures are suppressed into the block's failure | ✅ Validated |
+| `PlsqlTransactions`: the connection goes back to the pool in every case, with auto-commit restored by the block itself, and left off when it was off | ✅ Validated |
+| `PlsqlTransactions`: `tx.connection()` refuses `commit`, `rollback()`, `setAutoCommit`, `close` and `abort`, allows savepoints and `unwrap` | ✅ Validated |
+| `PlsqlTransactions`: refuses a proxy of the same `DataSource` without `tx.using`, a view or the connection after the block or from another thread, and a nested block; a proxy of another `DataSource`, or of a wrapper of the same one, runs on its own, since the `DataSource` is compared by identity | ✅ Validated |
+| `PlsqlTransactions`: a routine's own `COMMIT` commits the block's work so far | ✅ Validated |
+| `PlsqlTransactions` with `penitent-spring`: a block inside a Spring transaction is refused before it takes a connection, and Spring's rollback still undoes the rest; a block outside any Spring transaction runs side by side with them | ✅ Validated |
+| `PlsqlTransactions` with `penitent-spring`: a Spring transaction that begins inside a block is refused before it takes a connection, and the block rolls back; `@EnablePlsqlPackages` and the starter add the refusal once to each transaction manager in the context, the one Spring Boot creates included, also when both are present | ✅ Validated |
+| `PlsqlTransactions` with the starter: a `@Transactional` method, through the proxy Spring Boot creates, is refused inside a block before it takes a connection, and a block inside one is refused before it takes its own | ✅ Validated |
+| `PlsqlTransactions` with `penitent-spring`: an interface of `SpringPlsqlPackages` of the block's `DataSource` is refused without `tx.using`, and runs in the block's session through it; one of another `DataSource` runs on its own | ✅ Validated |
+| An object type changed under a pool of HikariCP: the connection that bound it keeps the old type in the driver (`ORA-17049`), which HikariCP keeps by itself; `softEvictConnections()`, or an `SQLExceptionOverride` returning `MUST_EVICT` for 17049 and 3101, gives a connection that reads the new type; on 23ai, 21c and 19c | ✅ Validated |
+| A routine changed after the proxy described it, as a deploy does: a parameter added, renamed when binding by name, a function turned into a procedure, or the routine removed: the call that fails says the routine changed since the proxy described it, with what no longer fits, and the calls after it are refused before they run; a `PLS-00306` raised inside the routine, when nothing changed, stays as Oracle says it; on 23ai, 21c and 19c; with `penitent-spring`, a `PlsqlMappingException`, not the `BadSqlGrammarException` of `ORA-06550` | ✅ Validated |
+| An object type changed after the proxy described it: the call says the type changed, with the attributes the Java type lacks, or, on 21c, whose `ORA-00600` closes the connection, the next call does; `ORA-17049` keeps its code and says to renew the connections; on 23ai, 21c and 19c | ✅ Validated |
+| A package body with state recompiled: `ORA-04068` once on the connection, as a `PlsqlExecutionException` with `getCode()` 4068, and the new body on the next call; on 23ai, 21c and 19c | ✅ Validated |
+| `SESSION_EXIT_ON_PACKAGE_STATE_ERROR` set with HikariCP's `connectionInitSql`: `ORA-00028` instead of `ORA-04068`, the transaction's earlier work undone, and a new connection with the new body, on 23ai; on an Autonomous Database 19c, `ORA-01031: insufficient privileges` | ⚠️ Validated on 23ai; measured by hand on 19c |
 
 ## Interface behavior
 
 | Situation | Status |
 |---|---|
-| Concurrent calls on the same proxy (40 calls on 4 threads) | Validated |
-| Single-connection pool: the dictionary is read on the call's connection | Validated |
-| With `penitent-spring`: same session and same rollback as the current transaction | Validated |
-| With `penitent-spring`: `PessimisticLockingFailureException`, `BadSqlGrammarException` and `UncategorizedSQLException` for what is not a routine error | Validated |
-| With `penitent-spring`: routine error as `PlsqlRoutineRaisedException`, with rollback, including duplicate key | Validated |
-| `default` method in a `public` interface | Validated |
-| `default` method in a non-public interface, on the classpath | Validated |
-| Exception thrown by a `default` method: comes out as it is, without a wrapper | Validated |
-| `equals`, by proxy identity | Validated |
-| With `@EnablePlsqlPackages`: interfaces found by annotation and by `@PlsqlBlock`, in subpackages; others ignored; nested only with `considerNested` | Validated |
-| With `@EnablePlsqlPackages`: one proxy per interface, injected by type; transaction; `DataSource` by name; mapping error at startup | Validated |
-| `PlsqlSettings`: default `bind` for interfaces that declare none, and the declared one wins in both directions | Validated |
-| `PlsqlSettings`: converters for every interface, `@PlsqlConvert` over them, and `PlsqlConverters.with` to add | Validated |
-| `PlsqlSettings`: exception translator, with and without `penitent-spring`; a `PlsqlSettings` bean applies to registered interfaces | Validated |
-| `PlsqlPackages.validate`: every mismatch in one exception, nested composites and collection elements, cursor not in a `List`, block placeholders, database failure translated | Validated |
-| `PlsqlPackages.validate` finds without calling the same mismatches that the calls find | Validated |
-| After `validate`, calls read nothing from the dictionary | Validated |
-| Dictionary queries on the first call: 2 for a scalar, 3 for an OBJECT, 5 for a collection of OBJECT, 6 for nested composites; none after | Validated |
-| Each type a proxy uses described once, whole, and read by the validation, the collections and the bindings alike | Validated |
-| What a method maps checked all the way down on its first call, whatever the values, as `validate` checks it: a nested type or a collection's element that its class does not fit, read or sent while `null`, refused then; a block's `resultType` and `@PlsqlType` too | Validated |
-| The types a type refers to read ahead, a level at a time, each kind in a query per owner and package; a type read ahead that is not there, or a failure reading ahead, raises nothing until the type is asked for | Validated |
-| Validating an interface: a few dictionary queries, whatever its number of methods, plus its composite types: 4 for 38 methods | Validated |
-| A package interface's signatures read in one query, on the first call of any method; each method described and checked on its own first call, so one that does not fit fails only when called | Validated |
-| Signatures of more than 1000 routines read in chunks of 1000, an `IN` list's limit | Validated |
-| Routine names resolved by Oracle itself, `DBMS_UTILITY.NAME_RESOLVE`, every name of an interface in one round trip: an object of the schema over a public synonym of its name, a private synonym over a public one, no public one with a schema declared, synonyms of synonyms, a package with errors; a cycle, a synonym to nothing, a missing name and a routine this user sees but may not execute fail as not existing | Validated |
-| Validating an `@PlsqlSchema` interface of 30 standalone routines, 10 of them through synonyms, two owners: 3 dictionary queries | Validated |
-| First calls of many methods at once, on a new proxy: each right, the signatures read at most once per thread | Validated |
-| A spec changed after the signatures were read: a method's first call fails without running, saying it changed, and the next call works | Validated |
-| A proxy resolves its package and the current schema once; a name not found is resolved again, so a package or synonym deployed later is found | Validated |
-| With `@EnablePlsqlPackages(validateOnStartup = true)`: a mismatch stops the context and names every interface; off by default | Validated |
-| Starter: interfaces of the application's packages, nested ones skipped; nothing without a `DataSource`; backs off with two and no primary | Validated |
-| Starter: an `@EnablePlsqlPackages` wins and the starter does not scan | Validated |
-| Starter: `penitent.bind`, `DEFAULT` refused at startup; `PlsqlSettingsCustomizer` in `@Order` | Validated |
-| Starter: a `PlsqlSettings` bean of the application wins, with a warning if `penitent.bind` is set | Validated |
-| Starter: `penitent.validation.enabled` off by default, and covering the interfaces of an `@EnablePlsqlPackages` | Validated |
-| Spring's method validation on an interface: constraints on parameters refused before the call takes a connection, `@Valid` into a record's fields, and on the return value after the call, as `ConstraintViolationException` | Validated |
-| Resilience4j on Spring Boot, on an interface's methods: `@Retry` calls again up to the attempts configured; `@CircuitBreaker` opens after the failures configured and refuses without calling | Validated |
-| `@Transactional` on an interface's methods: alone, a transaction of its own, committed on return; inside another, part of it; `REQUIRES_NEW` commits on its own; inside a `PlsqlTransactions` block, refused | Validated |
-| An interface Spring wraps (`@Transactional`, `@Validated`, the application's advice, one or more layers): `validateOnStartup` and `PlsqlPackages.validate` reach it; a view of `tx.using` or `PlsqlPackages.using` keeps every layer, runs on its connection and stops with the block; inside a block, a `@Transactional` method of the view is refused | Validated |
+| Concurrent calls on the same proxy (40 calls on 4 threads) | ✅ Validated |
+| Single-connection pool: the dictionary is read on the call's connection | ✅ Validated |
+| With `penitent-spring`: same session and same rollback as the current transaction | ✅ Validated |
+| With `penitent-spring`: `PessimisticLockingFailureException`, `BadSqlGrammarException` and `UncategorizedSQLException` for what is not a routine error | ✅ Validated |
+| With `penitent-spring`: routine error as `PlsqlRoutineRaisedException`, with rollback, including duplicate key | ✅ Validated |
+| `default` method in a `public` interface | ✅ Validated |
+| `default` method in a non-public interface, on the classpath | ✅ Validated |
+| Exception thrown by a `default` method: comes out as it is, without a wrapper | ✅ Validated |
+| `equals`, by proxy identity | ✅ Validated |
+| With `@EnablePlsqlPackages`: interfaces found by annotation and by `@PlsqlBlock`, in subpackages; others ignored; nested only with `considerNested` | ✅ Validated |
+| With `@EnablePlsqlPackages`: one proxy per interface, injected by type; transaction; `DataSource` by name; mapping error at startup | ✅ Validated |
+| `PlsqlSettings`: default `bind` for interfaces that declare none, and the declared one wins in both directions | ✅ Validated |
+| `PlsqlSettings`: converters for every interface, `@PlsqlConvert` over them, and `PlsqlConverters.with` to add | ✅ Validated |
+| `PlsqlSettings`: exception translator, with and without `penitent-spring`; a `PlsqlSettings` bean applies to registered interfaces | ✅ Validated |
+| `PlsqlPackages.validate`: every mismatch in one exception, nested composites and collection elements, cursor not in a `List`, block placeholders, database failure translated | ✅ Validated |
+| `PlsqlPackages.validate` finds without calling the same mismatches that the calls find | ✅ Validated |
+| After `validate`, calls read nothing from the dictionary | ✅ Validated |
+| Dictionary queries on the first call: 2 for a scalar, 3 for an OBJECT, 5 for a collection of OBJECT, 6 for nested composites; none after | ✅ Validated |
+| Each type a proxy uses described once, whole, and read by the validation, the collections and the bindings alike | ✅ Validated |
+| What a method maps checked all the way down on its first call, whatever the values, as `validate` checks it: a nested type or a collection's element that its class does not fit, read or sent while `null`, refused then; a block's `resultType` and `@PlsqlType` too | ✅ Validated |
+| The types a type refers to read ahead, a level at a time, each kind in a query per owner and package; a type read ahead that is not there, or a failure reading ahead, raises nothing until the type is asked for | ✅ Validated |
+| Validating an interface: a few dictionary queries, whatever its number of methods, plus its composite types: 4 for 38 methods | ✅ Validated |
+| A package interface's signatures read in one query, on the first call of any method; each method described and checked on its own first call, so one that does not fit fails only when called | ✅ Validated |
+| Signatures of more than 1000 routines read in chunks of 1000, an `IN` list's limit | ✅ Validated |
+| Routine names resolved by Oracle itself, `DBMS_UTILITY.NAME_RESOLVE`, every name of an interface in one round trip: an object of the schema over a public synonym of its name, a private synonym over a public one, no public one with a schema declared, synonyms of synonyms, a package with errors; a cycle, a synonym to nothing, a missing name and a routine this user sees but may not execute fail as not existing | ✅ Validated |
+| Validating an `@PlsqlSchema` interface of 30 standalone routines, 10 of them through synonyms, two owners: 3 dictionary queries | ✅ Validated |
+| First calls of many methods at once, on a new proxy: each right, the signatures read at most once per thread | ✅ Validated |
+| A spec changed after the signatures were read: a method's first call fails without running, saying it changed, and the next call works | ✅ Validated |
+| A proxy resolves its package and the current schema once; a name not found is resolved again, so a package or synonym deployed later is found | ✅ Validated |
+| With `@EnablePlsqlPackages(validateOnStartup = true)`: a mismatch stops the context and names every interface; off by default | ✅ Validated |
+| Starter: interfaces of the application's packages, nested ones skipped; nothing without a `DataSource`; backs off with two and no primary | ✅ Validated |
+| Starter: an `@EnablePlsqlPackages` wins and the starter does not scan | ✅ Validated |
+| Starter: `penitent.bind`, `DEFAULT` refused at startup; `PlsqlSettingsCustomizer` in `@Order` | ✅ Validated |
+| Starter: a `PlsqlSettings` bean of the application wins, with a warning if `penitent.bind` is set | ✅ Validated |
+| Starter: `penitent.validation.enabled` off by default, and covering the interfaces of an `@EnablePlsqlPackages` | ✅ Validated |
+| Spring's method validation on an interface: constraints on parameters refused before the call takes a connection, `@Valid` into a record's fields, and on the return value after the call, as `ConstraintViolationException` | ✅ Validated |
+| Resilience4j on Spring Boot, on an interface's methods: `@Retry` calls again up to the attempts configured; `@CircuitBreaker` opens after the failures configured and refuses without calling | ✅ Validated |
+| `@Transactional` on an interface's methods: alone, a transaction of its own, committed on return; inside another, part of it; `REQUIRES_NEW` commits on its own; inside a `PlsqlTransactions` block, refused | ✅ Validated |
+| An interface Spring wraps (`@Transactional`, `@Validated`, the application's advice, one or more layers): `validateOnStartup` and `PlsqlPackages.validate` reach it; a view of `tx.using` or `PlsqlPackages.using` keeps every layer, runs on its connection and stops with the block; inside a block, a `@Transactional` method of the view is refused | ✅ Validated |
 
 ## Mocking PL/SQL in tests
 
@@ -500,56 +506,56 @@ that text, on every version.
 
 | Situation | Status |
 |---|---|
-| A stub of a function returns its value, `null` included; of a date argument, matches it by value | Validated |
-| A stub with a date before Christ, from a `LocalDate` and a `LocalDateTime`, returned and matched by value, the year 0 (1 BC) and Oracle's first day included: the same day the core sends. Before #142's fix, the literal was a year later, the year 0 did not compile, and a `TIMESTAMP` lost its era. A stub's date beyond Oracle's range is rejected with `PlsqlMappingException` | Validated |
-| A stub's number at `NUMBER`'s edges, returned and matched; beyond its range, returned or matched, rejected with the core's `PlsqlMappingException` | Validated |
-| Oracle's `JSON` type, on 23ai and 21c, with drivers 19, 21 and 23: a stub returns a document, a `Map`, `null` and a document above 32 KB, and PL/SQL calling it gets it; matches by document equality, `JSON_EQUAL`, ignoring an object's member order, spacing and `1` against `1.0`, but not an array's order; matches a `Map`, a scalar at the top, and SQL `NULL` apart from the JSON `null`; sets a `JSON` `OUT` with driver 21 or later; `verify` counts by document equality, a scalar at the top included, and tells SQL `NULL` from the JSON `null`. A stub's text that is not JSON, or with a key twice, or empty, is refused with the core's message | Validated |
-| A stub of a `JSON` `OUT` with driver 19 | Refused when the stub is made, with the message a call would give: driver 19 cannot bring such an `OUT` back | Validated |
-| An `IN OUT`, a `VARCHAR2`, a `CLOB` above 32 KB and a `JSON` with driver 21 or later: a stub sets it with `out(value)` whatever came in, or with `inOut(cameIn, goesOut)` when `cameIn` came in, `null` for SQL `NULL`, `JSON` by document equality; a `PlsqlOut` given as it is matches by its value and sets nothing, `isNull()`, a plain `null` and `new PlsqlOut<>()` matching SQL `NULL`; `inOut(cameIn, null)` setting SQL `NULL`; `verify` counts by the value that came in, recorded at the call, not by what the `PlsqlOut` holds afterwards; beside an `IN` and a pure `OUT` | Validated |
-| `inOut` or `out(value)` in `verify`, which matches what came in; `inOut` on an `IN` parameter; a `PlsqlOut` with a value or `inOut` on a pure `OUT`, which nothing comes in through. Before #150, `out(value)` in `verify` also counted as `any()`. Before #150, a value given for an `IN OUT` or a pure `OUT` counted as `any()`, so such a stub or `verify` matched any call | Refused with a clear error, naming the parameter and what fits it | Validated |
-| A failed `verify`, by any count, `never()` included: the message lists the routine's calls in the test, in order by `CALLED_AT` then `ROWID`, the first 10 and how many more, each value as the expected side shows it: text, a number, `null`, a `BOOLEAN`, a date as the ISO text recorded, a `JSON` document as text apart from SQL `NULL`, the value an `IN OUT` came in with, a pure `OUT` as `(OUT)`, an object type as `(not recorded)`; a value beyond 100 characters cut with its length; a routine not called at all says so. No two calls shared a `CALLED_AT` when measured, 20,000 from a PL/SQL loop ([#148](https://github.com/rponte/penitent/issues/148)) | Validated |
-| An `IN OUT` of an object type, a collection or a record: set with `out(value)`, matched with `any()` only, as an `IN` one | Validated |
-| A stub raises an application error or a predefined exception, which arrives as `PlsqlRoutineRaisedException` | Validated |
-| A stub of a procedure sets its `OUT` value; matchers `eq`, `any` and `isNull`, the last stub that matches winning; a call mixing matchers and values refused | Validated |
-| `anyInt()`, `anyLong()`, `anyShort()`, `anyByte()`, `anyDouble()`, `anyFloat()` and `anyBoolean()` for parameters of primitive types, in a stub of a function and of a procedure, and in `verify` | Validated |
-| A `BOOLEAN` argument, on 23ai, 21c and 19c: a stub matching it by value and with `anyBoolean()`, and `verify` counting its calls by value | Validated |
-| `thenRaise` and `doRaise` of each of the 23 predefined exceptions of `STANDARD`, with its Oracle code, five of them as `PlsqlExecutionException`; of an exception declared in the spec of the mocked package and of another, caught by name; uncaught, as `ORA-06510`; a declared exception that does not exist, reported naming it | Validated |
-| A stub of a standalone function and of a standalone procedure, from an interface with `@PlsqlSchema`: values, matchers, `OUT` values, errors and `verify`; PL/SQL calling them gets the stub, other sessions the real routine; gone with the edition; a script replacing one; a stub and a script on the same routine, one of another schema and a wrapped one, refused | Validated |
-| `doNothing()`, `doThrow()`, `doRaise()` and `doReturn()`: a procedure setting its `OUT` values or raising, compiled once; a function returning, the last stub that matches winning; `verify` after them; `doNothing()` on a function, `doReturn()` on a procedure, a `doXxx().when(mock)` with no call after it, and something that is not a mock, refused | Validated |
-| A routine taking a collection of an object type or an object type: its stub compiles, `any()` matches it in the stub and in `verify`, and the stub answers; a value or `isNull()` on such a parameter refused; a routine taking a `%ROWTYPE`: its stub compiles | Validated |
-| A `%ROWTYPE` in the test's edition, through a subtype compiled there: as an argument, of a real routine and of a stubbed one; as a return value; a collection of them, in and back; in Spring's transaction; again in the next test's edition, with nothing left after it; of a table of another schema, without editions, with nothing created in it; a package per table, numbered, created once, also for a block that writes the name in lowercase; with drivers 23, 21 and 19 | Validated |
-| A stub returns an object type, with a `DATE` from a `LocalDate` or a `LocalDateTime` and a `TIMESTAMP` with its fraction, a collection of object types, of text and a `VARRAY` of numbers, an object type holding an object type and collections, empty collections and `null` attributes and elements; PL/SQL calling the routine gets it; a procedure's stub sets an `OUT` of an object type; a Java type that does not fit, refused before compiling | Validated |
-| Dropping the test's edition on a transient error, injected: `ORA-00060`, a deadlock, and `ORA-00604` over `ORA-04043`, tried again up to 3 times, each one logged; an error on every attempt fails `end()`, saying so, and the next `begin()` drops the edition left; any other error fails at once. Oracle 19c on the Autonomous Database showed both errors now and then in the CI, and 400 drops did not provoke them on purpose ([#91](https://github.com/rponte/penitent/issues/91)) | Validated |
-| A stub matching an argument by value, and `verify` counting the calls by value, for a `VARCHAR2` of 5,000 characters, a `CLOB` of 40,000 with quotes and accents, a `BLOB`, a `RAW`, a `TIMESTAMP WITH TIME ZONE`, a `WITH LOCAL TIME ZONE` from an `Instant`, both `INTERVAL`s, a `BINARY_DOUBLE`, and, through the parameter's mapping, an enum, a `UUID`, a boolean by the literals of `@PlsqlBoolean`, a `java.util.Date` with its time and a converter; on 23ai, 21c and 19c | Validated |
-| A stub's value through the application's mapping, returned and as an `OUT`: an enum by its name, a `UUID` as text, a `Boolean` by the literals of `@PlsqlBoolean` on a `VARCHAR2` and as `1` or `0` on a `NUMBER`, a `java.util.Date` and a `java.sql.Timestamp` with their time, an `Optional`, its value or `NULL`, `NaN` and the infinities of a `BINARY_DOUBLE` and a `BINARY_FLOAT`, and a converter on the method and on the parameter; PL/SQL calling the routines gets them; on 23ai, 21c and 19c | Validated |
-| A stub returns, and sets as an `OUT`, a `TIMESTAMP WITH TIME ZONE` with an offset and with a region, a `WITH LOCAL TIME ZONE` from an `Instant`, both `INTERVAL`s, negative and with a fraction, a `RAW` and a `BLOB` from bytes, and a `CLOB` above 32 KB from a `String` and a `java.sql.Clob`, with quotes and accents, which PL/SQL reads whole; bytes above 16 KB refused, naming the limit ([#93](https://github.com/rponte/penitent/issues/93)); on 23ai, 21c and 19c | Validated |
-| A stub of a function returns a `BOOLEAN`, `true`, `false` and `null`, which PL/SQL calling it also gets, and a `TIMESTAMP` and a `DATE` from a `LocalDateTime`, with the fraction and the time, and `null`; on 23ai, 21c and 19c. A `null` `BOOLEAN` read with driver 23 from a database before 23ai comes back as `true` or `false`, the driver's defect in [Database versions](#database-versions) | Validated |
-| A stub returns a `RECORD` of a package, in its order whatever the order of the Java fields, a `RECORD` holding a `RECORD`, a nested table of them, a `%ROWTYPE`, also of a table whose column needs quotes, of tables whose names need quotes (mixed case, and a space), which also bind as arguments in the test's edition, of a view, and of two tables in one test, and an `INDEX BY` of text, of numbers and of records, each with its empty case where it has one; sets a `RECORD` and a `%ROWTYPE` as an `OUT`, also bound by name, with the Java arguments in another order or a parameter with a `DEFAULT` left out; PL/SQL calling the routines gets them; an `INDEX BY VARCHAR2` refused by the core, as a call would be; on Oracle 23ai, 21c and 19c | Validated |
-| A stub of a `RECORD` holding an `INDEX BY` | Not supported, with the core's clear error: a call refuses it too, since the driver would write the `INDEX BY` from index 0 |
-| One routine stubbed in one test through two interfaces that bind it differently, by position and by name or in another order | Not supported, with a clear error; the stubs made before it still answer ([#87](https://github.com/rponte/penitent/issues/87)) |
-| A stub returns a `%ROWTYPE` of a table with a virtual column and an invisible one, which it leaves out, and of a table with an object type and a `VARRAY` as columns, on 23ai, 21c and 19c | Validated |
-| A stub returns an object type with `TIMESTAMP WITH TIME ZONE` and `WITH LOCAL TIME ZONE` attributes, and one with `RAW`, `BLOB` and `CLOB` attributes, the `CLOB` above 32 KB; collections of `TIMESTAMP WITH TIME ZONE` and of `RAW` elements; a nested table, a `VARRAY` and a table of object types declared in a package spec; a collection of collections, an inner one empty; on 23ai, 21c and 19c | Validated |
-| A stub returns an object type with a `BOOLEAN` attribute, `TRUE` and `NULL`, on 23ai, the only version whose SQL types take one | Validated |
-| A stub returns a `%ROWTYPE`, an OBJECT, a collection of it, a package RECORD and a package collection of a `%ROWTYPE` whose names' quotes hold a dot, and a RECORD of a package with such a name; `any()` matches and `verify` counts such an OBJECT as an argument; on drivers 23, 21 and 19, which give such a name without its quotes, as `PLSQL_TEST.Dot.T`, so the mocks read it in the dictionary | Validated |
-| A stub of a type the driver names as it names another, such as an OBJECT `"Twin.Box_T"` next to a package `"Twin"` declaring `"Box_T"`, both `PLSQL_TEST.Twin.Box_T` | Not supported, with a clear error |
-| A script in the test's edition, from the classpath, `file:`, a `Path`, an `InputStream` or text: a view and a package body replaced, seen only in the edition and gone with it; nothing of the test's transaction committed; a table, DML, `DROP`, `ALTER`, another schema and a type the schema does not edition refused before any statement runs; compilation errors reported; a package with stubs and a script refused, in either order | Validated |
-| A script that replaces a package spec with its body, seen only in the edition; a spec alone with the same declarations, whose body compiles again in the edition; a private synonym pointed to another package, followed by Java and by PL/SQL in the edition, in a schema whose editions keep synonyms; on 23ai, 21c and 19c | Validated |
-| A script that replaces a package spec alone, declaring what the body lacks | Not supported, with a clear error when applied, rather than `ORA-04063` at the first call |
-| `@PlsqlMockScript` with the JUnit 5 extension, also without Spring, and with `@EnablePlsqlMocks` in a transactional test: the class's scripts in every test, then the method's, repeated in their order, before `@BeforeEach`; found on a superclass, on the class enclosing a `@Nested` one and as a meta-annotation; one with no script, and one with different `value` and `scripts`, refused; in Spring without `@EnablePlsqlMocks`, refused | Validated |
-| Several stubs of the same routine: different arguments each answered; the same arguments twice, the later one wins; a second answer on the same stub replaces the first | Validated |
-| A call no stub matches fails with `ORA-20999`, naming the routine and showing the arguments | Validated |
-| The rest of the package stays real: other routines, private ones, other overloads; a real routine calling the stubbed one, in the same package or another, gets the mock; outside the test's edition, the routine is real | Validated |
-| `verify` counts the calls of a stubbed routine, from Java and from PL/SQL, with `times` and `never`; refused for a routine with no stub | Validated |
-| A call on the mock itself that is neither stubbed nor verified fails, at the next call on a mock or at `end()`, which still drops the edition | Validated |
-| A wrapped body refused; prerequisites missing reported all at once, naming the scripts; `prepare` twice harmless | Validated |
-| An edition per test, dropped after it, also after a test that fails or a run that died; a second mocks on the same database refused | Validated |
-| A stub made after the package was used fails the next call once with `ORA-04068`, and the one after sees it | Validated |
-| A pool with no connection to spare: a clear message | Validated |
-| JUnit 5: `PlsqlMockExtension`, stubs in `@BeforeEach`, `PlsqlMocks` as a parameter of `@Test`, `@BeforeEach` and `@AfterEach`; refused in `@BeforeAll` | Validated |
-| Spring: `PlsqlMocks` as a parameter with `@Autowired`; without it, not resolved | Validated |
-| Spring: `@EnablePlsqlMocks` in a transactional test, rolled back as usual, the stub never committing it; without a transaction; several `DataSource`s; the context cached; Spring Boot's `DataSource` | Validated |
-| The core and the JUnit 5 extension without Spring on the classpath | Validated |
-| The log of the mocks, under `io.github.rponte.penitent.mock`: the edition, stubs, verifies and the subtype of each `%ROWTYPE` at `DEBUG`, the generated PL/SQL at `TRACE`, a leftover edition and a drop of the edition tried again at `WARN`, nothing at `INFO`; a record bound by its subtype's name, in the call log | Validated |
+| A stub of a function returns its value, `null` included; of a date argument, matches it by value | ✅ Validated |
+| A stub with a date before Christ, from a `LocalDate` and a `LocalDateTime`, returned and matched by value, the year 0 (1 BC) and Oracle's first day included: the same day the core sends. Before #142's fix, the literal was a year later, the year 0 did not compile, and a `TIMESTAMP` lost its era. A stub's date beyond Oracle's range is rejected with `PlsqlMappingException` | ✅ Validated |
+| A stub's number at `NUMBER`'s edges, returned and matched; beyond its range, returned or matched, rejected with the core's `PlsqlMappingException` | ✅ Validated |
+| Oracle's `JSON` type, on 23ai and 21c, with drivers 19, 21 and 23: a stub returns a document, a `Map`, `null` and a document above 32 KB, and PL/SQL calling it gets it; matches by document equality, `JSON_EQUAL`, ignoring an object's member order, spacing and `1` against `1.0`, but not an array's order; matches a `Map`, a scalar at the top, and SQL `NULL` apart from the JSON `null`; sets a `JSON` `OUT` with driver 21 or later; `verify` counts by document equality, a scalar at the top included, and tells SQL `NULL` from the JSON `null`. A stub's text that is not JSON, or with a key twice, or empty, is refused with the core's message | ✅ Validated |
+| A stub of a `JSON` `OUT` with driver 19 | ❌ Refused when the stub is made, with the message a call would give: driver 19 cannot bring such an `OUT` back |
+| An `IN OUT`, a `VARCHAR2`, a `CLOB` above 32 KB and a `JSON` with driver 21 or later: a stub sets it with `out(value)` whatever came in, or with `inOut(cameIn, goesOut)` when `cameIn` came in, `null` for SQL `NULL`, `JSON` by document equality; a `PlsqlOut` given as it is matches by its value and sets nothing, `isNull()`, a plain `null` and `new PlsqlOut<>()` matching SQL `NULL`; `inOut(cameIn, null)` setting SQL `NULL`; `verify` counts by the value that came in, recorded at the call, not by what the `PlsqlOut` holds afterwards; beside an `IN` and a pure `OUT` | ✅ Validated |
+| `inOut` or `out(value)` in `verify`, which matches what came in; `inOut` on an `IN` parameter; a `PlsqlOut` with a value or `inOut` on a pure `OUT`, which nothing comes in through. Before #150, `out(value)` in `verify` also counted as `any()`. Before #150, a value given for an `IN OUT` or a pure `OUT` counted as `any()`, so such a stub or `verify` matched any call | ❌ Refused with a clear error, naming the parameter and what fits it |
+| A failed `verify`, by any count, `never()` included: the message lists the routine's calls in the test, in order by `CALLED_AT` then `ROWID`, the first 10 and how many more, each value as the expected side shows it: text, a number, `null`, a `BOOLEAN`, a date as the ISO text recorded, a `JSON` document as text apart from SQL `NULL`, the value an `IN OUT` came in with, a pure `OUT` as `(OUT)`, an object type as `(not recorded)`; a value beyond 100 characters cut with its length; a routine not called at all says so. No two calls shared a `CALLED_AT` when measured, 20,000 from a PL/SQL loop ([#148](https://github.com/rponte/penitent/issues/148)) | ✅ Validated |
+| An `IN OUT` of an object type, a collection or a record: set with `out(value)`, matched with `any()` only, as an `IN` one | ✅ Validated |
+| A stub raises an application error or a predefined exception, which arrives as `PlsqlRoutineRaisedException` | ✅ Validated |
+| A stub of a procedure sets its `OUT` value; matchers `eq`, `any` and `isNull`, the last stub that matches winning; a call mixing matchers and values refused | ✅ Validated |
+| `anyInt()`, `anyLong()`, `anyShort()`, `anyByte()`, `anyDouble()`, `anyFloat()` and `anyBoolean()` for parameters of primitive types, in a stub of a function and of a procedure, and in `verify` | ✅ Validated |
+| A `BOOLEAN` argument, on 23ai, 21c and 19c: a stub matching it by value and with `anyBoolean()`, and `verify` counting its calls by value | ✅ Validated |
+| `thenRaise` and `doRaise` of each of the 23 predefined exceptions of `STANDARD`, with its Oracle code, five of them as `PlsqlExecutionException`; of an exception declared in the spec of the mocked package and of another, caught by name; uncaught, as `ORA-06510`; a declared exception that does not exist, reported naming it | ✅ Validated |
+| A stub of a standalone function and of a standalone procedure, from an interface with `@PlsqlSchema`: values, matchers, `OUT` values, errors and `verify`; PL/SQL calling them gets the stub, other sessions the real routine; gone with the edition; a script replacing one; a stub and a script on the same routine, one of another schema and a wrapped one, refused | ✅ Validated |
+| `doNothing()`, `doThrow()`, `doRaise()` and `doReturn()`: a procedure setting its `OUT` values or raising, compiled once; a function returning, the last stub that matches winning; `verify` after them; `doNothing()` on a function, `doReturn()` on a procedure, a `doXxx().when(mock)` with no call after it, and something that is not a mock, refused | ✅ Validated |
+| A routine taking a collection of an object type or an object type: its stub compiles, `any()` matches it in the stub and in `verify`, and the stub answers; a value or `isNull()` on such a parameter refused; a routine taking a `%ROWTYPE`: its stub compiles | ✅ Validated |
+| A `%ROWTYPE` in the test's edition, through a subtype compiled there: as an argument, of a real routine and of a stubbed one; as a return value; a collection of them, in and back; in Spring's transaction; again in the next test's edition, with nothing left after it; of a table of another schema, without editions, with nothing created in it; a package per table, numbered, created once, also for a block that writes the name in lowercase; with drivers 23, 21 and 19 | ✅ Validated |
+| A stub returns an object type, with a `DATE` from a `LocalDate` or a `LocalDateTime` and a `TIMESTAMP` with its fraction, a collection of object types, of text and a `VARRAY` of numbers, an object type holding an object type and collections, empty collections and `null` attributes and elements; PL/SQL calling the routine gets it; a procedure's stub sets an `OUT` of an object type; a Java type that does not fit, refused before compiling | ✅ Validated |
+| Dropping the test's edition on a transient error, injected: `ORA-00060`, a deadlock, and `ORA-00604` over `ORA-04043`, tried again up to 3 times, each one logged; an error on every attempt fails `end()`, saying so, and the next `begin()` drops the edition left; any other error fails at once. Oracle 19c on the Autonomous Database showed both errors now and then in the CI, and 400 drops did not provoke them on purpose ([#91](https://github.com/rponte/penitent/issues/91)) | ✅ Validated |
+| A stub matching an argument by value, and `verify` counting the calls by value, for a `VARCHAR2` of 5,000 characters, a `CLOB` of 40,000 with quotes and accents, a `BLOB`, a `RAW`, a `TIMESTAMP WITH TIME ZONE`, a `WITH LOCAL TIME ZONE` from an `Instant`, both `INTERVAL`s, a `BINARY_DOUBLE`, and, through the parameter's mapping, an enum, a `UUID`, a boolean by the literals of `@PlsqlBoolean`, a `java.util.Date` with its time and a converter; on 23ai, 21c and 19c | ✅ Validated |
+| A stub's value through the application's mapping, returned and as an `OUT`: an enum by its name, a `UUID` as text, a `Boolean` by the literals of `@PlsqlBoolean` on a `VARCHAR2` and as `1` or `0` on a `NUMBER`, a `java.util.Date` and a `java.sql.Timestamp` with their time, an `Optional`, its value or `NULL`, `NaN` and the infinities of a `BINARY_DOUBLE` and a `BINARY_FLOAT`, and a converter on the method and on the parameter; PL/SQL calling the routines gets them; on 23ai, 21c and 19c | ✅ Validated |
+| A stub returns, and sets as an `OUT`, a `TIMESTAMP WITH TIME ZONE` with an offset and with a region, a `WITH LOCAL TIME ZONE` from an `Instant`, both `INTERVAL`s, negative and with a fraction, a `RAW` and a `BLOB` from bytes, and a `CLOB` above 32 KB from a `String` and a `java.sql.Clob`, with quotes and accents, which PL/SQL reads whole; bytes above 16 KB refused, naming the limit ([#93](https://github.com/rponte/penitent/issues/93)); on 23ai, 21c and 19c | ✅ Validated |
+| A stub of a function returns a `BOOLEAN`, `true`, `false` and `null`, which PL/SQL calling it also gets, and a `TIMESTAMP` and a `DATE` from a `LocalDateTime`, with the fraction and the time, and `null`; on 23ai, 21c and 19c. A `null` `BOOLEAN` read with driver 23 from a database before 23ai comes back as `true` or `false`, the driver's defect in [Database versions](#database-versions) | ✅ Validated |
+| A stub returns a `RECORD` of a package, in its order whatever the order of the Java fields, a `RECORD` holding a `RECORD`, a nested table of them, a `%ROWTYPE`, also of a table whose column needs quotes, of tables whose names need quotes (mixed case, and a space), which also bind as arguments in the test's edition, of a view, and of two tables in one test, and an `INDEX BY` of text, of numbers and of records, each with its empty case where it has one; sets a `RECORD` and a `%ROWTYPE` as an `OUT`, also bound by name, with the Java arguments in another order or a parameter with a `DEFAULT` left out; PL/SQL calling the routines gets them; an `INDEX BY VARCHAR2` refused by the core, as a call would be; on Oracle 23ai, 21c and 19c | ✅ Validated |
+| A stub of a `RECORD` holding an `INDEX BY` | ❌ Not supported, with the core's clear error: a call refuses it too, since the driver would write the `INDEX BY` from index 0 |
+| One routine stubbed in one test through two interfaces that bind it differently, by position and by name or in another order | ❌ Not supported, with a clear error; the stubs made before it still answer ([#87](https://github.com/rponte/penitent/issues/87)) |
+| A stub returns a `%ROWTYPE` of a table with a virtual column and an invisible one, which it leaves out, and of a table with an object type and a `VARRAY` as columns, on 23ai, 21c and 19c | ✅ Validated |
+| A stub returns an object type with `TIMESTAMP WITH TIME ZONE` and `WITH LOCAL TIME ZONE` attributes, and one with `RAW`, `BLOB` and `CLOB` attributes, the `CLOB` above 32 KB; collections of `TIMESTAMP WITH TIME ZONE` and of `RAW` elements; a nested table, a `VARRAY` and a table of object types declared in a package spec; a collection of collections, an inner one empty; on 23ai, 21c and 19c | ✅ Validated |
+| A stub returns an object type with a `BOOLEAN` attribute, `TRUE` and `NULL`, on 23ai, the only version whose SQL types take one | ✅ Validated |
+| A stub returns a `%ROWTYPE`, an OBJECT, a collection of it, a package RECORD and a package collection of a `%ROWTYPE` whose names' quotes hold a dot, and a RECORD of a package with such a name; `any()` matches and `verify` counts such an OBJECT as an argument; on drivers 23, 21 and 19, which give such a name without its quotes, as `PLSQL_TEST.Dot.T`, so the mocks read it in the dictionary | ✅ Validated |
+| A stub of a type the driver names as it names another, such as an OBJECT `"Twin.Box_T"` next to a package `"Twin"` declaring `"Box_T"`, both `PLSQL_TEST.Twin.Box_T` | ❌ Not supported, with a clear error |
+| A script in the test's edition, from the classpath, `file:`, a `Path`, an `InputStream` or text: a view and a package body replaced, seen only in the edition and gone with it; nothing of the test's transaction committed; a table, DML, `DROP`, `ALTER`, another schema and a type the schema does not edition refused before any statement runs; compilation errors reported; a package with stubs and a script refused, in either order | ✅ Validated |
+| A script that replaces a package spec with its body, seen only in the edition; a spec alone with the same declarations, whose body compiles again in the edition; a private synonym pointed to another package, followed by Java and by PL/SQL in the edition, in a schema whose editions keep synonyms; on 23ai, 21c and 19c | ✅ Validated |
+| A script that replaces a package spec alone, declaring what the body lacks | ❌ Not supported, with a clear error when applied, rather than `ORA-04063` at the first call |
+| `@PlsqlMockScript` with the JUnit 5 extension, also without Spring, and with `@EnablePlsqlMocks` in a transactional test: the class's scripts in every test, then the method's, repeated in their order, before `@BeforeEach`; found on a superclass, on the class enclosing a `@Nested` one and as a meta-annotation; one with no script, and one with different `value` and `scripts`, refused; in Spring without `@EnablePlsqlMocks`, refused | ✅ Validated |
+| Several stubs of the same routine: different arguments each answered; the same arguments twice, the later one wins; a second answer on the same stub replaces the first | ✅ Validated |
+| A call no stub matches fails with `ORA-20999`, naming the routine and showing the arguments | ✅ Validated |
+| The rest of the package stays real: other routines, private ones, other overloads; a real routine calling the stubbed one, in the same package or another, gets the mock; outside the test's edition, the routine is real | ✅ Validated |
+| `verify` counts the calls of a stubbed routine, from Java and from PL/SQL, with `times` and `never`; refused for a routine with no stub | ✅ Validated |
+| A call on the mock itself that is neither stubbed nor verified fails, at the next call on a mock or at `end()`, which still drops the edition | ✅ Validated |
+| A wrapped body refused; prerequisites missing reported all at once, naming the scripts; `prepare` twice harmless | ✅ Validated |
+| An edition per test, dropped after it, also after a test that fails or a run that died; a second mocks on the same database refused | ✅ Validated |
+| A stub made after the package was used fails the next call once with `ORA-04068`, and the one after sees it | ✅ Validated |
+| A pool with no connection to spare: a clear message | ✅ Validated |
+| JUnit 5: `PlsqlMockExtension`, stubs in `@BeforeEach`, `PlsqlMocks` as a parameter of `@Test`, `@BeforeEach` and `@AfterEach`; refused in `@BeforeAll` | ✅ Validated |
+| Spring: `PlsqlMocks` as a parameter with `@Autowired`; without it, not resolved | ✅ Validated |
+| Spring: `@EnablePlsqlMocks` in a transactional test, rolled back as usual, the stub never committing it; without a transaction; several `DataSource`s; the context cached; Spring Boot's `DataSource` | ✅ Validated |
+| The core and the JUnit 5 extension without Spring on the classpath | ✅ Validated |
+| The log of the mocks, under `io.github.rponte.penitent.mock`: the edition, stubs, verifies and the subtype of each `%ROWTYPE` at `DEBUG`, the generated PL/SQL at `TRACE`, a leftover edition and a drop of the edition tried again at `WARN`, nothing at `INFO`; a record bound by its subtype's name, in the call log | ✅ Validated |
 
 ## Not measured
 

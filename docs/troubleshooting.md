@@ -14,6 +14,7 @@ so you can tell overloads apart, and then says what was looked up and what exist
 | `parameter ... looks for ..., which ... does not have` | [Binding by name fails](#binding-by-name-fails-for-an-interface-that-used-to-work) |
 | `cannot convert`, `does not fit in`, `has no time zone` | [A value does not convert](#a-value-does-not-convert) |
 | `is not a number read the same way`, `would be read from its text`, `is not an interval read the same way`, `more than it holds` | [A value does not convert](#a-value-does-not-convert) |
+| `is not a type Penitent carries`, `has two converters for`, `returned ..., where its D is` | [Converters](converters.md) |
 | `does not cover attribute(s)` | [A composite is missing an attribute](#a-composite-is-missing-an-attribute) |
 | `changed since this proxy described it`, `ORA-04068`, `ORA-17049` | [A call fails after a deploy](#a-call-fails-after-a-deploy-while-it-worked-before) |
 | a wrong result after a deploy, with no error | [A call returns a wrong value after a deploy](#a-call-returns-a-wrong-value-after-a-deploy-with-no-error) |

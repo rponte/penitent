@@ -30,8 +30,8 @@ you do not fix one only to find the next:
   ```java
   @Test
   void interfaces_match_the_database() {
-      PlsqlPackages.validate(PlsqlPackages.create(Orders.class, dataSource));
-      PlsqlPackages.validate(PlsqlPackages.create(Customers.class, dataSource));
+      PlsqlPackages.validate(PlsqlPackages.create(Orders.class, dataSource, settings));
+      PlsqlPackages.validate(PlsqlPackages.create(Customers.class, dataSource, settings));
   }
   ```
 
@@ -51,9 +51,10 @@ you do not fix one only to find the next:
 - **What a call checks before running:** the routine exists, procedure or function, the number of parameters, their
   types and directions, and the composite types the method declares, **all the way down**: each nested type and each
   collection's element, whether a value goes through it or not, and whether what is sent may be written. A pair of
-  kinds with no single conversion, whatever the value, is refused too, both ways: a date sent to a text, a text sent
-  to a date, a text read into a date, as [a value of another kind than its Oracle
-  type](types.md#a-value-of-another-kind-than-its-oracle-type) lists. A method's
+  kinds with no single conversion, whatever the value, is refused too, both ways: a type Penitent does not carry,
+  without a [converter](converters.md); a date sent to a text, a text sent to a date, a text read into a date, as
+  [a value of another kind than its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type) lists. A
+  method's
   first call checks exactly the same, so validation and the first call always agree: validation only does it sooner,
   for every method at once.
 - **For an anonymous block,** which has no signature in the dictionary, only its placeholders, against the method's

@@ -27,8 +27,15 @@ public interface Customers {
 }
 ```
 
-Penitent knows how to send a `String` to a `VARCHAR2`, but not a `TaxId`, so the call fails: a converter is what
-tells it how to turn one into the other.
+Penitent knows how to send a `String` to a `VARCHAR2`, but not a `TaxId`, so the call is refused before it runs, and
+by [validation](validation.md):
+
+<!-- snippet: converter-unknown-type -->
+```text
+findByTaxId(TaxId): P_TAX_ID of SHOP.CUSTOMERS_PKG.FIND_BY_TAX_ID is a VARCHAR2, and TaxId is not a type Penitent carries: declare a converter, as PlsqlConverter<TaxId, String>, with @PlsqlConvert or in a registry
+```
+
+A converter is what tells Penitent how to turn one into the other.
 
 ## Writing a converter
 
@@ -115,14 +122,22 @@ public record Customer(Long id, String name, TaxId taxId, Tier tier,
 Customer findCustomer(long id);   // customers.findCustomer(1).taxId() is TaxId[value=12345678901]
 ```
 
-To register converters for every interface of the application at once, put them in [Settings](settings.md).
-
-When more than one applies, the closest one wins: `@PlsqlConvert`, then the registry, then the built-in conversions.
-
 ## Without a class of its own
 
-A converter as simple as `TaxIdConverter` fits in one line. `PlsqlConverter.ofNullable` takes the same four things,
-`J`, `D` and one function per direction, and keeps `NULL` as `null` without calling them:
+A converter as simple as `TaxIdConverter` fits in an expression. `PlsqlConverter.of` takes the same four things the
+class declares, `J`, `D` and one function per direction:
+
+<!-- snippet: converters/of -->
+```java
+PlsqlConverter<TaxId, String> taxIds = PlsqlConverter.of(
+        TaxId.class,                                     // J: the type your code declares
+        String.class,                                    // D: the type Penitent carries to the VARCHAR2
+        taxId -> taxId == null ? null : taxId.value(),   // toDatabase: J -> D
+        text -> text == null ? null : new TaxId(text));  // fromDatabase: D -> J
+```
+
+Its functions receive `null` for SQL `NULL`, as the class's methods do. When `NULL` should just stay `null`,
+`PlsqlConverter.ofNullable` does that for you, and calls the functions only with a value:
 
 <!-- snippet: converters/lambdas -->
 ```java
@@ -130,7 +145,45 @@ PlsqlConverters converters = PlsqlConverters.of(
         PlsqlConverter.ofNullable(TaxId.class, String.class, TaxId::value, TaxId::new));
 ```
 
-`PlsqlConverter.of` is the same, but calls your functions with `null` too, for a `NULL` that means something.
+## Several converters, and which one wins
+
+A registry takes as many converters as the interface needs, one per Java type:
+
+<!-- snippet: converters/several -->
+```java
+PlsqlConverters converters = PlsqlConverters.of(
+        new TaxIdConverter(),
+        PlsqlConverter.enumByCode(Tier.class, String.class, Tier::code));
+```
+
+When more than one could apply to a value, the closest one wins:
+
+1. **`@PlsqlConvert`,** on the parameter, the method or the component;
+2. **the registry** the interface was created with, or the one in [Settings](settings.md), for every interface;
+3. **the built-in conversions** of [Types](types.md).
+
+- **One converter per Java type.** Two for the same type, even to different `D`s, are refused when the registry is
+  made, so which one applies never depends on their order:
+
+  <!-- snippet: converter-duplicate -->
+  ```text
+  PlsqlConverters.of has two converters for TaxId, TaxIdConverter and the converter of TaxId to String: keep one, or add the other with PlsqlConverters.with, which replaces the converter of the same type
+  ```
+
+  To replace one, as an interface that needs another format than the global one, add it with `with`, whose converters
+  win for the same type:
+
+  <!-- snippet: converters/with -->
+  ```java
+  PlsqlConverters mine = converters.with(PlsqlConverters.of(
+          PlsqlConverter.ofNullable(TaxId.class, String.class, taxId -> taxId.value().strip(), TaxId::new)));
+  ```
+
+- **A converter applies to its exact type.** One for an interface, as `Identifier`, does not apply to a `TaxId` that
+  implements it, nor the other way around: register the type the methods declare.
+- **A converter for a type Penitent already carries replaces its built-in conversion everywhere.** A registry with a
+  `LocalDate` to `String` converter sends every `LocalDate` as text, so a method that sends one to a `DATE` is then
+  refused, as a `String` to a `DATE` is. To convert such a type at one point only, use `@PlsqlConvert`.
 
 ## Enums by code
 
@@ -157,7 +210,6 @@ public enum Tier {
 <!-- snippet: converters/registry-with-tier -->
 ```java
 PlsqlConverters converters = PlsqlConverters.of(
-        new TaxIdConverter(),
         PlsqlConverter.enumByCode(Tier.class, String.class, Tier::code));
 ```
 
@@ -259,13 +311,13 @@ lastOrderOn(long): the return value of SHOP.CUSTOMER_DATES_PKG.LAST_ORDER_ON is 
 
 The same check, for other pairs:
 
-| The routine's type | `D` | |
-|---|---|---|
-| `VARCHAR2` | `String` | ✅ The converter states the format, both ways |
-| `VARCHAR2` | `LocalDate`, or another date | ❌ Refused, both ways: the text would be read and written by a format no one stated |
-| `DATE` | `String` | ❌ Refused when sent: Oracle would read the text by the session's format. Read, it is the ISO 8601 text Penitent writes, as `1990-04-12T00:00:00` |
-| `TIMESTAMP` | `LocalDateTime`, from an `Instant` | ✅ The converter drops the time zone on purpose |
-| `TIMESTAMP` | `OffsetDateTime` | ❌ Refused: a `TIMESTAMP` keeps no time zone |
+| The routine's type | `D` | Sent | Read |
+|---|---|---|---|
+| `VARCHAR2` | `String` | ✅ The converter writes the format | ✅ The converter reads the format |
+| `VARCHAR2` | `LocalDate`, or another date | ❌ Refused: the text would be written by a format no one stated | ❌ Refused: the text would be read by a format no one stated |
+| `DATE` | `String` | ❌ Refused: Oracle would read the text by the session's format | ✅ The converter receives the ISO 8601 text Penitent writes, as `1990-04-12T00:00:00` |
+| `TIMESTAMP` | `LocalDateTime`, from an `Instant` | ✅ The time zone dropped on purpose | ✅ |
+| `TIMESTAMP` | `OffsetDateTime` | ❌ Refused: a `TIMESTAMP` keeps no time zone | ❌ Refused |
 
 [A value of another kind than its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type) has every pair.
 `D` is also what picks the version of an overloaded routine.

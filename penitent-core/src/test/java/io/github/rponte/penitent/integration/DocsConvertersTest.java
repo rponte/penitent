@@ -224,6 +224,12 @@ class DocsConvertersTest extends OracleIntegrationTest {
 
 		@io.github.rponte.penitent.PlsqlRoutine("CUSTOMERS_BORN_SINCE")
 		int textOnDateSent(@PlsqlConvert(IsoText.class) String day);
+
+		@io.github.rponte.penitent.PlsqlRoutine("CUSTOMERS_CREATED_SINCE")
+		int instantOnTimestampSent(@PlsqlConvert(UtcInstant.class) java.time.Instant at);
+
+		@io.github.rponte.penitent.PlsqlRoutine("CUSTOMERS_CREATED_SINCE")
+		int offsetOnTimestampSent(@PlsqlConvert(SameOffset.class) java.time.OffsetDateTime at);
 	}
 
 	@PlsqlPackage("CUSTOMERS_PKG")
@@ -243,18 +249,15 @@ class DocsConvertersTest extends OracleIntegrationTest {
 
 	private final DataSource dataSource = DATA_SOURCE;
 
-	/**
-	 * As measured: the driver's own error, not a refusal that names the parameter and the converter it needs, which is
-	 * why the page does not quote it.
-	 */
 	@Test
-	@DisplayName("a type Penitent does not know fails the call")
+	@DisplayName("a type Penitent does not know is refused before the call, saying to declare a converter")
 	void unknown_type() {
 		Customers customers = PlsqlPackages.create(Customers.class, dataSource);
 
 		assertThatThrownBy(() -> customers.findByTaxId(new TaxId("12345678901")))
-				.isInstanceOf(io.github.rponte.penitent.exception.PlsqlExecutionException.class)
-				.hasMessageContaining("ORA-17004");
+				.isInstanceOf(PlsqlMappingException.class)
+				.satisfies(e -> Docs.assertPagesShow(Docs.asDocumented(e.getMessage(), getClass()),
+						"converters.md#converter-unknown-type"));
 	}
 
 	@Test
@@ -289,6 +292,17 @@ class DocsConvertersTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("the same converter, without a class of its own")
 	void without_a_class() {
+		// snippet: converters/of
+		PlsqlConverter<TaxId, String> taxIds = PlsqlConverter.of(
+		        TaxId.class,                                     // J: the type your code declares
+		        String.class,                                    // D: the type Penitent carries to the VARCHAR2
+		        taxId -> taxId == null ? null : taxId.value(),   // toDatabase: J -> D
+		        text -> text == null ? null : new TaxId(text));  // fromDatabase: D -> J
+		// end-snippet
+
+		assertThat(PlsqlPackages.create(Customers.class, dataSource, PlsqlConverters.of(taxIds))
+				.findByTaxId(new TaxId("12345678901"))).isEqualTo(1L);
+
 		// snippet: converters/lambdas
 		PlsqlConverters converters = PlsqlConverters.of(
 		        PlsqlConverter.ofNullable(TaxId.class, String.class, TaxId::value, TaxId::new));
@@ -299,15 +313,43 @@ class DocsConvertersTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("an enum by code, in parameters, results and attributes")
-	void enum_by_code() {
-		// snippet: converters/registry-with-tier
+	@DisplayName("several converters in a registry; one per type, the duplicate's message; with() replaces one")
+	void several_converters() {
+		// snippet: converters/several
 		PlsqlConverters converters = PlsqlConverters.of(
 		        new TaxIdConverter(),
 		        PlsqlConverter.enumByCode(Tier.class, String.class, Tier::code));
 		// end-snippet
 
-		CustomerRecords customers = PlsqlPackages.create(CustomerRecords.class, dataSource, converters);
+		CustomerRecords records = PlsqlPackages.create(CustomerRecords.class, dataSource, converters);
+		assertThat(records.findCustomer(1).taxId()).hasToString("TaxId[value=12345678901]");
+		assertThat(records.findCustomer(1).tier()).isEqualTo(Tier.GOLD);
+
+		assertThatThrownBy(() -> PlsqlConverters.of(new TaxIdConverter(),
+				PlsqlConverter.ofNullable(TaxId.class, String.class, TaxId::value, TaxId::new)))
+				.isInstanceOf(PlsqlMappingException.class)
+				.satisfies(e -> Docs.assertPagesShow(Docs.asDocumented(e.getMessage(), getClass()),
+						"converters.md#converter-duplicate"));
+
+		// snippet: converters/with
+		PlsqlConverters mine = converters.with(PlsqlConverters.of(
+		        PlsqlConverter.ofNullable(TaxId.class, String.class, taxId -> taxId.value().strip(), TaxId::new)));
+		// end-snippet
+
+		assertThat(PlsqlPackages.create(Customers.class, dataSource, mine).findByTaxId(new TaxId(" 12345678901 ")))
+				.isEqualTo(1L);
+	}
+
+	@Test
+	@DisplayName("an enum by code, in parameters, results and attributes")
+	void enum_by_code() {
+		// snippet: converters/registry-with-tier
+		PlsqlConverters converters = PlsqlConverters.of(
+		        PlsqlConverter.enumByCode(Tier.class, String.class, Tier::code));
+		// end-snippet
+
+		CustomerRecords customers = PlsqlPackages.create(CustomerRecords.class, dataSource,
+				converters.with(PlsqlConverters.of(new TaxIdConverter())));
 
 		assertThat(customers.tierOf(1)).isEqualTo(Tier.GOLD);
 		assertThat(customers.countByTier(Tier.SILVER)).isEqualTo(1);
@@ -375,5 +417,8 @@ class DocsConvertersTest extends OracleIntegrationTest {
 		assertThat(customers.instantOnTimestamp(1)).isNotNull();
 		assertThatThrownBy(() -> customers.offsetOnTimestamp(1)).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("OffsetDateTime would lose the time zone");
+		assertThat(pairs.instantOnTimestampSent(java.time.Instant.parse("2000-01-01T00:00:00Z"))).isPositive();
+		assertThatThrownBy(() -> pairs.offsetOnTimestampSent(java.time.OffsetDateTime.now()))
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("OffsetDateTime would lose the time zone");
 	}
 }
