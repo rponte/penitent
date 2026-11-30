@@ -392,6 +392,12 @@ public final class RoutineValidation {
 		if (unknown != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is a collection whose element is " + unknown);
 		}
+		// the driver describes a LONG RAW element with no room, and refuses any value sent (#124); read, it works
+		if (argument.isIn() && scalar.isLongRaw()) {
+			throw new PlsqlMappingException(nameOf(argument) + " is a collection whose element is a LONG RAW, which the"
+					+ " driver does not send, ORA-17072 whatever its size: declare the element a RAW(32767) or a BLOB;"
+					+ " a collection of LONG RAW read works");
+		}
 		String textRefusal = argument.isIn() && !argument.isOut() ? TextConversions.sentRefusal(scalar, element)
 				: TextConversions.readRefusal(scalar, element);
 		if (textRefusal != null) {

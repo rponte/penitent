@@ -28,7 +28,9 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 			"DOUBLE PRECISION", "DECIMAL", "DEC", "NUMERIC");
 
 	private static final Set<String> TEXTS = Set.of("VARCHAR2", "VARCHAR", "CHAR", "NCHAR", "NVARCHAR2", "CLOB", "NCLOB",
-			"LONG", "CHARACTER");
+			"LONG", "CHARACTER",
+			// as the dictionary names a field of a package's RECORD or the element of its collection (#124)
+			"PL/SQL LONG");
 
 	public static OracleScalar of(String type) {
 		return new OracleScalar(type, null, null, null);
@@ -78,7 +80,12 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 	}
 
 	public boolean isRaw() {
-		return base().equals("RAW") || base().equals("LONG RAW");
+		return base().equals("RAW") || isLongRaw();
+	}
+
+	/** A {@code LONG RAW}, as a parameter's or a column's type, or as a package type's {@code PL/SQL LONG RAW}. */
+	public boolean isLongRaw() {
+		return base().equals("LONG RAW") || base().equals("PL/SQL LONG RAW");
 	}
 
 	public boolean isBoolean() {
@@ -138,6 +145,9 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 		}
 		if (base.equals("PL/SQL BINARY INTEGER")) {
 			return "BINARY_INTEGER";
+		}
+		if (base.equals("PL/SQL LONG") || base.equals("PL/SQL LONG RAW")) {
+			return base.substring("PL/SQL ".length());
 		}
 		if (isDayToSecond()) {
 			return "INTERVAL DAY(" + leadingPrecision() + ") TO SECOND(" + fractionalPrecision() + ")";
