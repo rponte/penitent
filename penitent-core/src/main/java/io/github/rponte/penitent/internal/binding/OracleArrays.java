@@ -54,9 +54,9 @@ public final class OracleArrays {
 		if (javaElement == ZonedDateTime.class || ScalarCodec.isLocalTemporal(javaElement)) {
 			return oracleArray(oracle);
 		}
-		if (javaElement == String.class) {
-			// a date written into a String is read from the driver's own type, as a LocalDateTime is; any other
-			// element as before (#199)
+		if (javaElement == String.class || javaElement == java.sql.Date.class) {
+			// a date written into a String (#199), or read into a java.sql.Date (#204), is read from the driver's own
+			// type, as a LocalDateTime is; any other element as before
 			// a copy: getArray() gives a typed array, as a Timestamp[], which holds no driver type
 			Object[] typed = (Object[]) array.getArray();
 			Object[] elements = java.util.Arrays.copyOf(typed, typed.length, Object[].class);

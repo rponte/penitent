@@ -57,6 +57,17 @@ public final class OracleDatetimeCodec {
 		return new TIMESTAMP(bytes);
 	}
 
+	/**
+	 * A {@code DATE} with a time, its fraction of a second dropped, as Oracle drops it when a {@code TIMESTAMP} goes to a
+	 * {@code DATE}: {@code 23:59:59.999} stays {@code 23:59:59} (#204, measured).
+	 */
+	public static DATE encodeDate(LocalDateTime value) {
+		OracleDatetimeLimits.requireWithin(value);
+		byte[] bytes = new byte[7];
+		fill(bytes, value.toLocalDate(), value.getHour(), value.getMinute(), value.getSecond());
+		return new DATE(bytes);
+	}
+
 	/** A {@code DATE} without a time: midnight, as {@code DATE.of(LocalDate)} stores it. */
 	public static DATE encodeDate(LocalDate value) {
 		OracleDatetimeLimits.requireWithin(value);

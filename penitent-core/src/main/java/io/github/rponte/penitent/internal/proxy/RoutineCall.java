@@ -659,7 +659,8 @@ final class RoutineCall {
 			// bound with its type: as the default NUMBER, a NaN or an infinity fails in the driver
 			Jdbc.setBinaryFloatingPoint(statement, position, number, parameter.dataType());
 		} else {
-			statement.setObject(position, ScalarCodec.forDriver(bindable));
+			// as the parameter's type, which an IN OUT is registered with (#204)
+			statement.setObject(position, ScalarCodec.forDriver(bindable, parameter.dataType()));
 		}
 	}
 

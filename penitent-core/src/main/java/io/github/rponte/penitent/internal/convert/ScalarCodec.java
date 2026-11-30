@@ -72,6 +72,7 @@ public final class ScalarCodec {
 				Map.entry(java.math.BigInteger.class, new BigIntegerConverter()),
 				Map.entry(java.util.UUID.class, new UuidConverter()),
 				Map.entry(java.util.Date.class, new UtilDateConverter()),
+				Map.entry(java.sql.Date.class, new SqlDateConverter()),
 				Map.entry(java.sql.Timestamp.class, new TimestampConverter()),
 				Map.entry(byte[].class, new ByteArrayConverter()),
 				Map.entry(java.sql.Clob.class, new ClobConverter()),
@@ -205,7 +206,10 @@ public final class ScalarCodec {
 	 * @param declared the Java type the value becomes, or the converter's database type
 	 */
 	public static Object read(CallableStatement statement, int position, Class<?> declared) throws SQLException {
-		Object value = isLocalTemporal(declared) ? statement.getObject(position, declared) : statement.getObject(position);
+		// a java.sql.Date by its date, from the local date and time the driver reads without the JVM's zone (#204)
+		Object value = isLocalTemporal(declared) ? statement.getObject(position, declared)
+				: declared == java.sql.Date.class ? statement.getObject(position, LocalDateTime.class)
+						: statement.getObject(position);
 		if (declared == String.class && (value instanceof java.sql.Date || value instanceof java.sql.Timestamp)) {
 			// read as what it is, to be written whole (#199): a java.sql.Date's text leaves out a DATE's time, and
 			// both go through the JVM's time zone, moving a time it skips, and lose a year before Christ
@@ -235,10 +239,11 @@ public final class ScalarCodec {
 			return JsonCodec.read(rs.getString(column), declared);
 		}
 		// a String too, for a date written into it (#199), as in read(CallableStatement, int, Class)
-		if (isLocalTemporal(declared) || declared == String.class) {
+		// a java.sql.Date as well (#204)
+		if (isLocalTemporal(declared) || declared == String.class || declared == java.sql.Date.class) {
 			int type = rs.getMetaData().getColumnType(column);
 			if (type == java.sql.Types.DATE || type == java.sql.Types.TIMESTAMP) {
-				Class<?> asked = declared == String.class ? LocalDateTime.class : declared;
+				Class<?> asked = isLocalTemporal(declared) ? declared : LocalDateTime.class;
 				return rs.getObject(column, asked);
 			}
 		}
@@ -264,6 +269,27 @@ public final class ScalarCodec {
 			return OracleDatetimeCodec.encodeDate(date);
 		}
 		return encoded;
+	}
+
+	/**
+	 * {@link #forDriver(Object)} as the parameter's type, {@code oracleType}: a local date and time to a {@code DATE} as a
+	 * {@code DATE}, its fraction dropped as Oracle drops it, and a local date to a {@code TIMESTAMP} as a
+	 * {@code TIMESTAMP} at midnight. An {@code IN OUT} is registered with its type, and the driver refused a value of
+	 * the other one with {@code ORA-17012: Parameter type conflict} (#204); an {@code IN} is converted by Oracle the same.
+	 */
+	public static Object forDriver(Object encoded, String oracleType) {
+		if ("DATE".equals(oracleType) && encoded instanceof LocalDateTime local) {
+			return OracleDatetimeCodec.encodeDate(local);
+		}
+		if ("DATE".equals(oracleType) && encoded instanceof java.sql.Timestamp timestamp) {
+			// a Timestamp, or a java.util.Date sent as one: the local time it stands for, as the driver would send it
+			return OracleDatetimeCodec.encodeDate(timestamp.toLocalDateTime());
+		}
+		if (oracleType != null && oracleType.startsWith("TIMESTAMP") && !oracleType.contains(" WITH ")
+				&& encoded instanceof LocalDate date) {
+			return OracleDatetimeCodec.encodeTimestamp(date.atStartOfDay());
+		}
+		return forDriver(encoded);
 	}
 
 	/** {@link #forDriver(Object)} for the attributes of a {@code Struct} or the elements of an array. */

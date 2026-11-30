@@ -61,10 +61,54 @@ final class BlockCall {
 	 */
 	void validate(Method method, PlsqlBlock block) {
 		blocks.computeIfAbsent(method, m -> BlockMetadata.of(m, block));
+		requireCarried(method);
+	}
+
+	/**
+	 * A JDK type Penitent does not carry, as a {@code LocalTime}, bound or returned without a converter, refused
+	 * before the call (#204): a block has no Oracle type to check it against, and the driver sent a time of day with a
+	 * date it made up, {@code 1970-01-01}, and a {@code :result} was read from the session's text after the call. A
+	 * class of the application's is a composite, which {@code @PlsqlType} declares.
+	 */
+	private void requireCarried(Method method) {
+		for (java.lang.reflect.Parameter parameter : method.getParameters()) {
+			AppliedConverter applied = ConverterLookup.find(types.converters(),
+					parameter.getAnnotation(PlsqlConvert.class), parameter.getType(),
+					RoutineMetadata.elementClassOf(parameter.getParameterizedType()), "parameter " + parameter.getName());
+			Class<?> sent = applied == null || applied.elementWise() ? parameter.getType() : applied.databaseType();
+			if (parameter.getAnnotation(PlsqlType.class) == null && isUncarriedJdkType(sent)) {
+				throw new PlsqlMappingException("parameter " + BlockMetadata.nameOf(method, parameter) + " is "
+						+ articled(sent) + ", which is not a type Penitent carries: declare a converter, with"
+						+ " @PlsqlConvert, to one it carries, as PlsqlConverter<" + sent.getSimpleName()
+						+ ", LocalDateTime>");
+			}
+		}
+		if (ReturnType.of(method) != void.class) {
+			AppliedConverter applied = RoutineMetadata.converterOfReturn(method, types.converters());
+			Class<?> received = applied == null || applied.elementWise() ? ReturnType.of(method)
+					: applied.databaseType();
+			if (isUncarriedJdkType(received)) {
+				throw new PlsqlMappingException(":result is " + articled(received) + ", which is not a type Penitent"
+						+ " carries: declare a converter, with @PlsqlConvert, to one it carries, as PlsqlConverter<"
+						+ received.getSimpleName() + ", LocalDateTime>");
+			}
+		}
+	}
+
+	private static boolean isUncarriedJdkType(Class<?> type) {
+		String name = type.getName();
+		return (name.startsWith("java.") || name.startsWith("javax.")) && !ScalarCodec.isCarried(type)
+				&& !Collection.class.isAssignableFrom(type) && !Map.class.isAssignableFrom(type) && !type.isArray();
+	}
+
+	private static String articled(Class<?> type) {
+		String name = type.getSimpleName();
+		return ("AEIOU".indexOf(name.charAt(0)) >= 0 ? "an " : "a ") + name;
 	}
 
 	Object call(Method method, PlsqlBlock block, Object[] args, Connection connection) {
 		BlockMetadata metadata = blocks.computeIfAbsent(method, m -> BlockMetadata.of(m, block));
+		requireCarried(method);
 
 		Map<String, Object> byName = new java.util.LinkedHashMap<>();
 		Map<String, java.lang.reflect.Parameter> parametersByName = new java.util.HashMap<>();
@@ -364,7 +408,7 @@ final class BlockCall {
 		if (returnType == boolean.class || returnType == Boolean.class) {
 			return method.isAnnotationPresent(PlsqlBoolean.class) ? Types.VARCHAR : Jdbc.ORACLE_PLSQL_BOOLEAN;
 		}
-		if (returnType == java.time.LocalDate.class) {
+		if (returnType == java.time.LocalDate.class || returnType == java.sql.Date.class) {
 			return Types.DATE;
 		}
 		if (returnType == java.time.LocalDateTime.class) {

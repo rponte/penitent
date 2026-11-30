@@ -92,7 +92,8 @@ public final class CursorBinding {
 	 */
 	public List<Object> readAll(ResultSet rs, Connection connection, ValueConversion conversion,
 			AppliedConverter converter) throws SQLException {
-		if (converter != null || ScalarCodec.isScalar(javaType)) {
+		// a JDK type, as a LocalTime, is a scalar to refuse by its column, not a bean of its getters (#204)
+		if (converter != null || ScalarCodec.isScalar(javaType) || isJdkScalar(javaType)) {
 			return readScalars(rs, connection, conversion, converter);
 		}
 		ResultSetMetaData metadata = rs.getMetaData();
@@ -170,6 +171,12 @@ public final class CursorBinding {
 		if (refusal != null) {
 			throw new PlsqlMappingException(what + " is " + refusal);
 		}
+	}
+
+	private static boolean isJdkScalar(Class<?> type) {
+		String name = type.getName();
+		return (name.startsWith("java.") || name.startsWith("javax.")) && !java.util.Collection.class.isAssignableFrom(type)
+				&& !java.util.Map.class.isAssignableFrom(type) && !type.isArray();
 	}
 
 	private static List<String> columnLabels(ResultSetMetaData metadata) throws SQLException {
