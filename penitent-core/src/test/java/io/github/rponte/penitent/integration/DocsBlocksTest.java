@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import com.zaxxer.hikari.HikariDataSource;
 
 import io.github.rponte.penitent.PlsqlBlock;
 import io.github.rponte.penitent.PlsqlOut;
@@ -18,6 +21,7 @@ import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.integration.DocsBlocksTest.First.AddressBlocks;
+import io.github.rponte.penitent.integration.DocsBlocksTest.Text.CustomerBlocks;
 
 /**
  * The examples of docs/anonymous-blocks.md. The regions are what the page shows, and
@@ -67,6 +71,26 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		// end-snippet
 	}
 
+	static class Text {
+
+		// snippet: blocks/text
+		public interface CustomerBlocks {
+
+		    // a String: Oracle writes the DATE into it by the session
+		    @PlsqlBlock("begin select born_on into :result from customers where id = :id; end;")
+		    String bornOnAsText(long id);
+
+		    // the type it is
+		    @PlsqlBlock("begin select born_on into :result from customers where id = :id; end;")
+		    LocalDate bornOn(long id);
+
+		    // a text in a format of your own, stated in the block
+		    @PlsqlBlock("begin select to_char(born_on, 'YYYY-MM-DD') into :result from customers where id = :id; end;")
+		    String bornOnIso(long id);
+		}
+		// end-snippet
+	}
+
 	static class Broken {
 
 		interface AddressBlocks {
@@ -107,6 +131,36 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		PlsqlPackages.create(Orders.class, dataSource).placeOrder(301, new BigDecimal("75.00"), orderId);
 		assertThat(blocks.ordersOf(301))
 				.containsExactly(new OrderRow(orderId.get(), new BigDecimal("75"), OrderStatus.OPEN));
+	}
+
+	@Test
+	@DisplayName("a String :result is written by the session; the type it is, or a format stated, is not")
+	void text_result() {
+		try (HikariDataSource unitedStates = sessionIn("AMERICA", "AMERICAN");
+				HikariDataSource brazil = sessionIn("BRAZIL", "BRAZILIAN PORTUGUESE")) {
+			assertThat(textCalls(unitedStates)).containsExactly("12-APR-90", LocalDate.of(1990, 4, 12), "1990-04-12");
+			assertThat(textCalls(brazil)).containsExactly("12/04/90", LocalDate.of(1990, 4, 12), "1990-04-12");
+		}
+	}
+
+	private static List<Object> textCalls(DataSource dataSource) {
+		// snippet: blocks/text-call
+		CustomerBlocks blocks = PlsqlPackages.create(CustomerBlocks.class, dataSource);
+
+		blocks.bornOnAsText(1);   // "12-APR-90" on a JVM in the United States, "12/04/90" on one in Brazil
+		blocks.bornOn(1);         // 1990-04-12, on every machine
+		blocks.bornOnIso(1);      // "1990-04-12", on every machine
+		// end-snippet
+
+		return List.of(blocks.bornOnAsText(1), blocks.bornOn(1), blocks.bornOnIso(1));
+	}
+
+	/** A pool whose sessions are as a JVM in that territory would open them. */
+	private static HikariDataSource sessionIn(String territory, String language) {
+		HikariDataSource pool = newPool();
+		pool.setConnectionInitSql("ALTER SESSION SET NLS_TERRITORY = '" + territory + "' NLS_LANGUAGE = '" + language
+				+ "'");
+		return pool;
 	}
 
 	@Test

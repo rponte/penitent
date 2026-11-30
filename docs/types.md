@@ -23,6 +23,13 @@ section. The [compatibility table](compatibility.md) lists every pair of types t
 | `BOOLEAN` | `boolean`, `Boolean` |
 | `JSON`, from Oracle 21c on | `String`, the JSON text, or `Map<String, Object>`, `List<Object>`, a number or `Boolean`: see [JSON](#json) |
 
+An interval keeps its type's precision, which Penitent reads from the dictionary, a parameter declared without one
+having Oracle's defaults, `DAY(2) TO SECOND(6)` and `YEAR(2)`. A `Duration` with more digits of a second's fraction
+than the type keeps, or more days or years than it holds, is refused before the call, naming the precision, as
+`up to 99 days`: Oracle would round the fraction, and refuse the days as the routine's error, or worse in an
+attribute or an element. A `Period` of 12 months or more goes as a year and the months left, `P14M` as `P1Y2M`, as
+Oracle reads the text `P14M`.
+
 A `NULL` is `null`, and a date stays the date you sent, whatever the JVM's time zone:
 
 <!-- snippet: fixture -->
@@ -85,7 +92,11 @@ before the call, saying how to state the format, where only you know it:
 | a `String` | a `DATE`, a `TIMESTAMP`, one `WITH (LOCAL) TIME ZONE` | **refuses it**: send a `java.time` value, parsing the text in Java with its format |
 | a `String` | a `RAW` | **refuses it**: Oracle would read it as hexadecimal, `"1A"` as one byte. Send a `byte[]` |
 | a `String` | a `BOOLEAN` | **refuses it**: send a `Boolean`, or declare the text's literals with [`@PlsqlBoolean`](#booleans) |
-| a `String` | an `INTERVAL` | sends it, since Oracle reads it the same on every session: its literal, `"+01 02:03:04.5"`, `"01-02"`, or ISO 8601, `"P1DT2H3M4.5S"`, `"P1Y2M"`. A `Duration` or a `Period` says it better |
+| a text in Oracle's literal, `"+01 02:03:04.5"`, `"-01-02"`, or in ISO 8601, `"P1DT2H3M4.5S"`, `"PT26H"`, `"P14M"` | an `INTERVAL DAY TO SECOND`, an `INTERVAL YEAR TO MONTH` | reads it as Oracle reads it, the same on every session: hours, minutes and seconds of the literal up to 23 and 59, its months up to 11; ISO 8601 in upper case, a fraction on the seconds only, a field carried into the next, `PT26H` as a day and 2 hours. An empty text is `NULL` |
+| any other text: `"02:03:04"`, `"1 day"`, `"04,5"`, `"P1W"`, `"p1d"`, `"1 24:00:00"`, `"01-12"` | an interval | **refuses it**, where Oracle would refuse it as the routine's error, in the session's language. Write one of the two forms, or send a `Duration` or a `Period` |
+| more days or years than the type's leading precision holds: `"P100D"` to a `DAY(2)` | an interval | **refuses it**, naming the precision, as `up to 99 days` |
+| more digits of a second's fraction than the type keeps: `"PT0.1234567S"` to a `SECOND(6)` | an `INTERVAL DAY TO SECOND` | **refuses it**, rather than let Oracle round it |
+| days or a time: `"P1Y2M3D"`, `"PT1H"` | an `INTERVAL YEAR TO MONTH` | **refuses it**, rather than let Oracle drop them, which makes `"P1Y2M3D"` a year and two months, and `"PT1H"` zero |
 
 The rules are the same wherever the value goes: a parameter, an `IN OUT`, an attribute of an OBJECT, a field of a
 RECORD, a collection's element, and a stub of [penitent-test](testing.md). A pair refused whatever the value, as a
@@ -111,18 +122,41 @@ When a value is refused, state its format, one of these ways, best first:
 
 Fixing the session's NLS, as below, does not lift a refusal: it happens in Java, before the database.
 
-**Reading, the other way,** a date or a time read into a `String`, from a return value, an `OUT`, an attribute or a
-cursor's column, is written in ISO 8601, one form whatever its path: `2026-11-28T13:45:00` for a `DATE`, its time
-kept; `2026-11-28T13:45:00.123` for a `TIMESTAMP`; `2026-11-28T13:45:00-03:00`, and
-`2026-11-28T13:45:00-03:00[America/Sao_Paulo]` for a region, for a `TIMESTAMP WITH TIME ZONE`; and a
-`TIMESTAMP WITH LOCAL TIME ZONE`, an instant, in UTC, `2026-11-28T16:45:00Z`, not in the session's zone, which is the
-JVM's. A number read into a `String` is its text with a point, as `1.5`.
+**Reading, the other way,** a value read into a `String`, from a return value, an `OUT`, an attribute, a field, a
+collection's element or a cursor's column, is written in one form whatever its path and its session:
+
+- **a `DATE`, its time kept,** as `2026-11-28T13:45:07`, midnight as `2026-11-28T00:00:00`, a year before Christ as
+  ISO 8601 numbers it, Oracle's `-0044` as `-0043`;
+- **a `TIMESTAMP`, its fraction when it has one,** as `2026-11-28T13:45:07`, `2026-11-28T13:45:07.12` or
+  `2026-11-28T13:45:07.123456789`;
+- **a `TIMESTAMP WITH TIME ZONE`, its offset and its region,** as `2026-11-28T13:45:07-03:00`,
+  `2026-11-28T13:45:07Z` for an offset of zero, `2026-11-28T13:45:07-03:00[America/Sao_Paulo]`;
+- **a `TIMESTAMP WITH LOCAL TIME ZONE`, an instant, in UTC,** as `2026-11-28T16:45:07Z`, not in the session's zone,
+  which is the JVM's;
+- **an interval, as `Duration` and `Period` write it,** as `PT26H3M4.5S` and `P1Y2M`;
+- **a `NUMBER`, its digits,** as `1.5` and `0.0000001`, never `1E-7`; a `BINARY_DOUBLE` as `Double` writes it, as
+  `1.0E300`, `NaN` and `Infinity`.
+
+A time is never moved by the JVM's zone, not even one its clocks skip, as `02:30` on the day they jump to `03:00`.
+
+**The other way around, a text read into a date or a time is refused,** as a date sent to a text is: a `VARCHAR2`, a
+`CHAR`, an `NVARCHAR2`, an `NCHAR`, a `CLOB` or an `NCLOB` read into a `LocalDate`, a `LocalDateTime`, an
+`OffsetDateTime`, a `ZonedDateTime`, an `Instant`, a `Date` or a `Timestamp`. Only you know the text's format, so
+Penitent does not guess it. The refusal is by the type, whatever the text, `NULL` included:
+
+- **before the call, and by [validation](validation.md),** for a return value, an `OUT`, an `IN OUT`, an attribute, a
+  field and a collection's element, whose types the dictionary has;
+- **as a cursor opens,** for its column, whose type is known only then, with rows or none.
+
+Read it as a `String`, and parse it in Java with its format, or declare a [converter](converters.md) with
+`@PlsqlConvert`, a `PlsqlConverter<LocalDate, String>`, which does the same at a single point. A converter whose
+database type is itself a date, as `PlsqlConverter<LocalDate, LocalDate>`, is refused too.
 
 - **A decimal with more places than a `NUMBER(p,s)` keeps**, as `1.234` in a `NUMBER(15,2)`, is rounded by Oracle, as
   a column with a scale is meant to be: Penitent refuses a fraction for an integer only, where rounding changes what
   the value means.
-- **An `INTERVAL DAY TO SECOND` parameter keeps 6 digits of a second's fraction**, rounding the rest, and an
-  `INTERVAL YEAR TO MONTH` 2 digits of years, refusing more with `ORA-01873`: Oracle's defaults for a parameter.
+- **An interval's precision is its type's,** from the dictionary: `INTERVAL DAY(5) TO SECOND(9)` for an attribute
+  declared so, and for a parameter declared without one, Oracle's defaults, `DAY(2) TO SECOND(6)` and `YEAR(2)`.
 - **In an [anonymous block](anonymous-blocks.md#binds-have-no-type-of-their-own),** a bind has no type in the
   dictionary, so Penitent sends it as its Java type, and the block's SQL is where to convert it, as
   `to_number(:amount, '999999.99', 'NLS_NUMERIC_CHARACTERS=''.,''')`.
@@ -366,8 +400,16 @@ In PL/SQL, read it with `JSON_VALUE(doc, '$.when' RETURNING DATE PRESERVE TIME E
   has none: keep such a date out of a document, or write its year yourself.
 
 A date stored in the document by the database, as `JSON_OBJECT('when' VALUE SYSDATE RETURNING JSON)` does, comes
-back in a `Map` as a `String`, such as `"2026-11-24T00:00:00"`. Support for `java.time` values is
-[#153](https://github.com/rponte/penitent/issues/153).
+back in a `Map` as a `String` Oracle wrote, the same on every session and with every driver:
+
+- **a `DATE` with its time,** as `"2026-11-28T13:45:07"`, and midnight as `"2026-11-28T00:00:00"`;
+- **a `TIMESTAMP` with its fraction,** as `"2026-11-28T13:45:07.123456"`;
+- **a `TIMESTAMP WITH TIME ZONE` in UTC,** as `"2026-11-28T16:45:07.000000Z"`: the offset and the region are not kept
+  in the document;
+- **an interval not at all:** `JSON_OBJECT` writes it as `null`, with no error. Write it in PL/SQL as text, with
+  `TO_CHAR`, if the document needs it.
+
+Support for `java.time` values is [#153](https://github.com/rponte/penitent/issues/153).
 
 ### With driver 19
 
