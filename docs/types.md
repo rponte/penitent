@@ -16,6 +16,7 @@ section. The [compatibility table](compatibility.md) lists every pair of types t
 | `VARCHAR2`, `CHAR`, `NVARCHAR2`, `ROWID` | `String`, an enum by its `name()`, `UUID` |
 | `CLOB` | `String`, `java.sql.Clob` |
 | `BLOB`, `RAW` | `byte[]`, and `java.sql.Blob` for a `BLOB` |
+| `LONG`, `LONG RAW`, Oracle's legacy types | `String`, `byte[]`: see [Limits](#limits-of-oracles-types) |
 | `DATE` | `LocalDate`, `LocalDateTime`, `java.sql.Date` |
 | `TIMESTAMP` | `LocalDateTime` |
 | `TIMESTAMP WITH TIME ZONE`, `TIMESTAMP WITH LOCAL TIME ZONE` | `OffsetDateTime`, `ZonedDateTime`, `Instant` |
@@ -818,6 +819,20 @@ What Oracle cannot store is refused before the call, in Java, with one message o
   as Oracle does: `12345678901234567890123456789012345678909` arrives as `…678900`.
 - **Large values:** a `CLOB` above 32 KB is sent in a temporary LOB, freed when the call ends. A `Clob` or `Blob`
   read from the database is a copy in memory, so you can use it after the connection is gone.
+- **`LONG` and `LONG RAW` are Oracle's legacy types** for long text and bytes, which Oracle keeps for compatibility
+  and advises against: prefer a `CLOB` and a `BLOB`. They still show up in older schemas and in the dictionary, as
+  `ALL_VIEWS.TEXT`. Penitent maps a `LONG` to a `String` and a `LONG RAW` to a `byte[]`, as a `VARCHAR2` and a `RAW`,
+  with their limits:
+
+  - **a cursor's column, of any size:** a `LONG` or a `LONG RAW` column of megabytes is read whole, with the columns
+    after it;
+  - **a parameter, a return value, an `OUT`:** up to the 32,767 bytes PL/SQL holds, as a `VARCHAR2`; an `IN OUT`, up
+    to 32,766 bytes ([#215](https://github.com/rponte/penitent/issues/215));
+  - **a field of a RECORD and an element of a collection:** up to the 32,760 bytes of a PL/SQL `LONG` variable;
+  - **an OBJECT's attribute:** Oracle does not allow a `LONG` in an object type.
+
+  A `LONG RAW` declared as a `String` is refused, as a `RAW` is, rather than read as hexadecimal text.
+
 - **A date beyond Oracle's range fails before the call,** with a `PlsqlMappingException` that names the value and
   where it is: a parameter, an attribute, an element or a block's bind. Oracle's dates go from January 1, 4712 BC to
   December 31, 9999, for `DATE`, `TIMESTAMP` and the types with a time zone; `java.time` counts a year 0, which is

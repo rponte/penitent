@@ -211,7 +211,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 				return Number.class.isAssignableFrom(javaType) || javaType == Boolean.class
 						|| (javaType.isPrimitive() && javaType != char.class);
 			}
-			if (dataType.equals("RAW") || dataType.equals("BLOB")) {
+			if (dataType.equals("RAW") || dataType.equals("LONG RAW") || dataType.equals("BLOB")) {
 				return javaType == byte[].class;
 			}
 			return true;

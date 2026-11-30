@@ -147,6 +147,9 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | `CLOB` | `java.sql.Clob`, read as a copy in memory that does not depend on the connection | ✅ Validated |
 | `BLOB`, including above 32 KB | `byte[]`, `java.sql.Blob` (a copy in memory) | ✅ Validated |
 | `RAW` | `byte[]` | ✅ Validated |
+| `LONG` ([#124](https://github.com/rponte/penitent/issues/124)), Oracle's legacy text type: a cursor's column of 2 MB with a column after it, and `null`; `ALL_VIEWS.TEXT` of a view above 32 KB; `IN`, return value and `OUT` up to 32,767 bytes, `IN OUT` up to 32,766, and `null`; a RECORD's field and a collection's element up to 32,760 bytes; `validate`; a stub of `penitent-test` returning it, setting it as an `OUT` and matching it as an argument, above 8,000 characters | `String` | ✅ Validated |
+| `LONG RAW` ([#124](https://github.com/rponte/penitent/issues/124)): a cursor's column of 2 MB with a column after it, and `null`; `IN`, return value and `OUT` up to 32,767 bytes, `IN OUT` up to 32,766, and `null`; `validate`; a stub returning it and setting it as an `OUT` | `byte[]` | ✅ Validated |
+| `LONG RAW` | `String`: refused as for a `RAW`, where it came back as hexadecimal text | ❌ Not supported, with a clear error |
 | `NULL` in `CLOB` and `BLOB` | `null` | ✅ Validated |
 | `DATE` | `LocalDate` | ✅ Validated |
 | `DATE` | `LocalDateTime` | ✅ Validated |
@@ -582,8 +585,8 @@ that text, on every version.
   ([#73](https://github.com/rponte/penitent/issues/73)).
 - Oracle types the library does not map yet, each with its own issue, grouped in
   [#74](https://github.com/rponte/penitent/issues/74): `XMLTYPE` ([#122](https://github.com/rponte/penitent/issues/122)),
-  the `JSON` type of 21c and later ([#123](https://github.com/rponte/penitent/issues/123)), `LONG`
-  ([#124](https://github.com/rponte/penitent/issues/124)), the object-relational `REF`, not `REF CURSOR`
+  the `JSON` type of 21c and later ([#123](https://github.com/rponte/penitent/issues/123)), the object-relational `REF`,
+  not `REF CURSOR`
   ([#125](https://github.com/rponte/penitent/issues/125)), and a nested cursor column, `CURSOR(...)`
   ([#121](https://github.com/rponte/penitent/issues/121)).
 - Synonyms with a `db link`, which are currently ignored during resolution
