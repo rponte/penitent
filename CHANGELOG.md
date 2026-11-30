@@ -13,8 +13,19 @@ All notable changes to this project are listed here. The format follows
   ([#207](https://github.com/rponte/penitent/issues/207)). Its first example maps scalars: numbers, texts, dates,
   timestamps and booleans, `OUT` and `IN OUT` parameters, `NULL` both ways, and a `'S'`/`'N'` flag with
   `@PlsqlBoolean`.
+- A JavaBean with both `isX()` and `getX()` for one property is mapped when one of them is marked `@PlsqlTransient`,
+  which leaves that reader out, as Hibernate does with `@Transient`
+  ([#198](https://github.com/rponte/penitent/issues/198)): the other one maps the property, with the field's and the
+  setter's annotations. Both marked, or the mark on the field or on the setter, the whole property is the
+  application's own. Neither marked, the class is still refused, and the message says to mark one. The reader left
+  out with another annotation of Penitent's, or marked as well as the field or the setter, is refused as a
+  contradiction.
 
 ### Changed
+
+- A JavaBean whose setter takes another type than its getter, as `setActive(boolean)` next to `Boolean getActive()`,
+  is refused on read naming that setter, where the message said the property had none
+  ([#198](https://github.com/rponte/penitent/issues/198)).
 
 - A value sent as another kind than its Oracle type is converted in Java where there is one conversion, the same on
   every machine, or refused before the call, saying how to state the format, where only the developer knows it

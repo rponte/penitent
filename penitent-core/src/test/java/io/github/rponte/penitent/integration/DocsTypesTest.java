@@ -286,4 +286,37 @@ class DocsTypesTest extends OracleIntegrationTest {
 				.satisfies(e -> Docs.assertPagesShow(Docs.asDocumented(e.getMessage(), Broken.class),
 						"types.md#missing-attribute", "troubleshooting.md#missing-attribute"));
 	}
+
+	@PlsqlPackage("CUSTOMER_FLAGS_PKG")
+	interface Statuses {
+
+		// snippet: types/twin-readers
+		public class CustomerStatus {
+		    private Boolean active;
+
+		    @PlsqlTransient // a convenience of the application's: getActive() maps ACTIVE, null included
+		    public boolean isActive() { return Boolean.TRUE.equals(active); }
+
+		    public Boolean getActive() { return active; }
+
+		    public void setActive(Boolean active) { this.active = active; }
+		}
+		// end-snippet
+
+		CustomerStatus statusOf(long id);
+
+		String activeOf(CustomerStatus status);
+	}
+
+	@Test
+	@DisplayName("isActive() and getActive(), the first marked @PlsqlTransient: getActive() maps, null included")
+	void twin_readers() {
+		Statuses statuses = pkg(Statuses.class);
+		assertThat(statuses.statusOf(1).getActive()).isTrue();
+		assertThat(statuses.statusOf(2).getActive()).isFalse();
+		assertThat(statuses.statusOf(3).getActive()).isNull();
+		assertThat(statuses.statusOf(3).isActive()).isFalse();
+		assertThat(statuses.activeOf(statuses.statusOf(3))).isEqualTo("NULL");
+		assertThat(statuses.activeOf(statuses.statusOf(1))).isEqualTo("Y");
+	}
 }
