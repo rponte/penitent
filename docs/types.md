@@ -819,6 +819,15 @@ What Oracle cannot store is refused before the call, in Java, with one message o
   as Oracle does: `12345678901234567890123456789012345678909` arrives as `…678900`.
 - **Large values:** a `CLOB` above 32 KB is sent in a temporary LOB, freed when the call ends. A `Clob` or `Blob`
   read from the database is a copy in memory, so you can use it after the connection is gone.
+- **What a routine's parameter holds** ([#215](https://github.com/rponte/penitent/issues/215)): PL/SQL holds 32,767
+  bytes in a `VARCHAR2`, a `CHAR`, a `LONG`, a `RAW` and a `LONG RAW`, a text counted in the database's character set,
+  so that 16,384 characters `ã`, of two bytes each in `AL32UTF8`, are already too many; and 32,767 bytes in the
+  national character set for an `NVARCHAR2`, 16,383 characters in `AL16UTF16`, whatever they are. Up to it, an `IN`,
+  an `IN OUT`, an `OUT` and a return value work; above it, an `IN` and an `IN OUT` are refused before the call, with a
+  `PlsqlMappingException` that names the parameter and the size, and says to declare it a `CLOB`, a `BLOB` or an
+  `NCLOB`. Penitent counts the bytes as the driver converts the text, only for a text of more than 10,922
+  characters, which three bytes each could bring to the limit. A block's binds are not checked: a block may put the
+  value in a `CLOB` variable.
 - **`LONG` and `LONG RAW` are Oracle's legacy types** for long text and bytes, which Oracle keeps for compatibility
   and advises against: prefer a `CLOB` and a `BLOB`. They still show up in older schemas and in the dictionary, as
   `ALL_VIEWS.TEXT`. Penitent maps a `LONG` to a `String` and a `LONG RAW` to a `byte[]`, as a `VARCHAR2` and a `RAW`,
@@ -826,8 +835,8 @@ What Oracle cannot store is refused before the call, in Java, with one message o
 
   - **a cursor's column, of any size:** a `LONG` or a `LONG RAW` column of megabytes is read whole, with the columns
     after it;
-  - **a parameter, a return value, an `OUT`:** up to the 32,767 bytes PL/SQL holds, as a `VARCHAR2`; an `IN OUT`, up
-    to 32,766 bytes ([#215](https://github.com/rponte/penitent/issues/215));
+  - **a parameter, a return value, an `OUT` and an `IN OUT`:** up to the 32,767 bytes PL/SQL holds, as a `VARCHAR2`
+    and a `RAW`;
   - **a `LONG` field of a RECORD and element of a collection:** up to the 32,760 bytes of a PL/SQL `LONG` variable;
   - **a `LONG RAW` inside a composite:** a RECORD's field is refused both ways, and a collection's element when sent,
     before the call and by `validate`: Oracle fails reading the field with `ORA-00600`, and the driver sending either

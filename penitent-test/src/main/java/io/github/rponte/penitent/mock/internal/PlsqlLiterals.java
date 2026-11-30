@@ -193,18 +193,41 @@ public final class PlsqlLiterals {
 	 * only a {@code CLOB} takes, and which Oracle 19c, 21c and 23ai compile.
 	 */
 	private static String text(String text) {
-		if (text.length() <= TEXT_PIECE) {
-			return "'" + text.replace("'", "''") + "'";
+		return text(text, TEXT_PIECE, "", "TO_CLOB");
+	}
+
+	/**
+	 * Text as a national literal, {@code N'...'}, for an {@code NVARCHAR2}, an {@code NCHAR} or an {@code NCLOB}: as a
+	 * plain literal, a text is in the database's character set first, and one of 16,383 characters of three bytes
+	 * there, which an {@code NVARCHAR2} holds, failed with {@code ORA-06502} on its way (#215). Above one literal, the
+	 * pieces are joined as they are for an {@code NVARCHAR2} or an {@code NCHAR}, which holds them, and as
+	 * {@code TO_NCLOB} pieces for an {@code NCLOB}: an {@code NCLOB} assigned to an {@code NVARCHAR2} goes through the
+	 * database's character set, and failed the same.
+	 */
+	static String nationalText(String text, boolean lob) {
+		return text(text, NATIONAL_PIECE, "N", lob ? "TO_NCLOB" : "");
+	}
+
+	/**
+	 * The most characters a piece of national text holds: PL/SQL refuses an {@code N'...'} literal of 8,000
+	 * characters {@code 'ã'} or {@code '中'} with {@code PLS-00172}, and takes 5,000, and 16,383 {@code 'a'}s, as if it
+	 * spelled each character beyond ASCII in five bytes. Measured on 23ai.
+	 */
+	private static final int NATIONAL_PIECE = 6_000;
+
+	private static String text(String text, int piece, String prefix, String toLob) {
+		if (text.length() <= piece) {
+			return prefix + "'" + text.replace("'", "''") + "'";
 		}
 		StringJoiner pieces = new StringJoiner(" || ");
 		int start = 0;
 		while (start < text.length()) {
-			int end = Math.min(start + TEXT_PIECE, text.length());
+			int end = Math.min(start + piece, text.length());
 			// a surrogate pair stays in one piece
 			if (end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))) {
 				end--;
 			}
-			pieces.add("TO_CLOB('" + text.substring(start, end).replace("'", "''") + "')");
+			pieces.add(toLob + "(" + prefix + "'" + text.substring(start, end).replace("'", "''") + "')");
 			start = end;
 		}
 		return pieces.toString();

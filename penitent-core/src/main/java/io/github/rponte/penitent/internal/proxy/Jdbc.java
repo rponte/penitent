@@ -147,6 +147,9 @@ final class Jdbc {
 			case "TIMESTAMP WITH LOCAL TIME ZONE" -> ORACLE_TIMESTAMPLTZ;
 			// as VARCHAR, a CLOB stops at 32 KB, a BLOB does not bind (PLS-00382), and a RAW comes back
 			// as hexadecimal text
+			// in the national character set, which PL/SQL holds it in: as VARCHAR, a text of 16,383 characters of three
+			// bytes in the database's character set failed with ORA-06502, too small a buffer (#215)
+			case "NVARCHAR2" -> Types.NVARCHAR;
 			case "CLOB" -> Types.CLOB;
 			case "NCLOB" -> Types.NCLOB;
 			case "BLOB" -> Types.BLOB;
