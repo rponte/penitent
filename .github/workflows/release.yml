@@ -31,12 +31,19 @@ jobs:
           gpg-private-key: ${{ env.DRY_RUN == 'false' && secrets.GPG_PRIVATE_KEY || '' }}
           gpg-passphrase: MAVEN_GPG_PASSPHRASE
 
-      - name: Check that the tag is the version in the POM
+      # and that the demo uses it: the Release X.Y.Z commit moves the demo's penitent.version too, and a forgotten
+      # one fails here, before anything is published
+      - name: Check that the tag is the version in the POM, and the demo's
         if: env.DRY_RUN == 'false'
         run: |
           version=$(./mvnw -q -B help:evaluate -Dexpression=project.version -DforceStdout)
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match the version in the POM, $version"
+            exit 1
+          fi
+          demo=$(./mvnw -q -B -f examples/spring-boot-demo/pom.xml help:evaluate -Dexpression=penitent.version -DforceStdout)
+          if [ "v$demo" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match penitent.version in examples/spring-boot-demo/pom.xml, $demo"
             exit 1
           fi
 

@@ -25,6 +25,20 @@ updates:
         patterns: ["*"]
         update-types: ["patch"]
 
+  # the demo, a project of its own: Spring Boot's parent and what it adds; Penitent's version moves with each
+  # release, in the Release X.Y.Z commit
+  - package-ecosystem: maven
+    directory: /examples/spring-boot-demo
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "io.github.rponte:*"
+    groups:
+      # as the library's: only patch updates are grouped; a minor or major update comes alone
+      demo:
+        patterns: ["*"]
+        update-types: ["patch"]
+
   # the documentation site's tools, pinned in requirements-docs.txt
   - package-ecosystem: pip
     directory: /

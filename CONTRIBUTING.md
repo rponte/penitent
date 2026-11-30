@@ -87,6 +87,23 @@ The `Documentation` workflow builds the site on every push and pull request, and
 succeeds, so the site always describes the latest released version. Run it by hand from a tag to publish that tag's
 site again.
 
+### The demo
+
+[`examples/spring-boot-demo`](examples/spring-boot-demo) is a Spring Boot application that shows the library at
+work, each feature in an example with its tests. It is a project of its own, outside the library's build, with its own
+Maven wrapper, and it needs Java 21. Its POM uses the last release of Penitent, from Maven Central; to run it against
+your changes, install the snapshot and pass its version:
+
+```
+./mvnw install -DskipTests
+cd examples/spring-boot-demo
+./mvnw verify -Dpenitent.version=$(../../mvnw -q -f ../../pom.xml help:evaluate -Dexpression=project.version -DforceStdout)
+```
+
+The CI's `demo` job does the same on every pull request. A change of the library that breaks an example updates the
+example in the same pull request. The `Release X.Y.Z` commit sets the demo's `penitent.version` to the new version,
+and the `Release` workflow fails before publishing when it does not.
+
 ## Rules
 
 - **Everything in English:** code, identifiers, messages, logs, Javadoc, comments, tests and documentation.
