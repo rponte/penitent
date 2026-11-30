@@ -1,5 +1,7 @@
 package io.github.rponte.penitent.internal.metadata;
 
+import io.github.rponte.penitent.internal.convert.OracleScalar;
+
 /**
  * An Oracle collection type, with the name JDBC addresses it by and what it holds: scalars (both
  * elements null), a composite type, or another collection.
@@ -14,7 +16,14 @@ package io.github.rponte.penitent.internal.metadata;
  * the value's offset: see {@code OracleTimeZoneCodec}.
  */
 public record CollectionType(String bindName, CompositeType compositeElement, CollectionType collectionElement,
-		String scalarElement) {
+		String scalarElement, OracleScalar scalar) {
+
+	/** {@code scalar}: a scalar element's type with its precision and scale, what a value is sent by (#199). */
+	public CollectionType(String bindName, CompositeType compositeElement, CollectionType collectionElement,
+			String scalarElement) {
+		this(bindName, compositeElement, collectionElement, scalarElement,
+				scalarElement == null ? null : OracleScalar.of(scalarElement));
+	}
 
 	boolean holdsScalars() {
 		return compositeElement == null && collectionElement == null;

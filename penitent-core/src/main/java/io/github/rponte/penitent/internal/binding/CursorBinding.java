@@ -21,7 +21,9 @@ import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
+import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
+import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.metadata.CompositeType;
 
@@ -113,6 +115,14 @@ public final class CursorBinding {
 					+ ". Available properties: " + properties.keySet()
 					+ ". Use @PlsqlAttr to declare the column name.");
 		}
+		for (Column column : columns) {
+			JavaProperty property = column.property();
+			AppliedConverter applied = ConverterLookup.find(converters, property.annotation(PlsqlConvert.class),
+					property.type(), property.elementType(), javaType.getSimpleName() + "." + property.name());
+			requireReadable(metadata, column.index(), applied == null || applied.elementWise() ? property.type()
+					: applied.databaseType(), javaType.getSimpleName() + "." + property.name() + ": cursor column "
+							+ metadata.getColumnLabel(column.index()));
+		}
 		java.util.Set<String> claimed = new java.util.HashSet<>();
 		columns.forEach(column -> claimed.add(column.property().name()));
 		List<String> unclaimed = JavaProperties.unclaimed(properties, claimed);
@@ -144,6 +154,18 @@ public final class CursorBinding {
 		return rows;
 	}
 
+	/**
+	 * A text column read into a date or a time, refused by the column's type, as the cursor opens, with rows or none
+	 * (#199): its format is the developer's to know.
+	 */
+	private static void requireReadable(ResultSetMetaData metadata, int column, Class<?> type, String what)
+			throws SQLException {
+		String refusal = TextConversions.readRefusal(OracleScalar.of(metadata.getColumnTypeName(column)), type);
+		if (refusal != null) {
+			throw new PlsqlMappingException(what + " is " + refusal);
+		}
+	}
+
 	private static List<String> columnLabels(ResultSetMetaData metadata) throws SQLException {
 		List<String> labels = new ArrayList<>();
 		for (int i = 1; i <= metadata.getColumnCount(); i++) {
@@ -165,6 +187,7 @@ public final class CursorBinding {
 					+ ". Select a single column, or declare a record or JavaBean, matched by column name");
 		}
 		String label = metadata.getColumnLabel(1);
+		requireReadable(metadata, 1, converter == null ? javaType : converter.databaseType(), "cursor column " + label);
 		List<Object> rows = new ArrayList<>();
 		while (rs.next()) {
 			Object raw = ScalarCodec.read(rs, 1, converter == null ? javaType : converter.databaseType());

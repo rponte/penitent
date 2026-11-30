@@ -36,8 +36,26 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 
 	private String base() {
 		String upper = type == null ? "" : type.toUpperCase(Locale.ROOT);
-		int parenthesis = upper.indexOf('(');
-		return parenthesis < 0 ? upper : (upper.substring(0, parenthesis) + upper.substring(upper.indexOf(')') + 1)).trim();
+		// every precision, as both of INTERVAL DAY(3) TO SECOND(2)
+		return upper.replaceAll("\\([^)]*\\)", "").replaceAll(" +", " ").trim();
+	}
+
+	public boolean isDayToSecond() {
+		return base().equals("INTERVAL DAY TO SECOND");
+	}
+
+	public boolean isYearToMonth() {
+		return base().equals("INTERVAL YEAR TO MONTH");
+	}
+
+	/** An interval's leading precision, of its days or its years: 2 when the type declares none, as Oracle's default. */
+	public int leadingPrecision() {
+		return precision == null ? 2 : precision;
+	}
+
+	/** An {@code INTERVAL DAY TO SECOND}'s fractional seconds precision: 6 when it declares none, as Oracle's default. */
+	public int fractionalPrecision() {
+		return scale == null ? 6 : scale;
 	}
 
 	/** A whole number: a PL/SQL integer, an {@code INTEGER}, or a {@code NUMBER} of scale 0. */
@@ -83,6 +101,12 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 		}
 		if (base.equals("PL/SQL BINARY INTEGER")) {
 			return "BINARY_INTEGER";
+		}
+		if (isDayToSecond()) {
+			return "INTERVAL DAY(" + leadingPrecision() + ") TO SECOND(" + fractionalPrecision() + ")";
+		}
+		if (isYearToMonth()) {
+			return "INTERVAL YEAR(" + leadingPrecision() + ") TO MONTH";
 		}
 		if (base.equals("NUMBER") && precision != null) {
 			return "NUMBER(" + precision + "," + (scale == null ? 0 : scale) + ")";

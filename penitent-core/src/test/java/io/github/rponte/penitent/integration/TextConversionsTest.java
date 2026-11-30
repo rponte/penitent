@@ -572,10 +572,12 @@ class TextConversionsTest extends OracleIntegrationTest {
 		onEverySession(ds -> {
 			CompositeDates p = proxy(CompositeDates.class, ds);
 			assertThatThrownBy(() -> p.objIn(new ObjDateAsText(null, null, null, LocalDate.of(2026, 11, 28), null)))
-					.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("S of PLSQL_TEST.TXC_T is a VARCHAR2")
-					.hasMessageContaining("a LocalDate");
+					// refused as the binding is made, since it writes and reads the attribute (#199)
+					.isInstanceOf(PlsqlMappingException.class)
+					.hasMessageContaining("S of PLSQL_TEST.TXC_T, which ObjDateAsText.s maps, is a VARCHAR2, and a LocalDate"
+							+ " would be written into its text and read from it");
 			assertThatThrownBy(() -> PlsqlPackages.validate(p)).isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("of PLSQL_TEST.TXC_T is");
+					.hasMessageContaining("of PLSQL_TEST.TXC_T, which ObjDateAsText.");
 		});
 	}
 
@@ -680,7 +682,7 @@ class TextConversionsTest extends OracleIntegrationTest {
 		});
 	}
 
-	// --- N4: an interval's text, kept: Oracle reads it the same on every session ------------------------------------
+	// --- an interval's text, read in Java as Oracle reads it: the whole matrix is in IntervalTextTest ----------
 
 	@Test
 	@DisplayName("a String to an INTERVAL: Oracle's literal and ISO 8601, read the same on every session, as before")

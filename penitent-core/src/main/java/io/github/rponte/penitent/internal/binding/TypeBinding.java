@@ -65,7 +65,7 @@ public final class TypeBinding {
 		 * which {@code ofCollections} says.
 		 */
 		record CollectionOf(String bindName, CompositeType element, String elementTypeName, String indexBy,
-				boolean ofCollections) implements Shape {
+				boolean ofCollections, OracleScalar scalar) implements Shape {
 		}
 	}
 
@@ -147,7 +147,7 @@ public final class TypeBinding {
 		OracleScalar target = attribute.scalar();
 		if (attribute.shape() instanceof Shape.CollectionOf collection) {
 			sent = attribute.converter() != null ? attribute.converter().databaseType() : attribute.javaElementType();
-			target = OracleScalar.of(collection.elementTypeName());
+			target = collection.scalar();
 		}
 		String refusal = TextConversions.sentRefusal(target, sent);
 		if (refusal != null) {
@@ -265,6 +265,19 @@ public final class TypeBinding {
 			if (refusal != null) {
 				throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is " + attr.typeName() + ", and "
 						+ javaType.getSimpleName() + "." + property.name() + ": " + refusal);
+			}
+			// a date or a time for a text, refused as the binding is made, since it writes and reads it (#199)
+			boolean ofCollection = attr.shape() instanceof Shape.CollectionOf;
+			String textRefusal = ofCollection
+					? TextConversions.bothWaysRefusal(((Shape.CollectionOf) attr.shape()).scalar(),
+							sent != null ? sent : property.elementType())
+					: TextConversions.bothWaysRefusal(new OracleScalar(attr.typeName(), null, null, null),
+							sent != null ? sent : property.type());
+			if (textRefusal != null) {
+				throw new PlsqlMappingException(attr.name() + " of " + type.qualifiedBindName().replace("\"", "")
+						+ ", which " + javaType.getSimpleName()
+						+ "." + property.name() + " maps, is " + (ofCollection ? "a collection whose element is " : "")
+						+ textRefusal);
 			}
 			bound.add(new Attribute(attr.attrNo(), attr.name(), attr.typeName(), property.name(), property.type(),
 					property.elementType(), property.reader(), property.writer(),
@@ -465,7 +478,9 @@ public final class TypeBinding {
 					typeName);
 			return new Shape.CollectionOf(collection.bindName(), collection.compositeElement(),
 					RoutineMetadata.elementTypeNameOf(types, dictionary, typeOwner, container, typeName), indexBy,
-					collection.collectionElement() != null);
+					collection.collectionElement() != null, collection.scalar() != null ? collection.scalar()
+							: OracleScalar.of(RoutineMetadata.elementTypeNameOf(types, dictionary, typeOwner, container,
+									typeName)));
 		}
 		return new Shape.Composite(container != null
 				? new CompositeType(CompositeType.Kind.PLSQL_RECORD, typeOwner, container, typeName,
@@ -565,7 +580,7 @@ public final class TypeBinding {
 
 		for (int i = 0; i < source.length; i++) {
 			Object element = source[i];
-			OracleScalar elementType = OracleScalar.of(collection.elementTypeName());
+			OracleScalar elementType = collection.scalar();
 			String where = "an element of " + where(attribute);
 			if (attribute.converter() != null) {
 				encoded[i] = OracleTimeZoneCodec.forComposite(collection.elementTypeName(),
@@ -645,7 +660,8 @@ public final class TypeBinding {
 	/**
 	 * {@code getAttributes()} turns a date into a {@code Timestamp}, through the JVM's time zone, and a
 	 * {@code TIMESTAMP WITH TIME ZONE} into an {@code OffsetDateTime}, without the region. The driver's
-	 * own types still carry both, so those attributes are taken from them.
+	 * own types still carry both, so those attributes are taken from them; and a {@code TIMESTAMP WITH LOCAL TIME
+	 * ZONE}, whose instant it gives in the JVM's zone.
 	 */
 	private static Object[] attributesOf(Struct struct, Connection connection) throws SQLException {
 		Object[] values = struct.getAttributes();
@@ -655,7 +671,7 @@ public final class TypeBinding {
 					oracle::getOracleAttributes);
 			for (int i = 0; i < values.length; i++) {
 				if (datums[i] instanceof oracle.sql.DATE || datums[i] instanceof oracle.sql.TIMESTAMP
-						|| datums[i] instanceof oracle.sql.TIMESTAMPTZ) {
+						|| datums[i] instanceof oracle.sql.TIMESTAMPTZ || datums[i] instanceof oracle.sql.TIMESTAMPLTZ) {
 					values[i] = datums[i];
 				}
 			}

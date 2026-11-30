@@ -27,8 +27,10 @@ import oracle.sql.INTERVALYM;
  * the nanoseconds in four bytes plus 2<sup>31</sup>. {@code INTERVAL YEAR TO MONTH}: the years in four
  * bytes plus 2<sup>31</sup>, and the months plus 60. In a negative {@code Duration}, every field takes
  * the sign, the nanoseconds included. A {@code Period} goes as it is, as in driver 23: 14 months stay 14
- * months, without becoming a year and 2 months. As there, the range is left to the database, which
- * refuses what its precision does not hold.
+ * months, without becoming a year and 2 months. Where the target's type is known, a parameter, an attribute,
+ * a field, an element, the value is checked by its precision and a {@code Period} normalized before (see
+ * {@code IntervalText}, #203): the database does not refuse what its precision does not hold, but rounds it,
+ * fails with {@code ORA-00600}, or closes the connection. A block's bind, which has no type, goes as it is.
  */
 public final class OracleIntervalCodec {
 

@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Collectors;
 
+import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.PlsqlBind;
 import io.github.rponte.penitent.PlsqlBlock;
 import io.github.rponte.penitent.PlsqlBoolean;
@@ -58,7 +59,13 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 * parameter, a detail that costs a wrong arity to anyone who does not know it.
 	 */
 	public record Argument(int position, String name, String dataType, String inOut, String typeOwner, String typeName,
-			String typeSubname, boolean defaulted, String plsType) {
+			String typeSubname, boolean defaulted, String plsType, Integer precision, Integer scale) {
+
+		/** {@code precision} and {@code scale}: {@code DATA_PRECISION} and {@code DATA_SCALE}, an INTERVAL's (#199). */
+		public Argument(int position, String name, String dataType, String inOut, String typeOwner, String typeName,
+				String typeSubname, boolean defaulted, String plsType) {
+			this(position, name, dataType, inOut, typeOwner, typeName, typeSubname, defaulted, plsType, null, null);
+		}
 
 		/**
 		 * {@code plsType} is {@code ALL_ARGUMENTS.PLS_TYPE}, the PL/SQL type as declared, which tells an {@code INTEGER}
@@ -884,7 +891,9 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 					elementOwner != null ? elementOwner : schema, elementContainer, elementName), null);
 		}
 		CompositeType composite = elementOf(schema, elementOwner, elementContainer, elementName);
-		return new CollectionType(bindName, composite, null, composite == null ? elementName : null);
+		return new CollectionType(bindName, composite, null, composite == null ? elementName : null,
+				composite == null ? new OracleScalar(elementName, null, element.get().precision(), element.get().scale())
+						: null);
 	}
 
 	private static boolean isCollection(TypeDescriptions types, Dictionary dictionary, String schema, String owner, String container,

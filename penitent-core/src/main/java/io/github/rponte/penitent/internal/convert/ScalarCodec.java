@@ -176,8 +176,9 @@ public final class ScalarCodec {
 	 */
 	public static Object read(CallableStatement statement, int position, Class<?> declared) throws SQLException {
 		Object value = isLocalTemporal(declared) ? statement.getObject(position, declared) : statement.getObject(position);
-		if (declared == String.class && value instanceof java.sql.Date) {
-			// a DATE has a time, which a java.sql.Date's text leaves out: read as what it is, to be written whole (#199)
+		if (declared == String.class && (value instanceof java.sql.Date || value instanceof java.sql.Timestamp)) {
+			// read as what it is, to be written whole (#199): a java.sql.Date's text leaves out a DATE's time, and
+			// both go through the JVM's time zone, moving a time it skips, and lose a year before Christ
 			value = statement.getObject(position, LocalDateTime.class);
 		}
 		// Driver 21 returns false for a null BOOLEAN, and only wasNull() tells them apart.
@@ -203,10 +204,12 @@ public final class ScalarCodec {
 		if (isJsonColumn(rs, column)) {
 			return JsonCodec.read(rs.getString(column), declared);
 		}
-		if (isLocalTemporal(declared)) {
+		// a String too, for a date written into it (#199), as in read(CallableStatement, int, Class)
+		if (isLocalTemporal(declared) || declared == String.class) {
 			int type = rs.getMetaData().getColumnType(column);
 			if (type == java.sql.Types.DATE || type == java.sql.Types.TIMESTAMP) {
-				return rs.getObject(column, declared);
+				Class<?> asked = declared == String.class ? LocalDateTime.class : declared;
+				return rs.getObject(column, asked);
 			}
 		}
 		return rs.getObject(column);
