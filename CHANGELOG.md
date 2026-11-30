@@ -20,6 +20,10 @@ All notable changes to this project are listed here. The format follows
   out with another annotation of Penitent's, or marked as well as the field or the setter, is refused as a
   contradiction.
 
+- `LONG` and `LONG RAW`, Oracle's legacy types, are covered by tests and documented with their limits
+  ([#124](https://github.com/rponte/penitent/issues/124)): a cursor's column of any size, a parameter, a return value
+  and an `OUT` up to the 32,767 bytes PL/SQL holds, and the stubs of `penitent-test`.
+
 ### Changed
 
 - A JavaBean whose setter takes another type than its getter, as `setActive(boolean)` next to `Boolean getActive()`,
@@ -65,6 +69,11 @@ All notable changes to this project are listed here. The format follows
 
 
 ### Fixed
+
+- A `LONG RAW` return value, `OUT` and `IN OUT` failed whatever the value, read as text: `cannot convert
+  java.lang.String to byte[]`, and `ORA-17012` for an `IN OUT` ([#124](https://github.com/rponte/penitent/issues/124)).
+  They are read as a `byte[]`, as a `RAW`; a `LONG RAW` declared as a `String`, which came back as hexadecimal text, is
+  refused, as for a `RAW`.
 
 - A `Duration` or a `Period` sent to an `INTERVAL` is checked by the type's precision, read from the dictionary, in
   every path: a parameter, an `IN OUT`, an attribute, a field, an element, a stub's value

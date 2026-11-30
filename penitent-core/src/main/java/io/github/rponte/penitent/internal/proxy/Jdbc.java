@@ -151,6 +151,8 @@ final class Jdbc {
 			case "NCLOB" -> Types.NCLOB;
 			case "BLOB" -> Types.BLOB;
 			case "RAW" -> Types.BINARY; // OracleTypes.RAW: as VARBINARY, ORA-17012
+			// as VARCHAR, the bytes come back as hexadecimal text, at twice their size (#124)
+			case "LONG RAW" -> Types.BINARY;
 			case "INTERVAL DAY TO SECOND" -> ORACLE_INTERVALDS;
 			// as VARCHAR, a JSON parameter yields PLS-00306 and a JSON return value PLS-00382: the database does not
 			// convert text to JSON for a bind, so it goes with its own type, as the JSON text
