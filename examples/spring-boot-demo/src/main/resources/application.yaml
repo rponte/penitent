@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: penitent-spring-boot-demo
+  flyway:
+    # each example's PL/SQL next to its Java, as com/example/shop/<example>/V<n>_<m>__<what>.sql
+    locations: classpath:com/example/shop
+
+penitent:
+  validation:
+    # checks every interface against the database at startup: a schema that does not match stops the application
+    enabled: true
+  # bind: left at its default, BY_POSITION
+
+logging:
+  level:
+    # every call, with its routine, its SQL and its time; the values are logged at TRACE by io.github.rponte.penitent.bind,
+    # which the tests turn on
+    io.github.rponte.penitent.call: debug

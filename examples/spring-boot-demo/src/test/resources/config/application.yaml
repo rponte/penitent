@@ -1,0 +1,7 @@
+# Read on top of the application's own application.yaml, which Spring Boot loads too: config/ is one of the locations
+# it reads, and the later one wins.
+
+logging:
+  level:
+    # the values sent and read, in the tests only: in production they may hold personal data
+    io.github.rponte.penitent.bind: trace
