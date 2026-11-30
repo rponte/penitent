@@ -872,7 +872,10 @@ public final class MockSession implements RowTypes {
 			} else if (value instanceof Float number && dataType.equals("BINARY_FLOAT")) {
 				statement.unwrap(oracle.jdbc.OraclePreparedStatement.class).setBinaryFloat(position, number);
 			} else {
-				statement.setObject(position, value);
+				// built as the core builds a parameter, from its fields: drivers 19 and 21 took a LocalDate or a
+				// LocalDateTime through the JVM's zone, so that a day or a time it skips did not match (#204)
+				statement.setObject(position, io.github.rponte.penitent.internal.convert.ScalarCodec.forDriver(value,
+						dataType));
 			}
 		}
 	}
