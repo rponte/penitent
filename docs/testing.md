@@ -427,7 +427,10 @@ For an `IN OUT`, in a stub and in `verify`:
   ([Types](types.md#a-value-of-another-kind-than-its-oracle-type)): `thenReturn("1.5")` for a function returning a
   `NUMBER` is written as the number 1.5, the same on every session; `thenReturn("1,5")`, a decimal for a `VARCHAR2`, a
   date for a `VARCHAR2` or a text for a `DATE` are refused when the stub is made, rather than converted when it runs,
-  by the session of whoever calls it.
+  by the session of whoever calls it. An interval follows its type's precision: `thenReturn("P1DT2H")` is read as a
+  call reads it, and `thenReturn("P1Y2M3D")` for an `INTERVAL YEAR TO MONTH`, or a `Duration` beyond its precision, is
+  refused; a `Period` of 14 months is written as a year and two months. A stub of a `VARCHAR2` function declared as a
+  `LocalDate` is refused, as a call reading it is.
 - **Every value goes through the application's mapping.** What a stub returns, and what it sets as an `OUT`, is
   encoded as a call would send it: through the converter and `@PlsqlBoolean` of the method, for the value returned, or
   of the parameter, for an `OUT`. So `thenReturn(Uf.CE)` answers `'CE'`, a `UUID` answers its text, `true` answers
