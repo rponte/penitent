@@ -149,12 +149,15 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | `RAW` | `byte[]` | ✅ Validated |
 | `NULL` in `CLOB` and `BLOB` | `null` | ✅ Validated |
 | `DATE` | `LocalDate` | ✅ Validated |
-| `DATE` | `LocalDateTime`, `java.sql.Date` | ✅ Validated |
+| `DATE` | `LocalDateTime` | ✅ Validated |
+| `DATE` | `java.sql.Date`, by its date, in every path: a parameter, an `OUT`, an `IN OUT`, a return value, an attribute, a field, an element, a cursor's column, a single-column cursor, a block's bind and `:result`; sent at midnight without the JVM's time zone, on a day without a midnight too; from a `TIMESTAMP` as a `LocalDate` reads it. Before #204, it was sent in the JVM's zone, `2018-11-04` as `01:00` in São Paulo, and refused after the call as an element, a cursor's column or from a `TIMESTAMP` ([#204](https://github.com/rponte/penitent/issues/204)) | ✅ Validated |
+| An `IN OUT` `DATE` with a `LocalDateTime`, a `Timestamp` or a `java.util.Date`, its fraction dropped as Oracle drops it in an `IN`; an `IN OUT` `TIMESTAMP` with a `LocalDate` or a `java.sql.Date`, at midnight. Before #204, the driver refused them with `ORA-17012: Parameter type conflict` | ✅ Validated |
+| `LocalTime`, `OffsetTime`, `java.sql.Time`, which have no Oracle type: refused before the call, in every path, a block's binds and `:result` and a single-column cursor included, by `validate` too. Before #204, a block sent one with a date the driver made up, `1970-01-01 13:45:07`, an `OffsetTime` shifted by its offset with driver 19; a block's `:result` was refused after the call; a single-column cursor read one as a bean of its getters | ❌ Not supported, with a clear error |
 | `DATE` | `java.util.Date`, `java.sql.Timestamp`, keeping the time. Like `LocalDateTime`, they are rejected in a type with a time zone | ✅ Validated |
 | `TIMESTAMP` | `LocalDateTime` | ✅ Validated |
 | `TIMESTAMP WITH TIME ZONE` | `OffsetDateTime`, `ZonedDateTime` (keeps the region), `Instant` (stored in UTC) | ✅ Validated |
 | `TIMESTAMP WITH LOCAL TIME ZONE` | `OffsetDateTime`, `ZonedDateTime`, `Instant`, in the session time zone | ✅ Validated |
-| Type with time zone in `LocalDateTime`, `LocalDate`, `java.util.Date`, `java.sql.Date` or `java.sql.Timestamp` | Rejected with `PlsqlMappingException`, before the call | ✅ Validated |
+| Type with time zone in `LocalDateTime`, `LocalDate`, `java.util.Date`, `java.sql.Date` or `java.sql.Timestamp`, as a parameter, an attribute or an element; an element of the last three was let through before #204 | ❌ Rejected with `PlsqlMappingException`, before the call |
 | `DATE` or `TIMESTAMP` in `Instant`, `OffsetDateTime` or `ZonedDateTime` | Rejected with `PlsqlMappingException`, before the call | ✅ Validated |
 | Overload between `TIMESTAMP` and `TIMESTAMP WITH TIME ZONE` | The Java type picks the version | ✅ Validated |
 | `INTERVAL DAY TO SECOND` | `Duration`, negative included | ✅ Validated |
@@ -597,6 +600,6 @@ that text, on every version.
   meant for others, with no error; binding by name gives the right result. Measured on 23ai, 21c and 19c, and pinned
   by `PositionAfterChangeTest`. A limit of binding by position, not a gap in the tests: see
   [By position or by name](routines.md#by-position-or-by-name).
-- `java.util.Date`, `java.sql.Date` and `java.sql.Timestamp` for a local time that the JVM's time zone skips: they
-  hold an instant in that zone, so they cannot represent it. Declare `LocalDateTime` or `LocalDate`. A limit of those
-  Java types, not a gap in the tests.
+- `java.util.Date` and `java.sql.Timestamp` for a local time that the JVM's time zone skips: they hold an instant in
+  that zone, so they cannot represent it. Declare `LocalDateTime` or `LocalDate`. A limit of those Java types, not a
+  gap in the tests. A `java.sql.Date` goes by its date, so it holds such a day.
