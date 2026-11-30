@@ -121,11 +121,15 @@ class DocsSettingsTest extends OracleIntegrationTest {
 		// end-snippet
 	}
 
+	/** The settings of the page, which an application's tests create its interfaces with. */
+	private final PlsqlSettings settings = PlsqlSettings.defaults().withConverters(PlsqlConverters.of(
+			PlsqlConverter.ofNullable(TaxId.class, String.class, TaxId::value, TaxId::new)));
+
 	// snippet: validation/test
 	@Test
 	void interfaces_match_the_database() {
-	    PlsqlPackages.validate(PlsqlPackages.create(Orders.class, dataSource));
-	    PlsqlPackages.validate(PlsqlPackages.create(Customers.class, dataSource));
+	    PlsqlPackages.validate(PlsqlPackages.create(Orders.class, dataSource, settings));
+	    PlsqlPackages.validate(PlsqlPackages.create(Customers.class, dataSource, settings));
 	}
 	// end-snippet
 }

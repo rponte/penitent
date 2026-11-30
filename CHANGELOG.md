@@ -58,6 +58,16 @@ All notable changes to this project are listed here. The format follows
   more precision than its `INTERVAL` keeps fails on the call; round it in Java, as `value.truncatedTo(ChronoUnit.MICROS)`
   for a `SECOND(6)`.
 
+- A Java type Penitent does not carry, declared for a scalar value without a converter, as a record or a class of the
+  application's, is refused by its type, before the call and by `validate`, in every path, naming the converter to
+  declare ([#206](https://github.com/rponte/penitent/issues/206)): a value sent failed with the driver's
+  `ORA-17004`, one read was refused after the routine ran, and an attribute or an element sent was written as its
+  `toString()`, as `TaxId[value=x]`, without a word. A converter whose `D` Penitent does not carry is refused when it
+  is registered; one that returns another type than its `D` or its `J` is refused on the call; two converters for
+  the same Java type are refused with a message that says how to replace one, and a `null` converter with one of its
+  own. **Upgrading:** a method that declares such a type fails on its first call, or with `validate`: declare a
+  converter, with `@PlsqlConvert` or in a registry.
+
 ## [0.33.0]
 
 Composite types are covered both ways, and checked all the way down on a method's first call, whatever the values:

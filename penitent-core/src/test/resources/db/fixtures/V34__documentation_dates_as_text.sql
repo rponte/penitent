@@ -5,6 +5,7 @@ CREATE OR REPLACE PACKAGE CUSTOMER_DATES_PKG AS
 	FUNCTION last_order_on(p_id NUMBER) RETURN VARCHAR2;          -- '28/11/2026'
 	FUNCTION customers_since(p_day VARCHAR2) RETURN NUMBER;      -- p_day as 'DD/MM/YYYY'
 	FUNCTION customers_born_since(p_day DATE) RETURN NUMBER;
+	FUNCTION customers_created_since(p_at TIMESTAMP) RETURN NUMBER;
 
 END CUSTOMER_DATES_PKG;
 /
@@ -26,6 +27,13 @@ CREATE OR REPLACE PACKAGE BODY CUSTOMER_DATES_PKG AS
 	FUNCTION customers_born_since(p_day DATE) RETURN NUMBER IS
 	BEGIN
 		RETURN customers_since(TO_CHAR(p_day, 'DD/MM/YYYY'));
+	END;
+
+	FUNCTION customers_created_since(p_at TIMESTAMP) RETURN NUMBER IS
+		l_count NUMBER;
+	BEGIN
+		SELECT COUNT(*) INTO l_count FROM CUSTOMERS WHERE CREATED_AT >= p_at;
+		RETURN l_count;
 	END;
 
 END CUSTOMER_DATES_PKG;
