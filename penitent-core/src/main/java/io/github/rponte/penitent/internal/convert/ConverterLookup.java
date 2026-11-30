@@ -16,6 +16,8 @@ public final class ConverterLookup {
 
 		AppliedConverter find(PlsqlConverters converters, PlsqlConvert annotation, Class<?> declared,
 				Class<?> element, String where);
+
+		java.util.Set<Class<?>> javaTypes(PlsqlConverters converters);
 	}
 
 	private static volatile Access access;
@@ -45,6 +47,11 @@ public final class ConverterLookup {
 	public static AppliedConverter find(PlsqlConverters converters, PlsqlConvert annotation, Class<?> declared,
 			Class<?> element, String where) {
 		return access().find(converters, annotation, declared, element, where);
+	}
+
+	/** The Java types {@code converters} converts, for a message that names one of a supertype or a subtype (#206). */
+	public static java.util.Set<Class<?>> javaTypes(PlsqlConverters converters) {
+		return access().javaTypes(converters);
 	}
 
 	/** {@link #none()} may come before anything has initialized {@link PlsqlConverters}. */

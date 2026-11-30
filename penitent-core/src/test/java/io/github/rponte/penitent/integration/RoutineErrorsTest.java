@@ -23,6 +23,7 @@ import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlRoutine;
 import io.github.rponte.penitent.exception.PlsqlExecutionException;
 import io.github.rponte.penitent.exception.PlsqlFailure;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
 
 /** Each error is actually raised, because it is the code Oracle returns that decides the exception. */
@@ -105,12 +106,16 @@ class RoutineErrorsTest extends OracleIntegrationTest {
 		}
 	}
 
+	/**
+	 * A type the driver refused while binding, with its own {@code ORA-17004}, as a {@code PlsqlExecutionException}: a
+	 * type Penitent does not carry, refused before the call now, with what to declare (#206).
+	 */
 	@Test
-	@DisplayName("the driver rejecting the value is not a routine error: the routine did not even run")
+	@DisplayName("a type the driver would refuse is refused before the call, as a mapping error, not the driver's")
 	void driver_rejects() {
 		assertThatThrownBy(() -> errors.typeTheDriverRefuses(java.net.URI.create("urn:x")))
-				.isExactlyInstanceOf(PlsqlExecutionException.class)
-				.satisfies(e -> assertThat(((PlsqlExecutionException) e).getCode()).isEqualTo(17004));
+				.isExactlyInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("is a VARCHAR2, and URI is not a type Penitent carries");
 	}
 
 	@Test

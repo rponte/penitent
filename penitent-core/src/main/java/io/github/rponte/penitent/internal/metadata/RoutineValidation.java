@@ -9,6 +9,7 @@ import java.util.List;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
@@ -81,6 +82,11 @@ public final class RoutineValidation {
 			if (!params.get(i).isStruct() && !params.get(i).isCollection()) {
 				// a pair with no single conversion, refused before any value (#199): an OUT only reads it
 				OracleScalar target = new OracleScalar(params.get(i).dataType(), params.get(i).plsType(), null, null);
+				// a type Penitent does not carry, whatever the direction (#206)
+				String unknown = TextConversions.unknownRefusal(target, sent, ConverterLookup.javaTypes(converters));
+				if (unknown != null) {
+					throw new PlsqlMappingException(nameOf(params.get(i)) + " is " + unknown);
+				}
 				String refusal = params.get(i).isIn() ? TextConversions.sentRefusal(target, sent)
 						: TextConversions.readRefusal(target, sent);
 				if (refusal != null) {
@@ -94,10 +100,15 @@ public final class RoutineValidation {
 					: applied.databaseType();
 			routine.returnValue().ifPresent(value -> {
 				requireTemporalTypeToAgree(method, value, received);
-				// a text read into a date or a time, refused before any value (#199)
+				// a type Penitent does not carry (#206); a text read into a date or a time (#199): before any value
+				OracleScalar target = new OracleScalar(value.dataType(), value.plsType(), null, null);
+				String unknown = value.isStruct() || value.isCollection() ? null
+						: TextConversions.unknownRefusal(target, received, ConverterLookup.javaTypes(converters));
+				if (unknown != null) {
+					throw new PlsqlMappingException(nameOf(value) + " is " + unknown);
+				}
 				String refusal = value.isStruct() || value.isCollection() ? null
-						: TextConversions.readRefusal(new OracleScalar(value.dataType(), value.plsType(), null, null),
-								received);
+						: TextConversions.readRefusal(target, received);
 				if (refusal != null) {
 					throw new PlsqlMappingException(nameOf(value) + " is " + refusal);
 				}
@@ -321,12 +332,12 @@ public final class RoutineValidation {
 					? OutParameters.valueTypeOf(javaParameters[i])
 					: javaParameters[i].getParameterizedType();
 			requireTemporalElementToAgree(method, params.get(i), declared,
-					RoutineMetadata.converterOf(method, javaParameters[i], converters), types, dictionary);
+					RoutineMetadata.converterOf(method, javaParameters[i], converters), types, dictionary, converters);
 		}
 		if (ReturnType.of(method) != void.class) {
 			AppliedConverter applied = RoutineMetadata.converterOfReturn(method, converters);
 			routine.returnValue().ifPresent(value -> requireTemporalElementToAgree(method, value,
-					ReturnType.genericOf(method), applied, types, dictionary));
+					ReturnType.genericOf(method), applied, types, dictionary, converters));
 		}
 	}
 
@@ -367,7 +378,7 @@ public final class RoutineValidation {
 	}
 
 	private void requireTemporalElementToAgree(Method method, Argument argument, java.lang.reflect.Type declared,
-			AppliedConverter applied, TypeDescriptions types, Dictionary dictionary) {
+			AppliedConverter applied, TypeDescriptions types, Dictionary dictionary, PlsqlConverters converters) {
 		Class<?> element = applied != null && applied.elementWise() ? applied.databaseType()
 				: RoutineMetadata.elementClassOf(declared);
 		if (!argument.isCollection() || element == null) {
@@ -376,6 +387,11 @@ public final class RoutineValidation {
 		String oracleElement = RoutineMetadata.elementTypeNameOf(types, dictionary, argument, routine.schema());
 		// a date or a time in a collection of texts, both ways (#199): sent only by an IN, read by the others
 		OracleScalar scalar = OracleScalar.of(oracleElement);
+		// an element of a type Penitent does not carry, which was written as its toString() (#206)
+		String unknown = TextConversions.unknownRefusal(scalar, element, ConverterLookup.javaTypes(converters));
+		if (unknown != null) {
+			throw new PlsqlMappingException(nameOf(argument) + " is a collection whose element is " + unknown);
+		}
 		String textRefusal = argument.isIn() && !argument.isOut() ? TextConversions.sentRefusal(scalar, element)
 				: TextConversions.readRefusal(scalar, element);
 		if (textRefusal != null) {

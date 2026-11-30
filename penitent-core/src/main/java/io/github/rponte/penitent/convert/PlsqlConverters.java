@@ -11,6 +11,7 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.DeclaredTypes;
+import io.github.rponte.penitent.internal.convert.ScalarCodec;
 
 /**
  * The converters of an interface, one per Java type: they apply everywhere the type appears, unless
@@ -33,6 +34,11 @@ public final class PlsqlConverters {
 					Class<?> element, String where) {
 				return converters.find(annotation, declared, element, where);
 			}
+
+			@Override
+			public java.util.Set<Class<?>> javaTypes(PlsqlConverters converters) {
+				return converters.byJavaType.keySet();
+			}
 		});
 	}
 
@@ -49,10 +55,17 @@ public final class PlsqlConverters {
 
 	public static PlsqlConverters of(PlsqlConverter<?, ?>... converters) {
 		Map<Class<?>, Typed> byJavaType = new HashMap<>();
-		for (PlsqlConverter<?, ?> converter : converters) {
+		for (int i = 0; i < converters.length; i++) {
+			PlsqlConverter<?, ?> converter = java.util.Objects.requireNonNull(converters[i],
+					"the converter at position " + (i + 1) + " of PlsqlConverters.of is null");
 			Typed typed = typedOf(converter);
-			if (byJavaType.put(typed.javaType(), typed) != null) {
-				throw new PlsqlMappingException("there is more than one converter for " + typed.javaType().getName());
+			Typed other = byJavaType.put(typed.javaType(), typed);
+			if (other != null) {
+				// one converter per Java type, so that which one applies never depends on the order (#206)
+				throw new PlsqlMappingException("PlsqlConverters.of has two converters for "
+						+ typed.javaType().getSimpleName() + ", " + describe(other) + " and " + describe(typed)
+						+ ": keep one, or add the other with PlsqlConverters.with, which replaces the converter of the"
+						+ " same type");
 			}
 		}
 		return new PlsqlConverters(Map.copyOf(byJavaType));
@@ -115,15 +128,42 @@ public final class PlsqlConverters {
 	}
 
 	private static Typed typedOf(PlsqlConverter<?, ?> converter) {
+		Typed typed;
 		if (converter instanceof DeclaredTypes declared) {
-			return new Typed(cast(converter), declared.javaType(), declared.databaseType());
+			typed = new Typed(cast(converter), declared.javaType(), declared.databaseType());
+		} else {
+			Type[] arguments = argumentsOf(converter.getClass());
+			if (arguments == null) {
+				throw new PlsqlMappingException(converter.getClass().getName() + " must declare its types, as in"
+						+ " implements PlsqlConverter<TaxId, String>; or use PlsqlConverter.of");
+			}
+			typed = new Typed(cast(converter), classOf(arguments[0], converter), classOf(arguments[1], converter));
 		}
-		Type[] arguments = argumentsOf(converter.getClass());
-		if (arguments == null) {
-			throw new PlsqlMappingException(converter.getClass().getName() + " must declare its types, as in"
-					+ " implements PlsqlConverter<TaxId, String>; or use PlsqlConverter.of");
+		// D is what Penitent carries to the Oracle type; one it does not carry failed with the driver's error (#206)
+		Class<?> d = typed.databaseType();
+		if (!ScalarCodec.isCarried(d) && d != Map.class && d != java.util.List.class) {
+			throw new PlsqlMappingException(nameOf(typed) + " converts it to " + articled(d.getSimpleName())
+					+ ", which is not a type Penitent carries: D must be one, as String for a VARCHAR2, BigDecimal for"
+					+ " a NUMBER or LocalDate for a DATE, or a Map or a List for a JSON");
 		}
-		return new Typed(cast(converter), classOf(arguments[0], converter), classOf(arguments[1], converter));
+		return typed;
+	}
+
+	/** As a message names a converter: its class, or its types when a factory made it. */
+	private static String nameOf(Typed typed) {
+		Class<?> type = typed.converter().getClass();
+		return type.getName().startsWith("io.github.rponte.penitent.internal.") || type == PlsqlEnumCodeConverter.class
+				? "the converter of " + typed.javaType().getSimpleName()
+				: typed.converter().getClass().getSimpleName();
+	}
+
+	private static String describe(Typed typed) {
+		return nameOf(typed) + (nameOf(typed).startsWith("the converter of ") ? " to "
+				+ typed.databaseType().getSimpleName() : "");
+	}
+
+	private static String articled(String name) {
+		return ("AEIOU".indexOf(name.charAt(0)) >= 0 ? "an " : "a ") + name;
 	}
 
 	/** The types of {@code PlsqlConverter<J, D>}, on the class itself or on one it inherits from. */
