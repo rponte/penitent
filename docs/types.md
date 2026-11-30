@@ -113,7 +113,7 @@ When a value is refused, state its format, one of these ways, best first:
    `DATE`, for every caller, PL/SQL ones included.
 3. **Formatted in Java, and sent as a `String`:** `date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))`, or a
    number with the separator the routine reads. A `String` to a `VARCHAR2` is not converted, so nothing is refused.
-4. **A [converter](converters.md#at-a-single-point) on the parameter, with `@PlsqlConvert`:** a
+4. **A [converter](converters.md#using-it-on-one-method) on the parameter, with `@PlsqlConvert`:** a
    `PlsqlConverter<LocalDate, String>` that formats and parses with the routine's format, the method keeping its
    type. On the parameter, not in the registry: the registry applies a converter by its Java type, everywhere, a
    `DATE` parameter's `LocalDate` too. What fits the registry is a value object of your own, used only where a routine

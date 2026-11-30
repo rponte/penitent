@@ -1,16 +1,19 @@
 # Converters
 
 Your domain has types that the database does not know: a `TaxId` value object, a `Tier` enum stored as a one-letter
-code. A converter teaches Penitent to carry them, so your interfaces speak your domain's types instead of `String`s.
+code, a date that a routine keeps as text in a format of its own. A converter teaches Penitent to carry them, so your
+interfaces speak your domain's types instead of `String`s.
 
-## A value object
+## The problem
 
-The customers table stores a tax id as a `VARCHAR2`, and the domain has a value object for it:
+The customers table stores a tax id as a `VARCHAR2`:
 
 <!-- snippet: fixture -->
 ```sql
 FUNCTION find_by_tax_id(p_tax_id VARCHAR2) RETURN NUMBER;
 ```
+
+And the domain has a value object for it, which the interface declares:
 
 <!-- snippet: converters/value-object -->
 ```java
@@ -24,32 +27,83 @@ public interface Customers {
 }
 ```
 
-Register a converter between `TaxId` and `String`, a type Penitent already knows how to send:
+Penitent knows how to send a `String` to a `VARCHAR2`, but not a `TaxId`, so the call fails: a converter is what
+tells it how to turn one into the other.
+
+## Writing a converter
+
+A converter is a class that implements `PlsqlConverter<J, D>`, with two types:
+
+- **`J`, the Java type:** the one your interface declares, here `TaxId`.
+- **`D`, the database type:** a type Penitent already carries to the routine's Oracle type, here `String`, for the
+  `VARCHAR2`. [Types](types.md) lists them.
+
+And two methods, one per direction:
+
+<!-- snippet: converters/converter -->
+```java
+public class TaxIdConverter implements PlsqlConverter<TaxId, String> {
+
+    // Java -> database: what goes to the routine
+    @Override
+    public String toDatabase(TaxId taxId) {
+        return taxId == null ? null : taxId.value();
+    }
+
+    // database -> Java: what comes back from it
+    @Override
+    public TaxId fromDatabase(String value) {
+        return value == null ? null : new TaxId(value);
+    }
+}
+```
+
+- **`toDatabase` runs before the call,** on each value you send: a parameter, an attribute, an element.
+- **`fromDatabase` runs after it,** on each value that comes back: a return value, an `OUT`, an attribute, a cursor's
+  column.
+- **Both receive `null` for SQL `NULL`,** and decide what it means. Here it stays `null`; see
+  [Rules worth knowing](#rules-worth-knowing).
+
+## Using it on one method
+
+Annotate the parameter with `@PlsqlConvert`, and the converter applies there only:
+
+<!-- snippet: converters/annotation -->
+```java
+@PlsqlPackage("CUSTOMERS_PKG")
+public interface Customers {
+
+    Long findByTaxId(@PlsqlConvert(TaxIdConverter.class) TaxId taxId);
+}
+```
+
+<!-- snippet: converters/annotation-call -->
+```java
+OneMethod.Customers customers = PlsqlPackages.create(OneMethod.Customers.class, dataSource);
+
+customers.findByTaxId(new TaxId("12345678901"));   // 1
+```
+
+`@PlsqlConvert` goes on what holds the value: a parameter, the method for its return value, or a record's component
+or a bean's field for an attribute or a cursor's column. The converter class needs a constructor without arguments.
+
+## Using it on every method
+
+When `TaxId` appears all over an interface, register the converter once, in a `PlsqlConverters`, and give it to the
+interface when you create it:
 
 <!-- snippet: converters/registry -->
 ```java
-PlsqlConverters converters = PlsqlConverters.of(
-        PlsqlConverter.ofNullable(TaxId.class, String.class, TaxId::value, TaxId::new));
+PlsqlConverters converters = PlsqlConverters.of(new TaxIdConverter());
 
 Customers customers = PlsqlPackages.create(Customers.class, dataSource, converters);
 
 customers.findByTaxId(new TaxId("12345678901"));   // 1
 ```
 
-<div class="admonition tip" markdown>
-<p class="admonition-title">ofNullable keeps null out of your code</p>
-
-With `PlsqlConverter.ofNullable`, a `NULL` stays `null` without calling your functions. With `PlsqlConverter.of` and
-in a class of your own, your code receives it: see [Rules worth knowing](#rules-worth-knowing).
-
-</div>
-
-A `PlsqlConverter<J, D>` converts between the type your Java code declares (`J`, here `TaxId`) and a scalar type that
-would work without a converter (`D`, here `String`). It applies wherever a scalar value goes: parameters, return
-values, `OUT` parameters, attributes of a composite, cursor columns and blocks. In a `List<J>` or a `J[]`, it applies
-to each element.
-
-So the same registry also reads the `TAX_ID` attribute of a `%ROWTYPE` into a `TaxId`:
+The interface is the one from [The problem](#the-problem), without any annotation. The registry applies wherever a
+`TaxId` goes, in a parameter, a return value, an `OUT`, an attribute, a cursor's column, a block, and to each element
+of a `List<TaxId>` or a `TaxId[]`. So it also reads the `TAX_ID` attribute of a `%ROWTYPE`:
 
 <!-- snippet: converters/rowtype -->
 ```java
@@ -60,6 +114,23 @@ public record Customer(Long id, String name, TaxId taxId, Tier tier,
 
 Customer findCustomer(long id);   // customers.findCustomer(1).taxId() is TaxId[value=12345678901]
 ```
+
+To register converters for every interface of the application at once, put them in [Settings](settings.md).
+
+When more than one applies, the closest one wins: `@PlsqlConvert`, then the registry, then the built-in conversions.
+
+## Without a class of its own
+
+A converter as simple as `TaxIdConverter` fits in one line. `PlsqlConverter.ofNullable` takes the same four things,
+`J`, `D` and one function per direction, and keeps `NULL` as `null` without calling them:
+
+<!-- snippet: converters/lambdas -->
+```java
+PlsqlConverters converters = PlsqlConverters.of(
+        PlsqlConverter.ofNullable(TaxId.class, String.class, TaxId::value, TaxId::new));
+```
+
+`PlsqlConverter.of` is the same, but calls your functions with `null` too, for a `NULL` that means something.
 
 ## Enums by code
 
@@ -86,7 +157,7 @@ public enum Tier {
 <!-- snippet: converters/registry-with-tier -->
 ```java
 PlsqlConverters converters = PlsqlConverters.of(
-        PlsqlConverter.ofNullable(TaxId.class, String.class, TaxId::value, TaxId::new),
+        new TaxIdConverter(),
         PlsqlConverter.enumByCode(Tier.class, String.class, Tier::code));
 ```
 
@@ -96,36 +167,7 @@ Tier tierOf(long id);         // customers.tierOf(1) is GOLD
 int countByTier(Tier tier);   // customers.countByTier(Tier.SILVER) sends 'S'
 ```
 
-- **Strict:** two constants with the same code, or a constant without a code, fail when the converter is created.
-  Reading a code that no constant has is a `PlsqlMappingException` that lists the known codes.
-- **`NULL` stays `null`** in both directions. To give `NULL` a meaning, write a converter with `PlsqlConverter.of`.
-- **Codes as the database returns them:** a text code ignores trailing spaces, as a `CHAR` column pads it, and a
-  `BigDecimal` code ignores its scale.
-
-## At a single point
-
-To convert a single parameter, attribute or return value, without a registry, annotate it with `@PlsqlConvert` and a
-converter class that has a no-argument constructor:
-
-<!-- snippet: converters/annotation -->
-```java
-public class TaxIdConverter implements PlsqlConverter<TaxId, String> {
-
-    @Override
-    public String toDatabase(TaxId taxId) {
-        return taxId == null ? null : taxId.value();
-    }
-
-    @Override
-    public TaxId fromDatabase(String value) {
-        return value == null ? null : new TaxId(value);
-    }
-}
-
-Long findByTaxId(@PlsqlConvert(TaxIdConverter.class) TaxId taxId);
-```
-
-For an enum by code, extend `PlsqlEnumCodeConverter`:
+On a single method, extend `PlsqlEnumCodeConverter` and use it with `@PlsqlConvert`:
 
 <!-- snippet: converters/tier-converter -->
 ```java
@@ -136,32 +178,103 @@ public class TierConverter extends PlsqlEnumCodeConverter<Tier, String> {
 }
 ```
 
-When more than one applies, the closest one wins: `@PlsqlConvert`, then the registry, then the built-in conversions.
-To register converters for every interface at once, put them in [Settings](settings.md).
+- **Strict:** two constants with the same code, or a constant without a code, fail when the converter is created.
+  Reading a code that no constant has is a `PlsqlMappingException` that lists the known codes.
+- **`NULL` stays `null`** in both directions. To give `NULL` a meaning, write a converter with `PlsqlConverter.of`.
+- **Codes as the database returns them:** a text code ignores trailing spaces, as a `CHAR` column pads it, and a
+  `BigDecimal` code ignores its scale.
 
 ## Rules worth knowing
 
-- **`NULL` goes through the converter,** because in a legacy database it often means something, such as "not
-  provided". With `PlsqlConverter.ofNullable`, `null` stays `null` without calling your functions. With
-  `PlsqlConverter.of` and in your own class, your code receives the `null`, and forgetting that fails with a message
-  that names the converter, the value and the parameter:
+### NULL goes through the converter
 
-  <!-- snippet: converter-null -->
-  ```text
-  findByTaxId(TaxId): P_TAX_ID of SHOP.CUSTOMERS_PKG.FIND_BY_TAX_ID: the converter of TaxId failed to write NULL: java.lang.NullPointerException
-  ```
+In a legacy database, `NULL` often means something, such as "not provided", so Penitent hands it to your converter.
+With `PlsqlConverter.ofNullable`, `null` stays `null` without calling your functions. With `PlsqlConverter.of` and in a
+class of your own, your code receives it, and forgetting that fails with a message that names the converter, the
+value and the parameter:
 
-  A whole collection that is `null` does not go through the converter.
+<!-- snippet: converter-null -->
+```text
+findByTaxId(TaxId): P_TAX_ID of SHOP.CUSTOMERS_PKG.FIND_BY_TAX_ID: the converter of TaxId failed to write NULL: java.lang.NullPointerException
+```
 
-- **Penitent checks `D` against the dictionary.** A converter with `D = LocalDateTime` can drop the time zone on
-  purpose for a `TIMESTAMP`, but one with `D = OffsetDateTime` is still rejected. `D` is also what picks the version of
-  an overloaded routine. And `D` follows the rules of [a value of another kind than its Oracle
-  type](types.md#a-value-of-another-kind-than-its-oracle-type): a converter with `D = String` on a `DATE` parameter is
-  refused, as a `String` sent to a `DATE` is, while one on a `VARCHAR2` parameter is how a date's format is stated;
-  and a converter with `D = LocalDate` on a `VARCHAR2` is refused, as a text read into a date is.
-- **Scalar values only.** A converter does not replace a whole OBJECT, RECORD or cursor row: each attribute or column
-  has its own. A collection must have a scalar element, and a converter on the element of a cursor, as in
-  `List<TaxId>`, makes it a cursor of that scalar, read from its only column.
+A whole collection that is `null` does not go through the converter.
+
+### D is checked against the routine's type
+
+Penitent checks `D`, not `J`, against the dictionary: a converter is accepted where a value of type `D` would be, and
+refused where it would be. That is what makes a converter the place to state a format. A routine that keeps a date as
+text, in a format of its own:
+
+<!-- snippet: fixture -->
+```sql
+FUNCTION last_order_on(p_id NUMBER) RETURN VARCHAR2;          -- '28/11/2026'
+FUNCTION customers_since(p_day VARCHAR2) RETURN NUMBER;      -- p_day as 'DD/MM/YYYY'
+```
+
+A converter with `D = String` states that format, and the interface declares `LocalDate`:
+
+<!-- snippet: converters/date-as-text -->
+```java
+public class DayMonthYear implements PlsqlConverter<LocalDate, String> {
+
+    private static final DateTimeFormatter FORMAT = DateTimeFormatter.ofPattern("dd/MM/uuuu");
+
+    @Override
+    public String toDatabase(LocalDate day) {
+        return day == null ? null : day.format(FORMAT);
+    }
+
+    @Override
+    public LocalDate fromDatabase(String text) {
+        return text == null ? null : LocalDate.parse(text, FORMAT);
+    }
+}
+
+@PlsqlPackage("CUSTOMER_DATES_PKG")
+public interface CustomerDates {
+
+    @PlsqlConvert(DayMonthYear.class)
+    LocalDate lastOrderOn(long id);
+
+    int customersSince(@PlsqlConvert(DayMonthYear.class) LocalDate day);
+}
+```
+
+<!-- snippet: converters/date-as-text-call -->
+```java
+DatesAsText.CustomerDates dates = PlsqlPackages.create(DatesAsText.CustomerDates.class, dataSource);
+
+dates.lastOrderOn(1);                            // 2026-11-28, from '28/11/2026'
+dates.customersSince(LocalDate.of(1990, 1, 1));  // 1, sending '01/01/1990'
+```
+
+Without the converter, the same `LocalDate lastOrderOn(long id)` is refused before the call, since the text's format
+is stated nowhere:
+
+<!-- snippet: converter-date-on-text -->
+```text
+lastOrderOn(long): the return value of SHOP.CUSTOMER_DATES_PKG.LAST_ORDER_ON is a VARCHAR2, and a LocalDate would be read from its text by a format the text does not state, which only you know: declare a String and parse it in Java with that format, as LocalDate.parse(text, DateTimeFormatter.ofPattern("dd/MM/yyyy")), or declare a converter with @PlsqlConvert; or declare the value a DATE, if the routine is the application's
+```
+
+The same check, for other pairs:
+
+| The routine's type | `D` | |
+|---|---|---|
+| `VARCHAR2` | `String` | ✅ The converter states the format, both ways |
+| `VARCHAR2` | `LocalDate`, or another date | ❌ Refused, both ways: the text would be read and written by a format no one stated |
+| `DATE` | `String` | ❌ Refused when sent: Oracle would read the text by the session's format. Read, it is the ISO 8601 text Penitent writes, as `1990-04-12T00:00:00` |
+| `TIMESTAMP` | `LocalDateTime`, from an `Instant` | ✅ The converter drops the time zone on purpose |
+| `TIMESTAMP` | `OffsetDateTime` | ❌ Refused: a `TIMESTAMP` keeps no time zone |
+
+[A value of another kind than its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type) has every pair.
+`D` is also what picks the version of an overloaded routine.
+
+### Scalar values only
+
+A converter does not replace a whole OBJECT, RECORD or cursor row: each attribute or column has its own. A collection
+must have a scalar element, and a converter on the element of a cursor, as in `List<TaxId>`, makes it a cursor of
+that scalar, read from its only column.
 
 ## See also
 

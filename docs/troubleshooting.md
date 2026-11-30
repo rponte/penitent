@@ -109,6 +109,13 @@ countOrders(long): parameter customerId looks for P_CUSTOMER, which SHOP.ORDERS_
 
 ## A value does not convert
 
+Penitent refuses a value that would change on its way, rather than let it arrive different. Each message names where
+the value is, its Oracle type, the value, and what to declare. There are two kinds.
+
+### The Java type cannot hold the value
+
+The value is fine, but the type the method declares would lose part of it:
+
 <!-- snippet: null-primitive -->
 ```text
 roundToCents(BigDecimal): the return value of SHOP.ROUND_TO_CENTS: NULL does not fit in long; declare Long
@@ -124,27 +131,38 @@ vipFlag(long): the return value of SHOP.CUSTOMERS_PKG.VIP_FLAG: cannot convert '
 deliveryDeadline(LocalDateTime): P_ORDERED_AT of SHOP.CUSTOMERS_PKG.DELIVERY_DEADLINE is TIMESTAMP WITH TIME ZONE, and LocalDateTime has no time zone; declare OffsetDateTime, ZonedDateTime or Instant
 ```
 
-**What to do:** declare a type that can hold the value, as each message suggests.
+| The message says | What happened | What to do |
+|---|---|---|
+| `NULL does not fit in long` | A `NULL` would become `0` | Declare the wrapper, `Long` |
+| `cannot convert 'S' to boolean` | A flag Penitent does not know would become `false` | Declare the literals with `@PlsqlBoolean` |
+| `LocalDateTime has no time zone` | The time zone would be dropped | Declare a type that keeps it, as the message lists |
 
-Penitent refuses a conversion that would lose information: a `NULL` turned into `0`, an unknown flag turned into
-`false`, a time zone dropped. See [Types](types.md).
+### A value of another kind than its Oracle type
 
-**A value of another kind than its Oracle type**, a text for a number, a number or a date for a text, a text for a
-date, is refused when it has no single conversion: `... is a NUMBER, and '1,5' is not a number read the same way on
-every session`, `... is a PLS_INTEGER, an integer, and 1.5 has a fraction, which Oracle would round, silently`,
-`... is a VARCHAR2, and 1.5 has a fraction: its text would need a decimal separator`, `... is a VARCHAR2, and a
-LocalDate would be written in the session's date format`, `... is a DATE, and a String would be read in the session's
-date format`. Oracle would convert such a value by the session's NLS settings, which come from the JVM's locale, so
-that the call would answer differently by where the JVM runs. The message says how to state the format: the Java
-type of the Oracle type, a `String` formatted in Java, a converter with `@PlsqlConvert`. [A value of another kind than
-its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type) has every case.
+A text sent to a number, a date to a text, a text read into a date: Oracle would convert it by the session's NLS
+settings, which the driver takes from the JVM's locale, so the same call would answer differently on another
+machine. Penitent converts it in Java where there is one conversion; where only you know the format, it refuses:
 
-The same goes the other way: a text read into a date or a time, `... is a VARCHAR2, and a LocalDate would be read
-from its text by a format the text does not state`, refused whatever the text, `NULL` included; read it as a `String`
-and parse it with its format. And for an interval, read by its type's precision: `... is an INTERVAL DAY(2) TO
-SECOND(6), and '1 day' is not an interval read the same way everywhere`, `... and 'P1Y2M3D' has days, which an
-INTERVAL YEAR TO MONTH does not hold`, `... and the Duration PT2400H is 100 days, more than it holds, up to 99 days`,
-`... has 9 digits of a second's fraction, which Oracle would round, silently`.
+<!-- snippet: date-on-text -->
+```text
+lastOrderOn(long): the return value of SHOP.CUSTOMER_DATES_PKG.LAST_ORDER_ON is a VARCHAR2, and a LocalDate would be read from its text by a format the text does not state, which only you know: declare a String and parse it in Java with that format, as LocalDate.parse(text, DateTimeFormatter.ofPattern("dd/MM/yyyy")), or declare a converter with @PlsqlConvert; or declare the value a DATE, if the routine is the application's
+```
+
+| The message says | What happened | What to do |
+|---|---|---|
+| `is a NUMBER, and '1,5' is not a number read the same way on every session` | A text that is not a number on every session | Send a `BigDecimal`, or the text with a point, `"1.5"` |
+| `is a PLS_INTEGER, an integer, and 1.5 has a fraction` | A decimal sent to an integer, which Oracle would round | Round it in Java, as `value.setScale(0, RoundingMode.HALF_UP)` |
+| `is a VARCHAR2, and 1.5 has a fraction` | A decimal sent to a text, whose separator depends on the session | Send a `String` formatted in Java |
+| `is a VARCHAR2, and a LocalDate would be written in the session's date format` | A date sent to a text | Send a `String` formatted in Java, or use a [converter](converters.md#d-is-checked-against-the-routines-type) |
+| `is a DATE, and a String would be read in the session's date format` | A text sent to a date | Parse it in Java and send a `LocalDate` |
+| `is a VARCHAR2, and a LocalDate would be read from its text` | A text read into a date, as above | Read a `String` and parse it, or use a converter |
+| `is not an interval read the same way everywhere` | An interval's text in neither of Oracle's forms | Write `+01 02:03:04.5` or `P1DT2H3M4.5S`, or send a `Duration` or a `Period` |
+| `has days, which an INTERVAL YEAR TO MONTH does not hold` | Days that Oracle would drop | Send years and months only |
+| `more than it holds, up to 99 days` | More days or years than the type's precision | Send a value that fits, or widen the type |
+| `digits of a second's fraction, which Oracle would round` | More fraction than the type keeps | Round it in Java, as `value.truncatedTo(ChronoUnit.MICROS)` |
+
+[A value of another kind than its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type) has every case,
+and the ways out.
 
 ## A composite is missing an attribute
 
