@@ -185,6 +185,69 @@ When more than one could apply to a value, the closest one wins:
   `LocalDate` to `String` converter sends every `LocalDate` as text, so a method that sends one to a `DATE` is then
   refused, as a `String` to a `DATE` is. To convert such a type at one point only, use `@PlsqlConvert`.
 
+## A time of day
+
+Oracle has no type for a time of day alone, so a routine keeps one in a form of its own: an
+`INTERVAL DAY TO SECOND`, the time since midnight, or a text, as `'18:30'`. A `LocalTime` is refused without a
+converter, since Penitent cannot tell which:
+
+<!-- snippet: fixture -->
+```sql
+FUNCTION opens_at(p_id NUMBER) RETURN INTERVAL DAY TO SECOND;   -- a time of day, as the time since midnight
+FUNCTION closes_at(p_id NUMBER) RETURN VARCHAR2;                -- a time of day as text, '18:30'
+```
+
+<!-- snippet: converter-time-of-day -->
+```text
+opensAt(long): the return value of SHOP.CUSTOMER_DATES_PKG.OPENS_AT is an INTERVAL DAY(2) TO SECOND(6), and LocalTime is not a type Penitent carries: declare a converter, as PlsqlConverter<LocalTime, Duration>, with @PlsqlConvert or in a registry
+```
+
+A converter states the form, one for each:
+
+<!-- snippet: converters/time-of-day -->
+```java
+public class TimeSinceMidnight implements PlsqlConverter<LocalTime, Duration> {
+
+    @Override
+    public Duration toDatabase(LocalTime time) {
+        return time == null ? null : Duration.ofNanos(time.toNanoOfDay());
+    }
+
+    @Override
+    public LocalTime fromDatabase(Duration interval) {
+        return interval == null ? null : LocalTime.ofNanoOfDay(interval.toNanos());
+    }
+}
+
+public class HourMinute implements PlsqlConverter<LocalTime, String> {
+
+    private static final DateTimeFormatter FORMAT = DateTimeFormatter.ofPattern("HH:mm");
+
+    @Override
+    public String toDatabase(LocalTime time) {
+        return time == null ? null : time.format(FORMAT);
+    }
+
+    @Override
+    public LocalTime fromDatabase(String text) {
+        return text == null ? null : LocalTime.parse(text, FORMAT);
+    }
+}
+
+@PlsqlPackage("CUSTOMER_DATES_PKG")
+public interface OpeningHours {
+
+    @PlsqlConvert(TimeSinceMidnight.class)
+    LocalTime opensAt(long id);    // 09:00, from the INTERVAL +00 09:00:00
+
+    @PlsqlConvert(HourMinute.class)
+    LocalTime closesAt(long id);   // 18:30, from '18:30'
+}
+```
+
+The same goes for an `OffsetTime` and a `java.sql.Time`. In a `DATE`, a time of day needs a date to go with it:
+declare a `LocalDateTime`.
+
 ## Enums by code
 
 By default, an enum goes to the database by its `name()`, as the `OrderStatus` of [Types](types.md#cursors) does. When

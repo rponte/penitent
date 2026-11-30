@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 
 import javax.sql.DataSource;
@@ -150,6 +152,54 @@ class DocsConvertersTest extends OracleIntegrationTest {
 		    int customersSince(@PlsqlConvert(DayMonthYear.class) LocalDate day);
 		}
 		// end-snippet
+	}
+
+	interface TimesOfDay {
+
+		// snippet: converters/time-of-day
+		public class TimeSinceMidnight implements PlsqlConverter<LocalTime, Duration> {
+
+		    @Override
+		    public Duration toDatabase(LocalTime time) {
+		        return time == null ? null : Duration.ofNanos(time.toNanoOfDay());
+		    }
+
+		    @Override
+		    public LocalTime fromDatabase(Duration interval) {
+		        return interval == null ? null : LocalTime.ofNanoOfDay(interval.toNanos());
+		    }
+		}
+
+		public class HourMinute implements PlsqlConverter<LocalTime, String> {
+
+		    private static final DateTimeFormatter FORMAT = DateTimeFormatter.ofPattern("HH:mm");
+
+		    @Override
+		    public String toDatabase(LocalTime time) {
+		        return time == null ? null : time.format(FORMAT);
+		    }
+
+		    @Override
+		    public LocalTime fromDatabase(String text) {
+		        return text == null ? null : LocalTime.parse(text, FORMAT);
+		    }
+		}
+
+		@PlsqlPackage("CUSTOMER_DATES_PKG")
+		public interface OpeningHours {
+
+		    @PlsqlConvert(TimeSinceMidnight.class)
+		    LocalTime opensAt(long id);    // 09:00, from the INTERVAL +00 09:00:00
+
+		    @PlsqlConvert(HourMinute.class)
+		    LocalTime closesAt(long id);   // 18:30, from '18:30'
+		}
+		// end-snippet
+	}
+
+	@PlsqlPackage("CUSTOMER_DATES_PKG")
+	interface TimeWithoutConverter {
+		LocalTime opensAt(long id);
 	}
 
 	@PlsqlPackage("CUSTOMER_DATES_PKG")
@@ -420,5 +470,18 @@ class DocsConvertersTest extends OracleIntegrationTest {
 		assertThat(pairs.instantOnTimestampSent(java.time.Instant.parse("2000-01-01T00:00:00Z"))).isPositive();
 		assertThatThrownBy(() -> pairs.offsetOnTimestampSent(java.time.OffsetDateTime.now()))
 				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("OffsetDateTime would lose the time zone");
+	}
+
+	@Test
+	@DisplayName("a time of day, with the converter of the form the routine keeps it in; refused without one")
+	void a_time_of_day() {
+		TimesOfDay.OpeningHours hours = PlsqlPackages.create(TimesOfDay.OpeningHours.class, dataSource);
+
+		assertThat(hours.opensAt(1)).isEqualTo(LocalTime.of(9, 0));
+		assertThat(hours.closesAt(1)).isEqualTo(LocalTime.of(18, 30));
+		assertThatThrownBy(() -> PlsqlPackages.create(TimeWithoutConverter.class, dataSource).opensAt(1))
+				.isInstanceOf(PlsqlMappingException.class)
+				.satisfies(e -> Docs.assertPagesShow(Docs.asDocumented(e.getMessage(), getClass()),
+						"converters.md#converter-time-of-day"));
 	}
 }

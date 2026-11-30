@@ -161,6 +161,7 @@ lastOrderOn(long): the return value of SHOP.CUSTOMER_DATES_PKG.LAST_ORDER_ON is 
 | `has days, which an INTERVAL YEAR TO MONTH does not hold` | Days that Oracle would drop | Send years and months only |
 | `more than it holds, up to 99 days` | More days or years than the type's precision | Send a value that fits, or widen the type |
 | `digits of a second's fraction, which Oracle would round` | More fraction than the type keeps | Round it in Java, as `value.truncatedTo(ChronoUnit.MICROS)` |
+| `is not a type Penitent carries` | A Java type Penitent has no conversion for, as a class of yours or a `LocalTime`, in a routine or a block | Declare a [converter](converters.md); for a time of day, [one of the form the routine keeps it in](converters.md#a-time-of-day) |
 
 [A value of another kind than its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type) has every case,
 and the ways out.
