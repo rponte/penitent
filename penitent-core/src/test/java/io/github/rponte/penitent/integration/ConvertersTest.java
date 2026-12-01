@@ -369,7 +369,7 @@ class ConvertersTest extends OracleIntegrationTest {
 	@DisplayName("a whole null collection does not go through the converter")
 	void whole_null_collection() {
 		assertThat(conversions.nullCount(null)).isEqualTo(-1);
-		assertThat(conversions.list(null)).isEmpty();
+		assertThat(conversions.list(null)).isNull();
 	}
 
 	@Test

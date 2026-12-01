@@ -53,6 +53,15 @@ public final class ReturnType {
 				throw new PlsqlMappingException("parameter " + parameter.getName()
 						+ " is Optional, which is only supported as a return type; pass the value or null");
 			}
+			// a PlsqlOut holds null for SQL NULL, as a parameter that may be absent is null (#213)
+			if (parameter.getParameterizedType() instanceof java.lang.reflect.ParameterizedType out
+					&& out.getRawType() == io.github.rponte.penitent.PlsqlOut.class
+					&& out.getActualTypeArguments()[0] instanceof java.lang.reflect.ParameterizedType held
+					&& held.getRawType() == Optional.class) {
+				throw new PlsqlMappingException("parameter " + parameter.getName() + " is a PlsqlOut of Optional,"
+						+ " and Optional is only supported as a return type; declare the PlsqlOut of the value, which"
+						+ " holds null for SQL NULL");
+			}
 		}
 	}
 

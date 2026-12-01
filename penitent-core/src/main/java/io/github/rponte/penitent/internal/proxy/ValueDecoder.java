@@ -150,8 +150,10 @@ final class ValueDecoder {
 
 		Array array = (Array) statement.getObject(position);
 		if (array == null) {
+			// NULL, which Oracle tells from an empty collection, as an attribute, a field and an element are read
+			// (#213); Optional<List<T>> is the way without null
 			received(log, outName, null);
-			return List.of();
+			return null;
 		}
 		Object[] raw = OracleArrays.elements(array, received);
 		received(log, outName, raw);

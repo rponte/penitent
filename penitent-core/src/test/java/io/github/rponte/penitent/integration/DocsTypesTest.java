@@ -319,4 +319,90 @@ class DocsTypesTest extends OracleIntegrationTest {
 		assertThat(statuses.activeOf(statuses.statusOf(3))).isEqualTo("NULL");
 		assertThat(statuses.activeOf(statuses.statusOf(1))).isEqualTo("Y");
 	}
+
+	@PlsqlPackage("CUSTOMER_TAGS_PKG")
+	interface CustomerTagsPkg {
+
+		// snippet: types/null-collection-methods
+		List<String> tagsOf(long id);
+
+		@PlsqlRoutine("TAGS_OF")
+		Optional<List<String>> tagsIfAny(long id);
+
+		default List<String> tagsOrNone(long id) {
+		    return tagsIfAny(id).orElse(List.of());
+		}
+
+		String tagsGiven(List<String> tags);
+		// end-snippet
+
+		// snippet: types/null-collection-record
+		public record CustomerTags(Long customerId, List<String> tags) {
+		    public CustomerTags {
+		        tags = tags == null ? List.of() : tags;   // a NULL collection read as an empty list
+		    }
+		}
+
+		CustomerTags cardOf(long id);
+		// end-snippet
+
+		void tagsOut(long id, PlsqlOut<List<String>> tags);
+	}
+
+	@Test
+	@DisplayName("a NULL collection is null, an empty one an empty list, and Optional for neither null")
+	void null_collections() {
+		CustomerTagsPkg tags = pkg(CustomerTagsPkg.class);
+
+		// snippet: types/null-collection-calls
+		tags.tagsOf(1);              // [vip]
+		tags.tagsOf(2);              // []
+		tags.tagsOf(3);              // null: the collection is NULL
+		tags.tagsIfAny(3);           // Optional.empty
+		tags.tagsIfAny(2);           // Optional[[]]
+		tags.tagsOrNone(3);          // []
+		tags.tagsGiven(null);        // NULL
+		tags.tagsGiven(List.of());   // COUNT=0
+		// end-snippet
+
+		assertThat(tags.tagsOf(1)).containsExactly("vip");
+		assertThat(tags.tagsOf(2)).isEmpty();
+		assertThat(tags.tagsOf(3)).isNull();
+		assertThat(tags.tagsIfAny(3)).hasToString("Optional.empty");
+		assertThat(tags.tagsIfAny(2)).hasToString("Optional[[]]");
+		assertThat(tags.tagsOrNone(3)).isEmpty();
+		assertThat(tags.tagsGiven(null)).isEqualTo("NULL");
+		assertThat(tags.tagsGiven(List.of())).isEqualTo("COUNT=0");
+
+		// snippet: types/null-collection-record-calls
+		tags.cardOf(3).tags();                     // []: the record's constructor made it empty
+		tags.tagsGiven(tags.cardOf(3).tags());     // COUNT=0: sent back as an empty collection, not NULL
+		// end-snippet
+
+		assertThat(tags.cardOf(3).tags()).isEmpty();
+		assertThat(tags.tagsGiven(tags.cardOf(3).tags())).isEqualTo("COUNT=0");
+	}
+
+	@Test
+	@DisplayName("an OUT that is NULL, read with PlsqlOut's helpers")
+	void out_null() {
+		CustomerTagsPkg tags = pkg(CustomerTagsPkg.class);
+
+		// snippet: routines/out-null-call
+		PlsqlOut<List<String>> found = new PlsqlOut<>();
+		tags.tagsOut(3, found);
+
+		found.get();                                   // null: the collection is NULL
+		found.isPresent();                             // false
+		found.orElse(List.of());                       // []
+		found.toOptional().map(List::size).orElse(0);  // 0
+		// end-snippet
+
+		assertThat(found.get()).isNull();
+		assertThat(found.isPresent()).isFalse();
+		assertThat(found.orElse(List.of())).isEmpty();
+		assertThat(found.toOptional().map(List::size).orElse(0)).isZero();
+		tags.tagsOut(2, found);
+		assertThat(found.isPresent()).isTrue();
+	}
 }

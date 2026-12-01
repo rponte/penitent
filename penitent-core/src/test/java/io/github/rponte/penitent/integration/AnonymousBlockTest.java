@@ -409,9 +409,9 @@ class AnonymousBlockTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("a NULL :result collection becomes an empty list, as for a routine")
+	@DisplayName("a NULL :result collection is null, as for a routine (#213)")
 	void null_collection_result() {
-		assertThat(shapes.returnsNullList()).isEmpty();
+		assertThat(shapes.returnsNullList()).isNull();
 	}
 
 	@Test

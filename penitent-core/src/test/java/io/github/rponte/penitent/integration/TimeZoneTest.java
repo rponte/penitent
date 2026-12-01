@@ -455,7 +455,7 @@ class TimeZoneTest extends OracleIntegrationTest {
 		assertThat(lists.tstzInstant(List.of(INSTANT))).containsExactly(INSTANT);
 		assertThat(lists.tstzFromArray(new OffsetDateTime[] { WITH_OFFSET })).containsExactly(WITH_OFFSET);
 		assertThat(lists.tstzOffset(List.of())).isEmpty();
-		assertThat(lists.tstzOffset(null)).isEmpty();
+		assertThat(lists.tstzOffset(null)).isNull();
 		assertThat(lists.inTokyo()).containsExactly(WITH_REGION);
 	}
 
