@@ -33,4 +33,19 @@ public record CollectionType(String bindName, CompositeType compositeElement, Co
 	public String toString() {
 		return bindName;
 	}
+
+	/** The collection that holds the scalars or the composites, past any collection of collections. */
+	public CollectionType innermost() {
+		CollectionType innermost = this;
+		while (innermost.collectionElement() != null) {
+			innermost = innermost.collectionElement();
+		}
+		return innermost;
+	}
+
+	/** Whether its innermost collection holds {@code BOOLEAN}s. */
+	public boolean holdsBooleans() {
+		CollectionType innermost = innermost();
+		return innermost.scalar() != null && innermost.scalar().isBoolean();
+	}
 }

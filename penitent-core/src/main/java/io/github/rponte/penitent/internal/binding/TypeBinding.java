@@ -130,11 +130,19 @@ public final class TypeBinding {
 	 * Fails if this class, or one it holds at any depth, may not be written: as a value an {@code IN} or an
 	 * {@code IN OUT} sends, for {@code validate} and a method's first call, which check it whatever the values.
 	 */
-	public void requireSendable() {
+	public void requireSendable(DriverProfile driver) {
 		requireWritable();
 		for (Attribute attribute : attributes) {
+			if (attribute.shape() instanceof Shape.CollectionOf collection && collection.scalar() != null
+					&& collection.scalar().isBoolean()) {
+				// a collection of BOOLEAN, which drivers before 23 send wrong (#224)
+				String refusal = driver.booleanElementsRefusal(collection.bindName());
+				if (refusal != null) {
+					throw new PlsqlMappingException(where(attribute) + ": " + refusal);
+				}
+			}
 			if (attribute.nested() != null) {
-				attribute.nested().requireSendable();
+				attribute.nested().requireSendable(driver);
 			} else {
 				requireSendableType(attribute);
 			}

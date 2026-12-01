@@ -291,6 +291,10 @@ final class RoutineCall {
 		List<Argument> parameters = routine.parameters();
 		for (int i = 0; i < javaParameters.length; i++) {
 			Argument parameter = parameters.get(i);
+			if (parameter.isIn() && parameter.isCollection()) {
+				requireBooleanElementsSent(types.collectionType(parameter, routine.schema(), connection),
+						parameter.name() + " of " + routine.qualifiedName(), connection);
+			}
 			if (parameter.isOut()) {
 				JavaTarget target = JavaTarget.ofOut(method, javaParameters[i], parameter, types.converters());
 				requireReadable(target, parameter, routine, connection);
@@ -344,7 +348,7 @@ final class RoutineCall {
 		if (argument.isStruct()) {
 			TypeBinding binding = types.binding(javaType, argument.compositeType(schema), connection);
 			if (sent) {
-				binding.requireSendable();
+				binding.requireSendable(DriverProfile.of(connection));
 			}
 		} else if (argument.isCollection()) {
 			CollectionType collection = types.collectionType(argument, schema, connection);
@@ -356,6 +360,20 @@ final class RoutineCall {
 		}
 	}
 
+	/**
+	 * A collection of {@code BOOLEAN} sent, or a collection of them, at any depth: refused with drivers before 23,
+	 * which send each element that is not null as {@code TRUE}, on the first call and by {@code validate} (#224).
+	 */
+	private static void requireBooleanElementsSent(CollectionType collection, String parameter,
+			Connection connection) {
+		if (collection.holdsBooleans()) {
+			String refusal = DriverProfile.of(connection).booleanElementsRefusal(collection.innermost().bindName());
+			if (refusal != null) {
+				throw new PlsqlMappingException(parameter + ": " + refusal);
+			}
+		}
+	}
+
 	private void resolveElements(CollectionType collection, java.lang.reflect.Type element, Connection connection,
 			boolean sent) {
 		if (element == null) {
@@ -364,7 +382,7 @@ final class RoutineCall {
 		if (collection.compositeElement() != null && element instanceof Class<?> elementClass) {
 			TypeBinding binding = types.binding(elementClass, collection.compositeElement(), connection);
 			if (sent) {
-				binding.requireSendable();
+				binding.requireSendable(DriverProfile.of(connection));
 			}
 		} else if (collection.collectionElement() != null) {
 			resolveElements(collection.collectionElement(), RoutineMetadata.elementTypeOf(element), connection, sent);

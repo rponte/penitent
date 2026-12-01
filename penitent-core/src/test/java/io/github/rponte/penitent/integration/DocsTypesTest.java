@@ -14,6 +14,8 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.rponte.penitent.PlsqlBlock;
+import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.PlsqlBoolean.NullAs;
 import io.github.rponte.penitent.PlsqlIgnoreAttributes;
@@ -430,5 +432,57 @@ class DocsTypesTest extends OracleIntegrationTest {
 		assertThat(flags.activeFlag(1)).isTrue();
 		assertThat(flags.activeFlag(2)).isFalse();
 		assertThat(flags.activeFlag(3)).isFalse();
+	}
+
+	@PlsqlPackage("SURVEY_PKG")
+	interface Survey {
+
+		// snippet: types/boolean-collection
+		String tally(List<Boolean> answers);         // driver 23
+		// end-snippet
+
+		// snippet: types/boolean-collection-wrapper
+		String tallyNumbers(List<Boolean> answers);  // any driver: TALLY_NUMBERS takes SYS.ODCINUMBERLIST
+		// end-snippet
+	}
+
+	interface SurveyBlocks {
+
+		// snippet: types/boolean-collection-block
+		@PlsqlBlock("""
+				DECLARE
+				  l_answers survey_pkg.answer_list_t := survey_pkg.answer_list_t();
+				  l_numbers SYS.ODCINUMBERLIST := :answers;
+				BEGIN
+				  FOR i IN 1 .. l_numbers.COUNT LOOP
+				    l_answers.EXTEND;
+				    l_answers(i) := CASE l_numbers(i) WHEN 1 THEN TRUE WHEN 0 THEN FALSE END;
+				  END LOOP;
+				  :result := survey_pkg.tally(l_answers);
+				END;""")
+		String tally(@PlsqlType("SYS.ODCINUMBERLIST") List<Boolean> answers);
+		// end-snippet
+	}
+
+	@Test
+	@DisplayName("a collection of BOOLEAN: sent with driver 23, refused before; the wrapper and the block with any driver")
+	void boolean_collection() {
+		Survey survey = pkg(Survey.class);
+		SurveyBlocks blocks = PlsqlPackages.create(SurveyBlocks.class, DATA_SOURCE);
+		List<Boolean> answers = java.util.Arrays.asList(true, false, null, true);
+
+		// snippet: types/boolean-collection-calls
+		survey.tallyNumbers(answers);   // "yes=2 no=1 blank=1"
+		blocks.tally(answers);          // "yes=2 no=1 blank=1"
+		// end-snippet
+
+		assertThat(survey.tallyNumbers(answers)).isEqualTo("yes=2 no=1 blank=1");
+		assertThat(blocks.tally(answers)).isEqualTo("yes=2 no=1 blank=1");
+		if (new oracle.jdbc.OracleDriver().getMajorVersion() >= 23) {
+			assertThat(survey.tally(answers)).isEqualTo("yes=2 no=1 blank=1");
+		} else {
+			assertThatThrownBy(() -> survey.tally(answers)).isInstanceOf(PlsqlMappingException.class)
+					.hasMessageContaining("is a collection of BOOLEAN");
+		}
 	}
 }

@@ -6,6 +6,15 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Sending a package `TABLE OF BOOLEAN` with drivers 19 and 21 is refused by `validate` and on the method's first call,
+  whatever the values, as a parameter, a RECORD's field, an OBJECT's attribute and a block's parameter, where it was
+  refused only when a value was sent; and the message names the ways around it, which Types documents with tested
+  examples: a routine that takes `SYS.ODCINUMBERLIST`, or a `@PlsqlBlock`
+  ([#224](https://github.com/rponte/penitent/issues/224)). **Upgrading:** `validate` fails for such a method with
+  those drivers, at startup when it is on.
+
 ## [0.34.0]
 
 A `NULL` is told apart wherever Oracle tells it: a `NULL` collection is `null`, not an empty list, and `Optional` or

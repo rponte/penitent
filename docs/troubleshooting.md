@@ -138,7 +138,7 @@ deliveryDeadline(LocalDateTime): P_ORDERED_AT of SHOP.CUSTOMERS_PKG.DELIVERY_DEA
 | `cannot convert 'S' to boolean` | A flag Penitent does not know would become `false` | Declare the literals with `@PlsqlBoolean` |
 | `NULL does not fit in boolean` | A `NULL` flag would become `false` | Declare `Boolean`, or say what `NULL` means with `@PlsqlBoolean(nullAs = NullAs.FALSE)` |
 | `the literal 'S' of @PlsqlBoolean is not a number` | A number cannot hold that literal | Declare numeric literals, or leave them out for `1`/`0` |
-| `is a collection of BOOLEAN, and driver 19 sends each of its elements that is not null as TRUE` | Every `false` would arrive as `TRUE` | Send it with driver 23, or through a routine that takes a collection of numbers |
+| `is a collection of BOOLEAN, and driver 19 sends each of its elements that is not null as TRUE` | Every `false` would arrive as `TRUE` | Send it with driver 23, or as numbers: see [A collection of BOOLEAN](types.md#a-collection-of-boolean) |
 | `LocalDateTime has no time zone` | The time zone would be dropped | Declare a type that keeps it, as the message lists |
 
 ### A value of another kind than its Oracle type
