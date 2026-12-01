@@ -25,7 +25,7 @@ public record CollectionType(String bindName, CompositeType compositeElement, Co
 				scalarElement == null ? null : OracleScalar.of(scalarElement));
 	}
 
-	boolean holdsScalars() {
+	public boolean holdsScalars() {
 		return compositeElement == null && collectionElement == null;
 	}
 

@@ -5,6 +5,7 @@ import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 
 import io.github.rponte.penitent.exception.PlsqlFailure;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.metadata.Dictionary.SqlFailure;
 
 /**
@@ -24,6 +25,20 @@ public record DriverProfile(int driver, int database) {
 			return new DriverProfile(metadata.getDriverMajorVersion(), metadata.getDatabaseMajorVersion());
 		} catch (SQLException e) {
 			throw new SqlFailure(null, e, PlsqlFailure.Phase.PREPARATION);
+		}
+	}
+
+	/**
+	 * Refuses sending a collection of {@code BOOLEAN} with a driver before 23, which sends each of its elements that
+	 * is not null as {@code TRUE}, whatever the Java value, {@code 0} and {@code Boolean.FALSE} included (#197).
+	 * Reading one is right with every driver.
+	 */
+	public static void requireBooleanElementsSent(Connection connection, String collection) {
+		DriverProfile profile = of(connection);
+		if (profile.driver() < 23) {
+			throw new PlsqlMappingException(collection.replace("\"", "") + " is a collection of BOOLEAN, and driver "
+					+ profile.driver() + " sends each of its elements that is not null as TRUE, whatever the Java value:"
+					+ " send it with driver 23 or later. Reading it is right with every driver");
 		}
 	}
 

@@ -55,12 +55,20 @@ final class ValueDecoder {
 			AppliedConverter applied = target.converter();
 			value = applied == null
 					? ScalarCodec.decode(read(statement, position, argument, target.type(), outName), target.type(),
-							target.conversion(), connection)
+							literalsFor(argument, target.conversion()), connection)
 					: applied.fromDatabase(ScalarCodec.decode(read(statement, position, argument,
 							applied.databaseType(), outName), applied.databaseType(), target.conversion(), connection));
 		}
 		received(log, outName, value);
 		return value;
+	}
+
+	/**
+	 * A flag's literals by the parameter's type, where none is declared (#197): {@code 1} and {@code 0} for a number, a
+	 * {@code PLS_INTEGER}'s included, which the driver gives as text; {@code Y} and {@code N} for a text.
+	 */
+	private static ValueConversion literalsFor(Argument argument, ValueConversion conversion) {
+		return argument.isNumeric() ? conversion.forNumber() : conversion;
 	}
 
 	/**
@@ -174,7 +182,8 @@ final class ValueDecoder {
 				result.add(applied.fromDatabase(ScalarCodec.decode(element, applied.databaseType(), conversion,
 						connection)));
 			} else if (element == null) {
-				result.add(null);
+				// a scalar's NULL as the conversion reads it: a flag's nullAs (#197); otherwise null
+				result.add(type.holdsScalars() ? ScalarCodec.decode(null, javaClass, conversion, connection) : null);
 			} else if (type.collectionElement() != null && element instanceof Array inner) {
 				java.lang.reflect.Type innerElement = RoutineMetadata.elementTypeOf(javaElement);
 				List<?> decoded = (List<?>) decodeElements(OracleArrays.elements(inner, classOf(innerElement)),

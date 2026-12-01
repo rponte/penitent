@@ -6,6 +6,8 @@ import java.time.temporal.Temporal;
 import java.util.Collection;
 import java.util.List;
 
+import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
+import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
@@ -79,6 +81,7 @@ public final class RoutineValidation {
 		for (int i = 0; i < javaParameters.length; i++) {
 			Class<?> sent = RoutineMetadata.sentTypeOf(method, javaParameters[i], converters);
 			requireTemporalTypeToAgree(method, params.get(i), sent);
+			requireLiteralsToAgree(params.get(i), javaParameters[i].getAnnotation(PlsqlBoolean.class));
 			if (!params.get(i).isStruct() && !params.get(i).isCollection()) {
 				// a pair with no single conversion, refused before any value (#199): an OUT only reads it
 				OracleScalar target = new OracleScalar(params.get(i).dataType(), params.get(i).plsType(), null, null);
@@ -100,6 +103,7 @@ public final class RoutineValidation {
 					: applied.databaseType();
 			routine.returnValue().ifPresent(value -> {
 				requireTemporalTypeToAgree(method, value, received);
+				requireLiteralsToAgree(value, method.getAnnotation(PlsqlBoolean.class));
 				// a type Penitent does not carry (#206); a text read into a date or a time (#199): before any value
 				OracleScalar target = new OracleScalar(value.dataType(), value.plsType(), null, null);
 				String unknown = value.isStruct() || value.isCollection() ? null
@@ -113,6 +117,14 @@ public final class RoutineValidation {
 					throw new PlsqlMappingException(nameOf(value) + " is " + refusal);
 				}
 			});
+		}
+	}
+
+	/** A literal of {@code @PlsqlBoolean} that is not a number, for a number: before any value (#197). */
+	private void requireLiteralsToAgree(Argument argument, PlsqlBoolean literals) {
+		String refusal = argument.isNumeric() ? ValueConversion.numericLiteralRefusal(literals) : null;
+		if (refusal != null) {
+			throw new PlsqlMappingException(nameOf(argument) + " is " + argument.dataType() + ", and " + refusal);
 		}
 	}
 
@@ -464,22 +476,30 @@ public final class RoutineValidation {
 				java.lang.reflect.Type declared = OutParameters.isDeclaredBy(javaParameters[i])
 						? OutParameters.valueTypeOf(javaParameters[i])
 						: javaParameters[i].getParameterizedType();
-				requireNestingToAgree(method, params.get(i), declared, types, dictionary);
+				requireNestingToAgree(method, params.get(i), declared, types, dictionary,
+						javaParameters[i].getAnnotation(PlsqlBoolean.class));
 			}
 		}
 		if (ReturnType.of(method) != void.class) {
 			routine.returnValue().filter(Argument::isCollection)
-					.ifPresent(value -> requireNestingToAgree(method, value, ReturnType.genericOf(method), types, dictionary));
+					.ifPresent(value -> requireNestingToAgree(method, value, ReturnType.genericOf(method), types, dictionary,
+							method.getAnnotation(PlsqlBoolean.class)));
 		}
 	}
 
 	private void requireNestingToAgree(Method method, Argument argument, java.lang.reflect.Type declared,
-			TypeDescriptions types, Dictionary dictionary) {
-		String refusal = declared == null ? null
-				: nestingRefusal(RoutineMetadata.collectionTypeOf(types, dictionary, argument, routine.schema()),
-						RoutineMetadata.elementTypeOf(declared));
+			TypeDescriptions types, Dictionary dictionary, PlsqlBoolean literals) {
+		CollectionType collection = RoutineMetadata.collectionTypeOf(types, dictionary, argument, routine.schema());
+		String refusal = declared == null ? null : nestingRefusal(collection, RoutineMetadata.elementTypeOf(declared));
 		if (refusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + ": " + refusal);
+		}
+		// a literal that is not a number, for a collection of numbers (#197)
+		String literalRefusal = collection.scalar() != null && collection.scalar().isNumber()
+				? ValueConversion.numericLiteralRefusal(literals) : null;
+		if (literalRefusal != null) {
+			throw new PlsqlMappingException(nameOf(argument) + ": an element of " + collection.bindName().replace("\"", "")
+					+ " is " + collection.scalarElement() + ", and " + literalRefusal);
 		}
 	}
 }

@@ -349,6 +349,11 @@ public final class ScalarCodec {
 	@SuppressWarnings({ "unchecked", "rawtypes" })
 	private static Object convert(Object value, Class<?> targetType, ValueConversion conversion) {
 		if (value == null) {
+			// a flag whose NULL means false, or true, as declared with @PlsqlBoolean(nullAs = ...) (#197)
+			if ((targetType == Boolean.class || targetType == boolean.class) && conversion != null
+					&& conversion.nullAs() != PlsqlBoolean.NullAs.NULL) {
+				return conversion.nullAs() == PlsqlBoolean.NullAs.TRUE;
+			}
 			// turning it into false or 0 would hide a "not provided", and NULL is common in legacy data
 			if (targetType.isPrimitive()) {
 				throw new ConversionException("NULL does not fit in " + targetType.getName() + "; declare "
@@ -387,10 +392,23 @@ public final class ScalarCodec {
 		}
 	}
 
-	/** What the conversion needs to know besides the type: currently only the boolean literals. */
-	public record ValueConversion(String trueValue, String falseValue) {
+	/**
+	 * What the conversion needs to know besides the type: a boolean's literals, and what a {@code NULL} reads as
+	 * (#197). A literal {@code null} is the type's: {@code Y} or {@code N} for a text, {@code 1} or {@code 0} for a
+	 * number, chosen where the type is known. {@code numeric} says the type is a number, whose literals are compared as
+	 * numbers: {@code 1.0} is {@code 1}.
+	 */
+	public record ValueConversion(String trueValue, String falseValue, PlsqlBoolean.NullAs nullAs, boolean numeric) {
 
-		public static final ValueConversion DEFAULT = new ValueConversion("Y", "N");
+		public ValueConversion(String trueValue, String falseValue) {
+			this(trueValue, falseValue, PlsqlBoolean.NullAs.NULL, false);
+		}
+
+		public ValueConversion(String trueValue, String falseValue, PlsqlBoolean.NullAs nullAs) {
+			this(trueValue, falseValue, nullAs, false);
+		}
+
+		public static final ValueConversion DEFAULT = new ValueConversion(null, null);
 
 		/** How a BOOLEAN attribute crosses a {@link Struct}: there are no literals to choose. */
 		public static final ValueConversion NATIVE_BOOLEAN = new ValueConversion("1", "0");
@@ -399,9 +417,50 @@ public final class ScalarCodec {
 		public static final ValueConversion NUMERIC_BOOLEAN = new ValueConversion("1", "0");
 
 		public static ValueConversion from(PlsqlBoolean annotation) {
-			return annotation == null
-					? DEFAULT
-					: new ValueConversion(annotation.trueValue(), annotation.falseValue());
+			return annotation == null ? DEFAULT
+					: new ValueConversion(blankAsType(annotation.trueValue()), blankAsType(annotation.falseValue()),
+							annotation.nullAs());
+		}
+
+		/**
+		 * Why the literals of {@code annotation} do not fit a number, or {@code null}: one declared that is not a number,
+		 * refused when the routine or the type is described, rather than when a value fails to convert (#197).
+		 */
+		public static String numericLiteralRefusal(PlsqlBoolean annotation) {
+			if (annotation == null) {
+				return null;
+			}
+			for (String literal : new String[] { annotation.trueValue(), annotation.falseValue() }) {
+				if (!literal.isBlank()) {
+					try {
+						new java.math.BigDecimal(literal.strip());
+					} catch (NumberFormatException e) {
+						return "the literal '" + literal + "' of @PlsqlBoolean is not a number";
+					}
+				}
+			}
+			return null;
+		}
+
+		private static String blankAsType(String literal) {
+			return literal.isBlank() ? null : literal;
+		}
+
+		/** The literals for a value of a numeric type: {@code 1} and {@code 0} where none is declared. */
+		public ValueConversion forNumber() {
+			return new ValueConversion(trueValue == null ? "1" : trueValue, falseValue == null ? "0" : falseValue, nullAs,
+					true);
+		}
+
+		/** The literals for a value of a text type: {@code Y} and {@code N} where none is declared. */
+		public ValueConversion forText() {
+			return new ValueConversion(trueValue == null ? "Y" : trueValue, falseValue == null ? "N" : falseValue, nullAs,
+					numeric);
+		}
+
+		/** The same literals, with what {@code NULL} reads as taken from {@code annotation}. */
+		public ValueConversion withNullAsOf(PlsqlBoolean annotation) {
+			return annotation == null ? this : new ValueConversion(trueValue, falseValue, annotation.nullAs(), numeric);
 		}
 	}
 }

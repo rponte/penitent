@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.PlsqlBoolean;
+import io.github.rponte.penitent.PlsqlBoolean.NullAs;
 import io.github.rponte.penitent.PlsqlIgnoreAttributes;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
@@ -404,5 +405,30 @@ class DocsTypesTest extends OracleIntegrationTest {
 		assertThat(found.toOptional().map(List::size).orElse(0)).isZero();
 		tags.tagsOut(2, found);
 		assertThat(found.isPresent()).isTrue();
+	}
+
+	@PlsqlPackage("CUSTOMER_ACTIVE_PKG")
+	interface CustomerActive {
+
+		// snippet: types/boolean-null-as
+		@PlsqlBoolean(trueValue = "S", falseValue = "N", nullAs = NullAs.FALSE)
+		boolean activeFlag(long id);
+		// end-snippet
+	}
+
+	@Test
+	@DisplayName("a flag whose NULL reads as false, with nullAs")
+	void boolean_null_as() {
+		CustomerActive flags = pkg(CustomerActive.class);
+
+		// snippet: types/boolean-null-as-calls
+		flags.activeFlag(1);   // true
+		flags.activeFlag(2);   // false
+		flags.activeFlag(3);   // false: the flag is NULL
+		// end-snippet
+
+		assertThat(flags.activeFlag(1)).isTrue();
+		assertThat(flags.activeFlag(2)).isFalse();
+		assertThat(flags.activeFlag(3)).isFalse();
 	}
 }

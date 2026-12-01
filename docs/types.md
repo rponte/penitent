@@ -217,10 +217,28 @@ database type is itself a date, as `PlsqlConverter<LocalDate, LocalDate>`, is re
 ## Booleans
 
 Oracle 23ai has a native `BOOLEAN`, and it maps to a Java `boolean` with no setup. Older schemas store booleans as
-flags, and Penitent follows the type in the dictionary: a `NUMBER` uses `1`/`0`, and a `VARCHAR2` uses `Y`/`N`.
+flags, in a text or a number, and Penitent follows the type in the dictionary.
+
+### The literals, by type
+
+| Oracle type | `true` / `false` without `@PlsqlBoolean` |
+|---|---|
+| a text: `VARCHAR2`, `CHAR`, `NCHAR`, `NVARCHAR2`, `CLOB`, `NCLOB` | `Y` / `N` |
+| a number: `NUMBER`, `INTEGER`, `PLS_INTEGER`, `BINARY_INTEGER`, `FLOAT` | `1` / `0` |
+| `BOOLEAN` | no literals: `TRUE` / `FALSE` |
+
+- **Reading** compares a text ignoring case and the blanks around it: `'y'` and `' Y '` are `Y`. A value that is
+  neither literal is refused, rather than read as `false`, which would hide invalid data.
+- **Writing** sends the literal as declared, and `null` as `NULL`.
+- **A collection** follows its element's type, as an attribute does: a `TABLE OF NUMBER` holds `1`/`0`. Drivers 19
+  and 21 send each element of a package `TABLE OF BOOLEAN` that is not null as `TRUE`, whatever the Java value, so
+  sending one is refused with them; reading one is right with every driver.
+- **`NULL` is `null`**, and an error into a primitive `boolean`: see [NULL in a legacy flag](#null-in-a-legacy-flag).
 
 If your schema uses other literals, such as `S`/`N`, declare them with `@PlsqlBoolean`, on the parameter, on a record
-component or, for the return value, on the method:
+component or, for the return value, on the method. A literal left out is the type's. A number's must be a number,
+compared as one, so `"1.0"` reads `1`; one that is not, such as `"S"` on a `NUMBER`, is refused by `validate` and
+before the first call runs:
 
 <!-- snippet: fixture -->
 ```sql
@@ -245,6 +263,42 @@ vipFlag(long): the return value of SHOP.CUSTOMERS_PKG.VIP_FLAG: cannot convert '
 
 Writing cannot fail the same way: without the annotation, the database receives `Y` or `N`, whatever your schema
 expects. So declare `@PlsqlBoolean` wherever a flag uses other literals.
+
+### NULL in a legacy flag
+
+A `NULL` flag is `null` by default: "not given" and `false` are two facts. An older schema often means `false` by it,
+and its code read it so; say it with `nullAs` ([#197](https://github.com/rponte/penitent/issues/197)):
+
+| `nullAs` | `NULL` read into a `Boolean` | into a `boolean` |
+|---|---|---|
+| `NullAs.NULL`, the default | `null` | refused: `NULL does not fit in boolean; declare Boolean` |
+| `NullAs.FALSE` | `false` | `false` |
+| `NullAs.TRUE` | `true` | `true` |
+
+<!-- snippet: fixture -->
+```sql
+FUNCTION active_flag(p_id NUMBER) RETURN VARCHAR2;   -- 1: 'S', 2: 'N', 3: NULL
+```
+
+<!-- snippet: types/boolean-null-as -->
+```java
+@PlsqlBoolean(trueValue = "S", falseValue = "N", nullAs = NullAs.FALSE)
+boolean activeFlag(long id);
+```
+
+<!-- snippet: types/boolean-null-as-calls -->
+```java
+flags.activeFlag(1);   // true
+flags.activeFlag(2);   // false
+flags.activeFlag(3);   // false: the flag is NULL
+```
+
+- **It changes reading only:** a `false` is still written as the false literal, and a `null` as `NULL`.
+- **An unknown literal is still refused,** as an `'X'`: `nullAs` speaks of `NULL`, not of invalid data.
+- **It applies wherever a flag is read:** a return value, an `OUT`, an `IN OUT`, an attribute, a field, a cursor's
+  column, a collection's element and a block's `:result`; and to a `BOOLEAN`'s `NULL` too, which has no literals.
+- **With the type's literals,** `@PlsqlBoolean(nullAs = NullAs.FALSE)` alone reads `1`/`0` from a number and `Y`/`N`
+  from a text.
 
 ## Time zones
 
