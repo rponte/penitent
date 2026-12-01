@@ -104,8 +104,9 @@ kinds of file:
 |---|---|---|---|
 | 1. Scalars | `NUMBER`, `VARCHAR2`, `DATE`, `TIMESTAMP` and `BOOLEAN`, both ways; an `OUT` and an `IN OUT` with `PlsqlOut`; `NULL` as `Optional` and sent as `null`, and refused in a primitive; a flag stored as `'S'`/`'N'` with `@PlsqlBoolean` | [`Products`](src/main/java/com/example/shop/scalars/Products.java), [`products_pkg`](src/main/resources/com/example/shop/R__products_pkg.sql) | [`ProductsTest`](src/test/java/com/example/shop/scalars/ProductsTest.java) |
 | 2. Composites | an OBJECT type inside another, both ways; a package RECORD holding an OBJECT and a collection; a `%ROWTYPE` into a record and into a JavaBean, and sent; `@PlsqlAttr` for an attribute of another name; a `null` OBJECT both ways, and a RECORD left empty with `null` fields; `@PlsqlIgnoreAttributes`, read, refused when sent, and sent with `writesNull = true`; a record missing an attribute refused by `validate` | [`Customers`](src/main/java/com/example/shop/composites/Customers.java), [`customers`](src/main/resources/com/example/shop/V0_2__customers_tables.sql), [`address_t` and `customer_card_t`](src/main/resources/com/example/shop/V0_3__address_types.sql), [`customers_pkg`](src/main/resources/com/example/shop/R__customers_pkg.sql) | [`CustomersTest`](src/test/java/com/example/shop/composites/CustomersTest.java) |
+| 3. Collections and cursors | a nested table of an OBJECT sent and read as a list of records; one of numbers sent, empty included; a `NULL` collection apart from an empty one, as `Optional<List<T>>`; a `VARRAY`; a collection of a package RECORD; an `INDEX BY` table read; a `SYS_REFCURSOR` returned into records, with an enum, and an `OUT` cursor into JavaBeans; a cursor of a single column | [`Orders`](src/main/java/com/example/shop/collections/Orders.java), [`orders` and their items](src/main/resources/com/example/shop/V0_4__orders_tables.sql), [the collection types](src/main/resources/com/example/shop/V0_5__order_types.sql), [`orders_pkg`](src/main/resources/com/example/shop/R__orders_pkg.sql) | [`OrdersTest`](src/test/java/com/example/shop/collections/OrdersTest.java) |
 
-Coming next: collections and cursors, converters, JSON, stand-alone routines, anonymous blocks, Oracle's own
+Coming next: converters, JSON, stand-alone routines, anonymous blocks, Oracle's own
 packages, overloads and defaults, transactions, errors, Bean Validation, Resilience4j, a controller tested with mocks,
 validation at startup, and the mocks of `penitent-test`.
 
@@ -123,3 +124,19 @@ validation at startup, and the mocks of `penitent-test`.
   collection too. A whole OBJECT can be `null`, both ways.
 - **The demo's OBJECT types keep to attributes:** a member method that called one of the demo's packages would break
   the [rule for the schema](#editions-and-a-rule-for-the-schema).
+
+### Collections and cursors
+
+- **Every collection is a `List`,** whatever its kind: a nested table or a `VARRAY` of the schema, a collection of a
+  package, of a scalar, an OBJECT or a RECORD. The dictionary says what the element is, so the interface only says
+  `List<OrderItem>`. A `VARRAY` keeps its maximum size in the database: a sixth element in a `VARRAY(5)` fails in
+  PL/SQL.
+- **`NULL` and an empty collection are two answers.** A routine that returns `NULL` gives `null`, and one that returns
+  an empty collection an empty list; `Optional<List<T>>` makes the first an empty `Optional`, as `couponsOf` does for
+  an unknown order, apart from an order without coupons. Sent, `null` goes as `NULL`, and an empty list as an empty
+  collection.
+- **An `INDEX BY` table is read, not sent.** It comes as a list in the order of its keys, and the keys themselves are
+  lost; sending one is refused, since the driver would number its elements from 0.
+- **A cursor is read whole during the call, and closed,** into a list of records, of JavaBeans or, for a single column,
+  of its values: the list does not depend on the connection. Its columns are matched by name; a column without a
+  property is skipped, and a property without a column is refused.
