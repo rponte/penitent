@@ -257,7 +257,7 @@ Spring Boot, and add the Oracle driver your application uses:
 <dependency>
     <groupId>io.github.rponte</groupId>
     <artifactId>penitent-core</artifactId>
-    <version>0.33.0</version>
+    <version>0.34.0</version>
 </dependency>
 <dependency>
     <groupId>com.oracle.database.jdbc</groupId>
@@ -273,6 +273,7 @@ Spring Boot, and add the Oracle driver your application uses:
 | [Getting started](getting-started.md) | From a PL/SQL package to a Java call, in plain Java and in Spring Boot, in about ten minutes |
 | [How Penitent works](concepts.md) | The terms (routine, container, dictionary) and what happens in a call |
 | [Coming from JDBC or Spring's `SimpleJdbcCall`](coming-from-jdbc.md) | The same call in each style, and what each one leaves to you |
+| [The Spring Boot demo](https://github.com/rponte/penitent/tree/main/examples/spring-boot-demo) | An application that shows Penitent at work, each feature in an example with its tests, against Oracle 23ai in a container; the examples are added one by one |
 
 Every page uses the same orders package, so the examples build on each other.
 
@@ -322,7 +323,8 @@ Java 17 and 21, and these combinations of Oracle JDBC driver and database, teste
 <div class="admonition note" markdown>
 <p class="admonition-title">Two differences, both about BOOLEAN</p>
 
-¹ Drivers before 23 cannot read a `BOOLEAN` column in a cursor: see [Driver versions](compatibility.md#driver-versions).
+¹ Drivers before 23 cannot read a `BOOLEAN` column in a cursor, and send a `TABLE OF BOOLEAN`'s `false` as `TRUE`, which
+Penitent refuses: see [Driver versions](compatibility.md#driver-versions).
 ² Driver 23 reads a `null` `BOOLEAN` that comes back as `true` or `false` before 23ai: Penitent warns, and
 [Database versions](compatibility.md#database-versions) shows the ways around it.
 

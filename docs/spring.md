@@ -22,7 +22,7 @@ ready to inject, and its calls take part in your `@Transactional` methods:
 <dependency>
     <groupId>io.github.rponte</groupId>
     <artifactId>penitent-spring-boot-starter</artifactId>
-    <version>0.33.0</version>
+    <version>0.34.0</version>
 </dependency>
 ```
 

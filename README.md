@@ -32,7 +32,7 @@ Penitent is opinionated by design. It prioritizes:
 - **Explicit over implicit** — No hidden retries, no silent fallbacks, no commits of its own: a proxy behaves the same from its first call to its last
 - **Plain Java over frameworks** — Interfaces, records and lists; the core needs only the JDK, the Oracle driver and SLF4J's API
 
-The version is `0.33.0`. Every feature in the [compatibility table](docs/compatibility.md) has a test against a real
+The version is `0.34.0`. Every feature in the [compatibility table](docs/compatibility.md) has a test against a real
 Oracle, but the library is in `0.x`, so the public API may still change between minor versions. The documentation is
 at [rponte.github.io/penitent](https://rponte.github.io/penitent/).
 
@@ -52,7 +52,7 @@ it:
 <dependency>
     <groupId>io.github.rponte</groupId>
     <artifactId>penitent-spring-boot-starter</artifactId>
-    <version>0.33.0</version>
+    <version>0.34.0</version>
 </dependency>
 <dependency>
     <groupId>com.oracle.database.jdbc</groupId>
@@ -286,7 +286,7 @@ Which Oracle JDBC driver works with which Oracle Database, as the build tests th
 | **18.x** and older | ❔ | ❔ | ❔ |
 
 ✅ every build runs the whole suite with it · ❔ not measured yet, on the [roadmap](docs/roadmap.md)<br>
-¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read: see [Driver versions](docs/compatibility.md#driver-versions).<br>
+¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose `false` they send as `TRUE`, refused: see [Driver versions](docs/compatibility.md#driver-versions).<br>
 ² except a `null` `BOOLEAN` that comes back, which driver 23 reads as `true` or `false` before 23ai: Penitent warns, and
 [Database versions](docs/compatibility.md#database-versions) shows the ways around it. Before 23ai, `BOOLEAN` exists
 only in PL/SQL.
@@ -316,6 +316,8 @@ parent turns on.
 
 New to it? [How Penitent works](docs/concepts.md) explains the terms, [Coming from JDBC](docs/coming-from-jdbc.md)
 compares it with `SimpleJdbcCall`, and [Troubleshooting](docs/troubleshooting.md) goes through the common errors.
+To see it at work, the [Spring Boot demo](examples/spring-boot-demo) shows each feature in an example with its tests,
+against Oracle 23ai in a container; the examples are added one by one.
 The [Javadoc](https://rponte.github.io/penitent/api/) covers the public API, which is everything outside
 the packages named `internal`.
 

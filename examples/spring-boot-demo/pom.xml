@@ -26,7 +26,7 @@
 			The last release of Penitent. The library's CI runs the demo against the build's snapshot instead, with
 			-Dpenitent.version, and the Release X.Y.Z commit moves it to the new version.
 		-->
-		<penitent.version>0.33.0</penitent.version>
+		<penitent.version>0.34.0</penitent.version>
 		<!-- a demo, never published -->
 		<maven.deploy.skip>true</maven.deploy.skip>
 	</properties>

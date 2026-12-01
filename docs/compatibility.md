@@ -1,6 +1,6 @@
 # Compatibility
 
-Status of version `0.33.0`, measured on Java 17 and 21, with Oracle 23ai
+Status of version `0.34.0`, measured on Java 17 and 21, with Oracle 23ai
 (`gvenzl/oracle-free:23.26.3`) and `ojdbc17`; the whole suite also runs with `ojdbc11` and `ojdbc8`, version
 23.26.3, and with drivers 21.24.0.0 and 19.33.0.0, as [Driver versions](#driver-versions) details, and against
 Oracle 21c and Oracle 19c with every one of those drivers, as [Database versions](#database-versions) details. Versions up to `0.22.0` need
@@ -33,7 +33,7 @@ in 19.
 | 18.x and older | | ⚠️ Not measured |
 
 Before driver 23, the driver does some things differently. The library works around them, so that the same code
-gives the same result on every version, except for one case the driver cannot do at all. These apply to drivers 21
+gives the same result on every version, except for two cases the driver cannot do at all. These apply to drivers 21
 and 19:
 
 | Before driver 23, the driver… | What the library does | Status |
@@ -44,6 +44,7 @@ and 19:
 | refuses the standard `Types.BOOLEAN` ("Invalid column type: 16"), and reads a `null` `BOOLEAN` as `false` | Binds `BOOLEAN` as `OracleTypes.PLSQL_BOOLEAN` on every version, and asks the driver whether the value was `null` | ✅ Validated |
 | does not resolve `SCHEMA.TABLE%ROWTYPE`, because it puts the whole name in quotes | Binds `"SCHEMA".TABLE%ROWTYPE`, which every version resolves | ✅ Validated |
 | cannot read a `BOOLEAN` column in a cursor opened in PL/SQL: it fails inside, before the library sees the data, and leaves the connection unusable. The database converts the column to `NUMBER` for such a driver only in a plain query, which a cursor is not | Cannot make it work, because the query is yours. It discards the connection, so that the pool replaces it, and fails with a `PlsqlExecutionException` that says so. Convert the column in the query, as in `CASE WHEN flag THEN 'Y' WHEN NOT flag THEN 'N' END`, which keeps `null`, and read it into a `Boolean` | ❌ Not supported, with a clear error; the conversion in the query is Validated |
+| sends each element of a package `TABLE OF BOOLEAN` that is not `null` as `TRUE`, whatever the Java value: `0`, `Boolean.FALSE`, `-1` and `0.0` were measured | Cannot make it work, because no Java value reaches the database as `FALSE`. It refuses the send before the call, with a `PlsqlMappingException` that says so ([#197](https://github.com/rponte/penitent/issues/197)); reading such a collection is right. Send it with driver 23, or through a routine that takes a collection of numbers | ❌ Not supported, with a clear error |
 | writes its error messages without the `ORA-` number and without the link to the error's page | Nothing: the messages reach you as the driver writes them. `getErrorCode()` is the same on every version | ✅ Validated |
 
 Driver 19 also differs in the two types with a time zone. The library reads their bytes itself on every driver, as
@@ -86,6 +87,10 @@ by its length alone, without the null indicator the database sends: the `null` a
 nothing to tell it apart, and `wasNull()` says it was not null. Drivers 21 and 19 read the same answer right. It
 happens in versions 23.26.3 and 23.26.4, whatever the connection properties, and nothing on the JDBC side avoids it.
 A test in the build pins the driver's behavior, so a fixed driver will show up there.
+
+Only a `BOOLEAN` that is itself the return value, an `OUT` or an `IN OUT` is affected: one inside a RECORD's field or
+a collection's element is read right, `null` included, as measured in
+[#138](https://github.com/rponte/penitent/issues/138).
 
 Any of these keeps the `null`:
 

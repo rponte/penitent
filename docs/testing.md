@@ -195,7 +195,7 @@ Add the module with the `test` scope:
 <dependency>
     <groupId>io.github.rponte</groupId>
     <artifactId>penitent-test</artifactId>
-    <version>0.33.0</version>
+    <version>0.34.0</version>
     <scope>test</scope>
 </dependency>
 ```
@@ -434,7 +434,8 @@ For an `IN OUT`, in a stub and in `verify`:
 - **Every value goes through the application's mapping.** What a stub returns, and what it sets as an `OUT`, is
   encoded as a call would send it: through the converter and `@PlsqlBoolean` of the method, for the value returned, or
   of the parameter, for an `OUT`. So `thenReturn(Uf.CE)` answers `'CE'`, a `UUID` answers its text, `true` answers
-  `'Y'` on a method with `@PlsqlBoolean`, and an `Optional` answers its value, or `NULL` when empty. Time zones,
+  `'Y'` on a method with `@PlsqlBoolean`, `null` answers `NULL`, which the call reads as its `nullAs` says, and an
+  `Optional` answers its value, or `NULL` when empty. Time zones,
   intervals, a `RAW`, a `BLOB` and a `CLOB` above the 32 KB of a PL/SQL literal are written too; bytes above 16 KB are
   refused, since a `BLOB` cannot be joined in an expression ([#93](https://github.com/rponte/penitent/issues/93)). A
   text for an `NVARCHAR2`, an `NCHAR` or an `NCLOB` is written as a national literal, `N'...'`, in the national

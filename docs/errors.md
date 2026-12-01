@@ -145,7 +145,8 @@ A parameter declared as `t.code%TYPE`, of a `VARCHAR2(3)` column, or as a `VARCH
 a value of any size, as Oracle's "Formal Parameters of Constrained Subtypes" says: a parameter inherits a `NOT NULL`
 and a range, but not a size nor a precision. Such a value fails only where the routine stores or copies it:
 `ORA-12899` for the column, `ORA-06502` for a local variable, both the routine's errors. The same holds for a return
-value: a `NUMBER(3)` subtype is checked, a `VARCHAR2(3)` one is not.
+value: a `NUMBER(3)` subtype is checked, a `VARCHAR2(3)` one is not. Above the 32,767 bytes PL/SQL holds, Penitent
+refuses a text or bytes value itself, before the call: see [Limits of Oracle's types](types.md#limits-of-oracles-types).
 
 </div>
 

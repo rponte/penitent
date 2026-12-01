@@ -43,7 +43,7 @@ DEBUG <- completed        : 2 ms
 
 ## Penitent's version
 
-The demo uses the last release of Penitent, `0.33.0`, in the `penitent.version` property of `pom.xml`. To try it with
+The demo uses the last release of Penitent, `0.34.0`, in the `penitent.version` property of `pom.xml`. To try it with
 a snapshot of the library, install it from the repository's root and pass its version, which the root's `pom.xml`
 says:
 

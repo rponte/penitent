@@ -6,6 +6,40 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.34.0]
+
+A `NULL` is told apart wherever Oracle tells it: a `NULL` collection is `null`, not an empty list, and `Optional` or
+`PlsqlOut`'s new helpers read it as one; a legacy flag's `NULL` reads as declared with `@PlsqlBoolean(nullAs = ...)`.
+A flag works in every text and number type, with the type's literals by default. A value sent or read as another kind
+than its Oracle type is converted in Java where there is one conversion, and refused before the call otherwise. Text
+and bytes are held to the 32,767 bytes PL/SQL holds, `NCHAR` and `NCLOB` go in the national character set, an `OUT`
+`CHAR` comes without PL/SQL's padding, and `LONG` and `LONG RAW` are covered with their limits. A Spring Boot demo
+application starts in `examples/spring-boot-demo`.
+
+### Upgrading from 0.33.0
+
+1. A collection a routine returns as `NULL` is `null` on every path, where a return value, an `OUT`, an `IN OUT` and a
+   block's `:result` read an empty list: declare `Optional<List<T>>` and take `.orElse(List.of())`, or read the
+   `PlsqlOut` with `orElse(List.of())`. `PlsqlOut<Optional<...>>` is refused.
+2. On a number, an `@PlsqlBoolean` without literals reads and writes `1` and `0`; a literal that is not a number is
+   refused by `validate` and before the call. Sending a package `TABLE OF BOOLEAN` with drivers 19 and 21 is refused.
+3. A value sent as another kind than its Oracle type, with no single conversion (a text with a comma for a number, a
+   decimal for an integer, a date for a text, a text for a date, a `RAW` or a `BOOLEAN`, an interval's text in neither
+   of Oracle's forms), fails on the call or with `validate`: send the Java type of the Oracle type, a `String`
+   formatted in Java, or use a converter. A date read into a `String` reads `2026-11-28T13:45:00`, and a small
+   `NUMBER` `0.0000001`.
+4. A text read into a date or a time is refused: read it as a `String` and parse it in Java, or declare a converter.
+5. An `OUT` or `IN OUT` `CHAR` comes without PL/SQL's trailing blanks: declare the parameter a `VARCHAR2` to keep them.
+6. A text or bytes value above the 32,767 bytes PL/SQL holds fails with a `PlsqlMappingException` before the call,
+   where it was an `ORA-06502`; an `NCHAR` `IN` of 16,384 to 32,767 one-byte characters is refused.
+7. A `RAW` or a `LONG RAW` declared as a `String` is refused: declare a `byte[]`, and
+   `HexFormat.of().formatHex(bytes)` for the same text.
+8. A `Duration` with more precision than its `INTERVAL` keeps fails on the call: round it in Java, as
+   `value.truncatedTo(ChronoUnit.MICROS)` for a `SECOND(6)`.
+9. A Java type Penitent does not carry, declared for a scalar without a converter, fails on the first call or with
+   `validate`, and so does a block that binds or returns a time of day: declare a converter.
+10. `penitent-test`: the mocks' schema stays at version 2, so there is nothing to apply again.
+
 ### Added
 
 - `PlsqlOut.isPresent()`, `orElse(other)`, `orElseGet(supplier)` and `toOptional()`, for an `OUT` that is SQL `NULL`,
@@ -839,7 +873,8 @@ driven by the database dictionary: see the [README](https://github.com/rponte/pe
 
 - Spring Boot 4.1.2 for the versions the library is built and tested with.
 
-[Unreleased]: https://github.com/rponte/penitent/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/rponte/penitent/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/rponte/penitent/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/rponte/penitent/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/rponte/penitent/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/rponte/penitent/compare/v0.30.0...v0.31.0
