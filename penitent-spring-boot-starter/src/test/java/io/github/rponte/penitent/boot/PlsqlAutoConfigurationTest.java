@@ -33,6 +33,7 @@ import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.spring.EnablePlsqlPackages;
 import io.github.rponte.penitent.spring.PlsqlPackageFactoryBean;
 import io.github.rponte.penitent.spring.PlsqlPackagesValidator;
+import io.github.rponte.penitent.spring.SpringPlsqlPackages;
 
 /**
  * The autoconfiguration alone, without a database: creating a proxy opens no connection, so a
@@ -230,6 +231,31 @@ class PlsqlAutoConfigurationTest {
 	void validation_covers_explicit_packages() {
 		runner.withUserConfiguration(ExplicitPackages.class).withPropertyValues("penitent.validation.enabled=true")
 				.run(context -> assertThat(context).hasFailed());
+	}
+
+	/** An interface created by hand as a bean, as spring.md shows for converters of a single interface (#231). */
+	@Configuration
+	static class HandMade {
+
+		@Bean
+		Orders.Nested handMade(DataSource dataSource) {
+			return SpringPlsqlPackages.create(Orders.Nested.class, dataSource);
+		}
+	}
+
+	@Test
+	@DisplayName("penitent.validation.enabled does not check an interface created by hand as a bean: with the database"
+			+ " down, the context starts; the same interface registered by @EnablePlsqlPackages stops it (#231)")
+	void validation_skips_hand_made_beans() {
+		ApplicationContextRunner withoutScan = new ApplicationContextRunner()
+				.withConfiguration(AutoConfigurations.of(PlsqlAutoConfiguration.class))
+				.withBean(DataSource.class, PlsqlAutoConfigurationTest::unavailable)
+				.withPropertyValues("penitent.validation.enabled=true");
+
+		withoutScan.withUserConfiguration(HandMade.class).run(context -> assertThat(context).hasNotFailed()
+				.hasSingleBean(Orders.Nested.class).hasSingleBean(PlsqlPackagesValidator.class));
+		withoutScan.withUserConfiguration(ExplicitPackages.class).run(context -> assertThat(context).hasFailed()
+				.getFailure().rootCause().hasMessage("database is down"));
 	}
 
 	private static DataSource unavailable() {
