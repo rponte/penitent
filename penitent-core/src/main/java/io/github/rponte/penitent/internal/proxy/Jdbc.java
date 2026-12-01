@@ -150,6 +150,7 @@ final class Jdbc {
 			// in the national character set, which PL/SQL holds it in: as VARCHAR, a text of 16,383 characters of three
 			// bytes in the database's character set failed with ORA-06502, too small a buffer (#215)
 			case "NVARCHAR2" -> Types.NVARCHAR;
+			case "NCHAR" -> Types.NCHAR;
 			case "CLOB" -> Types.CLOB;
 			case "NCLOB" -> Types.NCLOB;
 			case "BLOB" -> Types.BLOB;

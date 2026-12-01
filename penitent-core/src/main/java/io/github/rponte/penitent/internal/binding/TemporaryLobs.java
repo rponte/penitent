@@ -62,6 +62,13 @@ public final class TemporaryLobs {
 		return clob;
 	}
 
+	static java.sql.NClob nclob(Connection connection, String text) throws SQLException {
+		java.sql.NClob nclob = connection.createNClob();
+		register(nclob);
+		nclob.setString(1, text);
+		return nclob;
+	}
+
 	static Blob blob(Connection connection, byte[] bytes) throws SQLException {
 		Blob blob = connection.createBlob();
 		register(blob);
@@ -75,11 +82,15 @@ public final class TemporaryLobs {
 	 */
 	public static Object forLob(String oracleType, Object value, Connection connection) throws SQLException {
 		if (oracleType.endsWith("CLOB")) {
+			// an NCLOB in the national character set: a CLOB is in the database's, and a database of a character set
+			// other than Unicode loses what it cannot hold on the way, as Oracle documents (#215)
+			boolean national = oracleType.equals("NCLOB");
 			if (value instanceof CharSequence text) {
-				return clob(connection, text.toString());
+				return national ? nclob(connection, text.toString()) : clob(connection, text.toString());
 			}
 			if (value instanceof Clob clob && !isFromDriver(clob)) {
-				return clob(connection, clob.getSubString(1, Math.toIntExact(clob.length())));
+				String text = clob.getSubString(1, Math.toIntExact(clob.length()));
+				return national ? nclob(connection, text) : clob(connection, text);
 			}
 		}
 		if (oracleType.equals("BLOB")) {

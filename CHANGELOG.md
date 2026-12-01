@@ -90,10 +90,18 @@ All notable changes to this project are listed here. The format follows
   and a return value or an `OUT` of 16,383 failed with `ORA-06502`; above 16,383 characters in `AL16UTF16`, refused
   naming an `NCLOB`. **Upgrading:** a call that sent too large a value fails with a `PlsqlMappingException`, before
   the call, where it was a `PlsqlRoutineRaisedException` with `ORA-06502`.
+- An `NCHAR` and an `NCLOB` are sent in the national character set, as an `NVARCHAR2` is, as Oracle recommends
+  ([#215](https://github.com/rponte/penitent/issues/215)): an `NCHAR` was sent and read in the database's character
+  set, and an `NCLOB` in a temporary `CLOB`, so that a database of a character set other than Unicode lost the
+  characters it cannot hold, without an error, and an `NCHAR` `IN` of more than 10,922 characters of three bytes, or
+  an `IN OUT` from 10,922, failed. Up to 16,383 characters in `AL16UTF16`, of any width, both ways; above, refused
+  before the call naming an `NCLOB`. **Upgrading:** an `NCHAR` `IN` of 16,384 to 32,767 one-byte characters, which went
+  past PL/SQL's documented limit of 32,767 bytes through the database's character set, is refused.
 - `penitent-test`: a stub of an `NVARCHAR2`, an `NCHAR` or an `NCLOB` writes its text as a national literal, and
-  records it whole: a text of 16,383 characters of three bytes in the database's character set failed the stub's
-  `RETURN` with `ORA-06502`, and was recorded with four characters more, so that `verify` did not find the call
-  ([#215](https://github.com/rponte/penitent/issues/215)).
+  records it as its own `AL16UTF16` bytes: written as a plain literal, a text of 16,383 characters of three bytes in
+  the database's character set failed the stub's `RETURN` with `ORA-06502`; recorded as text, it went through the
+  database's character set, which gained four characters on the way, and would turn, in a database other than
+  Unicode, two arguments into one ([#215](https://github.com/rponte/penitent/issues/215)).
 
 - A `LONG RAW` return value, `OUT` and `IN OUT` failed whatever the value, read as text: `cannot convert
   java.lang.String to byte[]`, and `ORA-17012` for an `IN OUT` ([#124](https://github.com/rponte/penitent/issues/124)).

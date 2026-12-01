@@ -108,13 +108,32 @@ final class BodyRewriter {
 						.append(recorded.get(i).name()).append(" THEN 'true' WHEN NOT ").append(recorded.get(i).name())
 						.append(" THEN 'false' END;\n");
 			} else if (national(recorded.get(i))) {
-				// a national text, converted whole by PL/SQL: taken into SQL as it is, one of 16,383 characters of three
-				// bytes in the database's character set came out with four characters more (#215)
-				code.append("    l_penitent_text_").append(i + 1).append(" CLOB := TO_CLOB(")
-						.append(recorded.get(i).name()).append(");\n");
+				code.append("    l_penitent_text_").append(i + 1).append(" CLOB;\n");
 			}
 		}
 		code.append("  BEGIN\n");
+		// a national text, recorded as the hexadecimal of its AL16UTF16 bytes, in pieces UTL_I18N converts (#215): as
+		// text, it went through the database's character set, which, if not Unicode, turns what it cannot hold into
+		// one replacement character, so that two arguments would be one; and taken into SQL as it was, one of 16,383
+		// characters of three bytes there came out with four characters more
+		for (int i = 0; i < recorded.size(); i++) {
+			RoutineMetadata.Argument argument = recorded.get(i);
+			if (!argument.isBoolean() && national(argument)) {
+				String parameter = argument.name();
+				String variable = "l_penitent_text_" + (i + 1);
+				String piece = lob(argument) ? "DBMS_LOB.SUBSTR(" + parameter + ", " + NATIONAL_PIECE + ", l_penitent_piece * "
+						+ NATIONAL_PIECE + " + 1)" : "SUBSTR(" + parameter + ", l_penitent_piece * " + NATIONAL_PIECE + " + 1, "
+						+ NATIONAL_PIECE + ")";
+				code.append("    IF ").append(parameter).append(" IS NOT NULL THEN\n")
+						.append("      ").append(variable).append(" := EMPTY_CLOB();\n")
+						.append("      FOR l_penitent_piece IN 0 .. TRUNC((LENGTH(").append(parameter).append(") - 1) / ")
+						.append(NATIONAL_PIECE).append(") LOOP\n")
+						.append("        ").append(variable).append(" := ").append(variable)
+						.append(" || RAWTOHEX(UTL_I18N.STRING_TO_RAW(").append(piece).append(", 'AL16UTF16'));\n")
+						.append("      END LOOP;\n")
+						.append("    END IF;\n");
+			}
+		}
 		if (recorded.isEmpty()) {
 			code.append("    l_penitent_args := '[]';\n");
 		} else {
@@ -207,6 +226,9 @@ final class BodyRewriter {
 	static String recordedJson(String name) {
 		return "JSON_OBJECT('v' VALUE " + name + " ABSENT ON NULL)";
 	}
+
+	/** The characters of a national text converted at once: 16,000 bytes in AL16UTF16, under a RAW's 32,767. */
+	private static final int NATIONAL_PIECE = 8_000;
 
 	/** An {@code NVARCHAR2}, an {@code NCHAR} or an {@code NCLOB}: a text in the national character set. */
 	static boolean national(RoutineMetadata.Argument argument) {

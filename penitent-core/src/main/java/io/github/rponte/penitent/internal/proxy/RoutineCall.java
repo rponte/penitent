@@ -670,9 +670,11 @@ final class RoutineCall {
 		} else if (ValueEncoder.binaryFloatingPoint(parameter) && bindable instanceof Number number) {
 			// bound with its type: as the default NUMBER, a NaN or an infinity fails in the driver
 			Jdbc.setBinaryFloatingPoint(statement, position, number, parameter.dataType());
-		} else if (bindable instanceof String text && "NVARCHAR2".equals(parameter.dataType())) {
-			// in the national character set, which PL/SQL holds it in: sent in the database's, a text failed above
-			// 32,767 bytes there, 10,922 characters of three bytes, though the parameter holds 16,383 (#215)
+		} else if (bindable instanceof String text
+				&& ("NVARCHAR2".equals(parameter.dataType()) || "NCHAR".equals(parameter.dataType()))) {
+			// in the national character set, which PL/SQL holds it in, as Oracle recommends: sent in the database's, a
+			// text failed above 32,767 bytes there, 10,922 characters of three bytes, though the parameter holds
+			// 16,383; and a database of a character set other than Unicode loses what it cannot hold (#215)
 			statement.setNString(position, text);
 		} else {
 			// as the parameter's type, which an IN OUT is registered with (#204)
