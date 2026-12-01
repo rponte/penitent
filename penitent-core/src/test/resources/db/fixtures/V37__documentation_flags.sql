@@ -1,0 +1,18 @@
+-- The example of docs/types.md for a legacy flag: 'S' or 'N', and NULL for a customer never asked.
+
+CREATE OR REPLACE PACKAGE CUSTOMER_ACTIVE_PKG AS
+
+	FUNCTION active_flag(p_id NUMBER) RETURN VARCHAR2;   -- 1: 'S', 2: 'N', 3: NULL
+
+END CUSTOMER_ACTIVE_PKG;
+/
+
+CREATE OR REPLACE PACKAGE BODY CUSTOMER_ACTIVE_PKG AS
+
+	FUNCTION active_flag(p_id NUMBER) RETURN VARCHAR2 IS
+	BEGIN
+		RETURN CASE p_id WHEN 1 THEN 'S' WHEN 2 THEN 'N' END;
+	END;
+
+END CUSTOMER_ACTIVE_PKG;
+/

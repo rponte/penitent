@@ -15,6 +15,7 @@ import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.convert.PlsqlConvert;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.driver.DriverBoundary;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
@@ -303,7 +304,7 @@ public final class TypeBinding {
 			}
 			bound.add(new Attribute(attr.attrNo(), attr.name(), attr.typeName(), property.name(), property.type(),
 					property.elementType(), property.reader(), property.writer(),
-					conversionOf(attr, property.annotation(PlsqlBoolean.class)),
+					conversionOf(attr, property.annotation(PlsqlBoolean.class), type.qualifiedBindName().replace("\"", "")),
 					attr.shape(), applied, null, new OracleScalar(attr.typeName(), null, attr.precision(), attr.scale())));
 		}
 
@@ -415,15 +416,28 @@ public final class TypeBinding {
 		}
 	}
 
-	/** The same order as for a parameter: the dictionary BOOLEAN, the annotation, then the dictionary type. */
-	private static ValueConversion conversionOf(OracleAttribute attribute, PlsqlBoolean annotation) {
-		if (attribute.isBoolean()) {
-			return ValueConversion.NATIVE_BOOLEAN;
+	/**
+	 * The same order as for a parameter: the dictionary BOOLEAN, the annotation, then the dictionary type; for a
+	 * collection, its element's type (#197). A type that is neither a number nor a text leaves the literals to the value
+	 * read: a number's are {@code 1} and {@code 0}.
+	 */
+	private static ValueConversion conversionOf(OracleAttribute attribute, PlsqlBoolean annotation, String typeName) {
+		boolean ofCollection = attribute.shape() instanceof Shape.CollectionOf;
+		OracleScalar scalar = attribute.shape() instanceof Shape.CollectionOf collection ? collection.scalar()
+				: new OracleScalar(attribute.typeName(), null, attribute.precision(), attribute.scale());
+		ValueConversion declared = ValueConversion.from(annotation);
+		if (scalar == null) {
+			return declared;
 		}
-		if (annotation == null && attribute.isNumeric()) {
-			return ValueConversion.NUMERIC_BOOLEAN;
+		if (scalar.isBoolean()) {
+			return ValueConversion.NATIVE_BOOLEAN.withNullAsOf(annotation);
 		}
-		return ValueConversion.from(annotation);
+		String refusal = scalar.isNumber() ? ValueConversion.numericLiteralRefusal(annotation) : null;
+		if (refusal != null) {
+			throw new PlsqlMappingException(attribute.name() + " of " + typeName + " is "
+					+ (ofCollection ? "a collection whose element is " : "") + scalar.type() + ", and " + refusal);
+		}
+		return scalar.isNumber() ? declared.forNumber() : scalar.isText() ? declared.forText() : declared;
 	}
 
 	/**
@@ -596,6 +610,9 @@ public final class TypeBinding {
 			throw new PlsqlMappingException(attribute.oracleName() + " of " + oracleTypeName
 					+ " is INDEX BY, and the driver would write it starting at index 0, not 1. Declare the field with"
 					+ " a TABLE OF collection");
+		}
+		if (collection.scalar() != null && collection.scalar().isBoolean()) {
+			DriverProfile.requireBooleanElementsSent(connection, collection.bindName());
 		}
 		Object[] source = toArray(attribute, raw);
 		Object[] encoded = new Object[source.length];

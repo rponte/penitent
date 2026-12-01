@@ -12,6 +12,11 @@ All notable changes to this project are listed here. The format follows
   named as `Optional` names them ([#221](https://github.com/rponte/penitent/issues/221)). No `isEmpty()`: on a
   `PlsqlOut<List<T>>` it would mix "no value" with "an empty list".
 
+- `@PlsqlBoolean(nullAs = NullAs.FALSE)`, or `TRUE`, for a legacy flag whose `NULL` means one of them
+  ([#197](https://github.com/rponte/penitent/issues/197)): read so on every path, into a `Boolean` and a primitive
+  `boolean`, where `NULL` was `null` and an error into a primitive. Writing is unchanged, and an unknown literal stays
+  refused. Types documents the literals of each type, and that reading ignores case and the blanks around.
+
 - A Spring Boot demo application, in `examples/spring-boot-demo`, that shows Penitent at work, each feature in an
   example with the tests that prove it, against Oracle 23ai in a container
   ([#207](https://github.com/rponte/penitent/issues/207)). The examples are added one by one, as the issue lists
@@ -38,6 +43,11 @@ All notable changes to this project are listed here. The format follows
   a `PlsqlOut` it is refused as any `Optional` parameter, where its message spoke of a collection of collections.
   Types has how to read an empty list instead. **Upgrading:** a caller that iterates over a collection a routine may
   return as `NULL` gets `null`: declare `Optional<List<T>>` and take `.orElse(List.of())`.
+
+- A literal left out of `@PlsqlBoolean` is the type's: `Y` or `N` for a text, `1` or `0` for a number
+  ([#197](https://github.com/rponte/penitent/issues/197)). **Upgrading:** on a number, an `@PlsqlBoolean` without
+  literals, as `@PlsqlBoolean(nullAs = NullAs.FALSE)`, reads and writes `1` and `0`, where `Y` and `N` were refused as
+  not numbers; on a text, nothing changes.
 
 - A JavaBean whose setter takes another type than its getter, as `setActive(boolean)` next to `Boolean getActive()`,
   is refused on read naming that setter, where the message said the property had none
@@ -82,6 +92,23 @@ All notable changes to this project are listed here. The format follows
 
 
 ### Fixed
+
+- A flag in a `PLS_INTEGER` or a `BINARY_INTEGER` is read with `1` and `0`, as it is written, where `1` was refused
+  as neither `Y` nor `N`; one in a `CLOB` or an `NCLOB` by its text, where the driver's object's name was compared
+  ([#197](https://github.com/rponte/penitent/issues/197)).
+
+- A collection of flags is sent by its element's type: a package `TABLE OF BOOLEAN` with booleans, a collection of
+  numbers with `1` and `0` or the declared numeric literals; each element was sent as the text `Y` or `N`, and refused
+  as not a number, on every database and driver; inside a RECORD or an OBJECT too. Drivers 19 and 21 send each
+  element of a `TABLE OF BOOLEAN` that is not null as `TRUE`, whatever the Java value, so sending one is refused with
+  them, with a clear error
+  ([#197](https://github.com/rponte/penitent/issues/197), measured in
+  [#138](https://github.com/rponte/penitent/issues/138)).
+
+- A numeric literal of `@PlsqlBoolean` is compared as a number: `"1.0"` reads `1`, where it was refused; one that is
+  not a number, such as `"S"` on a `NUMBER`, is refused by `validate` and before the call, on a parameter, a return
+  value, an attribute and a collection's element, rather than when a value fails to convert
+  ([#197](https://github.com/rponte/penitent/issues/197)).
 
 - A routine's `OUT` or `IN OUT` `CHAR` or `NCHAR` came back padded with blanks to 32,767 characters, 16,383 for an
   `NCHAR`, whatever its value, and failed to read as a `Character`

@@ -1,0 +1,152 @@
+package io.github.rponte.penitent.integration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.Arrays;
+import java.util.List;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import io.github.rponte.penitent.PlsqlBoolean;
+import io.github.rponte.penitent.PlsqlPackage;
+import io.github.rponte.penitent.PlsqlRoutine;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
+import oracle.jdbc.OracleDriver;
+
+/**
+ * A collection of flags, sent and read, by its element's type: a package {@code TABLE OF BOOLEAN}, whose elements were
+ * sent as the text {@code Y} or {@code N} and refused; a {@code TABLE OF NUMBER} with {@code 1} and {@code 0}; a
+ * {@code TABLE OF VARCHAR2} with {@code Y} and {@code N}, or the declared literals. {@code null} stays {@code NULL}.
+ * Drivers 19 and 21 send each element of a collection of {@code BOOLEAN} that is not null as {@code TRUE}, whatever
+ * the Java value: the send is refused with them.
+ */
+class BooleanCollectionsTest extends OracleIntegrationTest {
+
+	public record Holder(Long id, List<Boolean> flags) {
+	}
+
+	@PlsqlPackage("BCT_PKG")
+	interface Flags {
+		@PlsqlRoutine("BOOLS_SENT") String boolsSent(List<Boolean> flags);
+		@PlsqlRoutine("BOOLS_OF") List<Boolean> boolsOf();
+		@PlsqlRoutine("NUMS_SENT") String numsSent(List<Boolean> flags);
+		@PlsqlRoutine("NUMS_OF") List<Boolean> numsOf();
+		@PlsqlRoutine("TEXTS_SENT") String textsSent(List<Boolean> flags);
+		@PlsqlRoutine("TEXTS_SENT") String textsSentSn(@PlsqlBoolean(trueValue = "S", falseValue = "N") List<Boolean> flags);
+		@PlsqlRoutine("TEXTS_OF") @PlsqlBoolean(trueValue = "S", falseValue = "N") List<Boolean> textsOfSn();
+		@PlsqlRoutine("REC_SENT") String recordSent(Holder holder);
+		@PlsqlRoutine("REC_OF") Holder recordOf();
+		@PlsqlRoutine("OBJ_SENT") String objectSent(Holder holder);
+		@PlsqlRoutine("OBJ_OF") Holder objectOf();
+	}
+
+	private final Flags flags = pkg(Flags.class);
+
+	@BeforeAll
+	static void create() throws SQLException {
+		execute("CREATE OR REPLACE TYPE bct_nums_t AS TABLE OF NUMBER(1)",
+				"CREATE OR REPLACE TYPE bct_texts_t AS VARRAY(5) OF VARCHAR2(1)",
+				"CREATE OR REPLACE TYPE bct_holder_t AS OBJECT (id NUMBER, flags bct_nums_t)",
+				"CREATE OR REPLACE PACKAGE bct_pkg AS TYPE bools IS TABLE OF BOOLEAN;"
+						+ " FUNCTION bools_sent(l bools) RETURN VARCHAR2; FUNCTION bools_of RETURN bools;"
+						+ " FUNCTION nums_sent(l bct_nums_t) RETURN VARCHAR2; FUNCTION nums_of RETURN bct_nums_t;"
+						+ " FUNCTION texts_sent(l bct_texts_t) RETURN VARCHAR2; FUNCTION texts_of RETURN bct_texts_t;"
+						+ " TYPE holder IS RECORD (id NUMBER, flags bools);"
+						+ " FUNCTION rec_sent(h holder) RETURN VARCHAR2; FUNCTION rec_of RETURN holder;"
+						+ " FUNCTION obj_sent(h bct_holder_t) RETURN VARCHAR2; FUNCTION obj_of RETURN bct_holder_t; END;",
+				"CREATE OR REPLACE PACKAGE BODY bct_pkg AS"
+						+ " FUNCTION d(x BOOLEAN) RETURN VARCHAR2 IS BEGIN"
+						+ " RETURN CASE WHEN x THEN 'TRUE' WHEN NOT x THEN 'FALSE' ELSE 'NULL' END; END;"
+						+ " FUNCTION bools_sent(l bools) RETURN VARCHAR2 IS BEGIN"
+						+ " RETURN d(l(1)) || ',' || d(l(2)) || ',' || d(l(3)); END;"
+						+ " FUNCTION bools_of RETURN bools IS BEGIN RETURN bools(TRUE, NULL, FALSE); END;"
+						+ " FUNCTION nums_sent(l bct_nums_t) RETURN VARCHAR2 IS BEGIN"
+						+ " RETURN NVL(TO_CHAR(l(1)), 'NULL') || ',' || NVL(TO_CHAR(l(2)), 'NULL') || ',' || NVL(TO_CHAR(l(3)), 'NULL'); END;"
+						+ " FUNCTION nums_of RETURN bct_nums_t IS BEGIN RETURN bct_nums_t(1, NULL, 0); END;"
+						+ " FUNCTION texts_sent(l bct_texts_t) RETURN VARCHAR2 IS BEGIN"
+						+ " RETURN NVL(l(1), 'NULL') || ',' || NVL(l(2), 'NULL') || ',' || NVL(l(3), 'NULL'); END;"
+						+ " FUNCTION texts_of RETURN bct_texts_t IS BEGIN RETURN bct_texts_t('s', NULL, 'n'); END;"
+						+ " FUNCTION rec_sent(h holder) RETURN VARCHAR2 IS BEGIN"
+						+ " RETURN d(h.flags(1)) || ',' || d(h.flags(2)) || ',' || d(h.flags(3)); END;"
+						+ " FUNCTION rec_of RETURN holder IS h holder; BEGIN h.id := 1; h.flags := bools(TRUE, NULL, FALSE);"
+						+ " RETURN h; END;"
+						+ " FUNCTION obj_sent(h bct_holder_t) RETURN VARCHAR2 IS BEGIN RETURN NVL(TO_CHAR(h.flags(1)), 'NULL')"
+						+ " || ',' || NVL(TO_CHAR(h.flags(2)), 'NULL') || ',' || NVL(TO_CHAR(h.flags(3)), 'NULL'); END;"
+						+ " FUNCTION obj_of RETURN bct_holder_t IS BEGIN RETURN bct_holder_t(1, bct_nums_t(1, NULL, 0)); END; END;");
+	}
+
+	@AfterAll
+	static void drop() throws SQLException {
+		execute("DROP PACKAGE bct_pkg", "DROP TYPE bct_holder_t", "DROP TYPE bct_nums_t", "DROP TYPE bct_texts_t");
+	}
+
+	private static void execute(String... statements) throws SQLException {
+		try (Connection c = DATA_SOURCE.getConnection(); Statement s = c.createStatement()) {
+			for (String sql : statements) {
+				s.execute(sql);
+			}
+		}
+	}
+
+	/** Drivers 19 and 21 send every element of a collection of BOOLEAN that is not null as TRUE. */
+	private static boolean sendsBooleanElements() {
+		return new OracleDriver().getMajorVersion() >= 23;
+	}
+
+	@Test
+	@DisplayName("a package TABLE OF BOOLEAN read, NULL included, with every driver")
+	void table_of_boolean_read() {
+		assertThat(flags.boolsOf()).containsExactly(true, null, false);
+		assertThat(flags.recordOf()).isEqualTo(new Holder(1L, Arrays.asList(true, null, false)));
+	}
+
+	@Test
+	@DisplayName("a package TABLE OF BOOLEAN sent, a parameter and a RECORD's field, with driver 23")
+	void table_of_boolean_sent() {
+		assumeTrue(sendsBooleanElements(), "drivers before 23 send every element as TRUE");
+		assertThat(flags.boolsSent(Arrays.asList(true, null, false))).isEqualTo("TRUE,NULL,FALSE");
+		assertThat(flags.recordSent(new Holder(1L, Arrays.asList(true, null, false)))).isEqualTo("TRUE,NULL,FALSE");
+	}
+
+	@Test
+	@DisplayName("a package TABLE OF BOOLEAN sent with drivers 19 and 21: refused, rather than every false sent as TRUE")
+	void table_of_boolean_refused_before_driver_23() {
+		assumeFalse(sendsBooleanElements(), "driver 23 sends the elements right");
+		assertThatThrownBy(() -> flags.boolsSent(Arrays.asList(true, false))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("PLSQL_TEST.BCT_PKG.BOOLS is a collection of BOOLEAN, and driver "
+						+ new OracleDriver().getMajorVersion() + " sends each of its elements that is not null as TRUE");
+		assertThatThrownBy(() -> flags.recordSent(new Holder(1L, Arrays.asList(true, false))))
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("is a collection of BOOLEAN, and driver");
+	}
+
+	@Test
+	@DisplayName("an OBJECT's TABLE OF NUMBER attribute of flags: 1 and 0, sent and read")
+	void number_collection_attribute() {
+		assertThat(flags.objectSent(new Holder(1L, Arrays.asList(true, null, false)))).isEqualTo("1,NULL,0");
+		assertThat(flags.objectOf()).isEqualTo(new Holder(1L, Arrays.asList(true, null, false)));
+	}
+
+	@Test
+	@DisplayName("a TABLE OF NUMBER of flags: 1 and 0, sent and read")
+	void table_of_number() {
+		assertThat(flags.numsSent(Arrays.asList(true, null, false))).isEqualTo("1,NULL,0");
+		assertThat(flags.numsOf()).containsExactly(true, null, false);
+	}
+
+	@Test
+	@DisplayName("a VARRAY OF VARCHAR2 of flags: Y and N, or the declared literals, read ignoring case")
+	void varray_of_text() {
+		assertThat(flags.textsSent(Arrays.asList(true, null, false))).isEqualTo("Y,NULL,N");
+		assertThat(flags.textsSentSn(Arrays.asList(true, null, false))).isEqualTo("S,NULL,N");
+		assertThat(flags.textsOfSn()).containsExactly(true, null, false);
+	}
+}

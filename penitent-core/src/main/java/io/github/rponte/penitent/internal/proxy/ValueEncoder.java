@@ -6,6 +6,7 @@ import java.util.Collection;
 
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.binding.TemporaryLobs;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
@@ -132,10 +133,8 @@ final class ValueEncoder {
 			return flag;
 		}
 		if (target.isNumeric()) {
-			if (literals == null) {
-				return flag ? 1 : 0;
-			}
-			String literal = flag ? literals.trueValue() : literals.falseValue();
+			ValueConversion numeric = ValueConversion.from(literals).forNumber();
+			String literal = flag ? numeric.trueValue() : numeric.falseValue();
 			try {
 				return new java.math.BigDecimal(literal);
 			} catch (NumberFormatException e) {
@@ -161,6 +160,9 @@ final class ValueEncoder {
 	private Object encodeCollection(Object value, CollectionType type, PlsqlBoolean literals, Connection connection,
 			boolean asOutput) throws SQLException {
 
+		if (type.scalar() != null && type.scalar().isBoolean()) {
+			DriverProfile.requireBooleanElementsSent(connection, type.bindName());
+		}
 		Object[] elements = toArray(value);
 		Object[] encoded = new Object[elements.length];
 
@@ -197,7 +199,9 @@ final class ValueEncoder {
 	 */
 	private static Object encodeElement(Object element, int index, CollectionType type, PlsqlBoolean literals) {
 		try {
-			Object encoded = ScalarCodec.encode(element, ValueConversion.from(literals));
+			Object encoded = element instanceof Boolean flag && type.scalar() != null
+					? encodeFlagElement(flag, type, literals)
+					: ScalarCodec.encode(element, ValueConversion.from(literals));
 			if (!OracleNumberLimits.isBinaryFloatingPoint(type.scalarElement())) {
 				OracleNumberLimits.requireWithinIfNumber(encoded);
 			}
@@ -206,6 +210,28 @@ final class ValueEncoder {
 			throw new PlsqlMappingException("element " + (index + 1) + " of " + type.bindName() + ": " + e.getMessage(),
 					e);
 		}
+	}
+
+	/**
+	 * A flag inside a collection, by the element's type (#197): a {@code BOOLEAN} as {@code 1} or {@code 0}, the form
+	 * it crosses a collection in; a number as its literal; a text as its literal. Each was sent as the text {@code Y}
+	 * or {@code N}, which a {@code BOOLEAN} and a number refused.
+	 */
+	private static Object encodeFlagElement(Boolean flag, CollectionType type, PlsqlBoolean literals) {
+		if (type.scalar().isBoolean()) {
+			return flag ? java.math.BigDecimal.ONE : java.math.BigDecimal.ZERO;
+		}
+		if (type.scalar().isNumber()) {
+			ValueConversion numeric = ValueConversion.from(literals).forNumber();
+			String literal = flag ? numeric.trueValue() : numeric.falseValue();
+			try {
+				return new java.math.BigDecimal(literal);
+			} catch (NumberFormatException e) {
+				throw new ScalarCodec.ConversionException("the element is " + type.scalarElement()
+						+ ", and the literal '" + literal + "' of @PlsqlBoolean is not a number", e);
+			}
+		}
+		return ScalarCodec.encode(flag, ValueConversion.from(literals));
 	}
 
 	static Object[] toArray(Object value) {

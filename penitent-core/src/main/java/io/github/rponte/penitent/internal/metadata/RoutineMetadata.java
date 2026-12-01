@@ -238,13 +238,19 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 				return 0;
 			}
 			PlsqlBoolean literals = parameter.getAnnotation(PlsqlBoolean.class);
+			// literals left blank are the type's, as without the annotation (#197)
+			if (literals != null && literals.trueValue().isBlank() && literals.falseValue().isBlank()) {
+				literals = null;
+			}
 			if (literals == null) {
 				return isBoolean() ? 0 : isNumeric() ? 1 : 2;
 			}
 			if (isBoolean()) {
 				return 2;
 			}
-			boolean numericLiterals = isNumber(literals.trueValue()) && isNumber(literals.falseValue());
+			// a literal left blank is the type's, so it fits a number as well as a text
+			boolean numericLiterals = (literals.trueValue().isBlank() || isNumber(literals.trueValue()))
+					&& (literals.falseValue().isBlank() || isNumber(literals.falseValue()));
 			if (isNumeric()) {
 				return numericLiterals ? 0 : 3;
 			}
