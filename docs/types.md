@@ -70,6 +70,35 @@ LOBs cross.
 
 For a type of your own, such as a `TaxId` value object, write a [converter](converters.md).
 
+### CHAR and NCHAR
+
+A `CHAR` is a text of fixed length: Oracle pads it with blanks to its length, and compares two `CHAR`s without the
+trailing blanks. Where the length is declared, as a column's `CHAR(5)`, the padding is the value, and Penitent gives
+it as Oracle does. A routine's `OUT` or `IN OUT` `CHAR` parameter has no length of its own: PL/SQL gives it the
+length of the bind, 32,767 characters, and pads it to that as soon as the routine assigns it, so that `'ab'` and
+`'ab  '` are the same 32,767 characters before they leave the routine. Penitent takes those blanks off, and only blanks
+([#216](https://github.com/rponte/penitent/issues/216)):
+
+| The routine | You get | Why |
+|---|---|---|
+| `p_code := 'ab'`, an `OUT CHAR` | `"ab"` | the padding, 32,765 blanks, is taken off |
+| `p_code := 'ab  '`, an `OUT CHAR` | `"ab"` | its own blanks and the padding are the same bytes: no way of calling it tells them apart |
+| `p_code := '  ab'` | `"  ab"` | leading blanks are the value's |
+| `p_code := 'ab'` followed by a `CHR(9)`, a `CHR(10)`, a `CHR(13)` or a no-break space | `"ab\t"`, `"ab\n"`, … | only blanks, U+0020, are padding |
+| `p_code := '   '` | `""` | a text of blanks; a `CHAR` of blanks is not `NULL` |
+| `p_code := NULL`, or `''` | `null` | `''` is `NULL` in Oracle |
+| `p_code := 'abcdefg'`, `p_code` declared as `customers.code%TYPE`, a `CHAR(5)` | `"abcdefg"` | never cut: PL/SQL does not hold a parameter to its declared length |
+| an `IN OUT CHAR` sent as `"ab  "` and left as it is | `"ab"` | as an `OUT` |
+| an `OUT NCHAR` | as a `CHAR` | padded and taken off the same way, up to 16,383 characters |
+| `RETURN 'ab  '`, a function returning `CHAR` | `"ab  "` | a return value is not padded: what the routine returns |
+| an attribute, a field, an element or a cursor's column `CHAR(5)` holding `'ab'` | `"ab   "` | its length is declared: the padding is Oracle's value |
+| an `OUT` read as a `Character`, an enum or with `@PlsqlBoolean` | `'x'`, `CE`, `true` | converted after the blanks are off |
+
+In an [anonymous block](anonymous-blocks.md), a bind passed straight to a routine's `OUT CHAR` comes back with its
+32,767 characters: the block declares no type, and Penitent cannot tell a `CHAR` from a `VARCHAR2`. Take the blanks
+off in the block, as `:result := RTRIM(v, ' ')`. To keep trailing blanks that mean something, declare the parameter
+a `VARCHAR2`, which PL/SQL does not pad.
+
 ### A value of another kind than its Oracle type
 
 Legacy code often keeps a number as a `String`, or sends a `BigDecimal` to a routine that takes a `VARCHAR2`. Oracle

@@ -144,6 +144,8 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | Return value | `Optional<T>` of any supported type: empty on `NULL` | ✅ Validated |
 | Parameter | `Optional<T>`: rejected, a parameter that may be absent is `null` | ❌ Not supported, with a clear error |
 | `CHAR`, `NVARCHAR2` | `String` | ✅ Validated |
+| A routine's `OUT` and `IN OUT` `CHAR` and `NCHAR` ([#216](https://github.com/rponte/penitent/issues/216)), which PL/SQL pads to the bind's 32,767 characters, 16,383 for an `NCHAR`: the trailing blanks, U+0020 only, taken off, the routine's own with them; a tab, a line break, a no-break space, a NUL and leading blanks kept; blanks only as `""`, `NULL` and `''` as `null`; a value longer than a `%TYPE`'s declared length, and of 32,767 bytes, whole; read as a `Character`, an enum and with `@PlsqlBoolean`; a stub of `penitent-test` setting one. A return value, an attribute, a field, an element of a collection and a cursor's column of `CHAR(5)` keep what Oracle gives, padded to 5 | `String` | ✅ Validated |
+| A bind of an anonymous block passed straight to a routine's `OUT CHAR` ([#216](https://github.com/rponte/penitent/issues/216)): padded to 32,767, the block declaring no type; `RTRIM(v, ' ')` in the block | `String` | ⚠️ Validated: padded |
 | `ROWID` | `String` | ✅ Validated |
 | Short `CLOB` | `String` | ✅ Validated |
 | `CLOB` above 32 KB, as parameter, return value and `OUT`: the value goes in a temporary LOB, freed when the call ends | `String` | ✅ Validated |

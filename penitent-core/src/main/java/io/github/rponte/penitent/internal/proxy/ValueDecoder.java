@@ -54,10 +54,10 @@ final class ValueDecoder {
 		} else {
 			AppliedConverter applied = target.converter();
 			value = applied == null
-					? ScalarCodec.decode(read(statement, position, argument, target.type()), target.type(),
+					? ScalarCodec.decode(read(statement, position, argument, target.type(), outName), target.type(),
 							target.conversion(), connection)
 					: applied.fromDatabase(ScalarCodec.decode(read(statement, position, argument,
-							applied.databaseType()), applied.databaseType(), target.conversion(), connection));
+							applied.databaseType(), outName), applied.databaseType(), target.conversion(), connection));
 		}
 		received(log, outName, value);
 		return value;
@@ -67,10 +67,35 @@ final class ValueDecoder {
 	 * A JSON value from its text, as the declared type takes it: see {@link JsonCodec#read}. The driver's
 	 * {@code getObject} gives its own type, which needs a connection property.
 	 */
-	private static Object read(CallableStatement statement, int position, Argument argument, Class<?> declared)
-			throws SQLException {
-		return argument.isJson() ? JsonCodec.read(statement.getString(position), declared)
-				: ScalarCodec.read(statement, position, declared);
+	private static Object read(CallableStatement statement, int position, Argument argument, Class<?> declared,
+			String outName) throws SQLException {
+		if (argument.isJson()) {
+			return JsonCodec.read(statement.getString(position), declared);
+		}
+		Object value = ScalarCodec.read(statement, position, declared);
+		return outName != null && value instanceof String text && isFixedLength(argument) ? withoutPadding(text) : value;
+	}
+
+	/** A {@code CHAR} or an {@code NCHAR}, which PL/SQL pads with blanks to its length. */
+	private static boolean isFixedLength(Argument argument) {
+		return "CHAR".equals(argument.dataType()) || "NCHAR".equals(argument.dataType());
+	}
+
+	/**
+	 * An {@code OUT} or an {@code IN OUT} {@code CHAR} or {@code NCHAR} without the blanks PL/SQL padded it with (#216).
+	 * A formal {@code CHAR} parameter has no length of its own: it takes the bind's, 32,767 characters, and PL/SQL pads
+	 * the value to it as the routine assigns it, so that {@code 'ab'} and {@code 'ab  '} are the same bytes before they
+	 * leave the routine, and no way of calling it tells them apart. The blanks, U+0020, and only they, are taken off: a
+	 * tab or a line break is the routine's, and a value is never cut, as a shorter registration would cut it. A return
+	 * value, an attribute, a field, an element and a cursor's column have the length Oracle declares, and stay as they
+	 * come.
+	 */
+	static String withoutPadding(String text) {
+		int end = text.length();
+		while (end > 0 && text.charAt(end - 1) == ' ') {
+			end--;
+		}
+		return end == text.length() ? text : text.substring(0, end);
 	}
 
 	/** A null {@code outName} means the function's return value. */
