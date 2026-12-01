@@ -105,10 +105,11 @@ kinds of file:
 | 1. Scalars | `NUMBER`, `VARCHAR2`, `DATE`, `TIMESTAMP` and `BOOLEAN`, both ways; an `OUT` and an `IN OUT` with `PlsqlOut`; `NULL` as `Optional` and sent as `null`, and refused in a primitive; a flag stored as `'S'`/`'N'` with `@PlsqlBoolean` | [`Products`](src/main/java/com/example/shop/scalars/Products.java), [`products_pkg`](src/main/resources/com/example/shop/R__products_pkg.sql) | [`ProductsTest`](src/test/java/com/example/shop/scalars/ProductsTest.java) |
 | 2. Composites | an OBJECT type inside another, both ways; a package RECORD holding an OBJECT and a collection; a `%ROWTYPE` into a record and into a JavaBean, and sent; `@PlsqlAttr` for an attribute of another name; a `null` OBJECT both ways, and a RECORD left empty with `null` fields; `@PlsqlIgnoreAttributes`, read, refused when sent, and sent with `writesNull = true`; a record missing an attribute refused by `validate` | [`Customers`](src/main/java/com/example/shop/composites/Customers.java), [`customers`](src/main/resources/com/example/shop/V0_2__customers_tables.sql), [`address_t` and `customer_card_t`](src/main/resources/com/example/shop/V0_3__address_types.sql), [`customers_pkg`](src/main/resources/com/example/shop/R__customers_pkg.sql) | [`CustomersTest`](src/test/java/com/example/shop/composites/CustomersTest.java) |
 | 3. Collections and cursors | a nested table of an OBJECT sent and read as a list of records; one of numbers sent, empty included; a `NULL` collection apart from an empty one, as `Optional<List<T>>`; a `VARRAY`; a collection of a package RECORD; an `INDEX BY` table read; a `SYS_REFCURSOR` returned into records, with an enum, and an `OUT` cursor into JavaBeans; a cursor of a single column | [`Orders`](src/main/java/com/example/shop/collections/Orders.java), [`orders` and their items](src/main/resources/com/example/shop/V0_4__orders_tables.sql), [the collection types](src/main/resources/com/example/shop/V0_5__order_types.sql), [`orders_pkg`](src/main/resources/com/example/shop/R__orders_pkg.sql) | [`OrdersTest`](src/test/java/com/example/shop/collections/OrdersTest.java) |
+| 4. Converters | a value object, `Money`, for a `NUMBER`, and `Sku`, for a `VARCHAR2`, through converters for the whole application, given by a `PlsqlSettingsCustomizer`; an enum by its name and a `UUID`, without a converter; an enum by a code with `@PlsqlConvert`, on a parameter, a method and a record's component; an interface with a converter of its own, created by hand; one replacing the application's converter of a type with `with`; `NULL` kept by `ofNullable`; a type without a converter refused by `validate` | [`Payments`](src/main/java/com/example/shop/converters/Payments.java), [`ConvertersConfiguration`](src/main/java/com/example/shop/converters/ConvertersConfiguration.java), [`payments`](src/main/resources/com/example/shop/V0_6__payments_tables.sql), [`payments_pkg`](src/main/resources/com/example/shop/R__payments_pkg.sql) | [`ConvertersTest`](src/test/java/com/example/shop/converters/ConvertersTest.java) |
 
-Coming next: converters, JSON, stand-alone routines, anonymous blocks, Oracle's own
-packages, overloads and defaults, transactions, errors, Bean Validation, Resilience4j, a controller tested with mocks,
-validation at startup, and the mocks of `penitent-test`.
+Coming next: JSON, stand-alone routines, anonymous blocks, Oracle's own packages, overloads and defaults,
+transactions, errors, Bean Validation, Resilience4j, a controller tested with mocks, validation at startup, and the
+mocks of `penitent-test`.
 
 ### Composites
 
@@ -140,3 +141,21 @@ validation at startup, and the mocks of `penitent-test`.
 - **A cursor is read whole during the call, and closed,** into a list of records, of JavaBeans or, for a single column,
   of its values: the list does not depend on the connection. Its columns are matched by name; a column without a
   property is skipped, and a property without a column is refused.
+
+### Converters
+
+- **A converter turns the domain's type into one Penitent already carries,** and back: `Money` into a `BigDecimal`
+  for a `NUMBER`, `Sku` into a `String` for a `VARCHAR2`. It is a class implementing `PlsqlConverter<J, D>`, as
+  `SkuConverter`, or an expression, `PlsqlConverter.ofNullable`, which keeps `NULL` as `null` without calling its
+  functions. Penitent checks `D` against the routine's type, as it would a value of that type.
+- **An enum by its name and a `UUID` need no converter;** an enum stored by a code that is not its name does, as
+  `PaymentStatusConverter`, a `PlsqlEnumCodeConverter`, which refuses a code no constant has, listing the known ones.
+- **Where a converter applies, the closest wins:** `@PlsqlConvert` on a parameter, a method or a record's component;
+  then the converters the interface was created with; then the built-in conversions. Without any, a type Penitent
+  does not carry is refused before the call, and by `validate`.
+- **For the whole application, a `PlsqlSettingsCustomizer` bean:** the starter applies it to the settings of every
+  interface it registers. An interface that needs converters of its own is created by hand, with
+  `SpringPlsqlPackages.create`, from those settings and `PlsqlConverters.with`, which adds a converter or replaces the
+  one of the same type. It is nested in `ConvertersConfiguration`, so that the starter's scan, which skips nested
+  interfaces, does not register it twice; and it is not in the validation at startup, which covers what the starter
+  registers, so its test validates it.
