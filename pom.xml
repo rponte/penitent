@@ -183,6 +183,17 @@
 
 	<profiles>
 		<!--
+			The JMH benchmarks of a call's own cost (#160), in a module that is neither published nor built by
+			default: -Pbenchmarks, then java -jar penitent-benchmarks/target/benchmarks.jar. See
+			penitent-benchmarks/README.md.
+		-->
+		<profile>
+			<id>benchmarks</id>
+			<modules>
+				<module>penitent-benchmarks</module>
+			</modules>
+		</profile>
+		<!--
 			Another version of the Oracle JDBC driver jar, instead of the one of the Spring Boot BOM:
 			-Doracle.jdbc.version=21.24.0.0, together with an artifact that exists in that version, such as
 			-Doracle.jdbc.artifact=ojdbc11. It is the version of the driver, not of the database the tests use.

@@ -1,0 +1,130 @@
+package io.github.rponte.penitent.benchmarks;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.sql.CallableStatement;
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.util.List;
+
+import oracle.jdbc.OracleCallableStatement;
+import oracle.jdbc.OracleConnection;
+import oracle.jdbc.OracleResultSet;
+
+/**
+ * A driver that does nothing, as HikariCP measures its own cost (#160): a connection whose statements bind, run and
+ * close without a database, and answer each output with a value given in advance. What a call costs against it is the
+ * library's own work, and the fake's, which {@code CallBenchmark.jdbc} measures alone. Its objects implement Oracle's
+ * interfaces, so that the library's {@code unwrap} finds them.
+ */
+final class FakeJdbc {
+
+	/** The value of the output at {@code position} of a statement prepared for {@code sql}. */
+	interface Answers {
+		Object at(String sql, int position);
+	}
+
+	/** A cursor's column: its label and its type, as Oracle's metadata names them. */
+	record Column(String label, int type, String typeName) {
+	}
+
+	private final Answers answers;
+	private final Connection connection;
+
+	FakeJdbc(Answers answers) {
+		this.answers = answers;
+		this.connection = proxy(OracleConnection.class, this::connection);
+	}
+
+	Connection connection() {
+		return connection;
+	}
+
+	/** A cursor of {@code rows}, as a routine returns it: read once, then closed. */
+	static ResultSet cursor(List<Column> columns, List<Object[]> rows) {
+		ResultSetMetaData metadata = proxy(ResultSetMetaData.class, (self, method, args) -> switch (method.getName()) {
+			case "getColumnCount" -> columns.size();
+			case "getColumnLabel", "getColumnName" -> columns.get((Integer) args[0] - 1).label();
+			case "getColumnType" -> columns.get((Integer) args[0] - 1).type();
+			case "getColumnTypeName" -> columns.get((Integer) args[0] - 1).typeName();
+			default -> defaultOf(method);
+		});
+		int[] row = { 0 };
+		boolean[] wasNull = { false };
+		return proxy(OracleResultSet.class, (self, method, args) -> switch (method.getName()) {
+			case "next" -> ++row[0] <= rows.size();
+			case "getMetaData" -> metadata;
+			case "getObject" -> {
+				Object value = rows.get(row[0] - 1)[(Integer) args[0] - 1];
+				wasNull[0] = value == null;
+				yield value;
+			}
+			case "wasNull" -> wasNull[0];
+			case "unwrap" -> self;
+			case "isWrapperFor" -> ((Class<?>) args[0]).isInstance(self);
+			default -> defaultOf(method);
+		});
+	}
+
+	private Object connection(Object self, Method method, Object[] args) {
+		return switch (method.getName()) {
+			case "prepareCall" -> statement((String) args[0]);
+			case "getMetaData" -> metadata();
+			case "getAutoCommit" -> true;
+			case "isClosed" -> false;
+			case "isValid" -> true;
+			case "unwrap" -> self;
+			case "isWrapperFor" -> ((Class<?>) args[0]).isInstance(self);
+			default -> defaultOf(method);
+		};
+	}
+
+	private static DatabaseMetaData metadata() {
+		return proxy(DatabaseMetaData.class, (self, method, args) -> switch (method.getName()) {
+			case "getDriverMajorVersion", "getDatabaseMajorVersion" -> 23;
+			case "getDriverVersion" -> "23.26.3.0.0";
+			case "getDatabaseProductVersion" -> "Oracle AI Database 23.26.0.0.0";
+			default -> defaultOf(method);
+		});
+	}
+
+	private CallableStatement statement(String sql) {
+		boolean[] wasNull = { false };
+		return proxy(OracleCallableStatement.class, (self, method, args) -> switch (method.getName()) {
+			case "execute" -> false;
+			case "getObject" -> {
+				Object value = answers.at(sql, (Integer) args[0]);
+				wasNull[0] = value == null;
+				yield value;
+			}
+			case "wasNull" -> wasNull[0];
+			case "getConnection" -> connection;
+			case "unwrap" -> self;
+			case "isWrapperFor" -> ((Class<?>) args[0]).isInstance(self);
+			default -> defaultOf(method);
+		});
+	}
+
+	/** Every other method does nothing: a primitive's zero, {@code false} or {@code null}. */
+	private static Object defaultOf(Method method) {
+		Class<?> type = method.getReturnType();
+		if (type == boolean.class) {
+			return false;
+		}
+		if (type == int.class || type == long.class || type == short.class || type == byte.class) {
+			return type == long.class ? 0L : type == short.class ? (short) 0 : type == byte.class ? (byte) 0 : 0;
+		}
+		if (type == double.class || type == float.class) {
+			return type == float.class ? 0f : 0d;
+		}
+		return type == char.class ? '\0' : null;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <T> T proxy(Class<T> type, InvocationHandler handler) {
+		return (T) Proxy.newProxyInstance(FakeJdbc.class.getClassLoader(), new Class<?>[] { type }, handler);
+	}
+}
