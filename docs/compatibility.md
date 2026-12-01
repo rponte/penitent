@@ -523,6 +523,7 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | Starter: `penitent.bind`, `DEFAULT` refused at startup; `PlsqlSettingsCustomizer` in `@Order` | ✅ Validated |
 | Starter: a `PlsqlSettings` bean of the application wins, with a warning if `penitent.bind` is set | ✅ Validated |
 | Starter: `penitent.validation.enabled` off by default, and covering the interfaces of an `@EnablePlsqlPackages` | ✅ Validated |
+| An interface created by hand as a bean, with `SpringPlsqlPackages.create` ([#231](https://github.com/rponte/penitent/issues/231)): not validated at startup, by `penitent.validation.enabled` or `validateOnStartup`; validated in its bean method with `PlsqlPackages.validate`, which stops the context on a mismatch | ⚠️ Validated with a caveat |
 | Spring's method validation on an interface: constraints on parameters refused before the call takes a connection, `@Valid` into a record's fields, and on the return value after the call, as `ConstraintViolationException` | ✅ Validated |
 | Resilience4j on Spring Boot, on an interface's methods: `@Retry` calls again up to the attempts configured; `@CircuitBreaker` opens after the failures configured and refuses without calling | ✅ Validated |
 | `@Transactional` on an interface's methods: alone, a transaction of its own, committed on return; inside another, part of it; `REQUIRES_NEW` commits on its own; inside a `PlsqlTransactions` block, refused | ✅ Validated |

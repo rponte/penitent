@@ -15,6 +15,13 @@ All notable changes to this project are listed here. The format follows
   ([#224](https://github.com/rponte/penitent/issues/224)). **Upgrading:** `validate` fails for such a method with
   those drivers, at startup when it is on.
 
+### Fixed
+
+- Spring and Spring Boot said that `penitent.validation.enabled` validates every interface in the context; it
+  validates those the starter's scan or an `@EnablePlsqlPackages` registered, not one created by hand as a bean,
+  which the page now shows how to validate in its bean method
+  ([#231](https://github.com/rponte/penitent/issues/231)).
+
 ## [0.34.0]
 
 A `NULL` is told apart wherever Oracle tells it: a `NULL` collection is `null`, not an empty list, and `Optional` or

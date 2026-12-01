@@ -21,7 +21,10 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * mismatch stops the context, with every interface that does not match in the message.
  *
  * <p>{@link EnablePlsqlPackages#validateOnStartup()} registers one for the interfaces it found; the
- * Spring Boot starter registers {@link #all()}, for every interface registered in the context.
+ * Spring Boot starter registers {@link #all()}, for every interface registered as a
+ * {@link PlsqlPackageFactoryBean}, by the starter's scan or by an {@code @EnablePlsqlPackages}. An interface
+ * created by hand as a bean, with {@link SpringPlsqlPackages#create}, is not one: its bean method validates
+ * it, with {@link PlsqlPackages#validate} (#231).
  */
 public final class PlsqlPackagesValidator implements SmartInitializingSingleton, BeanFactoryAware {
 
@@ -35,7 +38,7 @@ public final class PlsqlPackagesValidator implements SmartInitializingSingleton,
 		this.beanNames = beanNames == null ? null : List.copyOf(beanNames);
 	}
 
-	/** Validates every interface registered in the context, whoever registered it. */
+	/** Validates every interface registered as a {@link PlsqlPackageFactoryBean}, not one created by hand. */
 	public static PlsqlPackagesValidator all() {
 		return new PlsqlPackagesValidator(null);
 	}
