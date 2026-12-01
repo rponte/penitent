@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.PlsqlPackage;
+import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlRoutine;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import oracle.jdbc.OracleDriver;
@@ -47,6 +48,23 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 		@PlsqlRoutine("REC_OF") Holder recordOf();
 		@PlsqlRoutine("OBJ_SENT") String objectSent(Holder holder);
 		@PlsqlRoutine("OBJ_OF") Holder objectOf();
+	}
+
+	/** Only reads collections of BOOLEAN: right with every driver, so never refused. */
+	@PlsqlPackage("BCT_PKG")
+	interface Reads {
+		@PlsqlRoutine("BOOLS_OF") List<Boolean> boolsOf();
+		@PlsqlRoutine("REC_OF") Holder recordOf();
+	}
+
+	@PlsqlPackage("BCT_PKG")
+	interface SendsList {
+		@PlsqlRoutine("BOOLS_SENT") String boolsSent(List<Boolean> flags);
+	}
+
+	@PlsqlPackage("BCT_PKG")
+	interface SendsRecord {
+		@PlsqlRoutine("REC_SENT") String recordSent(Holder holder);
 	}
 
 	private final Flags flags = pkg(Flags.class);
@@ -123,9 +141,33 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 		assumeFalse(sendsBooleanElements(), "driver 23 sends the elements right");
 		assertThatThrownBy(() -> flags.boolsSent(Arrays.asList(true, false))).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("PLSQL_TEST.BCT_PKG.BOOLS is a collection of BOOLEAN, and driver "
-						+ new OracleDriver().getMajorVersion() + " sends each of its elements that is not null as TRUE");
+						+ new OracleDriver().getMajorVersion() + " sends each of its elements that is not null as TRUE")
+				.hasMessageContaining("SYS.ODCINUMBERLIST");
 		assertThatThrownBy(() -> flags.recordSent(new Holder(1L, Arrays.asList(true, false))))
 				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("is a collection of BOOLEAN, and driver");
+	}
+
+	@Test
+	@DisplayName("validate refuses sending a TABLE OF BOOLEAN with drivers 19 and 21, a parameter and a RECORD's field,"
+			+ " naming the ways around it; reading one passes")
+	void validate_with_drivers_before_23() {
+		PlsqlPackages.validate(pkg(Reads.class));
+		if (sendsBooleanElements()) {
+			PlsqlPackages.validate(pkg(SendsList.class));
+			PlsqlPackages.validate(pkg(SendsRecord.class));
+			return;
+		}
+		int driver = new OracleDriver().getMajorVersion();
+		assertThatThrownBy(() -> PlsqlPackages.validate(pkg(SendsList.class))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("L of PLSQL_TEST.BCT_PKG.BOOLS_SENT: PLSQL_TEST.BCT_PKG.BOOLS is a collection of"
+						+ " BOOLEAN, and driver " + driver + " sends each of its elements that is not null as TRUE, whatever"
+						+ " the Java value. Send it with driver 23 or later; or, with any driver, as numbers: through a"
+						+ " routine that takes a collection of NUMBER, as SYS.ODCINUMBERLIST, and builds the collection of"
+						+ " BOOLEAN in PL/SQL, or through a @PlsqlBlock that does the same. Reading it is right with every"
+						+ " driver");
+		assertThatThrownBy(() -> PlsqlPackages.validate(pkg(SendsRecord.class))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("FLAGS of PLSQL_TEST.BCT_PKG.HOLDER: PLSQL_TEST.BCT_PKG.BOOLS is a collection of"
+						+ " BOOLEAN, and driver " + driver);
 	}
 
 	@Test

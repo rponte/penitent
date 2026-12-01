@@ -18,6 +18,7 @@ import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.convert.PlsqlConvert;
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.binding.JavaProperties;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
@@ -227,8 +228,17 @@ final class BlockCall {
 		for (java.lang.reflect.Parameter parameter : parameters) {
 			String declared = declaredTypeOf(parameter, parameter.getType());
 			if (declared != null) {
-				bindingsOf(sessionTypes.of(declared), parameter.getParameterizedType(), connection)
-						.forEach(TypeBinding::requireSendable);
+				BlockMetadata.DeclaredType type = sessionTypes.of(declared);
+				DriverProfile driver = DriverProfile.of(connection);
+				// a collection of BOOLEAN, which drivers before 23 send wrong (#224)
+				String refusal = type.collection() != null && type.collection().holdsBooleans()
+						? driver.booleanElementsRefusal(type.collection().innermost().bindName())
+						: null;
+				if (refusal != null) {
+					throw new PlsqlMappingException("parameter " + parameter.getName() + ": " + refusal);
+				}
+				bindingsOf(type, parameter.getParameterizedType(), connection)
+						.forEach(binding -> binding.requireSendable(driver));
 			}
 		}
 		types.markChecked(method);

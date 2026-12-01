@@ -232,7 +232,8 @@ flags, in a text or a number, and Penitent follows the type in the dictionary.
 - **Writing** sends the literal as declared, and `null` as `NULL`.
 - **A collection** follows its element's type, as an attribute does: a `TABLE OF NUMBER` holds `1`/`0`. Drivers 19
   and 21 send each element of a package `TABLE OF BOOLEAN` that is not null as `TRUE`, whatever the Java value, so
-  sending one is refused with them; reading one is right with every driver.
+  sending one is refused with them: see [A collection of BOOLEAN](#a-collection-of-boolean). Reading one is right with
+  every driver.
 - **`NULL` is `null`**, and an error into a primitive `boolean`: see [NULL in a legacy flag](#null-in-a-legacy-flag).
 
 If your schema uses other literals, such as `S`/`N`, declare them with `@PlsqlBoolean`, on the parameter, on a record
@@ -299,6 +300,65 @@ flags.activeFlag(3);   // false: the flag is NULL
   column, a collection's element and a block's `:result`; and to a `BOOLEAN`'s `NULL` too, which has no literals.
 - **With the type's literals,** `@PlsqlBoolean(nullAs = NullAs.FALSE)` alone reads `1`/`0` from a number and `Y`/`N`
   from a text.
+
+### A collection of BOOLEAN
+
+A package `TABLE OF BOOLEAN` is sent as it is with driver 23. Drivers 19 and 21 send each of its elements that is not
+`null` as `TRUE`, whatever the Java value, `false` included, so Penitent refuses to send one with them, on the first
+call and with `validate`, as a parameter, an `IN OUT`, a field of a RECORD or an attribute. Reading one is right with
+every driver.
+
+<!-- snippet: fixture -->
+```sql
+TYPE answer_list_t IS TABLE OF BOOLEAN;
+
+FUNCTION tally(p_answers answer_list_t) RETURN VARCHAR2;              -- 'yes=2 no=1 blank=1'
+```
+
+<!-- snippet: types/boolean-collection -->
+```java
+String tally(List<Boolean> answers);         // driver 23
+```
+
+With any driver, send numbers, which every driver sends right, `true` as `1`, `false` as `0` and `null` as `NULL`,
+and build the collection of `BOOLEAN` in PL/SQL. Either through a routine that takes a collection of numbers, such as
+Oracle's `SYS.ODCINUMBERLIST`, next to the one that takes the `BOOLEAN`s:
+
+<!-- snippet: fixture -->
+```sql
+FUNCTION tally_numbers(p_answers SYS.ODCINUMBERLIST) RETURN VARCHAR2; -- 1, 0 or NULL for each answer
+```
+
+<!-- snippet: types/boolean-collection-wrapper -->
+```java
+String tallyNumbers(List<Boolean> answers);  // any driver: TALLY_NUMBERS takes SYS.ODCINUMBERLIST
+```
+
+Or through an [anonymous block](anonymous-blocks.md), without a routine of its own:
+
+<!-- snippet: types/boolean-collection-block -->
+```java
+@PlsqlBlock("""
+        DECLARE
+          l_answers survey_pkg.answer_list_t := survey_pkg.answer_list_t();
+          l_numbers SYS.ODCINUMBERLIST := :answers;
+        BEGIN
+          FOR i IN 1 .. l_numbers.COUNT LOOP
+            l_answers.EXTEND;
+            l_answers(i) := CASE l_numbers(i) WHEN 1 THEN TRUE WHEN 0 THEN FALSE END;
+          END LOOP;
+          :result := survey_pkg.tally(l_answers);
+        END;""")
+String tally(@PlsqlType("SYS.ODCINUMBERLIST") List<Boolean> answers);
+```
+
+<!-- snippet: types/boolean-collection-calls -->
+```java
+survey.tallyNumbers(answers);   // "yes=2 no=1 blank=1"
+blocks.tally(answers);          // "yes=2 no=1 blank=1"
+```
+
+Both keep `null` apart from `false`, with every driver.
 
 ## Time zones
 

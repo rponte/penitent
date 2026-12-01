@@ -34,12 +34,25 @@ public record DriverProfile(int driver, int database) {
 	 * Reading one is right with every driver.
 	 */
 	public static void requireBooleanElementsSent(Connection connection, String collection) {
-		DriverProfile profile = of(connection);
-		if (profile.driver() < 23) {
-			throw new PlsqlMappingException(collection.replace("\"", "") + " is a collection of BOOLEAN, and driver "
-					+ profile.driver() + " sends each of its elements that is not null as TRUE, whatever the Java value:"
-					+ " send it with driver 23 or later. Reading it is right with every driver");
+		String refusal = of(connection).booleanElementsRefusal(collection);
+		if (refusal != null) {
+			throw new PlsqlMappingException(refusal);
 		}
+	}
+
+	/**
+	 * Why this driver cannot send {@code collection}, a collection of {@code BOOLEAN}, and the ways around it; or
+	 * {@code null} from driver 23 on (#224). The ways send numbers, which every driver sends right.
+	 */
+	public String booleanElementsRefusal(String collection) {
+		if (driver >= 23) {
+			return null;
+		}
+		return collection.replace("\"", "") + " is a collection of BOOLEAN, and driver " + driver + " sends each of its"
+				+ " elements that is not null as TRUE, whatever the Java value. Send it with driver 23 or later; or, with"
+				+ " any driver, as numbers: through a routine that takes a collection of NUMBER, as SYS.ODCINUMBERLIST,"
+				+ " and builds the collection of BOOLEAN in PL/SQL, or through a @PlsqlBlock that does the same. Reading"
+				+ " it is right with every driver";
 	}
 
 	/** Oracle's JSON type, of 21c, crosses with a type code of the driver's own, which only drivers 21 and later know. */
