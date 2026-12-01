@@ -1,6 +1,7 @@
 package io.github.rponte.penitent.internal.convert;
 
 import java.util.Locale;
+import java.util.regex.Pattern;
 import java.util.Set;
 
 /**
@@ -36,10 +37,23 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 		return new OracleScalar(type, null, null, null);
 	}
 
+	/** A precision, as each of {@code INTERVAL DAY(3) TO SECOND(2)}'s. */
+	private static final Pattern PRECISION = Pattern.compile("\\([^)]*\\)");
+
+	private static final Pattern BLANKS = Pattern.compile(" +");
+
+	/**
+	 * The type without its precisions, its runs of blanks as one. Every check of the type reads it, several per call:
+	 * a type with neither, as most of the dictionary's are, is its own base, with nothing compiled nor allocated, an
+	 * upper-case text being its own {@code toUpperCase}; compiling a regex on each check was most of what a call
+	 * allocated (#236).
+	 */
 	private String base() {
 		String upper = type == null ? "" : type.toUpperCase(Locale.ROOT);
-		// every precision, as both of INTERVAL DAY(3) TO SECOND(2)
-		return upper.replaceAll("\\([^)]*\\)", "").replaceAll(" +", " ").trim();
+		if (upper.indexOf('(') < 0 && upper.indexOf("  ") < 0) {
+			return upper.trim();
+		}
+		return BLANKS.matcher(PRECISION.matcher(upper).replaceAll("")).replaceAll(" ").trim();
 	}
 
 	public boolean isDayToSecond() {
