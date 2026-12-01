@@ -206,4 +206,44 @@ class DocsPagesTest {
 		}
 		assertThat(problems).isEmpty();
 	}
+
+	@Test
+	@DisplayName("every row of a table has as many cells as its header: a row with more shows its last cells as loose text,"
+			+ " and one with fewer leaves its last column empty")
+	void table_rows_have_the_header_cells() throws IOException {
+		List<String> problems = new ArrayList<>();
+		List<Path> pages = new ArrayList<>();
+		pages.add(Path.of("..", Pages.README));
+		try (Stream<Path> walk = Files.walk(Pages.DOCS)) {
+			walk.filter(p -> p.toString().endsWith(".md") && !p.toString().contains("/api/")).sorted().forEach(pages::add);
+		}
+		for (Path page : pages) {
+			List<String> lines = Files.readAllLines(page, StandardCharsets.UTF_8);
+			int header = -1;
+			boolean fence = false;
+			for (int n = 0; n < lines.size(); n++) {
+				String line = lines.get(n);
+				if (FENCE.matcher(line).find()) {
+					fence = !fence;
+				}
+				if (fence || !line.startsWith("|")) {
+					header = -1;
+					continue;
+				}
+				int cells = cellsOf(line);
+				if (header < 0) {
+					header = cells;
+				} else if (cells != header) {
+					problems.add(page + ":" + (n + 1) + ": " + cells + " cells, the header has " + header);
+				}
+			}
+		}
+		assertThat(problems).isEmpty();
+	}
+
+	/** The cells of a table's row: its pipes, less one, outside code spans and escaped. */
+	private static int cellsOf(String row) {
+		String outsideCode = row.replace("\\|", "").replaceAll("`[^`]*`", "x");
+		return (int) outsideCode.chars().filter(c -> c == '|').count() - 1;
+	}
 }
