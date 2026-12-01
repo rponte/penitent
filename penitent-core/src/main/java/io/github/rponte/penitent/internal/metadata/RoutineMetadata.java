@@ -782,7 +782,21 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 * {@link Carrier}, such as {@code JSON(?)} and {@code JSON_SERIALIZE(... RETURNING CLOB)} for Oracle's JSON type
 	 * with driver 19: the database converts the value, and the driver sees only a type it knows.
 	 */
-	public String callStatement(int providedArgumentCount, boolean expectsResult, Carriers carriers) {
+	public CallPlan callPlan(int providedArgumentCount, boolean expectsResult, Carriers carriers) {
+		// one placeholder per argument, after the return value's: an IN OUT is bound and read at the same one
+		int offset = expectsResult ? 1 : 0;
+		List<CallPlan.Slot> slots = new java.util.ArrayList<>(providedArgumentCount);
+		for (int i = 0; i < providedArgumentCount; i++) {
+			Argument parameter = parameters().get(i);
+			int position = i + 1 + offset;
+			slots.add(new CallPlan.Slot(parameter.isIn() ? position : CallPlan.Slot.NONE,
+					parameter.isOut() ? position : CallPlan.Slot.NONE));
+		}
+		return new CallPlan(callStatement(providedArgumentCount, expectsResult, carriers),
+				expectsResult ? 1 : CallPlan.Slot.NONE, slots);
+	}
+
+	private String callStatement(int providedArgumentCount, boolean expectsResult, Carriers carriers) {
 		String prefix = expectsResult ? "{? = call " : "{call ";
 		List<Argument> params = parameters();
 		String call = callName();

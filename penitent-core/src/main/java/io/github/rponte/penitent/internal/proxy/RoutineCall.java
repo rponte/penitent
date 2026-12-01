@@ -33,6 +33,7 @@ import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.log.CallLog;
 import io.github.rponte.penitent.internal.metadata.Dictionary.SqlFailure;
+import io.github.rponte.penitent.internal.metadata.CallPlan;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.Dictionary;
 import io.github.rponte.penitent.internal.metadata.OutParameters;
@@ -486,12 +487,13 @@ final class RoutineCall {
 			Connection connection) {
 		// a type that the driver does not know, such as JSON with driver 19, is converted in the database
 		Carriers carriers = Carriers.of(DriverProfile.of(connection));
-		String sql = routine.callStatement(args.length, expectsResult, carriers);
+		CallPlan plan = routine.callPlan(args.length, expectsResult, carriers);
+		String sql = plan.sql();
 		CallLog log = CallLog.routine(routine.qualifiedName(), method, sql,
 				// every call names its parameters, by position too (see RoutineMetadata.callStatement)
 				routine.parameters().stream().limit(args.length).map(Argument::name).toList());
 		try {
-			Object result = call(routine, method, args, expectsResult, connection, sql, log, carriers);
+			Object result = call(routine, method, args, expectsResult, connection, plan, log, carriers);
 			log.completed();
 			return result;
 		} catch (RuntimeException e) {
@@ -501,16 +503,16 @@ final class RoutineCall {
 	}
 
 	private Object call(RoutineMetadata routine, Method method, Object[] args, boolean expectsResult,
-			Connection connection, String sql, CallLog log, Carriers carriers) {
+			Connection connection, CallPlan plan, CallLog log, Carriers carriers) {
 		List<Argument> parameters = routine.parameters();
+		String sql = plan.sql();
 
 		try (CallableStatement statement = connection.prepareCall(sql)) {
 
-			int offset = expectsResult ? 1 : 0;
 			if (expectsResult) {
 				try {
-					registerOut(statement, 1, routine.returnValue().orElseThrow(), routine.schema(), connection,
-							carriers);
+					registerOut(statement, plan.result(), routine.returnValue().orElseThrow(), routine.schema(),
+							connection, carriers);
 				} catch (DriverFailure e) {
 					throw bindingFailure(e, "the return value of " + routine.qualifiedName(), sql);
 				}
@@ -518,7 +520,7 @@ final class RoutineCall {
 			java.lang.reflect.Parameter[] javaParameters = method.getParameters();
 			for (int i = 0; i < args.length; i++) {
 				Argument parameter = parameters.get(i);
-				int position = i + 1 + offset;
+				CallPlan.Slot slot = plan.slot(i);
 				PlsqlBoolean literals = javaParameters[i].getAnnotation(PlsqlBoolean.class);
 				try {
 					if (parameter.isOut()) {
@@ -529,19 +531,19 @@ final class RoutineCall {
 						// from 32,767 bytes the driver sends the value as a LOB, and the output must match (#215)
 						boolean sentAsLob = false;
 						if (parameter.isIn()) {
-							Object bound = bindValue(statement, position, toDatabase(((PlsqlOut<?>) args[i]).get(),
+							Object bound = bindValue(statement, slot.in(), toDatabase(((PlsqlOut<?>) args[i]).get(),
 									method, javaParameters[i], parameter, routine), parameter, literals, routine,
 									connection, log, carriers);
 							sentAsLob = PlsqlSizes.sentAsLob(bound, parameter, connection);
 						}
 						if (sentAsLob) {
-							statement.registerOutParameter(position, parameter.dataType().endsWith("RAW") ? Types.BLOB
+							statement.registerOutParameter(slot.out(), parameter.dataType().endsWith("RAW") ? Types.BLOB
 									: Types.CLOB);
 						} else {
-							registerOut(statement, position, parameter, routine.schema(), connection, carriers);
+							registerOut(statement, slot.out(), parameter, routine.schema(), connection, carriers);
 						}
 					} else {
-						bindValue(statement, position, toDatabase(args[i], method, javaParameters[i], parameter,
+						bindValue(statement, slot.in(), toDatabase(args[i], method, javaParameters[i], parameter,
 								routine), parameter, literals, routine, connection, log, carriers);
 					}
 				} catch (DriverFailure e) {
@@ -552,13 +554,13 @@ final class RoutineCall {
 			log.executing();
 			Jdbc.execute(statement, sql, routine.qualifiedName());
 			try {
-				readOutParameters(statement, routine, method, args, offset, connection, log);
+				readOutParameters(statement, routine, method, args, plan, connection, log);
 				log.outsRead();
 				if (!expectsResult) {
 					return null;
 				}
 				try {
-					return decoder.decodeValue(statement, 1, routine.returnValue().orElseThrow(),
+					return decoder.decodeValue(statement, plan.result(), routine.returnValue().orElseThrow(),
 							JavaTarget.ofReturn(method, types.converters()), routine, connection, log, null);
 				} catch (ScalarCodec.ConversionException e) {
 					throw new PlsqlMappingException("the return value of " + routine.qualifiedName() + ": "
@@ -626,7 +628,7 @@ final class RoutineCall {
 	}
 
 	private void readOutParameters(CallableStatement statement, RoutineMetadata routine, Method method,
-			Object[] args, int offset, Connection connection, CallLog log) throws SQLException {
+			Object[] args, CallPlan plan, Connection connection, CallLog log) throws SQLException {
 		List<Argument> parameters = routine.parameters();
 		java.lang.reflect.Parameter[] javaParameters = method.getParameters();
 
@@ -634,7 +636,7 @@ final class RoutineCall {
 			if (parameters.get(i).isOut()) {
 				JavaTarget target = JavaTarget.ofOut(method, javaParameters[i], parameters.get(i), types.converters());
 				try {
-					PlsqlOutAccess.set((PlsqlOut<?>) args[i], decoder.decodeValue(statement, i + 1 + offset,
+					PlsqlOutAccess.set((PlsqlOut<?>) args[i], decoder.decodeValue(statement, plan.slot(i).out(),
 							parameters.get(i), target, routine, connection, log, parameters.get(i).name()));
 				} catch (ScalarCodec.ConversionException e) {
 					throw new PlsqlMappingException(parameters.get(i).name() + " of " + routine.qualifiedName() + ": "
