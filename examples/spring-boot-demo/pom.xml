@@ -52,6 +52,11 @@
 			<groupId>org.flywaydb</groupId>
 			<artifactId>flyway-database-oracle</artifactId>
 		</dependency>
+		<!-- example 5's converter of a JSON document: Jackson 3, as Spring Boot 4 manages it; Penitent needs none -->
+		<dependency>
+			<groupId>tools.jackson.core</groupId>
+			<artifactId>jackson-databind</artifactId>
+		</dependency>
 		<!-- the driver is the application's choice: Penitent does not bring one -->
 		<dependency>
 			<groupId>com.oracle.database.jdbc</groupId>
