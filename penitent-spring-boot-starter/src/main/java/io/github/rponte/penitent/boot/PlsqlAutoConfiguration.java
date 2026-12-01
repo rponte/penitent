@@ -37,8 +37,9 @@ import io.github.rponte.penitent.spring.PlsqlPackagesValidator;
  * <li>A {@code PlsqlSettings} bean of the application wins, and then the {@code penitent.*} settings
  * properties do not apply; a warning at startup says which ones are set. To keep them and add
  * converters or a translator, declare a {@link PlsqlSettingsCustomizer} instead.
- * <li>{@code penitent.validation.enabled} checks every registered interface against the database at
- * startup, whoever registered it.
+ * <li>{@code penitent.validation.enabled} checks against the database at startup every interface
+ * registered by the starter's scan or by an {@code @EnablePlsqlPackages}; not one created by hand as a
+ * bean, with {@code SpringPlsqlPackages.create}, which its bean method validates (#231).
  * </ul>
  */
 // names the DataSource autoconfiguration instead of its class: in Spring Boot 4 it lives in its own

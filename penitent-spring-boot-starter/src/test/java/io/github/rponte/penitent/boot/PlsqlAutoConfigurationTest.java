@@ -23,6 +23,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.transaction.ConfigurableTransactionManager;
 
 import io.github.rponte.penitent.PlsqlBind;
+import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.boot.app.Application;
 import io.github.rponte.penitent.boot.app.Arithmetic;
@@ -241,6 +242,30 @@ class PlsqlAutoConfigurationTest {
 		Orders.Nested handMade(DataSource dataSource) {
 			return SpringPlsqlPackages.create(Orders.Nested.class, dataSource);
 		}
+	}
+
+	/** The same interface, validated in its own bean method, as spring.md shows for a bean created by hand (#231). */
+	@Configuration
+	static class HandMadeValidated {
+
+		@Bean
+		Orders.Nested handMade(DataSource dataSource) {
+			Orders.Nested orders = SpringPlsqlPackages.create(Orders.Nested.class, dataSource);
+			PlsqlPackages.validate(orders);
+			return orders;
+		}
+	}
+
+	@Test
+	@DisplayName("an interface created by hand as a bean, validated in its bean method: with the database down, the"
+			+ " context does not start (#231)")
+	void hand_made_bean_validated_in_its_method() {
+		new ApplicationContextRunner()
+				.withConfiguration(AutoConfigurations.of(PlsqlAutoConfiguration.class))
+				.withBean(DataSource.class, PlsqlAutoConfigurationTest::unavailable)
+				.withUserConfiguration(HandMadeValidated.class)
+				.run(context -> assertThat(context).hasFailed().getFailure().rootCause()
+						.hasMessage("database is down"));
 	}
 
 	@Test

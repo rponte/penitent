@@ -66,8 +66,10 @@ How the starter finds the interfaces and the `DataSource`:
   annotation's packages are the only ones registered. Use it for interfaces outside the application's packages, or to
   choose a `DataSource` by name.
 - **`DataSource`:** a single one, or a primary one. With several and no primary, the starter backs off.
-- **`penitent.validation.enabled`** validates every interface registered in the context, including those of an
-  `@EnablePlsqlPackages`.
+- **`penitent.validation.enabled`** validates every interface the starter's scan or an `@EnablePlsqlPackages`
+  registered. Not one created by hand as a bean, with `SpringPlsqlPackages.create`: validate it in its bean method,
+  as [Converters and translator in code](#converters-and-translator-in-code) shows
+  ([#231](https://github.com/rponte/penitent/issues/231)).
 
 ### Converters and translator in code
 
@@ -173,6 +175,21 @@ above. It is a singleton, with a single dictionary cache.
 - **Converters for a single interface** cannot be given to a registered bean. Use `@PlsqlConvert` on the parameter,
   or create that interface by hand outside the scanned packages: if it is also scanned, there are two beans of the
   same type, and injecting it is ambiguous.
+- **An interface created by hand is not validated at startup,** by `penitent.validation.enabled` or by
+  `validateOnStartup`, which cover the interfaces registered for you. Validate it in its bean method, so that a
+  mismatch stops the context as theirs does:
+
+  <!-- snippet: untested -->
+  ```java
+  @Bean
+  PaymentReports paymentReports(DataSource dataSource) {
+      PaymentReports reports = SpringPlsqlPackages.create(PaymentReports.class, dataSource,
+              PlsqlConverters.of(new PaymentStatusConverter()));
+      PlsqlPackages.validate(reports);
+      return reports;
+  }
+  ```
+
 
 ## Validation and resilience
 
