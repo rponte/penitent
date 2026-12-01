@@ -19,6 +19,10 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
  * bytes as a {@code BLOB}, as Oracle documents ("LOB binding for data larger than 32766 bytes"); an {@code IN OUT}'s
  * output must be registered the same, or the driver fails with {@code ORA-17012}, one byte below PL/SQL's limit.
  *
+ * <p>An {@code NVARCHAR2} and an {@code NCHAR} are sent in the national character set, which PL/SQL holds them in, and
+ * which Oracle recommends: sent in the database's, a text is converted there first, and a database of a character set
+ * other than Unicode loses what it cannot hold, without a word.
+ *
  * <p>The bytes of a text are counted as the driver converts it, with {@code oracle.sql.CharacterSet}, in the database's
  * character set, which the driver's public {@code getStructAttrCsId} gives, documented as the one structure attributes
  * travel in; the national one, which no public method gives, is read from {@code NLS_DATABASE_PARAMETERS}, only for a
@@ -90,7 +94,7 @@ final class PlsqlSizes {
 	}
 
 	private static boolean isNationalText(String type) {
-		return type.equals("NVARCHAR2");
+		return type.equals("NVARCHAR2") || type.equals("NCHAR");
 	}
 
 	private static boolean isBytes(String type) {

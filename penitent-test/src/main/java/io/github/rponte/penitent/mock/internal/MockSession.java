@@ -820,6 +820,10 @@ public final class MockSession implements RowTypes {
 		if (value instanceof java.math.BigDecimal number) {
 			return number.toPlainString();
 		}
+		if (value instanceof String hex && BodyRewriter.national(parameter)) {
+			// recorded as the hexadecimal of its AL16UTF16 bytes (see BodyRewriter)
+			return text(new String(java.util.HexFormat.of().parseHex(hex), java.nio.charset.StandardCharsets.UTF_16BE));
+		}
 		return value instanceof String text ? text(text) : text(jsonOf(value));
 	}
 
@@ -903,6 +907,11 @@ public final class MockSession implements RowTypes {
 		}
 		if (value instanceof byte[] bytes) {
 			value = java.util.HexFormat.of().withUpperCase().formatHex(bytes);
+		}
+		if (value instanceof String national && BodyRewriter.national(parameter)) {
+			// recorded as the hexadecimal of its AL16UTF16 bytes (see BodyRewriter), which UTF-16BE writes
+			value = java.util.HexFormat.of().withUpperCase()
+					.formatHex(national.getBytes(java.nio.charset.StandardCharsets.UTF_16BE));
 		}
 		boolean text = jsonType(parameter).equals("CLOB");
 		return new Expected(text ? String.valueOf(value) : value, text, parameter.dataType());

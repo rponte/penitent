@@ -188,6 +188,10 @@ class CharOutTest extends OracleIntegrationTest {
 		PlsqlOut<String> nothing = PlsqlOut.of(null);
 		chars.inOutSame(nothing);
 		assertThat(nothing.get()).isNull();
+		// at 32,767 bytes the output is registered as a CLOB (#215): the blanks come off all the same
+		PlsqlOut<String> atLimit = PlsqlOut.of("x".repeat(32_765) + "  ");
+		chars.inOutSame(atLimit);
+		assertThat(atLimit.get()).isEqualTo("x".repeat(32_765));
 	}
 
 	@Test

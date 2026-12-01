@@ -49,6 +49,13 @@ class PlsqlSizeLimitTest extends OracleIntegrationTest {
 		@PlsqlRoutine("TWO_INOUT") void twoInOut(PlsqlOut<String> large, PlsqlOut<String> small);
 		@PlsqlRoutine("NTEXT_OF") String ntextOf(String character, Long count);
 		@PlsqlRoutine("NTEXT_OUT") void ntextOut(String character, Long count, PlsqlOut<String> text);
+		@PlsqlRoutine("NTEXT_BYTES") Long ntextBytes(String text);
+		@PlsqlRoutine("NTEXT_ECHO") String ntextEcho(String text);
+		@PlsqlRoutine("NCHAR_LENGTH") Long ncharLength(String text);
+		@PlsqlRoutine("NCHAR_BYTES") Long ncharBytes(String text);
+		@PlsqlRoutine("NCHAR_INOUT") void ncharInOut(PlsqlOut<String> text);
+		@PlsqlRoutine("NCHAR_OF") String ncharOf(String character, Long count);
+		@PlsqlRoutine("NCHAR_OUT") void ncharOut(String character, Long count, PlsqlOut<String> text);
 	}
 
 	interface Blocks {
@@ -69,7 +76,13 @@ class PlsqlSizeLimitTest extends OracleIntegrationTest {
 				+ " PROCEDURE ntext_inout(p_text IN OUT NVARCHAR2);"
 				+ " PROCEDURE two_inout(p_large IN OUT VARCHAR2, p_small IN OUT VARCHAR2);"
 				+ " FUNCTION ntext_of(p_character NVARCHAR2, p_count NUMBER) RETURN NVARCHAR2;"
-				+ " PROCEDURE ntext_out(p_character NVARCHAR2, p_count NUMBER, p_text OUT NVARCHAR2); END;",
+				+ " PROCEDURE ntext_out(p_character NVARCHAR2, p_count NUMBER, p_text OUT NVARCHAR2);"
+				+ " FUNCTION ntext_bytes(p_text NVARCHAR2) RETURN NUMBER;"
+				+ " FUNCTION ntext_echo(p_text NVARCHAR2) RETURN NVARCHAR2;"
+				+ " FUNCTION nchar_length(p_text NCHAR) RETURN NUMBER; FUNCTION nchar_bytes(p_text NCHAR) RETURN NUMBER;"
+				+ " PROCEDURE nchar_inout(p_text IN OUT NCHAR);"
+				+ " FUNCTION nchar_of(p_character NVARCHAR2, p_count NUMBER) RETURN NCHAR;"
+				+ " PROCEDURE nchar_out(p_character NVARCHAR2, p_count NUMBER, p_text OUT NCHAR); END;",
 				"CREATE OR REPLACE PACKAGE BODY psl_pkg AS"
 						+ " FUNCTION text_bytes(p_text VARCHAR2) RETURN NUMBER IS BEGIN RETURN LENGTHB(p_text); END;"
 						+ " PROCEDURE text_inout(p_text IN OUT VARCHAR2) IS BEGIN p_text := UPPER(p_text); END;"
@@ -92,7 +105,17 @@ class PlsqlSizeLimitTest extends OracleIntegrationTest {
 						+ " r NVARCHAR2(32767); BEGIN FOR i IN 1 .. p_count LOOP r := r || p_character; END LOOP;"
 						+ " RETURN r; END;"
 						+ " PROCEDURE ntext_out(p_character NVARCHAR2, p_count NUMBER, p_text OUT NVARCHAR2) IS BEGIN"
-						+ " p_text := ntext_of(p_character, p_count); END; END;");
+						+ " p_text := ntext_of(p_character, p_count); END;"
+						+ " FUNCTION ntext_bytes(p_text NVARCHAR2) RETURN NUMBER IS BEGIN RETURN LENGTHB(p_text); END;"
+						+ " FUNCTION ntext_echo(p_text NVARCHAR2) RETURN NVARCHAR2 IS BEGIN RETURN p_text; END;"
+						+ " FUNCTION nchar_length(p_text NCHAR) RETURN NUMBER IS BEGIN RETURN LENGTH(p_text); END;"
+						+ " FUNCTION nchar_bytes(p_text NCHAR) RETURN NUMBER IS BEGIN RETURN LENGTHB(p_text); END;"
+						+ " PROCEDURE nchar_inout(p_text IN OUT NCHAR) IS BEGIN NULL; END;"
+						+ " FUNCTION nchar_of(p_character NVARCHAR2, p_count NUMBER) RETURN NCHAR IS"
+						+ " r NVARCHAR2(32767); BEGIN FOR i IN 1 .. p_count LOOP r := r || p_character; END LOOP;"
+						+ " RETURN r; END;"
+						+ " PROCEDURE nchar_out(p_character NVARCHAR2, p_count NUMBER, p_text OUT NCHAR) IS BEGIN"
+						+ " p_text := nchar_of(p_character, p_count); END; END;");
 	}
 
 	@AfterAll
@@ -251,6 +274,50 @@ class PlsqlSizeLimitTest extends OracleIntegrationTest {
 						+ " parameter an NCLOB");
 		assertThatThrownBy(() -> sizes.ntextInOut(PlsqlOut.of("a".repeat(16_384))))
 				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("is an NVARCHAR2, which PL/SQL holds");
+	}
+
+	@Test
+	@DisplayName("an NCHAR, sent and read in the national character set: 16,383 characters of any width, IN, IN OUT,"
+			+ " OUT and return value; above, refused naming an NCLOB, where a one-byte text went past PL/SQL's limit")
+	void national_char() {
+		String wide = "中".repeat(16_383);
+		assertThat(sizes.ncharLength(wide)).isEqualTo(16_383);
+		PlsqlOut<String> inOut = PlsqlOut.of(wide);
+		sizes.ncharInOut(inOut);
+		assertThat(inOut.get()).isEqualTo(wide);
+		assertThat(sizes.ncharOf("中", 16_383L)).isEqualTo(wide);
+		PlsqlOut<String> out = new PlsqlOut<>();
+		sizes.ncharOut("中", 16_383L, out);
+		assertThat(out.get()).isEqualTo(wide);
+		assertThatThrownBy(() -> sizes.ncharLength("a".repeat(16_384))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageEndingWith("P_TEXT of PLSQL_TEST.PSL_PKG.NCHAR_LENGTH is an NCHAR, which PL/SQL holds up to"
+						+ " 32,767 bytes in the national character set, and the value is 32,768: declare the parameter"
+						+ " an NCLOB");
+		assertThatThrownBy(() -> sizes.ncharInOut(PlsqlOut.of("a".repeat(16_384))))
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("is an NCHAR, which PL/SQL holds");
+	}
+
+	@Test
+	@DisplayName("an emoji, four bytes in AL16UTF16, in an NVARCHAR2 and an NCHAR: up to 32,767 bytes both ways, and"
+			+ " refused above")
+	void supplementary_characters() {
+		String emoji = "\uD83D\uDE00";
+		String atLimit = emoji.repeat(8_191);
+		assertThat(sizes.ntextBytes(atLimit)).isEqualTo(32_764);
+		assertThat(sizes.ntextEcho(atLimit)).isEqualTo(atLimit);
+		PlsqlOut<String> inOut = PlsqlOut.of(atLimit);
+		sizes.ntextInOut(inOut);
+		assertThat(inOut.get()).isEqualTo(atLimit);
+		assertThat(sizes.ncharBytes(atLimit)).isEqualTo(32_764);
+		PlsqlOut<String> ncharInOut = PlsqlOut.of(atLimit);
+		sizes.ncharInOut(ncharInOut);
+		assertThat(ncharInOut.get()).isEqualTo(atLimit);
+		assertThatThrownBy(() -> sizes.ntextBytes(emoji.repeat(8_192))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("is an NVARCHAR2, which PL/SQL holds up to 32,767 bytes in the national"
+						+ " character set, and the value is 32,768");
+		assertThatThrownBy(() -> sizes.ncharBytes(emoji.repeat(8_192))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("is an NCHAR, which PL/SQL holds up to 32,767 bytes in the national character"
+						+ " set, and the value is 32,768");
 	}
 
 	@Test

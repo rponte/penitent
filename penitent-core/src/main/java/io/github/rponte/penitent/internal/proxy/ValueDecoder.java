@@ -73,7 +73,14 @@ final class ValueDecoder {
 			return JsonCodec.read(statement.getString(position), declared);
 		}
 		Object value = ScalarCodec.read(statement, position, declared);
-		return outName != null && value instanceof String text && isFixedLength(argument) ? withoutPadding(text) : value;
+		if (outName == null || !isFixedLength(argument)) {
+			return value;
+		}
+		// from 32,767 bytes an IN OUT's output is registered as a CLOB (#215), and comes as one
+		if (value instanceof java.sql.Clob clob) {
+			value = clob.getSubString(1, Math.toIntExact(clob.length()));
+		}
+		return value instanceof String text ? withoutPadding(text) : value;
 	}
 
 	/** A {@code CHAR} or an {@code NCHAR}, which PL/SQL pads with blanks to its length. */

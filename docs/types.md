@@ -99,6 +99,25 @@ In an [anonymous block](anonymous-blocks.md), a bind passed straight to a routin
 off in the block, as `:result := RTRIM(v, ' ')`. To keep trailing blanks that mean something, declare the parameter
 a `VARCHAR2`, which PL/SQL does not pad.
 
+### National text: NVARCHAR2, NCHAR and NCLOB
+
+An `NVARCHAR2`, an `NCHAR` and an `NCLOB` hold their text in the national character set, `AL16UTF16` by default, apart
+from the database's. Penitent sends them and reads them in it, with `setNString` and a temporary `NCLOB`, as Oracle
+recommends: sent in the database's character set, a text is converted there first, and "data loss would happen if
+the database character set is not UTF8 or AL32UTF8", a `中` becoming a `?` without an error
+([#215](https://github.com/rponte/penitent/issues/215)). So, as a routine's parameter, an attribute or an element:
+
+- **Any character goes whole,** whatever the database's character set: CJK, accents, an emoji.
+- **What PL/SQL holds is counted in the national character set:** 32,767 bytes, which in `AL16UTF16` is 16,383
+  characters, an emoji counting two. Above it, a parameter is refused before the call, naming an `NCLOB`.
+- **The stubs of `penitent-test`** write the text as a national literal and record it as its own bytes, so that
+  `verify` tells `'中'` from `'日'` in any database.
+
+Two things Penitent cannot do for you: a [block's](anonymous-blocks.md) bind declares no type, and is sent in the
+database's character set, so that a national text passed through a block to an `NVARCHAR2` goes through it; and a
+national character set `UTF8`, deprecated by Oracle, is not measured.
+
+
 ### A value of another kind than its Oracle type
 
 Legacy code often keeps a number as a `String`, or sends a `BigDecimal` to a routine that takes a `VARCHAR2`. Oracle
@@ -851,7 +870,7 @@ What Oracle cannot store is refused before the call, in Java, with one message o
 - **What a routine's parameter holds** ([#215](https://github.com/rponte/penitent/issues/215)): PL/SQL holds 32,767
   bytes in a `VARCHAR2`, a `CHAR`, a `LONG`, a `RAW` and a `LONG RAW`, a text counted in the database's character set,
   so that 16,384 characters `ã`, of two bytes each in `AL32UTF8`, are already too many; and 32,767 bytes in the
-  national character set for an `NVARCHAR2`, 16,383 characters in `AL16UTF16`, whatever they are. Up to it, an `IN`,
+  national character set for an `NVARCHAR2` and an `NCHAR`, 16,383 characters in `AL16UTF16`, whatever they are. Up to it, an `IN`,
   an `IN OUT`, an `OUT` and a return value work; above it, an `IN` and an `IN OUT` are refused before the call, with a
   `PlsqlMappingException` that names the parameter and the size, and says to declare it a `CLOB`, a `BLOB` or an
   `NCLOB`. Penitent counts the bytes as the driver converts the text, only for a text of more than 10,922
