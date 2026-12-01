@@ -70,6 +70,16 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A routine's `OUT` or `IN OUT` `CHAR` or `NCHAR` came back padded with blanks to 32,767 characters, 16,383 for an
+  `NCHAR`, whatever its value, and failed to read as a `Character`
+  ([#216](https://github.com/rponte/penitent/issues/216)). A formal `CHAR` parameter takes the bind's length, and PL/SQL
+  pads the value to it as the routine assigns it, so that a routine's own trailing blanks and the padding are the same
+  bytes. The trailing blanks, U+0020 only, are taken off: a tab, a line break or any other character stays, and a
+  value is never cut, as registering the output with a length would cut it. A return value, an attribute, a field, an
+  element and a cursor's column, whose length Oracle declares, stay as they are. **Upgrading:** an `OUT` or `IN OUT`
+  `CHAR` that an application trimmed comes trimmed; one it compared padded, or whose trailing blanks it kept, comes
+  without them: declare the parameter a `VARCHAR2` to keep them.
+
 - A routine's text or bytes parameter is sent up to the 32,767 bytes PL/SQL holds, and refused above
   ([#215](https://github.com/rponte/penitent/issues/215)). An `IN OUT` `VARCHAR2`, `CHAR`, `LONG`, `RAW` or `LONG RAW`
   failed with `ORA-17012` from 32,767 bytes, one below PL/SQL's limit, where the driver sends the value as a LOB: its
