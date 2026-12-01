@@ -8,6 +8,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- A call checks its Oracle types without compiling a regex on each check, which was most of what it allocated: on a
+  driver that does nothing, a scalar call takes about a third of the time it did and allocates a tenth, 2.1 µs and
+  7.9 KB from 6.7 µs and 72 KB ([#236](https://github.com/rponte/penitent/issues/236), measured with
+  [#160](https://github.com/rponte/penitent/issues/160)'s benchmark).
+
 - Sending a package `TABLE OF BOOLEAN` with drivers 19 and 21 is refused by `validate` and on the method's first call,
   whatever the values, as a parameter, a RECORD's field, an OBJECT's attribute and a block's parameter, where it was
   refused only when a value was sent; and the message names the ways around it, which Types documents with tested

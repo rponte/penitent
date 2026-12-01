@@ -815,9 +815,12 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		return prefix + call + "}";
 	}
 
+	/** A name Oracle stores as written without quotes: upper case, from a letter. */
+	private static final java.util.regex.Pattern UNQUOTED = java.util.regex.Pattern.compile("[A-Z][A-Z0-9_$#]*");
+
 	/** A name created in quotes, such as {@code "pValue"}, only matches in quotes. */
 	private static String quoted(String name) {
-		return name.matches("[A-Z][A-Z0-9_$#]*") ? name : "\"" + name.replace("\"", "\"\"") + "\"";
+		return UNQUOTED.matcher(name).matches() ? name : "\"" + name.replace("\"", "\"\"") + "\"";
 	}
 
 	/**
