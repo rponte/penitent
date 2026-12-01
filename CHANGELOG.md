@@ -8,6 +8,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- `PlsqlOut.isPresent()`, `orElse(other)`, `orElseGet(supplier)` and `toOptional()`, for an `OUT` that is SQL `NULL`,
+  named as `Optional` names them ([#221](https://github.com/rponte/penitent/issues/221)). No `isEmpty()`: on a
+  `PlsqlOut<List<T>>` it would mix "no value" with "an empty list".
+
 - A Spring Boot demo application, in `examples/spring-boot-demo`, that shows Penitent at work, each feature in an
   example with the tests that prove it, against Oracle 23ai in a container
   ([#207](https://github.com/rponte/penitent/issues/207)). The examples are added one by one, as the issue lists
@@ -25,6 +29,15 @@ All notable changes to this project are listed here. The format follows
   and an `OUT` up to the 32,767 bytes PL/SQL holds, and the stubs of `penitent-test`.
 
 ### Changed
+
+- A `NULL` collection is `null` on every path, as Oracle holds it apart from an empty one
+  ([#213](https://github.com/rponte/penitent/issues/213)): a return value, an `OUT`, an `IN OUT` and a block's
+  `:result` read it as an empty list, where an attribute, a field, a `%ROWTYPE`'s column and an element read it as
+  `null`, and an `IN OUT` sent `null` came back empty, so that a routine's `IS NULL` and `COUNT = 0` were one to
+  Java. `Optional<List<T>>`, as a return value or a `:result`, is empty for `NULL`, where it held an empty list; inside
+  a `PlsqlOut` it is refused as any `Optional` parameter, where its message spoke of a collection of collections.
+  Types has how to read an empty list instead. **Upgrading:** a caller that iterates over a collection a routine may
+  return as `NULL` gets `null`: declare `Optional<List<T>>` and take `.orElse(List.of())`.
 
 - A JavaBean whose setter takes another type than its getter, as `setActive(boolean)` next to `Boolean getActive()`,
   is refused on read naming that setter, where the message said the property had none

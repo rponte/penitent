@@ -142,7 +142,7 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | `VARCHAR2` with a value other than `Y` and `N` | `Boolean` | ❌ Validated: `PlsqlMappingException` citing the value |
 | `VARCHAR2` | `char`, `Character`: a text with more than one character is `PlsqlMappingException` | ✅ Validated |
 | `VARCHAR2` | `UUID`, as the 36-character text | ✅ Validated |
-| Return value | `Optional<T>` of any supported type: empty on `NULL` | ✅ Validated |
+| Return value | `Optional<T>` of any supported type: empty on `NULL`, a collection's included ([#213](https://github.com/rponte/penitent/issues/213)) | ✅ Validated |
 | Parameter | `Optional<T>`: rejected, a parameter that may be absent is `null` | ❌ Not supported, with a clear error |
 | `CHAR`, `NVARCHAR2` | `String` | ✅ Validated |
 | A routine's `OUT` and `IN OUT` `CHAR` and `NCHAR` ([#216](https://github.com/rponte/penitent/issues/216)), which PL/SQL pads to the bind's 32,767 characters, 16,383 for an `NCHAR`: the trailing blanks, U+0020 only, taken off, the routine's own with them; a tab, a line break, a no-break space, a NUL and leading blanks kept; blanks only as `""`, `NULL` and `''` as `null`; a value longer than a `%TYPE`'s declared length, and of 32,767 bytes, whole; read as a `Character`, an enum and with `@PlsqlBoolean`; a stub of `penitent-test` setting one. A return value, an attribute, a field, an element of a collection and a cursor's column of `CHAR(5)` keep what Oracle gives, padded to 5 | `String` | ✅ Validated |
@@ -279,7 +279,8 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | Schema-level `TABLE` of OBJECT | ✅ Validated |
 | Package-level `TABLE` of scalars, RECORD or `%ROWTYPE` | ✅ Validated |
 | Empty collection and `null` element | ✅ Validated |
-| `NULL` return value becomes an empty list | ✅ Validated |
+| `NULL` collection ([#213](https://github.com/rponte/penitent/issues/213)), as a return value (nested table and `VARRAY`), an `OUT`, an `IN OUT` sent `null` or set to `NULL`, a block's `:result`, an attribute, a field, a `%ROWTYPE`'s column and an element: `null`, an empty one an empty list; read and sent back, `NULL` stays `NULL`; an `INDEX BY` left alone an empty list | `null` | ✅ Validated |
+| `Optional<List<T>>` as a return value and a block's `:result` ([#213](https://github.com/rponte/penitent/issues/213)): `Optional.empty()` for `NULL`, `Optional.of(List.of())` for an empty collection; inside a `PlsqlOut`, refused as any `Optional` parameter | `Optional` | ✅ Validated |
 | `List<T>`, `T[]` or primitive array parameter | ✅ Validated |
 | `List<Boolean>` as parameter and return value, with `@PlsqlBoolean` on the parameter or on the method | ✅ Validated |
 | `Set<T>` parameter | ✅ Validated |
@@ -288,7 +289,7 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | `List<T>` return value | ✅ Validated |
 | `ArrayList<T>` return value | ✅ Validated |
 | `T[]`, `Set<T>` or `Collection<T>` return value | ❌ Not supported, with a clear error |
-| `null` in place of the whole collection | ✅ Validated: a `NULL` return value becomes an empty list |
+| `null` in place of the whole collection | ✅ Validated: sent as `NULL`, and a `NULL` return value is `null` ([#213](https://github.com/rponte/penitent/issues/213)) |
 | `TABLE` and `VARRAY` of `TIMESTAMP` with time zone, in a `List` or array of `OffsetDateTime`, `ZonedDateTime` (keeps the region) or `Instant`, including in `OUT` and attributes | ✅ Validated |
 | `LocalDateTime` element in a collection with time zone, or an element with time zone in a plain `TIMESTAMP` collection: rejected before the call | ✅ Validated |
 | Collection of collections (`TABLE OF NAME_LIST_T`) in `List<List<T>>` or `T[][]`, in both directions, in the schema or in a package spec, at any depth, including `null` inner elements | ✅ Validated |
@@ -347,6 +348,7 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | `PlsqlOut` picks between the `IN` and `OUT` versions of an overload | ✅ Validated |
 | `OUT` parameter without `PlsqlOut`, `PlsqlOut` on an `IN` parameter, or untyped `PlsqlOut` | ❌ Not supported, with a clear error |
 | If the call fails, the `PlsqlOut` keeps its previous value | ✅ Validated |
+| `PlsqlOut`'s `isPresent`, `orElse`, `orElseGet` and `toOptional` ([#221](https://github.com/rponte/penitent/issues/221)): no value for SQL `NULL`, an empty list present, the supplier called only without a value; on an `OUT` and an `IN OUT` of a collection | ✅ Validated |
 | Overloaded routine, with the version picked by the Java method's signature | ✅ Validated |
 | Overload with `boolean`: the most restrictive version wins, `BOOLEAN`, then `NUMBER`, then `VARCHAR2` | ✅ Validated |
 | Overload with `@PlsqlBoolean` on the parameter: the literals pick text or number, and `BOOLEAN` comes last | ✅ Validated |
@@ -366,7 +368,7 @@ Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | Scalar parameters matched by name, including repeated ones | ✅ Validated |
 | `@PlsqlParam` | ✅ Validated |
 | Scalar or `BOOLEAN` `:result`, or composite with `resultType` | ✅ Validated |
-| Collection `:result`, with `resultType` naming the collection: scalars, OBJECT or collections; `NULL` becomes an empty list | ✅ Validated |
+| Collection `:result`, with `resultType` naming the collection: scalars, OBJECT or collections; `NULL` is `null`, as for a routine ([#213](https://github.com/rponte/penitent/issues/213)) | ✅ Validated |
 | Cursor `:result`, opened with `OPEN :result FOR` or declared with `resultType = "SYS_REFCURSOR"`, of `record`, JavaBean or scalar | ✅ Validated |
 | `List` `:result` without `resultType` and without `OPEN :result FOR` (in a comment or literal it does not count) | ❌ Not supported, with a clear error |
 | Cursor or collection `:result` declared as something other than `List<T>`, or composite `resultType` declared as a `List` | ❌ Not supported, with a clear error |

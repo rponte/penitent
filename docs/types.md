@@ -54,8 +54,8 @@ customers.createdAt(1);   // 2025-01-15T09:30
 
 - **`NULL` is `null`.** A primitive cannot hold `null`, so a `NULL` read into an `int` or a `boolean` is a
   `PlsqlMappingException`, never a made-up `0` or `false`. Declare the wrapper type, or `Optional<T>`, as above.
-- **`Optional<T>` as a return value** is empty on `NULL`. As a parameter it is rejected: a parameter that may be
-  absent is just `null`.
+- **`Optional<T>` as a return value** is empty on `NULL`, a collection's too. As a parameter it is rejected, and
+  inside a `PlsqlOut` as well: a parameter that may be absent is just `null`, and an `OUT` holds `null` for `NULL`.
 - **A value that does not fit fails,** such as `300` read into a `byte` or a fraction into a `BigInteger`. It is
   never rounded.
 
@@ -812,10 +812,98 @@ customers.cities(List.of(
 ```
 
 - **As a parameter:** `List<T>`, `Set<T>`, `T[]` or a primitive array.
-- **As a return value:** `List<T>`. A `NULL` collection comes back as an empty list.
+- **As a return value:** `List<T>`, or `Optional<List<T>>`. A `NULL` collection is `null`, an empty one an empty
+  list: see [NULL and an empty collection](#null-and-an-empty-collection).
 - **Collections of collections:** `List<List<T>>`, or `T[][]` as a parameter, at any depth.
 - **`INDEX BY` tables** can be read into a `List<T>`, in index order, but the indexes are lost. Sending one is
   rejected, because the driver numbers the elements from 0. See the [roadmap](roadmap.md#writing-index-by-and-its-keys).
+
+### NULL and an empty collection
+
+To Oracle, a `NULL` collection and an empty one are two different values, and PL/SQL code often tells them apart:
+`NULL` as "not given", empty as "given, and none".
+
+| In PL/SQL | `NULL` collection | empty collection, `tag_list_t()` |
+|---|---|---|
+| `p_tags IS NULL` | true | false |
+| `p_tags.COUNT` | fails, `ORA-06531: Reference to uninitialized collection` | `0` |
+| `p_tags.EXTEND` | fails, `ORA-06531` | adds an element |
+
+So Penitent keeps them apart, on every path, both ways ([#213](https://github.com/rponte/penitent/issues/213)):
+
+| Where | `NULL` | empty |
+|---|---|---|
+| read: a return value, an `OUT`, an `IN OUT`, a block's `:result`, an attribute, a field, a `%ROWTYPE`'s column, an element of a collection of collections | `null` | an empty list |
+| read: `Optional<List<T>>`, as a return value or a block's `:result` | `Optional.empty()` | `Optional.of(List.of())` |
+| sent: `null` and an empty list or array | `NULL` | an empty collection |
+
+An `INDEX BY` table is never `NULL` in Oracle: one left alone comes back as an empty list.
+
+<!-- snippet: fixture -->
+```sql
+FUNCTION tags_of(p_id NUMBER) RETURN TAG_LIST_T;              -- 1: ('vip'), 2: an empty list, 3: NULL
+FUNCTION tags_given(p_tags TAG_LIST_T) RETURN VARCHAR2;        -- 'NULL', or 'COUNT=n'
+```
+
+<!-- snippet: types/null-collection-methods -->
+```java
+List<String> tagsOf(long id);
+
+@PlsqlRoutine("TAGS_OF")
+Optional<List<String>> tagsIfAny(long id);
+
+default List<String> tagsOrNone(long id) {
+    return tagsIfAny(id).orElse(List.of());
+}
+
+String tagsGiven(List<String> tags);
+```
+
+<!-- snippet: types/null-collection-calls -->
+```java
+tags.tagsOf(1);              // [vip]
+tags.tagsOf(2);              // []
+tags.tagsOf(3);              // null: the collection is NULL
+tags.tagsIfAny(3);           // Optional.empty
+tags.tagsIfAny(2);           // Optional[[]]
+tags.tagsOrNone(3);          // []
+tags.tagsGiven(null);        // NULL
+tags.tagsGiven(List.of());   // COUNT=0
+```
+
+**To have an empty list where the database has `NULL`,** say so where you read it:
+
+- **A return value:** declare `Optional<List<T>>` and take `.orElse(List.of())`, or keep it in a `default` method
+  of the interface, as `tagsOrNone` above.
+- **An `OUT` or an `IN OUT`:** a `PlsqlOut` holds `null` for `NULL`; take `.orElse(List.of())`, or its other
+  [helpers](routines.md#when-the-out-is-null). An `Optional` inside a `PlsqlOut` is refused, `Optional` being a
+  return type only.
+- **A record's component,** an OBJECT's attribute, a RECORD's field or a `%ROWTYPE`'s column: in the record's
+  compact constructor, which Penitent calls to build it.
+- **A JavaBean's property:** in its setter, `this.tags = tags == null ? List.of() : tags`.
+
+<!-- snippet: types/null-collection-record -->
+```java
+public record CustomerTags(Long customerId, List<String> tags) {
+    public CustomerTags {
+        tags = tags == null ? List.of() : tags;   // a NULL collection read as an empty list
+    }
+}
+
+CustomerTags cardOf(long id);
+```
+
+**Mind what it sends back:** the empty list goes to the database as an empty collection, no longer `NULL`, and the
+routine takes its `COUNT = 0` branch, not its `IS NULL` one:
+
+<!-- snippet: types/null-collection-record-calls -->
+```java
+tags.cardOf(3).tags();                     // []: the record's constructor made it empty
+tags.tagsGiven(tags.cardOf(3).tags());     // COUNT=0: sent back as an empty collection, not NULL
+```
+
+A converter does not help here: it applies to a collection's elements, and a whole `NULL` collection does not go
+through it.
 
 ## Cursors
 

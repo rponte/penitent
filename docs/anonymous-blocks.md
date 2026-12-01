@@ -85,7 +85,8 @@ public interface AddressBlocks {
   schema it names, as `OTHER.TYPE_T`, `OTHER.PKG.RECORD_T` or `OTHER.TABLE%ROWTYPE`. In `A.B`, a package `A` of the
   session's schema comes before a schema `A`, as in PL/SQL. A `null` goes as a `NULL` of that type.
 - **Scalars need nothing:** a `String`, a `long` or a `LocalDate` is bound as it is.
-- **A collection `:result`** becomes a `List<T>`, and a `NULL` one an empty list, as for a routine.
+- **A collection `:result`** becomes a `List<T>`, and a `NULL` one `null`, as for a routine, or an empty
+  `Optional` with `Optional<List<T>>`: see [NULL and an empty collection](types.md#null-and-an-empty-collection).
 - **A cursor `:result`** is read into a `List<T>` as for a routine. When the block assigns a cursor variable to
   `:result` instead of opening it, declare `resultType = "SYS_REFCURSOR"`. An `OPEN :result FOR` inside a comment or
   a string literal does not count.

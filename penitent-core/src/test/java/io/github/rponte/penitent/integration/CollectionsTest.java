@@ -127,22 +127,22 @@ class CollectionsTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("empty stays empty, a null element stays null, and a NULL return becomes an empty list")
+	@DisplayName("empty stays empty, a null element stays null, and a NULL return is null (#213)")
 	void empties_and_nulls() {
 		assertThat(composites.echoNames(List.of())).isEmpty();
 		assertThat(composites.echoNames(Arrays.asList("a", null))).containsExactly("a", null);
 		assertThat(composites.echoAddresses(Arrays.asList(new Address("Street A", 1), null)))
 				.containsExactly(new Address("Street A", 1), null);
-		assertThat(composites.nullAddresses()).isEmpty();
+		assertThat(composites.nullAddresses()).isNull();
 	}
 
 	@Test
-	@DisplayName("null in place of the whole collection")
+	@DisplayName("null in place of the whole collection: sent as NULL, and back as null (#213)")
 	void whole_collection_null() {
-		assertThat(composites.echoAddresses(null)).isEmpty();
-		assertThat(composites.echoNames(null)).isEmpty();
-		assertThat(composites.echoNumbers(null)).isEmpty();
-		assertThat(composites.echoNamesPkg(null)).isEmpty();
+		assertThat(composites.echoAddresses(null)).isNull();
+		assertThat(composites.echoNames(null)).isNull();
+		assertThat(composites.echoNumbers(null)).isNull();
+		assertThat(composites.echoNamesPkg(null)).isNull();
 	}
 
 	@Test
@@ -173,7 +173,7 @@ class CollectionsTest extends OracleIntegrationTest {
 				.containsExactly(List.of("a", "b"), List.of(), null, Arrays.asList("c", null));
 		assertThat(shapes.echoMatrixFromArray(new String[][] { { "a" }, { "b", "c" } }))
 				.containsExactly(List.of("a"), List.of("b", "c"));
-		assertThat(shapes.echoMatrix(null)).isEmpty();
+		assertThat(shapes.echoMatrix(null)).isNull();
 	}
 
 	@Test
@@ -184,7 +184,7 @@ class CollectionsTest extends OracleIntegrationTest {
 
 		assertThat(nested.echoCube(cube)).isEqualTo(cube);
 		assertThat(nested.echoMatrixPkg(List.of(List.of("a"), List.of("b")))).containsExactly(List.of("a"), List.of("b"));
-		assertThat(nested.nullMatrix()).isEmpty();
+		assertThat(nested.nullMatrix()).isNull();
 	}
 
 	@Test

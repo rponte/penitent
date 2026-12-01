@@ -169,8 +169,39 @@ A few things to know:
 - **A function can have `OUT` parameters too.** The return value comes back as usual, and the `OUT` values in their
   `PlsqlOut`.
 - **If the call fails, a `PlsqlOut` keeps the value it had before.**
+- **SQL `NULL` is `null`,** a collection's included, an empty one being an empty list: see below.
 - **The direction must match.** An `OUT` parameter declared as a plain type, or a `PlsqlOut` on an `IN` parameter, is
   a `PlsqlMappingException`. Penitent cannot tell which side is wrong, so it does not guess.
+
+### When the OUT is NULL
+
+A `PlsqlOut` holds `null` for SQL `NULL`. Its helpers deal with it as `Optional` does, and are named the same: an
+`Optional` cannot go inside a `PlsqlOut`, since `Optional` is a return type only
+([#221](https://github.com/rponte/penitent/issues/221)).
+
+<!-- snippet: routines/out-null-call -->
+```java
+PlsqlOut<List<String>> found = new PlsqlOut<>();
+tags.tagsOut(3, found);
+
+found.get();                                   // null: the collection is NULL
+found.isPresent();                             // false
+found.orElse(List.of());                       // []
+found.toOptional().map(List::size).orElse(0);  // 0
+```
+
+| Method | Gives |
+|---|---|
+| `get()` | the value, or `null` for SQL `NULL` |
+| `isPresent()` | whether there is a value: `false` for `NULL`, `true` for an empty list |
+| `orElse(other)` | the value, or `other` for `NULL` |
+| `orElseGet(supplier)` | the value, or what `supplier` gives for `NULL`, called only then |
+| `toOptional()` | the value as an `Optional`, empty for `NULL`, for `map`, `ifPresent`, `orElseThrow` and the rest |
+
+There is no `isEmpty()`: on a `PlsqlOut<List<T>>` it would read as "an empty list" as much as "no value", two things
+Oracle keeps apart (see [NULL and an empty collection](types.md#null-and-an-empty-collection)). A new `PlsqlOut` holds
+no value before the call either, and keeps it if the call fails; a failure always throws, so that, after a call that
+returned, no value means `NULL`.
 
 ## By position or by name
 

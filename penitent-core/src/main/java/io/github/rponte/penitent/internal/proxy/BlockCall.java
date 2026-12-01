@@ -457,7 +457,8 @@ final class BlockCall {
 		if (declared.isCollection()) {
 			scalarInBlock(target.converter(), method);
 			if (raw == null) {
-				return List.of();
+				// NULL, as a routine's return value reads it (#213)
+				return null;
 			}
 			java.lang.reflect.Type element = ValueDecoder.elementGenericOf(target);
 			return decoder.decodeElements(OracleArrays.elements((Array) raw, ValueDecoder.classOf(element)),
