@@ -224,6 +224,25 @@ The examples below stub routines of `freights`, a mock of the interface, as in t
 Freights freights = mocks.mock(Freights.class);
 ```
 
+A test that has the application's own instance, such as the bean it injects, can make the mock from it instead,
+without naming the interface again:
+
+<!-- snippet: untested -->
+```java
+@Autowired PlsqlMocks mocks;
+@Autowired Freights realFreights;   // the application's bean
+
+Freights freights = mocks.mock(realFreights);
+```
+
+- **The interface is found behind the instance,** through the wrappers a framework puts around it, such as Spring's
+  for `@Validated`, `@Transactional` or Resilience4j, and in a view from `tx.using` or `PlsqlPackages.using`, as
+  `PlsqlPackages.validate` finds it.
+- **The class of the instance works too,** `mocks.mock(realFreights.getClass())`: the class of a proxy that implements
+  one interface of Penitent counts as that interface.
+- **Refused, saying what to pass:** a mock given again, an object that is not Penitent's, a class that is neither an
+  interface nor such a proxy, and a proxy of more than one interface of Penitent.
+
 **Return a value.** `when(...).thenReturn(...)`, as in the first mock, with the Java types the application calls
 the routine with: numbers, text, dates, enums, `null`, mapped by the same converters.
 

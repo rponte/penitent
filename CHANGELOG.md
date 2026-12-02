@@ -8,6 +8,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- `mocks.mock(instance)`, in `penitent-test`, makes a mock from the application's own instance of an interface, such
+  as the bean a test injects, finding the interface behind it, through the wrappers Spring puts around a bean and in
+  a view; and `mocks.mock(type)` takes the class of such a proxy, as `bean.getClass()`, for the one interface of
+  Penitent it implements, which was refused as `must be an interface`. A mock, an object that is not Penitent's, or a
+  class neither an interface nor such a proxy is refused, saying what to pass
+  ([#252](https://github.com/rponte/penitent/issues/252)).
 - An `OUT` and an `IN OUT` of Oracle's `JSON` type with driver 19, which does not know the type, as a `String`, a
   `Map` or a `List`, of any size, `null` included ([#238](https://github.com/rponte/penitent/issues/238)). The routine
   is called inside an anonymous block, with a `JSON` variable that `JSON(?)` sets and
