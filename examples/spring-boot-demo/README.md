@@ -111,9 +111,10 @@ kinds of file:
 | 5. JSON | Oracle's `JSON` type as the document's text, written back by Oracle without the spacing sent and each number by its value; as a `Map` and a `List`, numbers as `BigDecimal`; as the application's class through a Jackson converter; a text that is not JSON refused before the call; `NULL` as `null`; a `CLOB` checked `IS JSON`, a plain text kept as written, which the database checks | [`ProductSpecs`](src/main/java/com/example/shop/json/ProductSpecs.java), [`ProductSpecJson`](src/main/java/com/example/shop/json/ProductSpecJson.java), [`product_specs` and `product_labels`](src/main/resources/com/example/shop/V0_7__product_specs_tables.sql), [`product_specs_pkg`](src/main/resources/com/example/shop/R__product_specs_pkg.sql) | [`ProductSpecsTest`](src/test/java/com/example/shop/json/ProductSpecsTest.java) |
 | 6. Stand-alone routines | functions and a procedure that live directly in the schema, outside any package, through an interface with `@PlsqlSchema`, the session's schema or one named; a parameter with a `DEFAULT`, left out by one method and given by another; an `OUT` from a procedure that writes; `@PlsqlPackage("")` refused, pointing to `@PlsqlSchema` | [`Pricing`](src/main/java/com/example/shop/standalone/Pricing.java), [`order_total`](src/main/resources/com/example/shop/R__order_total.sql), [`price_with_tax`](src/main/resources/com/example/shop/R__price_with_tax.sql), [`reprice_all`](src/main/resources/com/example/shop/R__reprice_all.sql) | [`PricingTest`](src/test/java/com/example/shop/standalone/PricingTest.java) |
 | 7. Anonymous blocks | `@PlsqlBlock` calling an OBJECT's member method on an instance sent from Java; an OBJECT and a collection built in PL/SQL, read with `resultType`; a cursor the block opens over a query of its own, with `OPEN :result FOR`; `@PlsqlType` on a record's class and on a collection parameter; a collection sent without it refused before the call; an interface of blocks only, without `@PlsqlPackage` | [`Discounts`](src/main/java/com/example/shop/blocks/Discounts.java), [`Discount`](src/main/java/com/example/shop/blocks/Discount.java), [`discount_t`](src/main/resources/com/example/shop/V0_8__discount_type.sql) and [its body](src/main/resources/com/example/shop/R__discount_t.sql) | [`DiscountsTest`](src/test/java/com/example/shop/blocks/DiscountsTest.java) |
+| 10. Transactions | a routine alone, committed as the call ends, without `@Transactional`; a `@Transactional` method with plain SQL through a `JdbcTemplate` and two routines, committed together, and rolled back together when the second routine raises an error; the same with `PlsqlTransactions`, the explicit way, `tx.using` and `tx.connection()`; a block inside a Spring transaction refused | [`Checkout`](src/main/java/com/example/shop/transactions/Checkout.java), [`ExplicitCheckout`](src/main/java/com/example/shop/transactions/ExplicitCheckout.java), [`OrderRepository`](src/main/java/com/example/shop/transactions/OrderRepository.java), [`Stock`](src/main/java/com/example/shop/transactions/Stock.java), [`stock_pkg`](src/main/resources/com/example/shop/R__stock_pkg.sql) | [`CheckoutTest`](src/test/java/com/example/shop/transactions/CheckoutTest.java) |
 
 Coming next: Oracle's own packages, overloads and defaults,
-transactions, errors, Bean Validation, Resilience4j, a controller tested with mocks, validation at startup, and the
+errors, Bean Validation, Resilience4j, a controller tested with mocks, validation at startup, and the
 mocks of `penitent-test`.
 
 ### Composites
@@ -203,3 +204,25 @@ mocks of `penitent-test`.
 - **A scalar has no Oracle type of its own in a block:** it is sent and read as its Java type, so declare the type it
   is, a `BigDecimal` or a `LocalDate`, rather than a `String` that Oracle would write by the session's settings; see
   [Binds have no type of their own](https://github.com/rponte/penitent/blob/main/docs/anonymous-blocks.md#binds-have-no-type-of-their-own).
+
+### Transactions
+
+- **Penitent never commits nor rolls back:** a call runs in the transaction of the connection it gets. `stock_pkg`
+  does neither, as a routine meant to take part in a larger transaction should: a routine's own `COMMIT` would
+  commit everything the transaction did before the call, as
+  [Transactions](https://github.com/rponte/penitent/blob/main/docs/transactions.md#when-the-routine-commits-or-rolls-back-by-itself)
+  explains.
+- **A call alone needs no `@Transactional`:** outside a transaction, it is a transaction of its own, committed as it
+  ends, as a `JdbcTemplate` call is.
+- **Inside a `@Transactional` method, the interfaces take part by themselves,** with the `JdbcTemplate` work: all of
+  it committed when the method returns, and rolled back when an exception leaves it, a `PlsqlRoutineRaisedException`
+  included. What ran before the failing call goes with it.
+- **`PlsqlTransactions` is the explicit way,** for an application without Spring: a block committed when it returns,
+  and rolled back on any exception, checked or not, which comes out as it was thrown. Inside it, an interface takes
+  part through `tx.using`, and plain SQL through `tx.connection()`: a `JdbcTemplate` would run on a connection of its
+  own, outside the block. The starter does not register it; `TransactionsConfiguration` creates it from the same
+  `DataSource` as the interfaces.
+- **One application, one transaction model:** in a Spring application, Spring's. A block outside any Spring
+  transaction works, and one inside a Spring transaction is refused before it runs, as the two would commit apart.
+- **These tests are not `@Transactional`,** unlike the other examples': a transaction of the test's around the call
+  would hide the commit and the rollback they show. What each test commits, it deletes at its end.
