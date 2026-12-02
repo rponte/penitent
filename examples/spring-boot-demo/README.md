@@ -83,6 +83,12 @@ for every example: **no object that editions do not cover may depend on the demo
 materialized view, a virtual column, a function-based index, or the body of an OBJECT type that calls them. With one,
 enabling editions fails with `ORA-38819`.
 
+Synonyms are the exception the tests make: `PlsqlMocks.prepare` leaves them without editions, for a DBA to decide, and a
+synonym without them cannot point to a package with them, which fails the same way. `LOGISTICS`, of
+[example 9](#more-of-what-real-schemas-have), points to `SHIPPING_PKG`, so `TestShopConfiguration` first runs
+`ALTER USER SHOP ENABLE EDITIONS FOR SYNONYM`, as SYSTEM: on a schema of your own with such a synonym, that is the step
+to ask a DBA for, on a test database.
+
 ## The examples
 
 Each one is a package of `com.example.shop`, with the interfaces that map the PL/SQL, and its tests in
@@ -111,9 +117,10 @@ kinds of file:
 | 5. JSON | Oracle's `JSON` type as the document's text, written back by Oracle without the spacing sent and each number by its value; as a `Map` and a `List`, numbers as `BigDecimal`; as the application's class through a Jackson converter; a text that is not JSON refused before the call; `NULL` as `null`; a `CLOB` checked `IS JSON`, a plain text kept as written, which the database checks | [`ProductSpecs`](src/main/java/com/example/shop/json/ProductSpecs.java), [`ProductSpecJson`](src/main/java/com/example/shop/json/ProductSpecJson.java), [`product_specs` and `product_labels`](src/main/resources/com/example/shop/V0_7__product_specs_tables.sql), [`product_specs_pkg`](src/main/resources/com/example/shop/R__product_specs_pkg.sql) | [`ProductSpecsTest`](src/test/java/com/example/shop/json/ProductSpecsTest.java) |
 | 6. Stand-alone routines | functions and a procedure that live directly in the schema, outside any package, through an interface with `@PlsqlSchema`, the session's schema or one named; a parameter with a `DEFAULT`, left out by one method and given by another; an `OUT` from a procedure that writes; `@PlsqlPackage("")` refused, pointing to `@PlsqlSchema` | [`Pricing`](src/main/java/com/example/shop/standalone/Pricing.java), [`order_total`](src/main/resources/com/example/shop/R__order_total.sql), [`price_with_tax`](src/main/resources/com/example/shop/R__price_with_tax.sql), [`reprice_all`](src/main/resources/com/example/shop/R__reprice_all.sql) | [`PricingTest`](src/test/java/com/example/shop/standalone/PricingTest.java) |
 | 7. Anonymous blocks | `@PlsqlBlock` calling an OBJECT's member method on an instance sent from Java; an OBJECT and a collection built in PL/SQL, read with `resultType`; a cursor the block opens over a query of its own, with `OPEN :result FOR`; `@PlsqlType` on a record's class and on a collection parameter; a collection sent without it refused before the call; an interface of blocks only, without `@PlsqlPackage` | [`Discounts`](src/main/java/com/example/shop/blocks/Discounts.java), [`Discount`](src/main/java/com/example/shop/blocks/Discount.java), [`discount_t`](src/main/resources/com/example/shop/V0_8__discount_type.sql) and [its body](src/main/resources/com/example/shop/R__discount_t.sql) | [`DiscountsTest`](src/test/java/com/example/shop/blocks/DiscountsTest.java) |
+| 9. More of what real schemas have | overloaded functions, picked by the Java signature; `DEFAULT`s left out at the end of the list, by position, and anywhere, by name, with the parameters in Java's own order and `@PlsqlParam` for a `P_` prefix; a private synonym named by the interface; a `TIMESTAMP WITH TIME ZONE` as an `OffsetDateTime`, its offset kept; an `INTERVAL DAY TO SECOND` as a `Duration` and an `INTERVAL YEAR TO MONTH` as a `Period`; a `CLOB` and a `BLOB` above 32 KB, as a `String` and a `byte[]`; a `VARCHAR2` above 32 KB refused before the call, pointing to a `CLOB` | [`Shipping`](src/main/java/com/example/shop/shipping/Shipping.java), [`ShippingByName`](src/main/java/com/example/shop/shipping/ShippingByName.java), [`Logistics`](src/main/java/com/example/shop/shipping/Logistics.java), [`shipments`](src/main/resources/com/example/shop/V0_9__shipments_tables.sql), [`shipping_pkg`](src/main/resources/com/example/shop/R__shipping_pkg.sql), [the synonym](src/main/resources/com/example/shop/R__logistics_synonym.sql) | [`ShippingTest`](src/test/java/com/example/shop/shipping/ShippingTest.java) |
 | 10. Transactions | a routine alone, committed as the call ends, without `@Transactional`; a `@Transactional` method with plain SQL through a `JdbcTemplate` and two routines, committed together, and rolled back together when the second routine raises an error; the same with `PlsqlTransactions`, the explicit way, `tx.using` and `tx.connection()`, declared with the starter's settings and Spring's exception translator, so that a commit that fails is a `DataAccessException`; a block inside a Spring transaction refused | [`Checkout`](src/main/java/com/example/shop/transactions/Checkout.java), [`ExplicitCheckout`](src/main/java/com/example/shop/transactions/ExplicitCheckout.java), [`OrderRepository`](src/main/java/com/example/shop/transactions/OrderRepository.java), [`Stock`](src/main/java/com/example/shop/transactions/Stock.java), [`stock_pkg`](src/main/resources/com/example/shop/R__stock_pkg.sql) | [`CheckoutTest`](src/test/java/com/example/shop/transactions/CheckoutTest.java) |
 
-Coming next: Oracle's own packages, overloads and defaults,
+Coming next: Oracle's own packages,
 errors, Bean Validation, Resilience4j, a controller tested with mocks, validation at startup, and the
 mocks of `penitent-test`.
 
@@ -204,6 +211,26 @@ mocks of `penitent-test`.
 - **A scalar has no Oracle type of its own in a block:** it is sent and read as its Java type, so declare the type it
   is, a `BigDecimal` or a `LocalDate`, rather than a `String` that Oracle would write by the session's settings; see
   [Binds have no type of their own](https://github.com/rponte/penitent/blob/main/docs/anonymous-blocks.md#binds-have-no-type-of-their-own).
+
+### More of what real schemas have
+
+- **An overload is picked by the Java signature,** as PL/SQL picks it: a `long` for the version with a `NUMBER`, a
+  `String` for the one with a `VARCHAR2`.
+- **A `DEFAULT` is left out by leaving out the parameter,** one Java method for each way of calling the routine. By
+  position, only the last ones can be; by name, any of them. A `null` is not "use the default": it is sent as `NULL`.
+- **By position or by name, for an interface:** by position, the default, the Java names are free and the order is
+  the routine's; by name, `bind = PlsqlBind.BY_NAME`, the order is free and the names are the routine's, with
+  `@PlsqlParam` where they have a prefix, as `P_EXPRESS`. By name, a routine whose parameters change places keeps
+  working, where by position two of the same type would swap values without an error: see
+  [By position or by name](https://github.com/rponte/penitent/blob/main/docs/routines.md#by-position-or-by-name).
+  `application.yaml` keeps the application by position, and `ShippingByName` declares its own.
+- **A synonym is named as the application's code already names it,** and resolved to its package; the call goes
+  through it, as PL/SQL's does. Its [editions](#editions-and-a-rule-for-the-schema) need a step of their own.
+- **A time zone type needs a Java type with one,** an `OffsetDateTime`, a `ZonedDateTime` or an `Instant`; the offset
+  sent is the offset read. A `LocalDateTime` for it is refused, as it would lose the zone. An interval is a `Duration`
+  or a `Period`, within its type's precision.
+- **A `CLOB` or a `BLOB` is a `String` or a `byte[]` of any size;** a `VARCHAR2` or a `RAW` parameter holds 32,767
+  bytes in PL/SQL, and a value above it is refused before the call, saying to declare the parameter a `CLOB`.
 
 ### Transactions
 
