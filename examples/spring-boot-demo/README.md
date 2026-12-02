@@ -118,10 +118,10 @@ kinds of file:
 | 10. Transactions | a routine alone, committed as the call ends, without `@Transactional`; a `@Transactional` method with plain SQL through a `JdbcTemplate` and two routines, committed together, and rolled back together when the second routine raises an error; the same with `PlsqlTransactions`, the explicit way, `tx.using` and `tx.connection()`, declared with the starter's settings and Spring's exception translator, so that a commit that fails is a `DataAccessException`; a block inside a Spring transaction refused | [`Checkout`](src/main/java/com/example/shop/transactions/Checkout.java), [`ExplicitCheckout`](src/main/java/com/example/shop/transactions/ExplicitCheckout.java), [`OrderRepository`](src/main/java/com/example/shop/transactions/OrderRepository.java), [`Stock`](src/main/java/com/example/shop/transactions/Stock.java), [`stock_pkg`](src/main/resources/com/example/shop/R__stock_pkg.sql) | [`CheckoutTest`](src/test/java/com/example/shop/transactions/CheckoutTest.java) |
 | 11. Errors | `RAISE_APPLICATION_ERROR` as `PlsqlRoutineRaisedException`, its code without the sign and its text alone; the codes as HTTP statuses, `404` and `409`, by a `@RestControllerAdvice`, with the routine's text in a `ProblemDetail`; a translator of the application's own, for every interface, turning one code into `CouponExpiredException`, `410`, and leaving the rest to Spring's; a primary key broken inside the routine, code `1`, with Spring's translator and the core's alike, and through a `JdbcTemplate`, `DuplicateKeyException` | [`Coupons`](src/main/java/com/example/shop/errors/Coupons.java), [`CouponsController`](src/main/java/com/example/shop/errors/CouponsController.java), [`CouponErrors`](src/main/java/com/example/shop/errors/CouponErrors.java), [`ErrorsConfiguration`](src/main/java/com/example/shop/errors/ErrorsConfiguration.java), [`CouponRepository`](src/main/java/com/example/shop/errors/CouponRepository.java), [`coupons`](src/main/resources/com/example/shop/V0_10__coupons_tables.sql), [`coupons_pkg`](src/main/resources/com/example/shop/R__coupons_pkg.sql) | [`CouponsTest`](src/test/java/com/example/shop/errors/CouponsTest.java) |
 | 14. A controller tested with mocks | example 11's `CouponsController` through MockMvc, with `COUPONS_PKG`'s routines stubbed by `penitent-test`, `@EnablePlsqlMocks`: a value returned with no row in the table; the routine's errors raised by stubs, `thenThrow` and `doRaise(DUP_VAL_ON_INDEX)`, as `404`, `409` and `410`, through the application's translator; `verify` of what the request sent | [`CouponsController`](src/main/java/com/example/shop/errors/CouponsController.java), [`CouponErrors`](src/main/java/com/example/shop/errors/CouponErrors.java), of example 11 | [`CouponsControllerTest`](src/test/java/com/example/shop/controller/CouponsControllerTest.java) |
+| 15. Startup | `penitent.validation.enabled` in `application.yaml`: the application starts against its schema, every interface checked; ahead of its schema, with an interface that maps a routine the package does not have yet, it does not start, naming the routine and what the package has; without the validation, it starts, and the same mismatch waits for the first call | [`application.yaml`](src/main/resources/application.yaml), [`CouponsOfANewerRelease`](src/test/java/com/example/newerrelease/CouponsOfANewerRelease.java) | [`StartupValidationTest`](src/test/java/com/example/shop/startup/StartupValidationTest.java) |
 | 16. Mocks | a routine running for real, `FULFILL`, with the routines it calls stubbed by `penitent-test`: one of the same package, `CHECK_STOCK`, and one of another, `PAYMENT_GATEWAY_PKG.CHARGE`, a system the tests cannot reach; an `OUT` set by the stub, `out(...)`, which the real routine writes; errors raised by the stub, one the routine handles and one that reaches Java; `verify` of what the real routine sent, and `never()` | [`Fulfillment`](src/main/java/com/example/shop/mocks/Fulfillment.java), [`PaymentGateway`](src/main/java/com/example/shop/mocks/PaymentGateway.java), [`fulfillments`](src/main/resources/com/example/shop/V0_11__fulfillments_tables.sql), [`fulfillment_pkg`](src/main/resources/com/example/shop/R__fulfillment_pkg.sql), [`payment_gateway_pkg`](src/main/resources/com/example/shop/R__payment_gateway_pkg.sql) | [`FulfillmentTest`](src/test/java/com/example/shop/mocks/FulfillmentTest.java) |
 
-Coming next: Oracle's own packages,
-Bean Validation, Resilience4j, and validation at startup.
+Coming next: Oracle's own packages, Bean Validation and Resilience4j.
 
 ### Composites
 
@@ -305,6 +305,23 @@ Bean Validation, Resilience4j, and validation at startup.
   test.
 - **A stub against a real call:** [errors](#errors) tests the same controller against the real package, which is
   the test to keep for the package's own rules; this one is for the controller's.
+
+### Startup
+
+- **`penitent.validation.enabled: true` checks every interface against the database when the application starts,**
+  as `application.yaml` has it: each method's routine, its parameters and their types. A mismatch stops the
+  application, naming the method and what the database has, as
+  `CouponsOfANewerRelease.expire(String): routine SHOP.COUPONS_PKG.EXPIRE does not exist. Available: CREATE_COUPON, REDEEM`,
+  rather than a failure at the first call, in production, which is what happens without it.
+- **It covers what the starter registers,** and what an `@EnablePlsqlPackages` registers; an interface created by
+  hand as a bean, as the converters example does, is validated by its own test or bean method.
+- **The application needs the database to start,** which is the point: deployed before its migrations, or against
+  the wrong schema, it does not start.
+- **How the tests show it:** `StartupValidationTest` starts the application itself, as `main` does, with
+  `CouponsOfANewerRelease`, an interface of a newer release. It lives outside `com.example.shop`, the package the
+  starter scans, so that no other test's application registers it; the test adds its package with
+  `@AutoConfigurationPackage`. An `@EnablePlsqlPackages` would not do: the starter's scan steps aside for it, and the
+  application's own interfaces would be missing.
 
 ### Mocks
 
