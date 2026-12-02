@@ -16,6 +16,7 @@ import io.github.rponte.penitent.mock.internal.Invocation;
 import io.github.rponte.penitent.mock.internal.Matcher;
 import io.github.rponte.penitent.mock.internal.MockHandler;
 import io.github.rponte.penitent.mock.internal.MockSession;
+import io.github.rponte.penitent.mock.internal.MockTypes;
 import io.github.rponte.penitent.mock.internal.Recording;
 import io.github.rponte.penitent.mock.internal.ScriptSources;
 import io.github.rponte.penitent.mock.internal.Scripts;
@@ -157,10 +158,28 @@ public final class PlsqlMocks implements AutoCloseable {
 		session.applyScript(script, "the script text");
 	}
 
-	/** A mock of {@code type}, an interface of Penitent: its calls are only recorded, for {@link #when} and {@link #verify}. */
+	/**
+	 * A mock of {@code type}, an interface of Penitent: its calls are only recorded, for {@link #when} and
+	 * {@link #verify}. The class of a proxy that implements one interface of Penitent counts as that interface, as
+	 * {@code mocks.mock(orders.getClass())} with the application's {@code orders}, even a bean Spring wrapped.
+	 */
+	@SuppressWarnings("unchecked")
 	public <T> T mock(Class<T> type) {
 		Objects.requireNonNull(type, "type");
-		return session.mock(type);
+		return (T) session.mock(MockTypes.interfaceOf(type));
+	}
+
+	/**
+	 * A mock of the interface behind {@code instance}, the application's own, as the bean a test injects: Penitent's
+	 * proxy, a wrapper of one that a framework such as Spring puts around it, or a view from {@code tx.using} or
+	 * {@code PlsqlPackages.using}. A stub made through it answers {@code instance}, as any stub of the interface does.
+	 *
+	 * @throws IllegalArgumentException for a mock, or an object that is not Penitent's
+	 */
+	@SuppressWarnings("unchecked")
+	public <T> T mock(T instance) {
+		Objects.requireNonNull(instance, "instance");
+		return (T) session.mock(MockTypes.interfaceOf((Object) instance));
 	}
 
 	/** Stubs the call just made on a mock, which returns a value. */
