@@ -29,17 +29,17 @@ DECLARE
     e_noneditioned_dependents EXCEPTION;
     PRAGMA EXCEPTION_INIT(e_noneditioned_dependents, -38819);
 
-    FUNCTION editioned(p_type VARCHAR2) RETURN BOOLEAN IS
+    FUNCTION editions_enabled_for(p_type VARCHAR2) RETURN BOOLEAN IS
         l_count NUMBER;
     BEGIN
         SELECT COUNT(*) INTO l_count FROM dba_editioned_types WHERE schema = l_schema AND object_type = p_type;
         RETURN l_count > 0;
-    END editioned;
+    END editions_enabled_for;
 
     -- The objects, editions not covering them, that depend on the schema's objects of p_types, a list such as
     -- ',PACKAGE,PACKAGE BODY,': one line each, with what to do; p_only_own_synonyms says whether they are all private
     -- synonyms of the schema.
-    FUNCTION dependents(p_types VARCHAR2, p_only_own_synonyms OUT BOOLEAN) RETURN VARCHAR2 IS
+    FUNCTION noneditioned_dependents(p_types VARCHAR2, p_only_own_synonyms OUT BOOLEAN) RETURN VARCHAR2 IS
         l_lines VARCHAR2(1500);
         l_line  VARCHAR2(600);
         l_more  PLS_INTEGER := 0;
@@ -103,11 +103,11 @@ DECLARE
             l_lines := l_lines || CHR(10) || '  - and ' || l_more || ' more';
         END IF;
         RETURN l_lines;
-    END dependents;
+    END noneditioned_dependents;
 
     PROCEDURE refuse(p_type VARCHAR2, p_dependents VARCHAR2, p_for VARCHAR2 DEFAULT NULL) IS
     BEGIN
-        RAISE_APPLICATION_ERROR(-20998, 'cannot enable editions for ' || p_type || ' in ' || l_schema || p_for
+        RAISE_APPLICATION_ERROR(-20998, 'penitent-mock-admin.sql: cannot enable editions for ' || p_type || ' in ' || l_schema || p_for
                 || ': Oracle refuses an object that editions do not cover depending on one they do (ORA-38819),'
                 || ' and these do:' || p_dependents || CHR(10) || 'FORCE is not used: it would leave them INVALID'
                 || ' for good, as a recompilation cannot resolve an editioned object from one that is not.');
@@ -119,32 +119,41 @@ DECLARE
         RETURN ',' || p_type || ',' || CASE p_type WHEN 'PACKAGE' THEN 'PACKAGE BODY,' END;
     END types_of;
 
-    PROCEDURE enable(p_type VARCHAR2) IS
+    PROCEDURE enable_editions(p_type VARCHAR2) IS
         l_only_own_synonyms BOOLEAN;
         l_dependents        VARCHAR2(1500);
     BEGIN
+        DBMS_APPLICATION_INFO.SET_ACTION('enable editions for ' || p_type);
         EXECUTE IMMEDIATE 'ALTER USER ${schema} ENABLE EDITIONS FOR ' || p_type;
     EXCEPTION
         WHEN e_noneditioned_dependents THEN
-            l_dependents := dependents(types_of(p_type), l_only_own_synonyms);
-            IF NOT l_only_own_synonyms OR editioned('SYNONYM') THEN
+            l_dependents := noneditioned_dependents(types_of(p_type), l_only_own_synonyms);
+            IF NOT l_only_own_synonyms OR editions_enabled_for('SYNONYM') THEN
                 refuse(p_type, l_dependents);
             END IF;
             -- Only the schema's own private synonyms stand in the way: they can be editioned too, together with every
             -- type, in one statement, as a synonym may point to a package whose body, or another's, uses the synonym.
             BEGIN
+                DBMS_APPLICATION_INFO.SET_ACTION('enable editions for SYNONYM, ' || c_types);
                 EXECUTE IMMEDIATE 'ALTER USER ${schema} ENABLE EDITIONS FOR SYNONYM, ' || c_types;
             EXCEPTION
                 WHEN e_noneditioned_dependents THEN
-                    refuse('SYNONYM', dependents(',SYNONYM,' || REPLACE(c_types, ', ', ',') || ',PACKAGE BODY,',
+                    refuse('SYNONYM', noneditioned_dependents(',SYNONYM,' || REPLACE(c_types, ', ', ',') || ',PACKAGE BODY,',
                             l_only_own_synonyms), ', which its synonyms for its packages, routines or views need');
             END;
-    END enable;
+    END enable_editions;
 BEGIN
-    enable('PACKAGE');
-    enable('VIEW');
-    enable('FUNCTION');
-    enable('PROCEDURE');
+    -- who is at work, for a DBA looking at V$SESSION, the ASH or the audit trail: this script, nothing left behind
+    DBMS_APPLICATION_INFO.SET_MODULE('penitent-mock-admin.sql', NULL);
+    enable_editions('PACKAGE');
+    enable_editions('VIEW');
+    enable_editions('FUNCTION');
+    enable_editions('PROCEDURE');
+    DBMS_APPLICATION_INFO.SET_MODULE(NULL, NULL);
+EXCEPTION
+    WHEN OTHERS THEN
+        DBMS_APPLICATION_INFO.SET_MODULE(NULL, NULL);
+        RAISE;
 END;
 /
 
