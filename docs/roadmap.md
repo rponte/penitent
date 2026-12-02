@@ -12,7 +12,7 @@ The items below are in three groups: what comes next, what waits for a real use 
 `penitent-test` stubs a routine of a package in an integration test, in the style of Mockito, from the interface the
 application already has, answering with scalars, object types and collections, and replaces a view, a package, a
 standalone routine or a synonym with a script, as [Testing](testing.md#mocking-a-routine) shows, measured on Oracle
-23ai, 21c and 19c. Still open, as [architecture decision 0001](adr/0001-mocking-plsql-with-editions.md) details:
+26ai, 21c and 19c. Still open, as [architecture decision 0001](adr/0001-mocking-plsql-with-editions.md) details:
 
 - **A stub made after the test used the package,** which now fails the next call once: retrying it in tests, or a
   body that reads its stubs from a table and needs no recompilation.
@@ -29,7 +29,8 @@ error.
 
 ### Older Oracle versions
 
-Every release Oracle still supports is covered: Oracle 23ai, 21c and 19c, with every driver from 19 to 23, on Java 17
+Every release Oracle still supports is covered: Oracle AI Database 26ai, the successor of 23ai, Oracle 21c and 19c,
+with every driver from 19 to 23, on Java 17
 and 21, as [Driver versions](compatibility.md#driver-versions) and [Database versions](compatibility.md#database-versions)
 detail. Oracle 19c, the long-term release most projects run, is measured on Oracle's Autonomous Database Free. Older
 releases, such as Oracle 12c, and drivers 18 and before are out of Oracle's support: they would need an image to test

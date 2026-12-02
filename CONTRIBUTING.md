@@ -45,13 +45,14 @@ where they skip themselves.
 
 ### Another database
 
-The tests start Oracle 23ai by default. The `oracle.database.image` property starts another image instead, with any
+The tests start Oracle AI Database 26ai by default. The `oracle.database.image` property starts another image instead, with any
 driver:
 
 ```
 ./mvnw verify -Doracle.database.image=gvenzl/oracle-xe:21-slim-faststart                             # Oracle 21c
 ./mvnw verify -Doracle.database.image=gvenzl/oracle-xe:21-slim-faststart -Doracle.jdbc.artifact=ojdbc11 -Doracle.jdbc.version=21.24.0.0
 ./mvnw verify -Doracle.database.image=ghcr.io/oracle/adb-free:latest                                 # Oracle 19c
+./mvnw verify -Doracle.database.image=gvenzl/oracle-free:23.9-slim-faststart                         # Oracle 23ai, 23.9
 ```
 
 The 21c and 19c images are only for `amd64`: on an Apple Silicon machine they run emulated, slower but fine. The 19c

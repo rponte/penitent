@@ -18,7 +18,7 @@ import oracle.jdbc.OracleDriver;
  */
 public final class ShopDatabase {
 
-	static final String IMAGE = "gvenzl/oracle-free:23.26.3-slim-faststart";
+	static final String IMAGE = "gvenzl/oracle-free:23.26.4-slim-faststart";
 
 	/** The schema's user, and its password, which is SYSTEM's too: a database for tests only. */
 	static final String USER = "shop";

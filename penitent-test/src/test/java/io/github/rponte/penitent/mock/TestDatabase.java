@@ -27,7 +27,7 @@ public final class TestDatabase {
 	}
 
 	private static final String IMAGE = System.getProperty("oracle.database.image",
-			"gvenzl/oracle-free:23.26.3-slim-faststart");
+			"gvenzl/oracle-free:23.26.4-slim-faststart");
 
 	/** The pool of the test user, as an application has it: not wrapped. */
 	public static synchronized DataSource pool() {

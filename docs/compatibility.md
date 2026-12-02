@@ -1,7 +1,7 @@
 # Compatibility
 
-Status of version `0.34.0`, measured on Java 17 and 21, with Oracle 23ai
-(`gvenzl/oracle-free:23.26.3`) and `ojdbc17`; the whole suite also runs with `ojdbc11` and `ojdbc8`, version
+Status of version `0.34.0`, measured on Java 17 and 21, with Oracle AI Database 26ai
+(`gvenzl/oracle-free:23.26.4`) and `ojdbc17`; the whole suite also runs with `ojdbc11` and `ojdbc8`, version
 23.26.3, and with drivers 21.24.0.0 and 19.33.0.0, as [Driver versions](#driver-versions) details, and against
 Oracle 21c and Oracle 19c with every one of those drivers, as [Database versions](#database-versions) details. Versions up to `0.22.0` need
 Java 21.
@@ -63,9 +63,17 @@ code from one to another. The whole suite runs against each database below, with
 
 | Database | Image | Status |
 |---|---|---|
-| Oracle 23ai | `gvenzl/oracle-free:23.26.3-slim-faststart` | ✅ Validated: the whole suite |
+| Oracle AI Database 26ai | `gvenzl/oracle-free:23.26.4-slim-faststart` | ✅ Validated: the whole suite |
+| Oracle Database 23ai | `gvenzl/oracle-free:23.9-slim-faststart` (23.9) | ⚠️ Validated with a caveat: the whole suite, measured once by hand and not in every build, with one difference, [`SESSION_EXIT_ON_PACKAGE_STATE_ERROR`](#transactions-and-connections) |
 | Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | ✅ Validated: the whole suite, with the differences below |
 | Oracle 19c | `ghcr.io/oracle/adb-free:latest` (19.33) | ✅ Validated: the whole suite, with the differences below |
+
+Oracle AI Database 26ai is the successor of Oracle Database 23ai: the same release, 23, under a new name from its
+release update 23.26 on, reached with no database upgrade. Both report version 23, to the driver and to
+`DBMS_DB_VERSION`, and Penitent treats them alike. Where this page says 23ai, as in "before 23ai", it means release
+23, 23ai and 26ai. What is new in 23.26, such as `RESETTABLE`, is not in 23ai. 23.9, the last release update of 23ai,
+passed the whole suite of the library and of the mocks, with every driver, once, by hand
+([#258](https://github.com/rponte/penitent/issues/258)).
 
 Oracle 19c is measured on Oracle's Autonomous Database Free, the 19c image Oracle publishes for anyone to pull. It is
 Enterprise Edition with a recent release update and the same PL/SQL as any other 19c. The tests run as a regular
@@ -492,7 +500,7 @@ the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | A routine changed after the proxy described it, as a deploy does: a parameter added, renamed when binding by name, a function turned into a procedure, or the routine removed: the call that fails says the routine changed since the proxy described it, with what no longer fits, and the calls after it are refused before they run; a `PLS-00306` raised inside the routine, when nothing changed, stays as Oracle says it; on 23ai, 21c and 19c; with `penitent-spring`, a `PlsqlMappingException`, not the `BadSqlGrammarException` of `ORA-06550` | ✅ Validated |
 | An object type changed after the proxy described it: the call says the type changed, with the attributes the Java type lacks, or, on 21c, whose `ORA-00600` closes the connection, the next call does; `ORA-17049` keeps its code and says to renew the connections; on 23ai, 21c and 19c | ✅ Validated |
 | A package body with state recompiled: `ORA-04068` once on the connection, as a `PlsqlExecutionException` with `getCode()` 4068, and the new body on the next call; on 23ai, 21c and 19c | ✅ Validated |
-| `SESSION_EXIT_ON_PACKAGE_STATE_ERROR` set with HikariCP's `connectionInitSql`: `ORA-00028` instead of `ORA-04068`, the transaction's earlier work undone, and a new connection with the new body, on 23ai; on an Autonomous Database 19c, `ORA-01031: insufficient privileges` | ⚠️ Validated on 23ai; measured by hand on 19c |
+| `SESSION_EXIT_ON_PACKAGE_STATE_ERROR` set with HikariCP's `connectionInitSql`: the session ends, the transaction's earlier work undone, and a new connection, on a new session, with the new body. On 26ai the call fails with `ORA-00028` instead of `ORA-04068`; on 23ai (23.9) it fails with `ORA-04068`, and closing the connection throws `ORA-03113` as HikariCP evicts it. On an Autonomous Database 19c, `ORA-01031: insufficient privileges` | ⚠️ Validated on 26ai; measured by hand on 23ai (23.9) and 19c |
 
 ## Interface behavior
 
