@@ -117,9 +117,10 @@ kinds of file:
 | 9. More of what real schemas have | overloaded functions, picked by the Java signature; `DEFAULT`s left out at the end of the list, by position, and anywhere, by name, with the parameters in Java's own order and `@PlsqlParam` for a `P_` prefix; a private synonym for another schema's package, named by the interface; a `TIMESTAMP WITH TIME ZONE` as an `OffsetDateTime`, its offset kept; an `INTERVAL DAY TO SECOND` as a `Duration` and an `INTERVAL YEAR TO MONTH` as a `Period`; a `CLOB` and a `BLOB` above 32 KB, as a `String` and a `byte[]`; a `VARCHAR2` above 32 KB refused before the call, pointing to a `CLOB` | [`Shipping`](src/main/java/com/example/shop/shipping/Shipping.java), [`ShippingByName`](src/main/java/com/example/shop/shipping/ShippingByName.java), [`Rates`](src/main/java/com/example/shop/shipping/Rates.java), [`shipments`](src/main/resources/com/example/shop/V0_9__shipments_tables.sql), [`shipping_pkg`](src/main/resources/com/example/shop/R__shipping_pkg.sql), [the synonym](src/main/resources/com/example/shop/R__rates_synonym.sql) and [`CARRIERS`](src/test/resources/db/init/02_carriers_schema.sql) | [`ShippingTest`](src/test/java/com/example/shop/shipping/ShippingTest.java) |
 | 10. Transactions | a routine alone, committed as the call ends, without `@Transactional`; a `@Transactional` method with plain SQL through a `JdbcTemplate` and two routines, committed together, and rolled back together when the second routine raises an error; the same with `PlsqlTransactions`, the explicit way, `tx.using` and `tx.connection()`, declared with the starter's settings and Spring's exception translator, so that a commit that fails is a `DataAccessException`; a block inside a Spring transaction refused | [`Checkout`](src/main/java/com/example/shop/transactions/Checkout.java), [`ExplicitCheckout`](src/main/java/com/example/shop/transactions/ExplicitCheckout.java), [`OrderRepository`](src/main/java/com/example/shop/transactions/OrderRepository.java), [`Stock`](src/main/java/com/example/shop/transactions/Stock.java), [`stock_pkg`](src/main/resources/com/example/shop/R__stock_pkg.sql) | [`CheckoutTest`](src/test/java/com/example/shop/transactions/CheckoutTest.java) |
 | 11. Errors | `RAISE_APPLICATION_ERROR` as `PlsqlRoutineRaisedException`, its code without the sign and its text alone; the codes as HTTP statuses, `404` and `409`, by a `@RestControllerAdvice`, with the routine's text in a `ProblemDetail`; a translator of the application's own, for every interface, turning one code into `CouponExpiredException`, `410`, and leaving the rest to Spring's; a primary key broken inside the routine, code `1`, with Spring's translator and the core's alike, and through a `JdbcTemplate`, `DuplicateKeyException` | [`Coupons`](src/main/java/com/example/shop/errors/Coupons.java), [`CouponsController`](src/main/java/com/example/shop/errors/CouponsController.java), [`CouponErrors`](src/main/java/com/example/shop/errors/CouponErrors.java), [`ErrorsConfiguration`](src/main/java/com/example/shop/errors/ErrorsConfiguration.java), [`CouponRepository`](src/main/java/com/example/shop/errors/CouponRepository.java), [`coupons`](src/main/resources/com/example/shop/V0_10__coupons_tables.sql), [`coupons_pkg`](src/main/resources/com/example/shop/R__coupons_pkg.sql) | [`CouponsTest`](src/test/java/com/example/shop/errors/CouponsTest.java) |
+| 14. A controller tested with mocks | example 11's `CouponsController` through MockMvc, with `COUPONS_PKG`'s routines stubbed by `penitent-test`, `@EnablePlsqlMocks`: a value returned with no row in the table; the routine's errors raised by stubs, `thenThrow` and `doRaise(DUP_VAL_ON_INDEX)`, as `404`, `409` and `410`, through the application's translator; `verify` of what the request sent | [`CouponsController`](src/main/java/com/example/shop/errors/CouponsController.java), [`CouponErrors`](src/main/java/com/example/shop/errors/CouponErrors.java), of example 11 | [`CouponsControllerTest`](src/test/java/com/example/shop/controller/CouponsControllerTest.java) |
 
 Coming next: Oracle's own packages,
-Bean Validation, Resilience4j, a controller tested with mocks, validation at startup, and the
+Bean Validation, Resilience4j, validation at startup, and the
 mocks of `penitent-test`.
 
 ### Composites
@@ -280,3 +281,27 @@ mocks of `penitent-test`.
 - **Other database failures,** a lost connection, a deadlock, a package that does not compile, are not the routine's:
   with Spring, they arrive as a `DataAccessException`, as from a `JdbcTemplate`. See
   [Errors](https://github.com/rponte/penitent/blob/main/docs/errors.md).
+
+### A controller tested with mocks
+
+- **A stub says what a routine answers in this test,** a value or an error, in the style of Mockito, from the same
+  interface the application calls: `when(coupons.redeem("NOPE")).thenThrow(-20101, "...")`. The controller test
+  needs neither the rows the real package would read nor its rules, and an error that is hard to provoke for real,
+  as an expired coupon, is one line.
+- **Everything else is real:** the interface, the call, the application's translator, the controller and its mapping
+  of errors to HTTP. A stub is PL/SQL, compiled in an edition of the test's own, which only the test sees and which
+  goes when it ends, so the application calls the routine as always, and the database answers with the stub:
+  ```text
+  Began mocks         : edition PENITENT_MOCK_CA419128694E in 48 ms
+  Stubbed routine     : SHOP.COUPONS_PKG.REDEEM('NOPE') -> RAISE_APPLICATION_ERROR(-20101, 'coupon NOPE does not exist') in 1011 ms
+  Calling routine     : SHOP.COUPONS_PKG.REDEEM <- Coupons.redeem
+  Ended mocks         : edition PENITENT_MOCK_CA419128694E dropped in 66 ms
+  ```
+  The tests log it, as `src/test/resources/config/application.yaml` turns `io.github.rponte.penitent.mock` on.
+- **`@EnablePlsqlMocks` on the test is all it takes,** on a schema prepared once by `PlsqlMocks.prepare`, as
+  [Editions, and a rule for the schema](#editions-and-a-rule-for-the-schema) says. `mocks.mock(Coupons.class)` only
+  records, for `when` and `verify`; a call on it alone fails the test.
+- **`verify` checks what the code under test sent,** from Java or from PL/SQL, and counts only routines stubbed in the
+  test.
+- **A stub against a real call:** [errors](#errors) tests the same controller against the real package, which is
+  the test to keep for the package's own rules; this one is for the controller's.

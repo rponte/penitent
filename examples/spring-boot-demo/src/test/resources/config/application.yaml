@@ -5,3 +5,5 @@ logging:
   level:
     # the values sent and read, in the tests only: in production they may hold personal data
     io.github.rponte.penitent.bind: trace
+    # what the mocks of penitent-test do: each test's edition, each stub and what it answers, each verify
+    io.github.rponte.penitent.mock: debug
