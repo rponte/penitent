@@ -47,6 +47,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
+		<!-- example 12's Bean Validation: Spring checks the constraints of the interfaces' methods, as any bean's -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-validation</artifactId>
+		</dependency>
 		<!-- the schema: its tables and types as versioned migrations, its packages as repeatable ones -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
