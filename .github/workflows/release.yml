@@ -30,13 +30,14 @@ jobs:
           gpg-private-key: ${{ env.DRY_RUN == 'false' && secrets.GPG_PRIVATE_KEY || '' }}
           gpg-passphrase: MAVEN_GPG_PASSPHRASE
 
-      # what the build of the same POMs already downloaded (#182); a release saves nothing of its own
+      # what the build of the same POMs and wrapper already downloaded (#182, #266), under the build's key; a release
+      # saves nothing of its own
       - uses: actions/cache/restore@v6
         with:
           path: |
             ~/.m2/repository
             ~/.m2/wrapper
-          key: maven-build-ojdbc17-bom-${{ hashFiles('pom.xml', 'penitent-*/pom.xml') }}
+          key: maven-build-ojdbc17-bom-${{ hashFiles('pom.xml', 'penitent-*/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
           restore-keys: |
             maven-build-ojdbc17-bom-
 
