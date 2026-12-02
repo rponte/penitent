@@ -25,10 +25,11 @@ import io.github.rponte.penitent.PlsqlRoutine;
  *
  * <p>The driver sends the null of such a bind in a format of its own for an older database, and the
  * database answers with a one-byte value and the null indicator; the driver then decides by the length
- * alone, so the null reads as true or false, with nothing to tell it apart. The library cannot see the
- * indicator through JDBC, so it warns, once per method, and {@code docs/compatibility.md} lists the ways
- * around it. The first test pins the driver's behavior: if a new driver fixes it, it fails, and the
- * warning and the documentation can go.
+ * alone, so the null reads as true or false, with nothing to tell it apart. A routine's call goes through
+ * an anonymous block there, which hands the value back as a number, and reads it right (#138); a
+ * {@code @PlsqlBlock}'s {@code :result}, whose PL/SQL is the user's, warns once per method, and
+ * {@code docs/compatibility.md} lists the ways around it. The first test pins the driver's behavior, with
+ * JDBC by hand: if a new driver fixes it, it fails, and the block, the warning and the documentation can go.
  */
 class NullBooleanOutputTest extends OracleIntegrationTest {
 
@@ -67,32 +68,47 @@ class NullBooleanOutputTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("driver 23 against a database before 23ai: a null BOOLEAN that comes back is not null")
-	void the_driver_misreads_the_null() {
+	@DisplayName("driver 23 against a database before 23ai, JDBC by hand: a null BOOLEAN that comes back is not null")
+	void the_driver_misreads_the_null() throws java.sql.SQLException {
 		assumeTrue(nullBooleanOutputMisread(), "only driver 23 or later against a database before 23ai");
 
-		assertThat(pkg(Returned.class).negate(null)).isNotNull();
+		try (java.sql.Connection c = DATA_SOURCE.getConnection();
+				java.sql.CallableStatement call = c.prepareCall("{? = call PLSQL_TEST.FIXTURE_SCALARS.NEGATE(?)}")) {
+			call.registerOutParameter(1, oracle.jdbc.OracleTypes.PLSQL_BOOLEAN);
+			call.setNull(2, oracle.jdbc.OracleTypes.PLSQL_BOOLEAN);
+			call.execute();
+			assertThat(call.getObject(1)).isNotNull();
+		}
 	}
 
 	@Test
-	@DisplayName("it warns once per method: a return value, an OUT, and a block's :result")
+	@DisplayName("driver 23 against a database before 23ai: a routine's null BOOLEAN reads null, through the block")
+	void a_routine_reads_the_null() {
+		assumeTrue(nullBooleanOutputMisread(), "only driver 23 or later against a database before 23ai");
+
+		assertThat(pkg(Returned.class).negate(null)).isNull();
+		PlsqlOut<Boolean> value = PlsqlOut.of(null);
+		pkg(Out.class).invert(value);
+		assertThat(value.get()).isNull();
+	}
+
+	@Test
+	@DisplayName("only a block's :result warns, once per method: a routine's return value and OUT read right")
 	void warns_once_per_method() {
 		assumeTrue(nullBooleanOutputMisread(), "only driver 23 or later against a database before 23ai");
 
 		List<String> warnings = warnings(() -> {
 			pkg(ReturnedTwice.class).negate(true);
-			pkg(ReturnedTwice.class).negate(false);
 			pkg(Out.class).invert(PlsqlOut.of(true));
 			pkg(Blocks.class).echo(true);
+			pkg(Blocks.class).echo(false);
 		});
 
-		assertThat(warnings).hasSize(3).allSatisfy(w -> assertThat(w)
+		assertThat(warnings).hasSize(1).allSatisfy(w -> assertThat(w)
 				.contains(WARNING)
 				.contains("driver 23")
-				.contains("CASE WHEN flag THEN 'Y' WHEN NOT flag THEN 'N' END"));
-		assertThat(warnings.get(0)).contains("PLSQL_TEST.FIXTURE_SCALARS.NEGATE returns a BOOLEAN");
-		assertThat(warnings.get(1)).contains("PLSQL_TEST.FIXTURE_OUT.INVERT_BOOLEAN has a BOOLEAN that comes back");
-		assertThat(warnings.get(2)).contains("Blocks.echo returns a BOOLEAN");
+				.contains("CASE WHEN flag THEN 'Y' WHEN NOT flag THEN 'N' END")
+				.contains("Blocks.echo returns a BOOLEAN"));
 	}
 
 	@Test

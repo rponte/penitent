@@ -449,7 +449,6 @@ final class RoutineCall {
 			validation.requireJsonTypesToFit(method, types.converters());
 		}
 		CallLog.described(routine.qualifiedName(), start);
-		warnIfNullBooleanMisread(routine, method, connection);
 		return routine;
 	}
 
@@ -473,25 +472,12 @@ final class RoutineCall {
 		return raced != null ? raced : read;
 	}
 
-	/** A BOOLEAN that comes back, which some versions read wrong when null: see {@link NullBooleanOutputs}. */
-	private static void warnIfNullBooleanMisread(RoutineMetadata routine, Method method, Connection connection) {
-		if (routine.returnValue().filter(Argument::isBoolean).isPresent()) {
-			NullBooleanOutputs.warnIfMisread(method, routine.qualifiedName() + " returns a BOOLEAN", connection);
-		} else if (routine.parameters().stream().anyMatch(p -> p.isOut() && p.isBoolean())) {
-			NullBooleanOutputs.warnIfMisread(method, routine.qualifiedName() + " has a BOOLEAN that comes back",
-					connection);
-		}
-	}
-
 	private Object call(RoutineMetadata routine, Method method, Object[] args, boolean expectsResult,
 			Connection connection) {
 		// a type that the driver does not know, such as JSON with driver 19, is converted in the database
 		Carriers carriers = Carriers.of(DriverProfile.of(connection));
 		CallPlan plan = routine.callPlan(args.length, expectsResult, carriers);
-		String sql = plan.sql();
-		CallLog log = CallLog.routine(routine.qualifiedName(), method, sql,
-				// every call names its parameters, by position too (see RoutineMetadata.callStatement)
-				routine.parameters().stream().limit(args.length).map(Argument::name).toList());
+		CallLog log = CallLog.routine(routine.qualifiedName(), method, plan.statement());
 		try {
 			Object result = call(routine, method, args, expectsResult, connection, plan, log, carriers);
 			log.completed();
@@ -505,7 +491,7 @@ final class RoutineCall {
 	private Object call(RoutineMetadata routine, Method method, Object[] args, boolean expectsResult,
 			Connection connection, CallPlan plan, CallLog log, Carriers carriers) {
 		List<Argument> parameters = routine.parameters();
-		String sql = plan.sql();
+		String sql = plan.statement().sql();
 
 		try (CallableStatement statement = connection.prepareCall(sql)) {
 

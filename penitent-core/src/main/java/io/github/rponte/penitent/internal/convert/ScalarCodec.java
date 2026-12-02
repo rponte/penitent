@@ -458,6 +458,11 @@ public final class ScalarCodec {
 					numeric);
 		}
 
+		/** The same literals, with {@code NULL} read as {@code nullAs} says. */
+		public ValueConversion withNullAs(PlsqlBoolean.NullAs nullAs) {
+			return new ValueConversion(trueValue, falseValue, nullAs, numeric);
+		}
+
 		/** The same literals, with what {@code NULL} reads as taken from {@code annotation}. */
 		public ValueConversion withNullAsOf(PlsqlBoolean annotation) {
 			return annotation == null ? this : new ValueConversion(trueValue, falseValue, annotation.nullAs(), numeric);

@@ -68,6 +68,11 @@ final class ValueDecoder {
 	 * {@code PLS_INTEGER}'s included, which the driver gives as text; {@code Y} and {@code N} for a text.
 	 */
 	private static ValueConversion literalsFor(Argument argument, ValueConversion conversion) {
+		if (argument.isBoolean()) {
+			// a BOOLEAN has no literals: one that comes back as 1 or 0, through the block of #138, is read so, whatever
+			// @PlsqlBoolean declares; only its nullAs applies
+			return ValueConversion.NATIVE_BOOLEAN.withNullAs(conversion.nullAs());
+		}
 		return argument.isNumeric() ? conversion.forNumber() : conversion;
 	}
 

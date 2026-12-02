@@ -2,7 +2,6 @@ package io.github.rponte.penitent.mock;
 
 import static io.github.rponte.penitent.mock.PlsqlMocks.when;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -68,8 +67,6 @@ class StubScalarsTest {
 	@Test
 	@DisplayName("a stub returns a null BOOLEAN")
 	void null_boolean() {
-		assumeFalse(TestDatabase.nullBooleanOutputMisread(),
-				"driver 23 reads a null BOOLEAN output from a database before 23ai as true or false");
 		when(mocks.mock(Scalars.class).isOpen("RJ")).thenReturn(null);
 
 		assertThat(scalars.isOpen("RJ")).isNull();

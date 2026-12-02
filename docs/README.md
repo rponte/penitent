@@ -325,8 +325,9 @@ Java 17 and 21, and these combinations of Oracle JDBC driver and database, teste
 
 ¹ Drivers before 23 cannot read a `BOOLEAN` column in a cursor, and send a `TABLE OF BOOLEAN`'s `false` as `TRUE`, which
 Penitent refuses: see [Driver versions](compatibility.md#driver-versions).
-² Driver 23 reads a `null` `BOOLEAN` that comes back as `true` or `false` before 23ai: Penitent warns, and
-[Database versions](compatibility.md#database-versions) shows the ways around it.
+² Driver 23 reads a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result` as `true` or `false` before
+23ai: Penitent warns, and [Database versions](compatibility.md#database-versions) shows the ways around it. A
+routine's return value, `OUT` and `IN OUT` are read right.
 
 </div>
 

@@ -22,6 +22,18 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `null` PL/SQL `BOOLEAN` that a routine hands back, as a return value, an `OUT` or an `IN OUT`, is read as `null`
+  with driver 23 or later before Oracle 23ai, where it read as `false` with a warning
+  ([#138](https://github.com/rponte/penitent/issues/138)). With that driver and database only, the routine is called
+  inside an anonymous block that hands the `BOOLEAN` back as a number, documented PL/SQL that runs the routine once;
+  the call log shows the block. A `@PlsqlBlock`'s `:result` keeps the warning, its PL/SQL being the user's. The
+  stubs of `penitent-test` are read the same way.
+
+- The call log lays out the SQL from the parts the call was built from, so it shows the SQL that was sent: from three
+  parameters on, a routine with a `JSON` parameter with driver 19 was logged with `?` for `JSON(?)` and without the
+  return value's conversion, as the layout cut the text at its first parenthesis
+  ([#138](https://github.com/rponte/penitent/issues/138)).
+
 - Spring and Spring Boot said that `penitent.validation.enabled` validates every interface in the context; it
   validates those the starter's scan or an `@EnablePlsqlPackages` registered, not one created by hand as a bean,
   which the page now shows how to validate in its bean method

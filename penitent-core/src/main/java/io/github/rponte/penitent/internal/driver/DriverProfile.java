@@ -55,6 +55,15 @@ public record DriverProfile(int driver, int database) {
 				+ " it is right with every driver";
 	}
 
+	/**
+	 * Driver 23 or later before Oracle 23ai, which reads a {@code NULL} PL/SQL {@code BOOLEAN} that comes back as
+	 * {@code false}: the driver sends the null in a format of its own and then reads the answer by its length, without
+	 * the null indicator the database sends (#138).
+	 */
+	public boolean misreadsNullBooleanOutputs() {
+		return driver >= 23 && database < 23;
+	}
+
 	/** Oracle's JSON type, of 21c, crosses with a type code of the driver's own, which only drivers 21 and later know. */
 	public boolean knowsJson() {
 		return driver >= 21;
