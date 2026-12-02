@@ -12,6 +12,37 @@ penitent:
     enabled: true
   # bind: left at its default, BY_POSITION
 
+resilience4j:
+  # example 13: Spring's exceptions and Penitent's, by class, say what is worth trying again
+  retry:
+    instances:
+      warehouse:
+        max-attempts: 3
+        wait-duration: 500ms
+        # a lock another transaction holds, ORA-00054, as Spring's translator makes it: it may be gone soon
+        retry-exceptions:
+          - org.springframework.dao.TransientDataAccessException
+        # what the routine refused, by RAISE_APPLICATION_ERROR or a constraint: the same answer would come back
+        ignore-exceptions:
+          - io.github.rponte.penitent.exception.PlsqlRoutineRaisedException
+  circuitbreaker:
+    instances:
+      carriers:
+        sliding-window-type: count-based
+        sliding-window-size: 4
+        minimum-number-of-calls: 2
+        # a quote slower than this is slow; when all of the window's are, the circuit opens
+        slow-call-duration-threshold: 500ms
+        slow-call-rate-threshold: 100
+        # half of the window failing opens it too: the database's failures, as Spring's exceptions
+        failure-rate-threshold: 50
+        record-exceptions:
+          - org.springframework.dao.DataAccessException
+        # the routine's answer, such as a destination the carrier does not serve: neither a success nor a failure
+        ignore-exceptions:
+          - io.github.rponte.penitent.exception.PlsqlRoutineRaisedException
+        wait-duration-in-open-state: 30s
+
 logging:
   level:
     # every call, with its routine, its SQL and its time; the values are logged at TRACE by io.github.rponte.penitent.bind,
