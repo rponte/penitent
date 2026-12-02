@@ -311,12 +311,12 @@ Every page uses the same orders package, so the examples build on each other.
 
 Java 17 and 21, and these combinations of Oracle JDBC driver and database, tested on every change:
 
-| Oracle JDBC driver | Oracle AI Database 26ai ³ | 21c | 19c |
-|---|:---:|:---:|:---:|
-| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ ² | ✅ ² |
-| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ✅ | ✅ |
-| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ✅ | ✅ |
-| **18.x** and older | ❔ | ❔ | ❔ |
+| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | Oracle Database 23ai (23.9) ³ | Oracle 21c (21.3) | Oracle 19c (19.33) |
+|---|:---:|:---:|:---:|:---:|
+| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ ² | ✅ ² |
+| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
+| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
+| **18.x** and older | ❔ | ❔ | ❔ | ❔ |
 
 ✅ every build runs the whole suite with it · ❔ not measured yet, on the [roadmap](roadmap.md)
 
@@ -328,9 +328,9 @@ Penitent refuses: see [Driver versions](compatibility.md#driver-versions).
 ² Driver 23 reads a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result` as `true` or `false` before
 23ai: Penitent warns, and [Database versions](compatibility.md#database-versions) shows the ways around it. A
 routine's return value, `OUT` and `IN OUT` are read right.
-³ Oracle AI Database 26ai is the successor of Oracle Database 23ai, the same release, 23, under a new name from release
-update 23.26 on; every build runs the whole suite against 23ai's last release update, 23.9, too: see
-[Database versions](compatibility.md#database-versions).
+³ Oracle Database 23ai is the predecessor of Oracle AI Database 26ai, the same release, 23, renamed 26ai from release
+update 23.26 on, with no database upgrade; 23.9 is 23ai's last release update. Both behave alike, except
+`SESSION_EXIT_ON_PACKAGE_STATE_ERROR`: see [Database versions](compatibility.md#database-versions).
 
 </div>
 
