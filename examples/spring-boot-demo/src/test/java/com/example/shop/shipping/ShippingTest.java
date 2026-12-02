@@ -3,6 +3,7 @@ package com.example.shop.shipping;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -21,8 +22,8 @@ import com.example.shop.DemoTest;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
- * Example 9, more of what real schemas have: {@link Shipping}, {@link ShippingByName} and {@link Logistics} call
- * {@code SHIPPING_PKG}, with overloads, {@code DEFAULT}s, binding by position and by name, a synonym, a time zone,
+ * Example 9, more of what real schemas have: {@link Shipping} and {@link ShippingByName} call
+ * {@code SHIPPING_PKG}, and {@link Rates} another schema's package, with overloads, {@code DEFAULT}s, binding by position and by name, a synonym, a time zone,
  * intervals, and a {@code CLOB} and a {@code BLOB} above 32 KB. Each test creates what it needs, and its transaction is
  * rolled back at its end.
  */
@@ -36,7 +37,7 @@ class ShippingTest {
 
 	@Autowired Shipping shipping;
 	@Autowired ShippingByName byName;
-	@Autowired Logistics logistics;
+	@Autowired Rates rates;
 	@Autowired JdbcTemplate jdbc;
 
 	long order;
@@ -110,16 +111,15 @@ class ShippingTest {
 	}
 
 	@Test
-	@DisplayName("a synonym, named by the interface, reaches the package")
-	void a_synonym() {
-		// arrange
-		shipping.ship(order, "BR-905", OffsetDateTime.parse("2026-12-02T10:00-03:00"), "COURIER");
-
+	@DisplayName("a synonym for a package of another schema, which SHOP may execute and does not own")
+	void a_synonym_for_another_schema() {
 		// act
-		String carrier = logistics.carrierOf("BR-905");
+		BigDecimal byCourier = rates.priceOf("COURIER", new BigDecimal("2.5"));
+		BigDecimal byPigeon = rates.priceOf("PIGEON", new BigDecimal("2.5"));
 
-		// assert
-		assertThat(carrier).isEqualTo("COURIER");
+		// assert: 25.00 + 3 kilograms started at 4.00
+		assertThat(byCourier).isEqualByComparingTo("37.00");
+		assertThat(byPigeon).isNull();
 	}
 
 	@Test

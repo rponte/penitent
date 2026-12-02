@@ -1,6 +1,6 @@
 -- Example 9, more of what real schemas have: overloaded routines, parameters with a DEFAULT, a TIMESTAMP WITH TIME
 -- ZONE, intervals, and a CLOB and a BLOB above 32 KB. Mapped by com.example.shop.shipping.Shipping, by position, and
--- by ShippingByName, by name; R__logistics_synonym.sql gives it another name.
+-- by ShippingByName, by name.
 
 CREATE OR REPLACE PACKAGE shipping_pkg AS
 

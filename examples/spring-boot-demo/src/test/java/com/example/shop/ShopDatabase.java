@@ -13,7 +13,8 @@ import oracle.jdbc.OracleDriver;
  * every Spring context of the run, which Testcontainers stops when the JVM exits.
  *
  * <p>The container creates no user of its own: {@code db/init/01_shop_user.sql} creates {@code SHOP}, with the
- * privileges the README lists, as a DBA would.
+ * privileges the README lists, as a DBA would; and {@code db/init/02_carriers_schema.sql} another team's schema,
+ * {@code CARRIERS}, with the package example 9 calls through a synonym.
  */
 public final class ShopDatabase {
 
@@ -34,7 +35,9 @@ public final class ShopDatabase {
 					.withUsername(USER)
 					.withPassword(USER)
 					.withCopyFileToContainer(MountableFile.forClasspathResource("db/init/01_shop_user.sql"),
-							"/container-entrypoint-initdb.d/01_shop_user.sql");
+							"/container-entrypoint-initdb.d/01_shop_user.sql")
+					.withCopyFileToContainer(MountableFile.forClasspathResource("db/init/02_carriers_schema.sql"),
+							"/container-entrypoint-initdb.d/02_carriers_schema.sql");
 			container.start();
 		}
 		return container;
