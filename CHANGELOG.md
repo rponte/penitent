@@ -12,7 +12,9 @@ All notable changes to this project are listed here. The format follows
   `Map` or a `List`, of any size, `null` included ([#238](https://github.com/rponte/penitent/issues/238)). The routine
   is called inside an anonymous block, with a `JSON` variable that `JSON(?)` sets and
   `JSON_SERIALIZE(... RETURNING CLOB)` hands back; the call log shows the block. They were refused before the call,
-  and by `validate`. The stubs of `penitent-test` set them the same way.
+  and by `validate`. The stubs of `penitent-test` set them the same way. The block costs the library about 0.2 µs and
+  1.2 KB more per call than driver 23's own bind, 2.3 µs against 2.1 µs on a driver that does nothing
+  ([#243](https://github.com/rponte/penitent/issues/243)), against a round trip of some 400 µs.
 
 ### Changed
 

@@ -32,10 +32,21 @@ final class FakeJdbc {
 	}
 
 	private final Answers answers;
+	private final int driver;
 	private final Connection connection;
 
+	/** A driver of version 23, the one the benchmarks build with. */
 	FakeJdbc(Answers answers) {
+		this(answers, 23);
+	}
+
+	/**
+	 * A driver that reports {@code driver} as its major version, so that a call plans as it would on it: with 19, the
+	 * carriers of Oracle's JSON type (#243). The database is 23ai's.
+	 */
+	FakeJdbc(Answers answers, int driver) {
 		this.answers = answers;
+		this.driver = driver;
 		this.connection = proxy(OracleConnection.class, this::connection);
 	}
 
@@ -82,10 +93,11 @@ final class FakeJdbc {
 		};
 	}
 
-	private static DatabaseMetaData metadata() {
+	private DatabaseMetaData metadata() {
 		return proxy(DatabaseMetaData.class, (self, method, args) -> switch (method.getName()) {
-			case "getDriverMajorVersion", "getDatabaseMajorVersion" -> 23;
-			case "getDriverVersion" -> "23.26.3.0.0";
+			case "getDriverMajorVersion" -> driver;
+			case "getDatabaseMajorVersion" -> 23;
+			case "getDriverVersion" -> driver == 23 ? "23.26.3.0.0" : driver + ".0.0.0.0";
 			case "getDatabaseProductVersion" -> "Oracle AI Database 23.26.0.0.0";
 			default -> defaultOf(method);
 		});
@@ -95,7 +107,7 @@ final class FakeJdbc {
 		boolean[] wasNull = { false };
 		return proxy(OracleCallableStatement.class, (self, method, args) -> switch (method.getName()) {
 			case "execute" -> false;
-			case "getObject" -> {
+			case "getObject", "getString" -> {
 				Object value = answers.at(sql, (Integer) args[0]);
 				wasNull[0] = value == null;
 				yield value;
