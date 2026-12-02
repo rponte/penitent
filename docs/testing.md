@@ -195,7 +195,7 @@ Add the module with the `test` scope:
 <dependency>
     <groupId>io.github.rponte</groupId>
     <artifactId>penitent-test</artifactId>
-    <version>0.34.0</version>
+    <version>0.35.0</version>
     <scope>test</scope>
 </dependency>
 ```

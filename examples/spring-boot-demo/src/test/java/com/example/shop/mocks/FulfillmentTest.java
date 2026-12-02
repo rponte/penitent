@@ -98,9 +98,9 @@ class FulfillmentTest {
 	@Test
 	@DisplayName("a routine of the same package stubbed: FULFILL stops at the item, and never charges")
 	void a_routine_of_the_same_package(@Autowired PlsqlMocks mocks) {
-		// arrange: a mock of the interface, not of the bean's class, which is a proxy; in stock as far as the table
-		// goes, short as far as the stub goes
-		Fulfillment stock = mocks.mock(Fulfillment.class);
+		// arrange: a mock made of the application's own bean, its interface found behind the bean's proxy; in stock as
+		// far as the table goes, short as far as the stub goes
+		Fulfillment stock = mocks.mock(fulfillment);
 		when(stock.checkStock(anyLong(), anyInt())).thenReturn(true);
 		when(stock.checkStock(anyLong(), eq(3))).thenReturn(false);
 		doNothing().when(gateway).charge(anyLong(), any(), out("AUTH-UNUSED"));

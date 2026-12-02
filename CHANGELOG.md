@@ -6,6 +6,32 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.35.0]
+
+With driver 19, Oracle's `JSON` type comes back from an `OUT` and an `IN OUT` too, and with driver 23 before Oracle
+23ai a `NULL` PL/SQL `BOOLEAN` that a routine hands back reads as `null`, each through a block around the call that the
+call log shows. A call costs the library about a fifth of the time it did, and a fourteenth of what it allocated: its
+types are checked without a regex, and its plan is built once. Describing a routine on Oracle 21c works in a session
+that compares linguistically. In `penitent-test`, a mock is made from the
+application's own instance, such as the bean a test injects, and `PlsqlMocks.prepare` editions a schema whose private
+synonyms point to its packages, naming whatever else stands in the way. The build measures Oracle AI Database 26ai,
+the successor of 23ai, and 23ai's last release update, 23.9, besides 21c and 19c. The Spring Boot demo covers most of
+Penitent's features, from stand-alone routines and anonymous blocks to transactions, errors, Bean Validation and the
+mocks.
+
+### Upgrading from 0.34.0
+
+1. With driver 23 or later before Oracle 23ai, a `NULL` `BOOLEAN` that a routine hands back, as a return value, an `OUT`
+   or an `IN OUT`, reads as `null`, where it read as `false` with a warning. Read into a primitive `boolean`, it is a
+   `PlsqlMappingException`: declare `Boolean`, or `Optional<Boolean>` for a return value.
+2. Sending a package `TABLE OF BOOLEAN` with drivers 19 and 21 is refused by `validate`, so at startup when
+   `penitent.validation.enabled` is on, and on the method's first call, whatever the values: take `SYS.ODCINUMBERLIST`
+   in the routine, or call it from a `@PlsqlBlock`, as Types shows.
+3. A routine with a `JSON` `OUT` or `IN OUT` called with driver 19, refused until now, is called inside an anonymous
+   block, which the call log shows in place of the routine's call.
+4. `penitent-test`: the mocks' schema stays at version 2, so there is nothing to apply again. `penitent-mock-admin.sql`
+   changed, for a schema whose private synonyms point to its packages; a schema it prepared before needs nothing.
+
 ### Added
 
 - `mocks.mock(instance)`, in `penitent-test`, makes a mock from the application's own instance of an interface, such
@@ -31,17 +57,14 @@ All notable changes to this project are listed here. The format follows
   with `ORA-04068`, not `ORA-00028`, and the session ends all the same, HikariCP's `close()` throwing the driver's
   lost connection, `ORA-03113` or `ORA-17410`, as it evicts the connection; the test of it now checks the new session
   and the transaction undone on both ([#258](https://github.com/rponte/penitent/issues/258)).
-
 - A method's call plan, the SQL and where each value is bound and read, is built once for its description and the
   connection's driver, not on every call ([#160](https://github.com/rponte/penitent/issues/160)): on a driver that
   does nothing, a scalar call takes 1.4 µs from 2.0 µs and allocates 5.0 KB from 7.9 KB. A routine described again,
   as after a deploy that changed it, gets a new plan.
-
 - A call checks its Oracle types without compiling a regex on each check, which was most of what it allocated: on a
   driver that does nothing, a scalar call takes about a third of the time it did and allocates a tenth, 2.1 µs and
   7.9 KB from 6.7 µs and 72 KB ([#236](https://github.com/rponte/penitent/issues/236), measured with
   [#160](https://github.com/rponte/penitent/issues/160)'s benchmark).
-
 - Sending a package `TABLE OF BOOLEAN` with drivers 19 and 21 is refused by `validate` and on the method's first call,
   whatever the values, as a parameter, a RECORD's field, an OBJECT's attribute and a block's parameter, where it was
   refused only when a value was sent; and the message names the ways around it, which Types documents with tested
@@ -62,19 +85,16 @@ All notable changes to this project are listed here. The format follows
   closed the connection: every call of the routine failed, and so did `validate`
   ([#253](https://github.com/rponte/penitent/issues/253)). The query that reads a routine's arguments keeps the
   optimizer from OR-expansion, the step that failed, with the documented hint `NO_EXPAND`, and takes as long as before.
-
 - A `null` PL/SQL `BOOLEAN` that a routine hands back, as a return value, an `OUT` or an `IN OUT`, is read as `null`
   with driver 23 or later before Oracle 23ai, where it read as `false` with a warning
   ([#138](https://github.com/rponte/penitent/issues/138)). With that driver and database only, the routine is called
   inside an anonymous block that hands the `BOOLEAN` back as a number, documented PL/SQL that runs the routine once;
   the call log shows the block. A `@PlsqlBlock`'s `:result` keeps the warning, its PL/SQL being the user's. The
   stubs of `penitent-test` are read the same way.
-
 - The call log lays out the SQL from the parts the call was built from, so it shows the SQL that was sent: from three
   parameters on, a routine with a `JSON` parameter with driver 19 was logged with `?` for `JSON(?)` and without the
   return value's conversion, as the layout cut the text at its first parenthesis
   ([#138](https://github.com/rponte/penitent/issues/138)).
-
 - Spring and Spring Boot said that `penitent.validation.enabled` validates every interface in the context; it
   validates those the starter's scan or an `@EnablePlsqlPackages` registered, not one created by hand as a bean,
   which the page now shows how to validate in its bean method
@@ -947,7 +967,8 @@ driven by the database dictionary: see the [README](https://github.com/rponte/pe
 
 - Spring Boot 4.1.2 for the versions the library is built and tested with.
 
-[Unreleased]: https://github.com/rponte/penitent/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/rponte/penitent/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/rponte/penitent/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/rponte/penitent/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/rponte/penitent/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/rponte/penitent/compare/v0.31.0...v0.32.0

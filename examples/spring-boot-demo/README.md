@@ -45,7 +45,7 @@ DEBUG <- completed        : 2 ms
 
 ## Penitent's version
 
-The demo uses the last release of Penitent, `0.34.0`, in the `penitent.version` property of `pom.xml`. To try it with
+The demo uses the last release of Penitent, `0.35.0`, in the `penitent.version` property of `pom.xml`. To try it with
 a snapshot of the library, install it from the repository's root and pass its version, which the root's `pom.xml`
 says:
 
@@ -357,8 +357,8 @@ Coming next: Oracle's own packages and Resilience4j.
   `PaymentGateway`, or a routine called only inside its package, as `checkStock`. A routine has to be in the package's
   spec to be stubbed: one of the body alone has no method to stub it through.
 - **The test's `PlsqlMocks` comes as a field or as a parameter,** of a test or of `@BeforeEach`, with `@Autowired`, as
-  Spring asks of every parameter it fills. A mock is of the interface, `mocks.mock(Fulfillment.class)`: the bean's class
-  is a proxy, which is refused, as `jdk.proxy2.$Proxy128 must be an interface`.
+  Spring asks of every parameter it fills. A mock is made of the interface, `mocks.mock(PaymentGateway.class)`, or
+  of the application's own bean, `mocks.mock(fulfillment)`, whose interface it finds behind the bean's proxy.
 - **A procedure's stub takes the `doXxx()` family:** `doNothing()` with `out(...)` for the value of an `OUT`, which the
   real routine then writes, and `doThrow(code, text)` for an error, which the routine handles or lets through, to Java
   as a `PlsqlRoutineRaisedException`, as from the real one.
