@@ -94,6 +94,8 @@ kinds of file:
   table or another type depends on the type.
 - **Packages, as repeatable migrations,** `R__<package>.sql`, the spec and the body in one file: Flyway applies one
   again whenever its file changes, after the versioned ones, so a package is changed where it is written.
+  An OBJECT type's body, `R__<type>.sql`, is one too: unlike its spec, it is replaced even when a table or another
+  type depends on the type.
 - **`afterMigrate.sql`, a callback** that Flyway runs after every migrate, which compiles what the migrations left
   `INVALID`: a type altered invalidates the packages that use it, whose files did not change, and repeatable
   migrations run in the order of their names, so a package created before one it uses is left invalid. Penitent
@@ -108,8 +110,9 @@ kinds of file:
 | 4. Converters | a value object, `Money`, for a `NUMBER`, and `Sku`, for a `VARCHAR2`, through converters for the whole application, given by a `PlsqlSettingsCustomizer`; an enum by its name and a `UUID`, without a converter; an enum by a code with `@PlsqlConvert`, on a parameter, a method and a record's component; an interface with a converter of its own, created by hand; one replacing the application's converter of a type with `with`; `NULL` kept by `ofNullable`; a type without a converter refused by `validate` | [`Payments`](src/main/java/com/example/shop/converters/Payments.java), [`ConvertersConfiguration`](src/main/java/com/example/shop/converters/ConvertersConfiguration.java), [`payments`](src/main/resources/com/example/shop/V0_6__payments_tables.sql), [`payments_pkg`](src/main/resources/com/example/shop/R__payments_pkg.sql) | [`ConvertersTest`](src/test/java/com/example/shop/converters/ConvertersTest.java) |
 | 5. JSON | Oracle's `JSON` type as the document's text, written back by Oracle without the spacing sent and each number by its value; as a `Map` and a `List`, numbers as `BigDecimal`; as the application's class through a Jackson converter; a text that is not JSON refused before the call; `NULL` as `null`; a `CLOB` checked `IS JSON`, a plain text kept as written, which the database checks | [`ProductSpecs`](src/main/java/com/example/shop/json/ProductSpecs.java), [`ProductSpecJson`](src/main/java/com/example/shop/json/ProductSpecJson.java), [`product_specs` and `product_labels`](src/main/resources/com/example/shop/V0_7__product_specs_tables.sql), [`product_specs_pkg`](src/main/resources/com/example/shop/R__product_specs_pkg.sql) | [`ProductSpecsTest`](src/test/java/com/example/shop/json/ProductSpecsTest.java) |
 | 6. Stand-alone routines | functions and a procedure that live directly in the schema, outside any package, through an interface with `@PlsqlSchema`, the session's schema or one named; a parameter with a `DEFAULT`, left out by one method and given by another; an `OUT` from a procedure that writes; `@PlsqlPackage("")` refused, pointing to `@PlsqlSchema` | [`Pricing`](src/main/java/com/example/shop/standalone/Pricing.java), [`order_total`](src/main/resources/com/example/shop/R__order_total.sql), [`price_with_tax`](src/main/resources/com/example/shop/R__price_with_tax.sql), [`reprice_all`](src/main/resources/com/example/shop/R__reprice_all.sql) | [`PricingTest`](src/test/java/com/example/shop/standalone/PricingTest.java) |
+| 7. Anonymous blocks | `@PlsqlBlock` calling an OBJECT's member method on an instance sent from Java; an OBJECT and a collection built in PL/SQL, read with `resultType`; a cursor the block opens over a query of its own, with `OPEN :result FOR`; `@PlsqlType` on a record's class and on a collection parameter; a collection sent without it refused before the call; an interface of blocks only, without `@PlsqlPackage` | [`Discounts`](src/main/java/com/example/shop/blocks/Discounts.java), [`Discount`](src/main/java/com/example/shop/blocks/Discount.java), [`discount_t`](src/main/resources/com/example/shop/V0_8__discount_type.sql) and [its body](src/main/resources/com/example/shop/R__discount_t.sql) | [`DiscountsTest`](src/test/java/com/example/shop/blocks/DiscountsTest.java) |
 
-Coming next: anonymous blocks, Oracle's own packages, overloads and defaults,
+Coming next: Oracle's own packages, overloads and defaults,
 transactions, errors, Bean Validation, Resilience4j, a controller tested with mocks, validation at startup, and the
 mocks of `penitent-test`.
 
@@ -125,8 +128,9 @@ mocks of `penitent-test`.
   `writesNull = true` says that is what the routine expects.
 - **A RECORD is never `NULL` in PL/SQL:** one the routine leaves empty comes back with every field `null`, its
   collection too. A whole OBJECT can be `null`, both ways.
-- **The demo's OBJECT types keep to attributes:** a member method that called one of the demo's packages would break
-  the [rule for the schema](#editions-and-a-rule-for-the-schema).
+- **The demo's OBJECT types keep to their own attributes:** `discount_t`, of [anonymous blocks](#anonymous-blocks),
+  has a member method, which reads only its attributes; one that called one of the demo's packages would break the
+  [rule for the schema](#editions-and-a-rule-for-the-schema).
 
 ### Collections and cursors
 
@@ -183,3 +187,19 @@ mocks of `penitent-test`.
 - **An interface is of a package or of the schema, never both.** `@PlsqlPackage("")`, a package name erased by
   mistake, is refused, pointing to `@PlsqlSchema`, rather than quietly calling the schema's routines.
 - **Each stand-alone routine is a repeatable migration of its own,** `R__<routine>.sql`, as a package is.
+
+### Anonymous blocks
+
+- **A block is for what has no `package.routine` shape:** an OBJECT's member method, which runs on an instance; a
+  value built in PL/SQL; a cursor over a query of the block's own. For a routine, [stand-alone](#stand-alone-routines)
+  or in a package, an interface without PL/SQL of your own is simpler.
+- **`:name` is the Java parameter of that name, and `:result` the return value.** An interface of blocks only needs
+  neither `@PlsqlPackage` nor `@PlsqlSchema`, and the starter registers it, and validates its placeholders at startup,
+  as any other. The PL/SQL itself is compiled by Oracle only when the block runs.
+- **What the dictionary would say, the annotations say:** a block has no signature there. `@PlsqlType` names the
+  Oracle type of a composite or a collection sent, on the record's class, as `Discount` does, or on the parameter,
+  the only place for a collection; `resultType` names the one `:result` is. A cursor opened with `OPEN :result FOR`
+  needs neither. Forget one, and the call is refused before it reaches the database, saying what to add.
+- **A scalar has no Oracle type of its own in a block:** it is sent and read as its Java type, so declare the type it
+  is, a `BigDecimal` or a `LocalDate`, rather than a `String` that Oracle would write by the session's settings; see
+  [Binds have no type of their own](https://github.com/rponte/penitent/blob/main/docs/anonymous-blocks.md#binds-have-no-type-of-their-own).
