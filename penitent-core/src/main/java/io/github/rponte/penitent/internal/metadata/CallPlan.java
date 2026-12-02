@@ -7,11 +7,12 @@ import java.util.List;
  * by the plan, never by an argument's index, so that a call whose SQL is not one placeholder per argument, as an
  * anonymous block around it would be, places its values where its SQL has them.
  *
- * @param sql the statement prepared for the call
+ * @param statement the statement prepared for the call: {@link CallStatement#sql()} for the driver,
+ *        {@link CallStatement#prettySql()} for the call log
  * @param result the position of the return value's output, or {@link Slot#NONE} for a procedure
  * @param slots one per argument the method gives, in the method's order
  */
-public record CallPlan(String sql, int result, List<Slot> slots) {
+public record CallPlan(CallStatement statement, int result, List<Slot> slots) {
 
 	public CallPlan {
 		slots = List.copyOf(slots);

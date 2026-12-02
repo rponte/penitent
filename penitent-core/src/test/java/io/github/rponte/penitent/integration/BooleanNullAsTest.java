@@ -200,7 +200,6 @@ class BooleanNullAsTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a dictionary BOOLEAN, which has no literals: nullAs applies to its NULL")
 	void dictionary_boolean() {
-		assumeNullBooleanOutputReadable();
 		assertThat(flagged.boolOf(null)).isFalse();
 		assertThat(flagged.boolOf("true")).isTrue();
 		assertThat(flagged.boolOf("false")).isFalse();

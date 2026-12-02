@@ -51,8 +51,10 @@ Spring Boot already ships Logback.
 ## Many parameters, and collections
 
 From 3 parameters on, the SQL and the values are logged one per line, with the names aligned, whether the interface
-binds by position or [by name](routines.md#binding-by-name): every call names its parameters. A collection with more
-than one element is logged one element per line:
+binds by position or [by name](routines.md#binding-by-name): every call names its parameters. The SQL is the one sent,
+laid out: a call inside an anonymous block, as for a `BOOLEAN` that comes back with driver 23 before Oracle 23ai (see
+[Compatibility](compatibility.md#a-null-boolean-from-driver-23-before-23ai)), is logged one statement per line. A
+collection with more than one element is logged one element per line:
 
 <!-- snippet: by-name-and-list -->
 ```text

@@ -27,6 +27,7 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
+import io.github.rponte.penitent.internal.driver.BlockCarrier;
 import io.github.rponte.penitent.internal.driver.Carrier;
 import io.github.rponte.penitent.internal.driver.Carriers;
 
@@ -783,6 +784,12 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 * with driver 19: the database converts the value, and the driver sees only a type it knows.
 	 */
 	public CallPlan callPlan(int providedArgumentCount, boolean expectsResult, Carriers carriers) {
+		List<Argument> given = parameters().subList(0, providedArgumentCount);
+		boolean inBlock = given.stream().anyMatch(p -> carriers.of(p).orElse(null) instanceof BlockCarrier)
+				|| expectsResult && returnValue().flatMap(carriers::of).orElse(null) instanceof BlockCarrier;
+		if (inBlock) {
+			return blockPlan(given, expectsResult, carriers);
+		}
 		// one placeholder per argument, after the return value's: an IN OUT is bound and read at the same one
 		int offset = expectsResult ? 1 : 0;
 		List<CallPlan.Slot> slots = new java.util.ArrayList<>(providedArgumentCount);
@@ -796,24 +803,122 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 				expectsResult ? 1 : CallPlan.Slot.NONE, slots);
 	}
 
-	private String callStatement(int providedArgumentCount, boolean expectsResult, Carriers carriers) {
-		String prefix = expectsResult ? "{? = call " : "{call ";
-		List<Argument> params = parameters();
-		String call = callName();
-		if (providedArgumentCount > 0) {
-			call += java.util.stream.IntStream.range(0, providedArgumentCount)
-					.mapToObj(i -> quoted(params.get(i).name()) + " => "
-							+ carriers.of(params.get(i)).map(Carrier::placeholder).orElse("?"))
-					.collect(Collectors.joining(", ", "(", ")"));
-		}
-		if (expectsResult) {
-			java.util.Optional<Carrier> carrier = returnValue().flatMap(carriers::of);
-			if (carrier.isPresent()) {
-				call = carrier.get().result(call);
+	/**
+	 * The call inside an anonymous block, when a {@link BlockCarrier} needs a variable between the routine and its bind
+	 * (#138). Its binds, in the order the block has them: each carried input, set before the call; the return value,
+	 * when it is not carried; the arguments, in named notation as the direct call's, a carried one passing its
+	 * variable; the carried outputs, after the call. For a function returning a {@code BOOLEAN}, an {@code OUT} and an
+	 * {@code IN OUT} of it, before 23ai with driver 23:
+	 *
+	 * <pre>{@code
+	 * DECLARE penitent_2 BOOLEAN; penitent_3 BOOLEAN; penitent_r BOOLEAN;
+	 * BEGIN penitent_3 := CASE ? WHEN 1 THEN TRUE WHEN 0 THEN FALSE END;
+	 * penitent_r := PKG.F(P_A => ?, P_O => penitent_2, P_IO => penitent_3);
+	 * ? := CASE WHEN penitent_r THEN 1 WHEN NOT penitent_r THEN 0 END;
+	 * ? := CASE WHEN penitent_2 THEN 1 WHEN NOT penitent_2 THEN 0 END;
+	 * ? := CASE WHEN penitent_3 THEN 1 WHEN NOT penitent_3 THEN 0 END; END;
+	 * }</pre>
+	 *
+	 * If the routine raises, no output is assigned, as with the direct call.
+	 */
+	private CallPlan blockPlan(List<Argument> given, boolean expectsResult, Carriers carriers) {
+		List<String> declarations = new java.util.ArrayList<>();
+		List<String> before = new java.util.ArrayList<>();
+		List<String> after = new java.util.ArrayList<>();
+		int position = 0;
+		int[] in = new int[given.size()];
+		int[] out = new int[given.size()];
+
+		for (int i = 0; i < given.size(); i++) {
+			if (carriers.of(given.get(i)).orElse(null) instanceof BlockCarrier carrier) {
+				declarations.add(variable(i) + " " + carrier.variableType() + ";");
+				if (given.get(i).isIn()) {
+					before.add(carrier.input(variable(i)));
+					in[i] = ++position;
+				}
 			}
 		}
-		return prefix + call + "}";
+		int result = CallPlan.Slot.NONE;
+		BlockCarrier returned = null;
+		String assignment = "";
+		if (expectsResult) {
+			if (returnValue().flatMap(carriers::of).orElse(null) instanceof BlockCarrier block) {
+				returned = block;
+				declarations.add("penitent_r " + block.variableType() + ";");
+				assignment = "penitent_r := ";
+			} else {
+				// a carrier of the return value that needs no block would convert it here: none does yet
+				assignment = "? := ";
+				result = ++position;
+			}
+		}
+		List<CallStatement.Argument> arguments = new java.util.ArrayList<>(given.size());
+		for (int i = 0; i < given.size(); i++) {
+			Argument parameter = given.get(i);
+			java.util.Optional<Carrier> carrier = carriers.of(parameter);
+			if (carrier.orElse(null) instanceof BlockCarrier) {
+				arguments.add(new CallStatement.Argument(quoted(parameter.name()), variable(i)));
+			} else {
+				arguments.add(new CallStatement.Argument(quoted(parameter.name()),
+						carrier.map(Carrier::placeholder).orElse("?")));
+				int at = ++position;
+				in[i] = parameter.isIn() ? at : CallPlan.Slot.NONE;
+				out[i] = parameter.isOut() ? at : CallPlan.Slot.NONE;
+			}
+		}
+		if (returned != null) {
+			after.add(returned.output("penitent_r"));
+			result = ++position;
+		}
+		for (int i = 0; i < given.size(); i++) {
+			if (carriers.of(given.get(i)).orElse(null) instanceof BlockCarrier carrier && given.get(i).isOut()) {
+				after.add(carrier.output(variable(i)));
+				out[i] = ++position;
+			}
+		}
+		List<CallPlan.Slot> slots = new java.util.ArrayList<>(given.size());
+		for (int i = 0; i < given.size(); i++) {
+			slots.add(new CallPlan.Slot(in[i], out[i]));
+		}
+		return new CallPlan(CallStatement.block(declarations, before, assignment, callName(), arguments, after), result,
+				slots);
 	}
+
+	/**
+	 * The block's variable for the argument at {@code index}, counted from 0, as {@code penitent_2}; the return value's is
+	 * {@code penitent_r}. The prefix is long on purpose. In a block, a local variable takes precedence over a schema's or
+	 * a package's name: one named {@code r} or {@code p_1} would capture the first part of a call such as
+	 * {@code P_1.PKG.F(...)}, and the block would not compile. A prefix of the library's own makes that collision as good
+	 * as impossible, and tells whoever reads the SQL, in the call log, {@code V$SQL} or an AWR report, that the library
+	 * wrote it. What it costs is measured: about 90 bytes more than one-letter names in a block of three BOOLEANs, sent
+	 * when the statement is prepared, against a round trip; Oracle keeps one cursor per text, not per call.
+	 */
+	private static String variable(int index) {
+		return "penitent_" + (index + 1);
+	}
+
+	private CallStatement callStatement(int providedArgumentCount, boolean expectsResult, Carriers carriers) {
+		List<Argument> params = parameters();
+		List<CallStatement.Argument> arguments = new java.util.ArrayList<>(providedArgumentCount);
+		for (int i = 0; i < providedArgumentCount; i++) {
+			arguments.add(new CallStatement.Argument(quoted(params.get(i).name()),
+					carriers.of(params.get(i)).map(Carrier::placeholder).orElse("?")));
+		}
+		String head = "";
+		String tail = "";
+		java.util.Optional<Carrier> carrier = expectsResult ? returnValue().flatMap(carriers::of)
+				: java.util.Optional.empty();
+		if (carrier.isPresent()) {
+			// the carrier wraps the call, as JSON_SERIALIZE(... RETURNING CLOB): what comes before it and after it
+			String wrapped = carrier.get().result(CALL);
+			head = wrapped.substring(0, wrapped.indexOf(CALL));
+			tail = wrapped.substring(wrapped.indexOf(CALL) + CALL.length());
+		}
+		return CallStatement.call(expectsResult, callName(), arguments, head, tail);
+	}
+
+	/** Where a carrier's conversion of the return value puts the call, to find what goes around it. */
+	private static final String CALL = "<call>";
 
 	/** A name Oracle stores as written without quotes: upper case, from a letter. */
 	private static final java.util.regex.Pattern UNQUOTED = java.util.regex.Pattern.compile("[A-Z][A-Z0-9_$#]*");

@@ -17,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.github.rponte.penitent.PlsqlOut;
+import io.github.rponte.penitent.internal.metadata.CallStatement;
 import io.github.rponte.penitent.internal.metadata.Dictionary;
 
 /**
@@ -57,7 +58,7 @@ public final class CallLog {
 	private static final String CONTINUATION = " ".repeat(LABEL + 3);
 
 	/** From how many parameters on each one gets its own line. */
-	static final int ONE_PER_LINE = 3;
+	static final int ONE_PER_LINE = CallStatement.ONE_PER_LINE;
 
 	private final long start = System.nanoTime();
 	private final List<String[]> sent;
@@ -69,26 +70,13 @@ public final class CallLog {
 		this.outs = trace ? new ArrayList<>() : null;
 	}
 
-	/**
-	 * @param names the names of the parameters the call names, in SQL order, or {@code null} for a call that names
-	 *        none
-	 */
-	public static CallLog routine(String qualifiedName, Method method, String sql, List<String> names) {
+	/** The routine, and its SQL as {@link CallStatement#prettySql()} lays it out: the SQL that was sent. */
+	public static CallLog routine(String qualifiedName, Method method, CallStatement statement) {
 		if (CALLS.isDebugEnabled()) {
 			CALLS.debug("Calling routine     : {} <- {}", qualifiedName, javaName(method));
-			lines(CALLS, false, "-> SQL", names == null || names.size() < ONE_PER_LINE ? sql : byName(sql, names));
+			lines(CALLS, false, "-> SQL", statement.prettySql());
 		}
 		return new CallLog();
-	}
-
-	/** The SQL as sent to the driver, on one line, here with one parameter per line. */
-	private static String byName(String sql, List<String> names) {
-		int width = names.stream().mapToInt(String::length).max().orElse(0);
-		List<String> parameters = new ArrayList<>();
-		for (String name : names) {
-			parameters.add("  " + pad(name, width) + " => ?");
-		}
-		return sql.substring(0, sql.indexOf('(') + 1) + "\n" + String.join(",\n", parameters) + "\n)}";
 	}
 
 	private static String pad(String name, int width) {

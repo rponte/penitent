@@ -78,7 +78,8 @@ the field of a RECORD and a block's `:result`, with `true`, `false` and `null`.
 | Before Oracle 23ai… | What the library does | Status |
 |---|---|---|
 | the database has no SQL `BOOLEAN`: no `BOOLEAN` attribute of an OBJECT, no `BOOLEAN` column, no `select true` | Nothing to do: the database refuses the DDL or the query. Map the attribute or the column as `VARCHAR2` or `NUMBER`, which the library reads into a `Boolean`, by `Y`/`N` or `1`/`0` | ❌ Not supported by the database |
-| with driver 23 or later, a `null` `BOOLEAN` that comes back, as a return value, an `OUT`, an `IN OUT` or a block's `:result`, reads as `true` or `false`. `true` and `false` themselves read right, and so does a `BOOLEAN` that goes in, `null` included | Warns, once per method, in the `io.github.rponte.penitent.call` log, at `WARN`. It cannot read the value right: see [below](#a-null-boolean-from-driver-23-before-23ai) | ❌ Not supported by the driver, with a warning |
+| with driver 23 or later, a `null` `BOOLEAN` that comes back, as a return value, an `OUT` or an `IN OUT`, reads as `true` or `false` | Calls the routine inside an anonymous block that hands the `BOOLEAN` back as a number, and reads it right, `null` included ([#138](https://github.com/rponte/penitent/issues/138)): see [below](#a-null-boolean-from-driver-23-before-23ai) | ✅ Validated |
+| with driver 23 or later, a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result` reads as `true` or `false` | Warns, once per method, in the `io.github.rponte.penitent.call` log, at `WARN`: the block's PL/SQL is yours, and is not rewritten. See [below](#a-null-boolean-from-driver-23-before-23ai) for the ways around it | ⚠️ Validated with a caveat |
 
 ### A null BOOLEAN from driver 23 before 23ai
 
@@ -92,7 +93,14 @@ Only a `BOOLEAN` that is itself the return value, an `OUT` or an `IN OUT` is aff
 a collection's element is read right, `null` included, as measured in
 [#138](https://github.com/rponte/penitent/issues/138).
 
-Any of these keeps the `null`:
+**A routine's call reads it right.** With that driver and database, and only then, Penitent calls a routine that
+hands a `BOOLEAN` back inside an anonymous block: a local `BOOLEAN` takes the value, and the block hands it back as
+`1`, `0` or `NULL`, a number the driver reads right; an `IN OUT`'s value goes in the same way. It is documented
+PL/SQL only, the routine runs once, with the same arguments in named notation, and an error it raises is reported
+as the direct call's. The call log shows the block.
+
+**A `@PlsqlBlock`'s `:result` is yours,** so Penitent does not rewrite it: it warns, once per method. Any of these
+keeps the `null`:
 
 1. **Use the driver of your database's version**, such as 21 against Oracle 21c or 19 against Oracle 19c: the whole
    suite passes with them, `null` included, and nothing else changes.
@@ -120,7 +128,8 @@ Any of these keeps the `null`:
 
 3. **Move to Oracle 23ai**, where driver 23 reads the native `BOOLEAN` right.
 
-Where the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
+The second is the block's own: hand the value back as `CASE WHEN flag THEN 'Y' WHEN NOT flag THEN 'N' END`. Where
+the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 
 ## Scalar types as parameters and return values
 

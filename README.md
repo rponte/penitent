@@ -287,9 +287,9 @@ Which Oracle JDBC driver works with which Oracle Database, as the build tests th
 
 ✅ every build runs the whole suite with it · ❔ not measured yet, on the [roadmap](docs/roadmap.md)<br>
 ¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose `false` they send as `TRUE`, refused: see [Driver versions](docs/compatibility.md#driver-versions).<br>
-² except a `null` `BOOLEAN` that comes back, which driver 23 reads as `true` or `false` before 23ai: Penitent warns, and
-[Database versions](docs/compatibility.md#database-versions) shows the ways around it. Before 23ai, `BOOLEAN` exists
-only in PL/SQL.
+² except a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result`, which driver 23 reads as `true` or
+`false` before 23ai: Penitent warns, and [Database versions](docs/compatibility.md#database-versions) shows the ways
+around it; a routine's is read right. Before 23ai, `BOOLEAN` exists only in PL/SQL.
 
 - **Java 17 and 21.** The build runs on both, on Java 17 with `ojdbc17`. `0.22.0` and earlier need Java 21.
 - **The driver has a version of its own**, apart from the database's: drivers 21 and 19 talk to Oracle 23ai too.
