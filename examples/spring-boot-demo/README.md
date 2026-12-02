@@ -317,6 +317,9 @@ Bean Validation, Resilience4j, and validation at startup.
 - **A stub is made from the interface that maps the routine,** even one the application does not call from Java, as
   `PaymentGateway`, or a routine called only inside its package, as `checkStock`. A routine has to be in the package's
   spec to be stubbed: one of the body alone has no method to stub it through.
+- **The test's `PlsqlMocks` comes as a field or as a parameter,** of a test or of `@BeforeEach`, with `@Autowired`, as
+  Spring asks of every parameter it fills. A mock is of the interface, `mocks.mock(Fulfillment.class)`: the bean's class
+  is a proxy, which is refused, as `jdk.proxy2.$Proxy128 must be an interface`.
 - **A procedure's stub takes the `doXxx()` family:** `doNothing()` with `out(...)` for the value of an `OUT`, which the
   real routine then writes, and `doThrow(code, text)` for an error, which the routine handles or lets through, to Java
   as a `PlsqlRoutineRaisedException`, as from the real one.
