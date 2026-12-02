@@ -781,7 +781,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 *
 	 * <p>An argument of a type that the driver does not know takes the placeholder and the return value of its
 	 * {@link Carrier}, such as {@code JSON(?)} and {@code JSON_SERIALIZE(... RETURNING CLOB)} for Oracle's JSON type
-	 * with driver 19: the database converts the value, and the driver sees only a type it knows.
+	 * with driver 19: the database converts the value, and the driver sees only a type it knows. One that needs a
+	 * variable between the routine and the bind, a {@link BlockCarrier}, puts the call inside an anonymous block.
 	 */
 	public CallPlan callPlan(int providedArgumentCount, boolean expectsResult, Carriers carriers) {
 		List<Argument> given = parameters().subList(0, providedArgumentCount);
@@ -819,6 +820,16 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 * ? := CASE WHEN penitent_3 THEN 1 WHEN NOT penitent_3 THEN 0 END; END;
 	 * }</pre>
 	 *
+	 * For Oracle's JSON type with driver 19 (#238), an {@code OUT} and an {@code IN OUT} take a {@code JSON} variable,
+	 * and the return value and an {@code IN} keep the conversions of a direct call:
+	 *
+	 * <pre>{@code
+	 * DECLARE penitent_2 JSON;
+	 * BEGIN penitent_2 := JSON(?);
+	 * ? := JSON_SERIALIZE(PKG.F(P_IN => JSON(?), P_IO => penitent_2) RETURNING CLOB);
+	 * ? := JSON_SERIALIZE(penitent_2 RETURNING CLOB); END;
+	 * }</pre>
+	 *
 	 * If the routine raises, no output is assigned, as with the direct call.
 	 */
 	private CallPlan blockPlan(List<Argument> given, boolean expectsResult, Carriers carriers) {
@@ -841,15 +852,20 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		int result = CallPlan.Slot.NONE;
 		BlockCarrier returned = null;
 		String assignment = "";
+		String[] around = { "", "" };
 		if (expectsResult) {
-			if (returnValue().flatMap(carriers::of).orElse(null) instanceof BlockCarrier block) {
+			java.util.Optional<Carrier> carrier = returnValue().flatMap(carriers::of);
+			if (carrier.orElse(null) instanceof BlockCarrier block) {
 				returned = block;
 				declarations.add("penitent_r " + block.variableType() + ";");
 				assignment = "penitent_r := ";
 			} else {
-				// a carrier of the return value that needs no block would convert it here: none does yet
+				// a carrier that needs no variable converts the return value around the call, as in a direct one (#238)
 				assignment = "? := ";
 				result = ++position;
+				if (carrier.isPresent()) {
+					around = around(carrier.get());
+				}
 			}
 		}
 		List<CallStatement.Argument> arguments = new java.util.ArrayList<>(given.size());
@@ -880,8 +896,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		for (int i = 0; i < given.size(); i++) {
 			slots.add(new CallPlan.Slot(in[i], out[i]));
 		}
-		return new CallPlan(CallStatement.block(declarations, before, assignment, callName(), arguments, after), result,
-				slots);
+		return new CallPlan(CallStatement.block(declarations, before, assignment, around[0], callName(), arguments,
+				around[1], after), result, slots);
 	}
 
 	/**
@@ -904,17 +920,19 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			arguments.add(new CallStatement.Argument(quoted(params.get(i).name()),
 					carriers.of(params.get(i)).map(Carrier::placeholder).orElse("?")));
 		}
-		String head = "";
-		String tail = "";
-		java.util.Optional<Carrier> carrier = expectsResult ? returnValue().flatMap(carriers::of)
-				: java.util.Optional.empty();
-		if (carrier.isPresent()) {
-			// the carrier wraps the call, as JSON_SERIALIZE(... RETURNING CLOB): what comes before it and after it
-			String wrapped = carrier.get().result(CALL);
-			head = wrapped.substring(0, wrapped.indexOf(CALL));
-			tail = wrapped.substring(wrapped.indexOf(CALL) + CALL.length());
-		}
-		return CallStatement.call(expectsResult, callName(), arguments, head, tail);
+		String[] around = expectsResult ? returnValue().flatMap(carriers::of).map(RoutineMetadata::around)
+				.orElse(new String[] { "", "" }) : new String[] { "", "" };
+		return CallStatement.call(expectsResult, callName(), arguments, around[0], around[1]);
+	}
+
+	/**
+	 * What a carrier's conversion of the return value puts before the call and after it, as {@code JSON_SERIALIZE(}
+	 * and {@code  RETURNING CLOB)}.
+	 */
+	private static String[] around(Carrier carrier) {
+		String wrapped = carrier.result(CALL);
+		return new String[] { wrapped.substring(0, wrapped.indexOf(CALL)),
+				wrapped.substring(wrapped.indexOf(CALL) + CALL.length()) };
 	}
 
 	/** Where a carrier's conversion of the return value puts the call, to find what goes around it. */

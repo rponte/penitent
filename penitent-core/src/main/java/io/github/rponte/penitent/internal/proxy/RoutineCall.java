@@ -445,7 +445,6 @@ final class RoutineCall {
 			validation.requireCollectionsToBeSupported(method, types.descriptions(), dictionary, types.converters());
 			validation.requireConvertersToFit(method, types.descriptions(), dictionary, types.converters());
 			validation.requireNestingToAgree(method, types.descriptions(), dictionary);
-			validation.requireJsonToBeSupported(method, DriverProfile.of(connection));
 			validation.requireJsonTypesToFit(method, types.converters());
 		}
 		CallLog.described(routine.qualifiedName(), start);

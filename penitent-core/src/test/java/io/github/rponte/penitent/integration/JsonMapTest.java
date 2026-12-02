@@ -326,9 +326,8 @@ class JsonMapTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("an OUT and an IN OUT as a Map, with driver 21 or later")
+	@DisplayName("an OUT and an IN OUT as a Map, with any driver: driver 19 through a block (#238)")
 	void out_and_in_out() {
-		assumeTrue(DRIVER_MAJOR_VERSION >= 21, "driver 19 cannot bring back an OUT of the JSON type");
 		PlsqlOut<Map<String, Object>> out = new PlsqlOut<>();
 		pkg(Outputs.class).outDoc(out);
 		assertThat(out.get()).isEqualTo(Map.of("out", true));

@@ -17,7 +17,6 @@ import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
-import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
 /**
@@ -184,22 +183,6 @@ public final class RoutineValidation {
 	 * OF}: a {@code FOR i IN 1..p.COUNT} in the routine would read the wrong element, or not even
 	 * find the last one. That is why it is only supported for reading.
 	 */
-	/**
-	 * Oracle's JSON type, from 21c on, crosses with a type of the driver's own, which only drivers 21 and later know.
-	 * Before driver 21, a call converts an IN and a return value in the database, with {@code JSON(?)} and
-	 * {@code JSON_SERIALIZE}; an {@code OUT} or an {@code IN OUT} takes only a JSON bind, which needs the driver's
-	 * type, or a block's variable. It reads nothing from the dictionary.
-	 */
-	public void requireJsonToBeSupported(Method method, DriverProfile driver) {
-		for (Argument argument : boundArguments(method)) {
-			if (argument.isJson() && argument.isOut() && !argument.isReturnValue() && !driver.knowsJson()) {
-				throw new PlsqlMappingException(nameOf(argument) + " is an " + argument.inOut() + " of Oracle's JSON"
-						+ " type, which driver " + driver.driver() + " cannot bring back: use driver 21 or later, or"
-						+ " call the routine through a @PlsqlBlock, with a JSON variable that JSON_SERIALIZE returns");
-			}
-		}
-	}
-
 	/**
 	 * A JSON value declared as a type the library reads and writes ({@link JsonCodec#accepts}), and a {@code Map} or a
 	 * {@code List} with type arguments that describe a document: {@code Map<String, Object>} and {@code List<Object>}.

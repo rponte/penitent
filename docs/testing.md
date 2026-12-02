@@ -458,9 +458,9 @@ For an `IN OUT`, in a stub and in `verify`:
 - **What a stub costs:** each stub recompiles the package: a small one in ten to twenty milliseconds, while a body of
   about a thousand lines took 270 to 425 ms per stub in a real project, and the first stub of a JVM adds about a
   second, while the parser warms up.
-- **JSON:** a document above 32 KB is written in pieces, as a long text is. With driver 19, a stub of a `JSON` `OUT`
-  is refused when you make it, with the message a call would give, since driver 19 cannot bring such an `OUT` back. A
-  stub's JSON text is checked as a call's is, so `{'a':1}` or a key twice is refused with the same message ([Moving
+- **JSON:** a document above 32 KB is written in pieces, as a long text is. A stub sets a `JSON` `OUT` and `IN OUT`
+  with every driver, driver 19 included, whose call goes through an anonymous block ([With driver
+  19](types.md#with-driver-19)). A stub's JSON text is checked as a call's is, so `{'a':1}` or a key twice is refused with the same message ([Moving
   between drivers and databases](types.md#moving-between-drivers-and-databases)).
 - **`IN OUT`:** `out` and `inOut` are refused in `verify`, which matches what came in only, and `inOut` on an `IN`
   parameter, where `out` does not compile. A pure `OUT` has nothing coming in: there, `out(value)` sets it, `new

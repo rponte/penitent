@@ -6,6 +6,14 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An `OUT` and an `IN OUT` of Oracle's `JSON` type with driver 19, which does not know the type, as a `String`, a
+  `Map` or a `List`, of any size, `null` included ([#238](https://github.com/rponte/penitent/issues/238)). The routine
+  is called inside an anonymous block, with a `JSON` variable that `JSON(?)` sets and
+  `JSON_SERIALIZE(... RETURNING CLOB)` hands back; the call log shows the block. They were refused before the call,
+  and by `validate`. The stubs of `penitent-test` set them the same way.
+
 ### Changed
 
 - A call checks its Oracle types without compiling a regex on each check, which was most of what it allocated: on a

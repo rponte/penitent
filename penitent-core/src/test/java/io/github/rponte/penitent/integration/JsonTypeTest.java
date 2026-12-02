@@ -321,17 +321,16 @@ class JsonTypeTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("driver 19: an OUT and an IN OUT, which only the JSON type of drivers 21 and later bring back, are"
-			+ " refused before the call")
-	void driver_19_out_refused() {
+	@DisplayName("driver 19: an OUT and an IN OUT, through an anonymous block with a JSON variable (#238); JsonOutputsTest"
+			+ " covers the rest")
+	void driver_19_out_and_in_out() {
 		Json json = jsonWithDriver19();
-		assertThatThrownBy(() -> json.outDoc(new PlsqlOut<>()))
-				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("P_DOC of PLSQL_TEST.FIXTURE_JSON.OUT_DOC is an OUT of Oracle's JSON type, which"
-						+ " driver 19 cannot bring back: use driver 21 or later, or call the routine through a"
-						+ " @PlsqlBlock");
-		assertThatThrownBy(() -> json.wrap(PlsqlOut.of("{}")))
-				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("is an IN/OUT of Oracle's JSON type");
+		PlsqlOut<String> out = new PlsqlOut<>();
+		json.outDoc(out);
+		assertThat(out.get()).isEqualTo("{\"out\":true}");
+
+		PlsqlOut<String> inOut = PlsqlOut.of("{\"a\":1}");
+		json.wrap(inOut);
+		assertThat(inOut.get()).isEqualTo("{\"wrapped\":{\"a\":1}}");
 	}
 }

@@ -54,11 +54,12 @@ public final class CallStatement {
 
 	/**
 	 * An anonymous block: each declaration and statement with its own {@code ;}; {@code assignment} before the call, as
-	 * {@code penitent_r := } or {@code ? := }, or empty for a procedure.
+	 * {@code penitent_r := } or {@code ? := }, or empty for a procedure; {@code head} and {@code tail} around the call,
+	 * as a direct call's.
 	 */
-	static CallStatement block(List<String> declarations, List<String> before, String assignment, String routine,
-			List<Argument> arguments, List<String> after) {
-		return new CallStatement(false, routine, arguments, "", "", declarations, before, assignment, after);
+	static CallStatement block(List<String> declarations, List<String> before, String assignment, String head,
+			String routine, List<Argument> arguments, String tail, List<String> after) {
+		return new CallStatement(false, routine, arguments, head, tail, declarations, before, assignment, after);
 	}
 
 	/** The SQL as the driver gets it, on one line. */
