@@ -116,8 +116,14 @@ class CouponsTest {
 		// act, assert
 		assertThatThrownBy(() -> coupons.createCoupon("TWICE", new BigDecimal("15"), 1, NEXT_YEAR))
 				.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(1));
-		assertThat(http.post().uri("/coupons").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"code\":\"TWICE\",\"percentOff\":15,\"uses\":1,\"validUntil\":\"" + NEXT_YEAR + "\"}"))
+		assertThat(http.post().uri("/coupons").contentType(MediaType.APPLICATION_JSON).content("""
+				{
+				  "code": "TWICE",
+				  "percentOff": 15,
+				  "uses": 1,
+				  "validUntil": "%s"
+				}
+				""".formatted(NEXT_YEAR)))
 				.hasStatus(HttpStatus.CONFLICT);
 	}
 
