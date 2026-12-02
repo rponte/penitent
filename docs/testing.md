@@ -568,13 +568,13 @@ rather than ignored. With any other test framework, which has no extension, call
 - **A spec replaced without its body** leaves the body to compile against it in the edition. The library compiles it
   at the end of the script, so a body that no longer fits the spec, such as one missing a function the new spec
   declares, is refused there, with its errors: replace the body in the same script, after the spec.
-- **A synonym** can be replaced only in a schema whose editions keep synonyms, which `penitent-mock-admin.sql` does
-  not enable: on a test database, a DBA can run `ALTER USER <schema> ENABLE EDITIONS FOR SYNONYM`, which cannot be
-  undone. Then the test reaches the synonym's new target, from Java and from PL/SQL, and every other session the
-  real one. The admin script leaves synonyms out because an object without editions that uses one of the schema's
-  private synonyms, such as `CREATE TYPE price_t AS OBJECT (value money_syn)`, makes that statement fail with
-  `ORA-38819`, and `FORCE` would leave the object `INVALID` for good. Since that pattern is common, and replacing a
-  synonym in a test is rare, the choice is left to the DBA, who knows the schema.
+- **A synonym** can be replaced only in a schema whose editions keep synonyms. `penitent-mock-admin.sql` enables
+  them when the schema's own private synonyms point to its packages, routines or views, which it could not edition
+  otherwise (see [Preparing a shared test database](#preparing-a-shared-test-database)); in any other schema, a DBA
+  can run `ALTER USER <schema> ENABLE EDITIONS FOR SYNONYM` on a test database, which cannot be undone, unless an
+  object without editions uses one of the schema's synonyms, such as `CREATE TYPE price_t AS OBJECT (value
+  money_syn)`, which makes it fail with `ORA-38819`. Then the test reaches the synonym's new target, from Java and
+  from PL/SQL, and every other session the real one.
 - **A package has stubs or is replaced by a script in a test, not both:** a stub rewrites the body as the default
   edition has it, so one would undo the other.
 - **A statement that does not compile stops the script there,** with its errors, as a stub's would be; the statements
@@ -754,16 +754,46 @@ or a container init script:
 
 | Script | Run by | What it does |
 |---|---|---|
-| `penitent-mock-admin.sql` | a DBA | enables editions for the schema's packages, views, functions and procedures, and grants `CREATE ANY EDITION` and `DROP ANY EDITION` |
+| `penitent-mock-admin.sql` | a DBA | enables editions for the schema's packages, views, functions and procedures, and for its synonyms when its own private synonyms point to them, and grants `CREATE ANY EDITION` and `DROP ANY EDITION` |
 | `penitent-mock-schema.sql` | the schema that owns the packages, or another user with the session's current schema set to it, as a migration tool such as Flyway may run it | creates the table `PENITENT_MOCK_CALLS` and the package `PENITENT_MOCK`, which record the calls. A schema prepared by an earlier version is refused by `begin()`, asking for the script to be applied again, which replaces the table |
 
 > **Only on a test database.** `ENABLE EDITIONS` cannot be undone. The admin script limits it to packages, views and
-> standalone routines,
-> so tables and object types are left as they are, but it is still a change for good to the schema. A materialized
-> view that reads one of the schema's views makes the views' statement fail with `ORA-38819`: the packages are
-> enabled anyway, by a statement of their own, and a script replacing a view is refused with what to do.
-> `ENABLE EDITIONS FOR VIEW FORCE` would get past it, but leaves that materialized view `INVALID`.
-> Synonyms are left out for the same reason, more often met: see [Replacing a view or a package](#replacing-a-view-or-a-package).
+> standalone routines, so tables and object types are left as they are, but it is still a change for good to the
+> schema.
+
+Oracle refuses an object that editions do not cover depending on one they do, with `ORA-38819`, and the admin script
+never uses `FORCE`, which would get past it but leave that object `INVALID` for good: a recompilation, such as a
+Flyway callback's, cannot resolve an editioned object from one that is not. So, when Oracle refuses a type:
+
+- **The schema's own private synonyms, pointing to its packages, routines or views,** are editioned too, with every
+  type in one statement, as a synonym may point to a package whose body uses the synonym. They stay valid, pointing
+  where they did, and a stub answers through them as through the package.
+- **Anything else stops the script,** with `ORA-20998`, before it changes that type, naming each object and what to
+  do:
+
+  | What depends on the schema's packages, routines or views | What to do |
+  |---|---|
+  | a public synonym, which Oracle never editions | drop it, or replace it with private synonyms in the schemas that use it |
+  | an object type's body, a trigger, a table or another object the script does not edition | make it not depend on them |
+  | a materialized view | give it an evaluation edition, with `EVALUATE USING`, or make it not depend on them |
+  | an object of another schema without editions | enable editions for that schema first, or make it not depend on them |
+  | a private synonym of the schema, while an object without editions, such as a type's attribute, uses one of its synonyms | make that object not use the synonym: while it does, neither the synonym nor the package can be editioned |
+
+For example:
+
+<!-- snippet: untested -->
+```text
+failed to apply penitent-mock-admin.sql: cannot enable editions for PACKAGE in SHOP: Oracle refuses an object that
+editions do not cover depending on one they do (ORA-38819), and these do:
+  - PUBLIC.SHOP_RATES, a public synonym for SHOP.RATES_PKG: a public synonym is never editioned; drop it, or replace
+    it with private synonyms in the schemas that use it
+FORCE is not used: it would leave them INVALID for good, as a recompilation cannot resolve an editioned object from
+one that is not.
+```
+
+The packages are enabled by a statement of their own, before the views: a materialized view reading one of the
+schema's views stops the script at the views, with the packages enabled, and a script replacing a view is refused
+with what to do.
 
 The library never applies them by itself: when a test begins, it checks them, and if something is missing, the test
 fails with a message that lists everything missing and names the scripts.

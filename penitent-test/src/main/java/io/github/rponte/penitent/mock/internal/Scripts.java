@@ -24,7 +24,21 @@ public final class Scripts {
 	/** The name is already used (ORA-00955): the script ran before. */
 	private static final Set<Integer> ALREADY_APPLIED = Set.of(955);
 
+	/**
+	 * The admin script's own refusal, ORA-20998, which says what stands in the way of ENABLE EDITIONS and what to do:
+	 * its text is the message, without the PL/SQL block nor the stack after it.
+	 */
+	private static final int REFUSED = 20998;
+
 	private Scripts() {
+	}
+
+	private static String refusal(SQLException e) {
+		String message = e.getMessage();
+		int start = message.indexOf("ORA-20998: ");
+		String text = start < 0 ? message : message.substring(start + "ORA-20998: ".length());
+		int stack = text.indexOf("\nORA-06512");
+		return stack < 0 ? text.strip() : text.substring(0, stack).strip();
 	}
 
 	public static void apply(String script, DataSource dataSource, String schema) {
@@ -35,6 +49,9 @@ public final class Scripts {
 				try {
 					statement.execute(sql);
 				} catch (SQLException e) {
+					if (e.getErrorCode() == REFUSED) {
+						throw new IllegalStateException("failed to apply " + script + ": " + refusal(e), e);
+					}
 					if (!ALREADY_APPLIED.contains(e.getErrorCode())) {
 						throw new IllegalStateException("failed to apply " + script + ": " + e.getMessage() + "\n" + sql, e);
 					}

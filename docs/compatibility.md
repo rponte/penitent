@@ -561,6 +561,8 @@ that text, on every version.
 | An `IN OUT` of an object type, a collection or a record: set with `out(value)`, matched with `any()` only, as an `IN` one | ✅ Validated |
 | A mock made from the application's instance, `mocks.mock(bean)`: Penitent's proxy, a bean Spring wrapped with advice of its own, and a view from `PlsqlPackages.using`; or from the class of such a proxy, `mocks.mock(bean.getClass())`; a stub made through it answers the instance ([#252](https://github.com/rponte/penitent/issues/252)). Before #252, the class of a proxy was refused as `must be an interface` | ✅ Validated |
 | `mocks.mock` given a mock, an object that is not Penitent's, a class that is neither an interface nor a proxy of one, or a proxy of more than one interface of Penitent ([#252](https://github.com/rponte/penitent/issues/252)) | ❌ Refused with a clear error, saying what to pass |
+| `PlsqlMocks.prepare`, and `penitent-mock-admin.sql`, on a schema whose private synonyms point to its packages or standalone functions, a package body using such a synonym included: synonyms editioned with every type, nothing left `INVALID`, the synonym answering, and a stub answering through it; applied again, nothing changes; a type using a synonym, with no synonym for a package, leaves synonyms without editions ([#247](https://github.com/rponte/penitent/issues/247)). Before #247, it failed with `ORA-38819` | ✅ Validated |
+| `PlsqlMocks.prepare` on a schema whose packages a public synonym, an object type's body or another schema's package without editions depends on, or whose synonym for a package sits beside a type using a synonym: stopped with `ORA-20998` before changing the type, naming each object and what to do, nothing left `INVALID`; never `FORCE`, which leaves such an object `INVALID` for good, as measured on 23ai ([#247](https://github.com/rponte/penitent/issues/247)) | ❌ Refused with a clear error, naming each object and what to do |
 | A stub raises an application error or a predefined exception, which arrives as `PlsqlRoutineRaisedException` | ✅ Validated |
 | A stub of a procedure sets its `OUT` value; matchers `eq`, `any` and `isNull`, the last stub that matches winning; a call mixing matchers and values refused | ✅ Validated |
 | `anyInt()`, `anyLong()`, `anyShort()`, `anyByte()`, `anyDouble()`, `anyFloat()` and `anyBoolean()` for parameters of primitive types, in a stub of a function and of a procedure, and in `verify` | ✅ Validated |
@@ -615,9 +617,10 @@ that text, on every version.
   test, since editions cannot be undone in the test database; nor a standalone routine with `AUTHID`, `DETERMINISTIC`,
   `RESULT_CACHE`, `PIPELINED` or `PARALLEL_ENABLE`, which IslandSQL parsed in a one-off probe
   ([#67](https://github.com/rponte/penitent/issues/67)).
-- `ENABLE EDITIONS FOR VIEW` with a materialized view reading one of the schema's views: `ORA-38819`, and with `FORCE`
-  the materialized view left `INVALID`, measured once by hand, not by a test that runs
-  ([#68](https://github.com/rponte/penitent/issues/68)).
+- `ENABLE EDITIONS FOR VIEW` with a materialized view reading one of the schema's views, which the admin script now
+  refuses naming it, and with `FORCE` the materialized view left `INVALID`, measured once by hand, not by a test that
+  runs ([#68](https://github.com/rponte/penitent/issues/68)); nor a materialized view with an evaluation edition,
+  which Oracle lets depend on editioned objects.
 - What a stub with a large value costs, measured once by hand, not by a test that runs: a collection of 1,000 object
   types compiled in under 1 s and one of 5,000 in about 3 s on 23ai Free; one of 20,000 did not compile, with
   `ORA-04036`, the instance's PGA limit, reported as a body that does not compile
