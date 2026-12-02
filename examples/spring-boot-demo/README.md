@@ -107,8 +107,9 @@ kinds of file:
 | 3. Collections and cursors | a nested table of an OBJECT sent and read as a list of records; one of numbers sent, empty included; a `NULL` collection apart from an empty one, as `Optional<List<T>>`; a `VARRAY`; a collection of a package RECORD; an `INDEX BY` table read; a `SYS_REFCURSOR` returned into records, with an enum, and an `OUT` cursor into JavaBeans; a cursor of a single column | [`Orders`](src/main/java/com/example/shop/collections/Orders.java), [`orders` and their items](src/main/resources/com/example/shop/V0_4__orders_tables.sql), [the collection types](src/main/resources/com/example/shop/V0_5__order_types.sql), [`orders_pkg`](src/main/resources/com/example/shop/R__orders_pkg.sql) | [`OrdersTest`](src/test/java/com/example/shop/collections/OrdersTest.java) |
 | 4. Converters | a value object, `Money`, for a `NUMBER`, and `Sku`, for a `VARCHAR2`, through converters for the whole application, given by a `PlsqlSettingsCustomizer`; an enum by its name and a `UUID`, without a converter; an enum by a code with `@PlsqlConvert`, on a parameter, a method and a record's component; an interface with a converter of its own, created by hand; one replacing the application's converter of a type with `with`; `NULL` kept by `ofNullable`; a type without a converter refused by `validate` | [`Payments`](src/main/java/com/example/shop/converters/Payments.java), [`ConvertersConfiguration`](src/main/java/com/example/shop/converters/ConvertersConfiguration.java), [`payments`](src/main/resources/com/example/shop/V0_6__payments_tables.sql), [`payments_pkg`](src/main/resources/com/example/shop/R__payments_pkg.sql) | [`ConvertersTest`](src/test/java/com/example/shop/converters/ConvertersTest.java) |
 | 5. JSON | Oracle's `JSON` type as the document's text, written back by Oracle without the spacing sent and each number by its value; as a `Map` and a `List`, numbers as `BigDecimal`; as the application's class through a Jackson converter; a text that is not JSON refused before the call; `NULL` as `null`; a `CLOB` checked `IS JSON`, a plain text kept as written, which the database checks | [`ProductSpecs`](src/main/java/com/example/shop/json/ProductSpecs.java), [`ProductSpecJson`](src/main/java/com/example/shop/json/ProductSpecJson.java), [`product_specs` and `product_labels`](src/main/resources/com/example/shop/V0_7__product_specs_tables.sql), [`product_specs_pkg`](src/main/resources/com/example/shop/R__product_specs_pkg.sql) | [`ProductSpecsTest`](src/test/java/com/example/shop/json/ProductSpecsTest.java) |
+| 6. Stand-alone routines | functions and a procedure that live directly in the schema, outside any package, through an interface with `@PlsqlSchema`, the session's schema or one named; a parameter with a `DEFAULT`, left out by one method and given by another; an `OUT` from a procedure that writes; `@PlsqlPackage("")` refused, pointing to `@PlsqlSchema` | [`Pricing`](src/main/java/com/example/shop/standalone/Pricing.java), [`order_total`](src/main/resources/com/example/shop/R__order_total.sql), [`price_with_tax`](src/main/resources/com/example/shop/R__price_with_tax.sql), [`reprice_all`](src/main/resources/com/example/shop/R__reprice_all.sql) | [`PricingTest`](src/test/java/com/example/shop/standalone/PricingTest.java) |
 
-Coming next: stand-alone routines, anonymous blocks, Oracle's own packages, overloads and defaults,
+Coming next: anonymous blocks, Oracle's own packages, overloads and defaults,
 transactions, errors, Bean Validation, Resilience4j, a controller tested with mocks, validation at startup, and the
 mocks of `penitent-test`.
 
@@ -173,3 +174,12 @@ mocks of `penitent-test`.
   text, so the database checks it, and refuses what is not JSON with `ORA-02290`, a `PlsqlRoutineRaisedException`.
 - **The application's own class goes through a converter** with its JSON library, as `ProductSpecJson` does with
   Jackson 3, which Spring Boot manages; the demo declares it in `pom.xml`, as Penitent brings none.
+
+### Stand-alone routines
+
+- **A routine outside a package is mapped like one inside it,** by an interface that stands for the schema:
+  `@PlsqlSchema`, for the session's schema, or `@PlsqlSchema("SHOP")`. `DEFAULT`, `OUT`, overloads and binding by name
+  work the same way.
+- **An interface is of a package or of the schema, never both.** `@PlsqlPackage("")`, a package name erased by
+  mistake, is refused, pointing to `@PlsqlSchema`, rather than quietly calling the schema's routines.
+- **Each stand-alone routine is a repeatable migration of its own,** `R__<routine>.sql`, as a package is.
