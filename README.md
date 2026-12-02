@@ -290,8 +290,8 @@ Which Oracle JDBC driver works with which Oracle Database, as the build tests th
 ² except a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result`, which driver 23 reads as `true` or
 `false` before 23ai: Penitent warns, and [Database versions](docs/compatibility.md#database-versions) shows the ways
 around it; a routine's is read right. Before 23ai, `BOOLEAN` exists only in PL/SQL.<br>
-³ the successor of Oracle Database 23ai, the same release, 23, under a new name from release update 23.26 on; 23ai's
-last release update, 23.9, passed the whole suite once, by hand: see [Database versions](docs/compatibility.md#database-versions).
+³ the successor of Oracle Database 23ai, the same release, 23, under a new name from release update 23.26 on; every
+build runs the whole suite against 23ai's last release update, 23.9, too: see [Database versions](docs/compatibility.md#database-versions).
 
 - **Java 17 and 21.** The build runs on both, on Java 17 with `ojdbc17`. `0.22.0` and earlier need Java 21.
 - **The driver has a version of its own**, apart from the database's: drivers 21 and 19 talk to Oracle 26ai too.

@@ -329,7 +329,7 @@ Penitent refuses: see [Driver versions](compatibility.md#driver-versions).
 23ai: Penitent warns, and [Database versions](compatibility.md#database-versions) shows the ways around it. A
 routine's return value, `OUT` and `IN OUT` are read right.
 ³ Oracle AI Database 26ai is the successor of Oracle Database 23ai, the same release, 23, under a new name from release
-update 23.26 on; 23ai's last release update, 23.9, passed the whole suite once, by hand: see
+update 23.26 on; every build runs the whole suite against 23ai's last release update, 23.9, too: see
 [Database versions](compatibility.md#database-versions).
 
 </div>

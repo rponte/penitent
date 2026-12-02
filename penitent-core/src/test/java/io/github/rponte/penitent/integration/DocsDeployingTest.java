@@ -281,7 +281,7 @@ class DocsDeployingTest extends OracleIntegrationTest {
 	 * HikariCP takes as a broken connection there and then. Oracle 23ai (23.9) fails it with {@code ORA-04068}, as
 	 * without the setting, and ends the session all the same: HikariCP finds out when it rolls back as the connection
 	 * is closed, with {@code ORA-03113}, evicts it and throws that error from {@code close()}. Either way the session
-	 * is replaced and the transaction undone; 23.9 is not in the build, and was checked by hand (#258).
+	 * is replaced and the transaction undone (#258).
 	 */
 	@Test
 	@DisplayName("SESSION_EXIT_ON_PACKAGE_STATE_ERROR: the session ends, the whole transaction is undone, and the pool"
