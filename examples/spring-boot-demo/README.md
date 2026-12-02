@@ -25,10 +25,11 @@ To start the application on that same container:
 ./mvnw spring-boot:test-run
 ```
 
-It creates the schema with Flyway and, having nothing to serve yet, stops. Against a database of your own, run
-`ShopApplication` with `spring.datasource.url`, `spring.datasource.username` and `spring.datasource.password` pointing
-at a schema with the [grants](#grants) below, and create `CARRIERS`, another team's schema in example 9, with
-`src/test/resources/db/init/02_carriers_schema.sql`.
+It creates the schema with Flyway and serves the shop's HTTP API on port 8080, such as
+`curl -X POST localhost:8080/coupons/NOPE/redemptions`, which answers `404` with the routine's text. Against a
+database of your own, run `ShopApplication` with `spring.datasource.url`, `spring.datasource.username` and
+`spring.datasource.password` pointing at a schema with the [grants](#grants) below, and create `CARRIERS`, another
+team's schema in example 9, with `src/test/resources/db/init/02_carriers_schema.sql`.
 
 Every call shows up in the log, as the `io.github.rponte.penitent.call` logger writes it at `DEBUG`, which
 `application.yaml` turns on; and in the tests, with the values sent and read, as `io.github.rponte.penitent.bind`
@@ -115,9 +116,10 @@ kinds of file:
 | 7. Anonymous blocks | `@PlsqlBlock` calling an OBJECT's member method on an instance sent from Java; an OBJECT and a collection built in PL/SQL, read with `resultType`; a cursor the block opens over a query of its own, with `OPEN :result FOR`; `@PlsqlType` on a record's class and on a collection parameter; a collection sent without it refused before the call; an interface of blocks only, without `@PlsqlPackage` | [`Discounts`](src/main/java/com/example/shop/blocks/Discounts.java), [`Discount`](src/main/java/com/example/shop/blocks/Discount.java), [`discount_t`](src/main/resources/com/example/shop/V0_8__discount_type.sql) and [its body](src/main/resources/com/example/shop/R__discount_t.sql) | [`DiscountsTest`](src/test/java/com/example/shop/blocks/DiscountsTest.java) |
 | 9. More of what real schemas have | overloaded functions, picked by the Java signature; `DEFAULT`s left out at the end of the list, by position, and anywhere, by name, with the parameters in Java's own order and `@PlsqlParam` for a `P_` prefix; a private synonym for another schema's package, named by the interface; a `TIMESTAMP WITH TIME ZONE` as an `OffsetDateTime`, its offset kept; an `INTERVAL DAY TO SECOND` as a `Duration` and an `INTERVAL YEAR TO MONTH` as a `Period`; a `CLOB` and a `BLOB` above 32 KB, as a `String` and a `byte[]`; a `VARCHAR2` above 32 KB refused before the call, pointing to a `CLOB` | [`Shipping`](src/main/java/com/example/shop/shipping/Shipping.java), [`ShippingByName`](src/main/java/com/example/shop/shipping/ShippingByName.java), [`Rates`](src/main/java/com/example/shop/shipping/Rates.java), [`shipments`](src/main/resources/com/example/shop/V0_9__shipments_tables.sql), [`shipping_pkg`](src/main/resources/com/example/shop/R__shipping_pkg.sql), [the synonym](src/main/resources/com/example/shop/R__rates_synonym.sql) and [`CARRIERS`](src/test/resources/db/init/02_carriers_schema.sql) | [`ShippingTest`](src/test/java/com/example/shop/shipping/ShippingTest.java) |
 | 10. Transactions | a routine alone, committed as the call ends, without `@Transactional`; a `@Transactional` method with plain SQL through a `JdbcTemplate` and two routines, committed together, and rolled back together when the second routine raises an error; the same with `PlsqlTransactions`, the explicit way, `tx.using` and `tx.connection()`, declared with the starter's settings and Spring's exception translator, so that a commit that fails is a `DataAccessException`; a block inside a Spring transaction refused | [`Checkout`](src/main/java/com/example/shop/transactions/Checkout.java), [`ExplicitCheckout`](src/main/java/com/example/shop/transactions/ExplicitCheckout.java), [`OrderRepository`](src/main/java/com/example/shop/transactions/OrderRepository.java), [`Stock`](src/main/java/com/example/shop/transactions/Stock.java), [`stock_pkg`](src/main/resources/com/example/shop/R__stock_pkg.sql) | [`CheckoutTest`](src/test/java/com/example/shop/transactions/CheckoutTest.java) |
+| 11. Errors | `RAISE_APPLICATION_ERROR` as `PlsqlRoutineRaisedException`, its code without the sign and its text alone; the codes as HTTP statuses, `404` and `409`, by a `@RestControllerAdvice`, with the routine's text in a `ProblemDetail`; a translator of the application's own, for every interface, turning one code into `CouponExpiredException`, `410`, and leaving the rest to Spring's; a primary key broken inside the routine, code `1`, with Spring's translator and the core's alike, and through a `JdbcTemplate`, `DuplicateKeyException` | [`Coupons`](src/main/java/com/example/shop/errors/Coupons.java), [`CouponsController`](src/main/java/com/example/shop/errors/CouponsController.java), [`CouponErrors`](src/main/java/com/example/shop/errors/CouponErrors.java), [`ErrorsConfiguration`](src/main/java/com/example/shop/errors/ErrorsConfiguration.java), [`CouponRepository`](src/main/java/com/example/shop/errors/CouponRepository.java), [`coupons`](src/main/resources/com/example/shop/V0_10__coupons_tables.sql), [`coupons_pkg`](src/main/resources/com/example/shop/R__coupons_pkg.sql) | [`CouponsTest`](src/test/java/com/example/shop/errors/CouponsTest.java) |
 
 Coming next: Oracle's own packages,
-errors, Bean Validation, Resilience4j, a controller tested with mocks, validation at startup, and the
+Bean Validation, Resilience4j, a controller tested with mocks, validation at startup, and the
 mocks of `penitent-test`.
 
 ### Composites
@@ -257,3 +259,24 @@ mocks of `penitent-test`.
   transaction works, and one inside a Spring transaction is refused before it runs, as the two would commit apart.
 - **These tests are not `@Transactional`,** unlike the other examples': a transaction of the test's around the call
   would hide the commit and the rollback they show. What each test commits, it deletes at its end.
+
+### Errors
+
+- **What the routine refuses is a `PlsqlRoutineRaisedException`,** with or without Spring: `getCode()` is the `ORA-`
+  number without its sign, `20101` for the routine's `-20101`; `getReason()` the routine's text alone, ready to show;
+  and `getMessage()` Oracle's whole message, with the PL/SQL stack, for the log. No `SQLException` to unwrap, no
+  `ORA-` text to parse.
+- **The codes become HTTP statuses where the application decides,** as `CouponErrors` does, a `@RestControllerAdvice`
+  that answers a `ProblemDetail` with the routine's text. The controller only calls the package.
+- **Oracle's own errors inside the routine are the routine's too:** a primary key broken by its `INSERT` is code `1`,
+  `ORA-00001`, the same with Spring's translator and the core's. Through a `JdbcTemplate`, the same violation is
+  Spring's `DuplicateKeyException`, a `DataIntegrityViolationException`: Penitent keeps a routine's error as the
+  routine's, to be handled by its code.
+- **A translator of the application's own** turns a code into an exception of its domain, `CouponExpiredException`.
+  Given by a `PlsqlSettingsCustomizer`, it applies to every interface the starter registers, and to the
+  `PlsqlTransactions` of [transactions](#transactions), so it delegates the rest to `SpringPlsqlExceptionTranslator`:
+  the starter uses a translator as it is given, and one that delegated to the core's default would turn every other
+  failure into a `PlsqlExecutionException` instead of Spring's `DataAccessException`.
+- **Other database failures,** a lost connection, a deadlock, a package that does not compile, are not the routine's:
+  with Spring, they arrive as a `DataAccessException`, as from a `JdbcTemplate`. See
+  [Errors](https://github.com/rponte/penitent/blob/main/docs/errors.md).
