@@ -280,8 +280,10 @@ class DocsDeployingTest extends OracleIntegrationTest {
 	 * With {@code SESSION_EXIT_ON_PACKAGE_STATE_ERROR}, Oracle 26ai (23.26) fails the call with {@code ORA-00028}, which
 	 * HikariCP takes as a broken connection there and then. Oracle 23ai (23.9) fails it with {@code ORA-04068}, as
 	 * without the setting, and ends the session all the same: HikariCP finds out when it rolls back as the connection
-	 * is closed, with {@code ORA-03113}, evicts it and throws that error from {@code close()}. Either way the session
-	 * is replaced and the transaction undone (#258).
+	 * is closed, evicts it and throws that error from {@code close()}: a {@link java.sql.SQLRecoverableException}, the
+	 * driver's lost connection, whose code depends on how the driver finds the socket closed, {@code ORA-03113} on a
+	 * Mac's Docker and {@code ORA-17410} on GitHub's runners, so the test does not fix it. Either way the session is
+	 * replaced and the transaction undone (#258).
 	 */
 	@Test
 	@DisplayName("SESSION_EXIT_ON_PACKAGE_STATE_ERROR: the session ends, the whole transaction is undone, and the pool"
@@ -318,8 +320,8 @@ class DocsDeployingTest extends OracleIntegrationTest {
 			if (terminatedAtTheCall) {
 				assertThat((Throwable) onClose).as("the connection, already evicted, closed without an error").isNull();
 			} else {
-				assertThat((Throwable) onClose).as("the rollback of close(), on a session that ended").isNotNull();
-				assertThat(onClose.getErrorCode()).isEqualTo(3113);
+				assertThat((Throwable) onClose).as("the rollback of close(), on a session that ended")
+						.isInstanceOf(java.sql.SQLRecoverableException.class);
 			}
 
 			assertThat(PlsqlPackages.create(Counter.class, hikari).next()).isEqualByComparingTo("101");

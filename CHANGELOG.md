@@ -27,10 +27,10 @@ All notable changes to this project are listed here. The format follows
 - The compatibility page names Oracle AI Database 26ai as the database the build measures, as the image it runs,
   `23.26.x`, always was: the successor of Oracle Database 23ai, the same release, 23, under a new name. The image moves
   to `23.26.4`. Oracle Database 23ai's last release update, 23.9, joins the build's matrix, with every driver, after
-  19c, and has a row of its own. The one difference is
-  `SESSION_EXIT_ON_PACKAGE_STATE_ERROR`: 23.9 fails the call with `ORA-04068`, not `ORA-00028`, and the session ends
-  all the same, HikariCP's `close()` throwing `ORA-03113` as it evicts the connection; the test of it now checks the
-  new session and the transaction undone on both ([#258](https://github.com/rponte/penitent/issues/258)).
+  19c, and has a row of its own. The one difference is `SESSION_EXIT_ON_PACKAGE_STATE_ERROR`: 23.9 fails the call
+  with `ORA-04068`, not `ORA-00028`, and the session ends all the same, HikariCP's `close()` throwing the driver's
+  lost connection, `ORA-03113` or `ORA-17410`, as it evicts the connection; the test of it now checks the new session
+  and the transaction undone on both ([#258](https://github.com/rponte/penitent/issues/258)).
 - A call checks its Oracle types without compiling a regex on each check, which was most of what it allocated: on a
   driver that does nothing, a scalar call takes about a third of the time it did and allocates a tenth, 2.1 µs and
   7.9 KB from 6.7 µs and 72 KB ([#236](https://github.com/rponte/penitent/issues/236), measured with
