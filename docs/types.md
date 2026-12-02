@@ -509,7 +509,7 @@ Order echo(@PlsqlConvert(OrderJson.class) Order pDoc);
 <div class="admonition warning" markdown>
 <p class="admonition-title">With driver 19</p>
 
-A `JSON` parameter and a return value work with every driver. An `OUT`, an `IN OUT` and a cursor's `JSON` column need
+A `JSON` parameter, a return value, an `OUT` and an `IN OUT` work with every driver. A cursor's `JSON` column needs
 driver 21 or later: see [With driver 19](#with-driver-19).
 
 </div>
@@ -586,14 +586,16 @@ text: a `JSON` parameter goes as `JSON(?)`, and a `JSON` return value comes back
 `JSON_SERIALIZE(... RETURNING CLOB)`, which the call log shows. That works for a document of any size, by position
 and by name, and with a `Map` or a `List` too. Drivers 21 and later bind the type itself, everywhere.
 
-- **An `OUT` or an `IN OUT`** takes only a bind of the JSON type itself, which driver 19 cannot make, so it is refused
-  before the call.
+- **An `OUT` or an `IN OUT`** needs a bind of the JSON type itself, which driver 19 cannot make, so Penitent calls the
+  routine inside an anonymous block, with a `JSON` variable: `JSON(?)` sets it before the call, for an `IN OUT`, and
+  `JSON_SERIALIZE(... RETURNING CLOB)` hands it back after it, of any size. The routine runs once, the other
+  arguments go as in a direct call, and the call log shows the block, one statement per line.
 - **A cursor with a `JSON` column** fails inside driver 19 itself, while the call runs, before Penitent sees any
   column: Penitent discards the connection, which the failure leaves broken, and its message names the likely type,
   `JSON`, and the way around it. Convert the column in the query, with `JSON_SERIALIZE(doc RETURNING CLOB)`, or use
   driver 21 or later.
-- **For an `OUT`,** call the routine through an [anonymous block](anonymous-blocks.md), whose variable takes the
-  document, and whose `JSON_SERIALIZE` makes it text again; the same goes for any conversion of your own:
+- **For a conversion of your own,** call the routine through an [anonymous block](anonymous-blocks.md), with
+  `JSON(...)` and `JSON_SERIALIZE` where you want them:
 
   <!-- snippet: types/json-block -->
   ```java
@@ -653,7 +655,8 @@ works:
 | A key of 70,000 bytes | `PlsqlMappingException`: the driver's 65,535 bytes | `PlsqlMappingException`: 256 bytes | `PlsqlRoutineRaisedException`, `ORA-40476` | the same |
 | 10,000 levels of nesting | taken | `PlsqlMappingException`: the driver fails | `PlsqlRoutineRaisedException`, `ORA-40475` | the same |
 | A number beyond `NUMBER`'s range stored in the database, read as a `String` | `1.0E200` | `1.0E200` | `1E+200` | — |
-| `OUT`, `IN OUT`, a cursor's `JSON` column | supported | supported | not supported: see [JSON](#json) | the same |
+| `OUT`, `IN OUT` | supported | supported | supported, through an anonymous block: see [With driver 19](#with-driver-19) | the same |
+| A cursor's `JSON` column | supported | supported | not supported: see [With driver 19](#with-driver-19) | the same |
 
 With drivers 21 and 23, the driver refuses such a text while binding it, and Penitent passes on its message. With
 driver 19, the database refuses it in `JSON(?)`, and the error arrives as the routine's, though the routine never

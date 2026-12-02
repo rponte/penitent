@@ -23,7 +23,7 @@ public final class Carriers {
 	/** The carrier of the argument, or empty when the driver knows its type. */
 	public Optional<Carrier> of(Argument argument) {
 		if (argument.isJson() && !profile.knowsJson()) {
-			return Optional.of(JsonAsText.INSTANCE);
+			return Optional.of(argument.isOut() && !argument.isReturnValue() ? JsonVariable.INSTANCE : JsonAsText.INSTANCE);
 		}
 		if (argument.isBoolean() && argument.isOut() && profile.misreadsNullBooleanOutputs()) {
 			return Optional.of(BooleanAsNumber.INSTANCE);
@@ -74,9 +74,9 @@ public final class Carriers {
 	}
 
 	/**
-	 * Oracle's JSON type as its text, for a driver before 21: the database parses the text with {@code JSON(?)}, and
-	 * makes a document text again with {@code JSON_SERIALIZE}, as a {@code CLOB}, so of any size. An {@code OUT} or an
-	 * {@code IN OUT} takes only a bind of the JSON type itself: it is refused before the call, and never gets here.
+	 * Oracle's JSON type as its text, for a driver before 21, as an {@code IN} and a return value: the database parses
+	 * the text with {@code JSON(?)}, and makes a document text again with {@code JSON_SERIALIZE}, as a {@code CLOB}, so
+	 * of any size. Inside a block too, around the call, when another argument needs one.
 	 */
 	private enum JsonAsText implements Carrier {
 		INSTANCE;
@@ -104,6 +104,47 @@ public final class Carriers {
 		@Override
 		public void registerOut(CallableStatement statement, int position) throws SQLException {
 			statement.registerOutParameter(position, Types.CLOB);
+		}
+	}
+
+	/**
+	 * Oracle's JSON type as an {@code OUT} or an {@code IN OUT}, for a driver before 21, which binds no JSON (#238): the
+	 * routine takes a local {@code JSON} variable, which {@code JSON(?)} sets from the text before the call, for an
+	 * {@code IN OUT}, and {@code JSON_SERIALIZE} hands back as a {@code CLOB} after it, so of any size. Measured on 21c
+	 * and 23ai with drivers 19, 21 and 23: objects, arrays, scalars at the top, {@code NULL} and 100,000 characters,
+	 * both ways; a text that is not JSON fails in {@code JSON(?)}, before the routine runs.
+	 */
+	private enum JsonVariable implements BlockCarrier {
+		INSTANCE;
+
+		@Override
+		public String variableType() {
+			return "JSON";
+		}
+
+		@Override
+		public String input(String variable) {
+			return variable + " := " + JsonAsText.INSTANCE.placeholder() + ";";
+		}
+
+		@Override
+		public String output(String variable) {
+			return "? := " + JsonAsText.INSTANCE.result(variable) + ";";
+		}
+
+		@Override
+		public void bind(CallableStatement statement, int position, Object value) throws SQLException {
+			JsonAsText.INSTANCE.bind(statement, position, value);
+		}
+
+		@Override
+		public void bindNull(CallableStatement statement, int position) throws SQLException {
+			JsonAsText.INSTANCE.bindNull(statement, position);
+		}
+
+		@Override
+		public void registerOut(CallableStatement statement, int position) throws SQLException {
+			JsonAsText.INSTANCE.registerOut(statement, position);
 		}
 	}
 }

@@ -165,4 +165,57 @@ class CallPlanTest {
 
 		assertThat(routine.callPlan(1, true, DRIVER_23_ON_21C).statement().sql()).isEqualTo("{? = call SHOP.FLAGS_PKG.S(B => ?)}");
 	}
+
+	private static final Carriers DRIVER_19_ON_21C = Carriers.of(new DriverProfile(19, 21));
+
+	private static RoutineMetadata jsons() {
+		return new RoutineMetadata("SHOP", "DOCS_PKG", "F", List.of(returns("JSON"),
+				parameter(1, "P_IN", "JSON", "IN", false), parameter(2, "N", "NUMBER", "IN", false),
+				parameter(3, "P_OUT", "JSON", "OUT", false), parameter(4, "P_IO", "JSON", "IN/OUT", false),
+				parameter(5, "T", "VARCHAR2", "OUT", false)), false);
+	}
+
+	@Test
+	@DisplayName("a JSON that comes back with driver 19: an anonymous block with a JSON variable; the return value and"
+			+ " the IN keep their carrier's conversion inside it")
+	void json_block() {
+		CallPlan plan = jsons().callPlan(5, true, DRIVER_19_ON_21C);
+
+		assertThat(plan.statement().sql()).isEqualTo("DECLARE penitent_3 JSON; penitent_4 JSON;"
+				+ " BEGIN penitent_4 := JSON(?);"
+				+ " ? := JSON_SERIALIZE(SHOP.DOCS_PKG.F(P_IN => JSON(?), N => ?, P_OUT => penitent_3, P_IO => penitent_4,"
+				+ " T => ?) RETURNING CLOB);"
+				+ " ? := JSON_SERIALIZE(penitent_3 RETURNING CLOB);"
+				+ " ? := JSON_SERIALIZE(penitent_4 RETURNING CLOB); END;");
+		// the IN OUT's input before the call; the return value, the IN, N and T at theirs; the outputs after it
+		assertThat(plan.result()).isEqualTo(2);
+		assertThat(plan.slots()).containsExactly(new Slot(3, Slot.NONE), new Slot(4, Slot.NONE), new Slot(Slot.NONE, 6),
+				new Slot(1, 7), new Slot(Slot.NONE, 5));
+	}
+
+	@Test
+	@DisplayName("a JSON OUT of a procedure with driver 19: the block, with no return value")
+	void json_block_procedure() {
+		RoutineMetadata routine = new RoutineMetadata("SHOP", "DOCS_PKG", "P", List.of(
+				parameter(1, "P_DOC", "JSON", "OUT", false)), false);
+
+		CallPlan plan = routine.callPlan(1, false, DRIVER_19_ON_21C);
+
+		assertThat(plan.statement().sql()).isEqualTo("DECLARE penitent_1 JSON; BEGIN SHOP.DOCS_PKG.P(P_DOC => penitent_1);"
+				+ " ? := JSON_SERIALIZE(penitent_1 RETURNING CLOB); END;");
+		assertThat(plan.result()).isEqualTo(Slot.NONE);
+		assertThat(plan.slots()).containsExactly(new Slot(Slot.NONE, 1));
+	}
+
+	@Test
+	@DisplayName("the direct call with drivers 21 and 23, which bind the JSON type itself")
+	void json_direct() {
+		for (DriverProfile profile : List.of(new DriverProfile(21, 21), new DriverProfile(23, 21),
+				new DriverProfile(23, 23))) {
+			CallPlan plan = jsons().callPlan(5, true, Carriers.of(profile));
+
+			assertThat(plan.statement().sql()).as(profile.toString())
+					.isEqualTo("{? = call SHOP.DOCS_PKG.F(P_IN => ?, N => ?, P_OUT => ?, P_IO => ?, T => ?)}");
+		}
+	}
 }

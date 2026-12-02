@@ -154,17 +154,9 @@ class StubJsonTest {
 	}
 
 	@Test
-	@DisplayName("a stub sets a JSON OUT, with driver 21 or later; with driver 19 such a stub is refused when made, as"
-			+ " the call would be, since the core describes the method then")
+	@DisplayName("a stub sets a JSON OUT, with any driver: driver 19 through a block (#238)")
 	void sets_an_out() {
 		Docs mock = mocks.mock(Docs.class);
-		if (DRIVER_MAJOR_VERSION < 21) {
-			assertThatThrownBy(() -> doNothing().when(mock).labelOf(eq("{}"), out("{\"label\":\"A\"}")))
-					.isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("P_LABEL of PLSQL_TEST.FREIGHT_DOCS.LABEL_OF is an OUT of Oracle's JSON type,"
-							+ " which driver 19 cannot bring back");
-			return;
-		}
 		doNothing().when(mock).labelOf(eq("{}"), out("{\"label\":\"A\"}"));
 		PlsqlOut<String> label = new PlsqlOut<>();
 		docs.labelOf("{}", label);
@@ -172,16 +164,10 @@ class StubJsonTest {
 	}
 
 	@Test
-	@DisplayName("a stub sets a JSON IN OUT, with driver 21 or later, and matches it by the document that came in, as"
-			+ " verify counts it; with driver 19 such a stub is refused when made")
+	@DisplayName("a stub sets a JSON IN OUT, with any driver, and matches it by the document that came in, as verify"
+			+ " counts it")
 	void sets_an_in_out() {
 		Docs mock = mocks.mock(Docs.class);
-		if (DRIVER_MAJOR_VERSION < 21) {
-			assertThatThrownBy(() -> doNothing().when(mock).wrapDoc(out("{\"wrapped\":true}")))
-					.isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("P_DOC of PLSQL_TEST.FREIGHT_DOCS.WRAP_DOC is an IN/OUT of Oracle's JSON type");
-			return;
-		}
 		doNothing().when(mock).wrapDoc(out("{\"wrapped\":true}"));
 		doNothing().when(mock).wrapDoc(inOut("{\"b\":[1,2],\"a\":1}", "{\"matched\":true}"));
 		PlsqlOut<String> doc = PlsqlOut.of("{\"a\":1}");
