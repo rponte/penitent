@@ -118,10 +118,10 @@ kinds of file:
 | 10. Transactions | a routine alone, committed as the call ends, without `@Transactional`; a `@Transactional` method with plain SQL through a `JdbcTemplate` and two routines, committed together, and rolled back together when the second routine raises an error; the same with `PlsqlTransactions`, the explicit way, `tx.using` and `tx.connection()`, declared with the starter's settings and Spring's exception translator, so that a commit that fails is a `DataAccessException`; a block inside a Spring transaction refused | [`Checkout`](src/main/java/com/example/shop/transactions/Checkout.java), [`ExplicitCheckout`](src/main/java/com/example/shop/transactions/ExplicitCheckout.java), [`OrderRepository`](src/main/java/com/example/shop/transactions/OrderRepository.java), [`Stock`](src/main/java/com/example/shop/transactions/Stock.java), [`stock_pkg`](src/main/resources/com/example/shop/R__stock_pkg.sql) | [`CheckoutTest`](src/test/java/com/example/shop/transactions/CheckoutTest.java) |
 | 11. Errors | `RAISE_APPLICATION_ERROR` as `PlsqlRoutineRaisedException`, its code without the sign and its text alone; the codes as HTTP statuses, `404` and `409`, by a `@RestControllerAdvice`, with the routine's text in a `ProblemDetail`; a translator of the application's own, for every interface, turning one code into `CouponExpiredException`, `410`, and leaving the rest to Spring's; a primary key broken inside the routine, code `1`, with Spring's translator and the core's alike, and through a `JdbcTemplate`, `DuplicateKeyException` | [`Coupons`](src/main/java/com/example/shop/errors/Coupons.java), [`CouponsController`](src/main/java/com/example/shop/errors/CouponsController.java), [`CouponErrors`](src/main/java/com/example/shop/errors/CouponErrors.java), [`ErrorsConfiguration`](src/main/java/com/example/shop/errors/ErrorsConfiguration.java), [`CouponRepository`](src/main/java/com/example/shop/errors/CouponRepository.java), [`coupons`](src/main/resources/com/example/shop/V0_10__coupons_tables.sql), [`coupons_pkg`](src/main/resources/com/example/shop/R__coupons_pkg.sql) | [`CouponsTest`](src/test/java/com/example/shop/errors/CouponsTest.java) |
 | 14. A controller tested with mocks | example 11's `CouponsController` through MockMvc, with `COUPONS_PKG`'s routines stubbed by `penitent-test`, `@EnablePlsqlMocks`: a value returned with no row in the table; the routine's errors raised by stubs, `thenThrow` and `doRaise(DUP_VAL_ON_INDEX)`, as `404`, `409` and `410`, through the application's translator; `verify` of what the request sent | [`CouponsController`](src/main/java/com/example/shop/errors/CouponsController.java), [`CouponErrors`](src/main/java/com/example/shop/errors/CouponErrors.java), of example 11 | [`CouponsControllerTest`](src/test/java/com/example/shop/controller/CouponsControllerTest.java) |
+| 16. Mocks | a routine running for real, `FULFILL`, with the routines it calls stubbed by `penitent-test`: one of the same package, `CHECK_STOCK`, and one of another, `PAYMENT_GATEWAY_PKG.CHARGE`, a system the tests cannot reach; an `OUT` set by the stub, `out(...)`, which the real routine writes; errors raised by the stub, one the routine handles and one that reaches Java; `verify` of what the real routine sent, and `never()` | [`Fulfillment`](src/main/java/com/example/shop/mocks/Fulfillment.java), [`PaymentGateway`](src/main/java/com/example/shop/mocks/PaymentGateway.java), [`fulfillments`](src/main/resources/com/example/shop/V0_11__fulfillments_tables.sql), [`fulfillment_pkg`](src/main/resources/com/example/shop/R__fulfillment_pkg.sql), [`payment_gateway_pkg`](src/main/resources/com/example/shop/R__payment_gateway_pkg.sql) | [`FulfillmentTest`](src/test/java/com/example/shop/mocks/FulfillmentTest.java) |
 
 Coming next: Oracle's own packages,
-Bean Validation, Resilience4j, validation at startup, and the
-mocks of `penitent-test`.
+Bean Validation, Resilience4j, and validation at startup.
 
 ### Composites
 
@@ -305,3 +305,23 @@ mocks of `penitent-test`.
   test.
 - **A stub against a real call:** [errors](#errors) tests the same controller against the real package, which is
   the test to keep for the package's own rules; this one is for the controller's.
+
+### Mocks
+
+- **The routine under test runs for real; what it calls is stubbed.** `FULFILL` reads the order, adds it up and
+  writes the fulfillment, as in production, while `CHECK_STOCK` and the gateway's `CHARGE` answer what each test says.
+  A stub is PL/SQL, compiled in an edition of the test's own, so the real routine reaches it from PL/SQL as it would
+  reach the real one, in its own package or in another; everything not stubbed stays real.
+- **Stub what the test cannot control,** as `PAYMENT_GATEWAY_PKG`, which stands for another system: its real
+  `CHARGE` fails, as the first test shows, so the others stub it. Or what would take rows to arrange, as a short stock.
+- **A stub is made from the interface that maps the routine,** even one the application does not call from Java, as
+  `PaymentGateway`, or a routine called only inside its package, as `checkStock`. A routine has to be in the package's
+  spec to be stubbed: one of the body alone has no method to stub it through.
+- **A procedure's stub takes the `doXxx()` family:** `doNothing()` with `out(...)` for the value of an `OUT`, which the
+  real routine then writes, and `doThrow(code, text)` for an error, which the routine handles or lets through, to Java
+  as a `PlsqlRoutineRaisedException`, as from the real one.
+- **`verify` checks what the real routine sent,** `CHARGE` with the amount `FULFILL` computed, and `never()` that it
+  did not call it at all. It counts only routines stubbed in the test, so a test that verifies `never()` stubs the
+  routine too.
+- **The last stub that matches wins,** as in Mockito: `checkStock` answers `true` for any item, and `false` for one of
+  3 units, made after.
