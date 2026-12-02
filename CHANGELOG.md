@@ -32,6 +32,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- Describing a routine on Oracle 21c, in a session with `NLS_COMP = LINGUISTIC` and a linguistic `NLS_SORT`, which
+  `NLS_LANGUAGE` sets of its own, failed with `ORA-00600 [kkqcscpopnWithMap]`, an error inside Oracle's optimizer, and
+  closed the connection: every call of the routine failed, and so did `validate`
+  ([#253](https://github.com/rponte/penitent/issues/253)). The query that reads a routine's arguments keeps the
+  optimizer from OR-expansion, the step that failed, with the documented hint `NO_EXPAND`, and takes as long as before.
+
 - A `null` PL/SQL `BOOLEAN` that a routine hands back, as a return value, an `OUT` or an `IN OUT`, is read as `null`
   with driver 23 or later before Oracle 23ai, where it read as `false` with a warning
   ([#138](https://github.com/rponte/penitent/issues/138)). With that driver and database only, the routine is called

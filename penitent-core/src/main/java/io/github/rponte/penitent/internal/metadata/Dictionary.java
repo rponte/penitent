@@ -247,6 +247,15 @@ public final class Dictionary {
 	 * <p>The count of versions joins a grouped query on the owner and the package, as binds: a count correlated to
 	 * each row of {@code ALL_ARGUMENTS}, as {@code p.owner = a.owner}, keeps Oracle from pushing the predicates into
 	 * the view {@code ALL_PROCEDURES}, and measured about 15 ms per routine, against a fraction of a millisecond.
+	 *
+	 * <p>Both queries carry the hint {@code NO_EXPAND}, which keeps the optimizer from OR-expansion, as Oracle's SQL
+	 * Language Reference documents it, and from nothing else. On Oracle 21c, in a session with
+	 * {@code NLS_COMP = LINGUISTIC} and a linguistic {@code NLS_SORT}, which {@code NLS_LANGUAGE} sets of its own, the
+	 * cost-based OR-expansion of 12.2 and later failed on the grouped count with
+	 * {@code ORA-00600 [kkqcscpopnWithMap]} and closed the connection (#253), while without the
+	 * transformation, with this hint alone, it worked in every such session. A hint the database cannot apply is ignored, never
+	 * an error, and {@code LinguisticSessionTest} on 21c tells if it stops being enough. {@code NO_QUERY_TRANSFORMATION}
+	 * took as long, but turns off every transformation, more than the step that fails.
 	 */
 	public RoutineSignatures signatures(String owner, String packageName, Collection<String> routineNames) {
 		List<String> names = List.copyOf(new LinkedHashSet<>(routineNames));
@@ -304,7 +313,7 @@ public final class Dictionary {
 					    from all_procedures
 					   where owner = ? and object_name = ? and procedure_name in (:names)
 					   group by procedure_name)
-					select a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
+					select /*+ NO_EXPAND */ a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
 					       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type, a.data_precision, a.data_scale,
 				       v.versions
 					  from all_arguments a
@@ -320,7 +329,7 @@ public final class Dictionary {
 				   where owner = ? and object_name in (:names) and procedure_name is null
 				     and object_type in ('FUNCTION', 'PROCEDURE')
 				   group by object_name)
-				select a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
+				select /*+ NO_EXPAND */ a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
 				       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type, a.data_precision, a.data_scale,
 				       v.versions
 				  from all_arguments a
