@@ -66,7 +66,7 @@ code from one to another. The whole suite runs against each database below, with
 | Oracle AI Database 26ai | `gvenzl/oracle-free:23.26.4-slim-faststart` | ✅ Validated: the whole suite |
 | Oracle Database 23ai | `gvenzl/oracle-free:23.9-slim-faststart` (23.9) | ✅ Validated: the whole suite, with one difference, [`SESSION_EXIT_ON_PACKAGE_STATE_ERROR`](#transactions-and-connections) |
 | Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | ✅ Validated: the whole suite, with the differences below |
-| Oracle 19c | `ghcr.io/oracle/adb-free:latest` (19.33) | ✅ Validated: the whole suite, with the differences below |
+| Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` (19.33) | ✅ Validated: the whole suite, with the differences below |
 
 Oracle AI Database 26ai is the successor of Oracle Database 23ai: the same release, 23, under a new name from its
 release update 23.26 on, reached with no database upgrade. Both report version 23, to the driver and to

@@ -51,7 +51,7 @@ driver:
 ```
 ./mvnw verify -Doracle.database.image=gvenzl/oracle-xe:21-slim-faststart                             # Oracle 21c
 ./mvnw verify -Doracle.database.image=gvenzl/oracle-xe:21-slim-faststart -Doracle.jdbc.artifact=ojdbc11 -Doracle.jdbc.version=21.24.0.0
-./mvnw verify -Doracle.database.image=ghcr.io/oracle/adb-free:latest                                 # Oracle 19c
+./mvnw verify -Doracle.database.image=ghcr.io/oracle/adb-free:26.11.3.1                              # Oracle 19c
 ./mvnw verify -Doracle.database.image=gvenzl/oracle-free:23.9-slim-faststart                         # Oracle 23ai, 23.9
 ```
 

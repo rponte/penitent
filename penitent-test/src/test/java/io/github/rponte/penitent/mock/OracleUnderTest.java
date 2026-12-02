@@ -21,8 +21,9 @@ import com.github.dockerjava.api.model.Device;
  * <ul>
  * <li>{@code gvenzl/oracle-free} and {@code gvenzl/oracle-xe}, as {@code gvenzl/oracle-xe:21-slim-faststart} for
  * Oracle 21c, through the Testcontainers module, which creates the user;
- * <li>{@code ghcr.io/oracle/adb-free}, Oracle's Autonomous Database Free, whose tag {@code latest} is Oracle 19c,
- * the only 19c image that Oracle publishes without a login. It has no user but {@code ADMIN}, so this class
+ * <li>{@code ghcr.io/oracle/adb-free}, Oracle's Autonomous Database Free, as {@code ghcr.io/oracle/adb-free:26.11.3.1}
+ * for Oracle 19c, the only 19c image that Oracle publishes without a login: a versioned tag, since {@code latest}
+ * moves to each new build (#269). It has no user but {@code ADMIN}, so this class
  * creates {@value #USER} with the grants that gvenzl's Oracle XE gives it.
  * </ul>
  *

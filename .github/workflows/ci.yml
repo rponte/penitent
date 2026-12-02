@@ -38,7 +38,7 @@ jobs:
           - database: '21c'
             image: 'gvenzl/oracle-xe:21-slim-faststart'
           - database: '19c'
-            image: 'ghcr.io/oracle/adb-free:latest'
+            image: 'ghcr.io/oracle/adb-free:26.11.3.1'
           - database: '23ai'
             image: 'gvenzl/oracle-free:23.9-slim-faststart'
     # the jobs against 26ai, the default, keep the names they had before the database axis
