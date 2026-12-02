@@ -42,19 +42,20 @@ import io.github.rponte.penitent.mock.spring.EnablePlsqlMocks;
 class FulfillmentTest {
 
 	@Autowired Fulfillment fulfillment;
-	@Autowired PlsqlMocks mocks;
 	@Autowired JdbcTemplate jdbc;
 
-	/** Record the calls for {@code when} and {@code verify}; the database answers, with the stubs. */
+	/** Records the calls for {@code when} and {@code verify}; the database answers, with the stubs. */
 	PaymentGateway gateway;
-	Fulfillment stock;
 
 	long order;
 
+	/**
+	 * The test's {@code PlsqlMocks} comes as a parameter, here and in a test, with {@code @Autowired}, as Spring asks of
+	 * every parameter it fills; a field of the class would do the same.
+	 */
 	@BeforeEach
-	void an_order_of_two_mice_and_three_cables() {
+	void an_order_of_two_mice_and_three_cables(@Autowired PlsqlMocks mocks) {
 		gateway = mocks.mock(PaymentGateway.class);
-		stock = mocks.mock(Fulfillment.class);
 
 		jdbc.update("INSERT INTO customers (name) VALUES ('Dora Mocks')");
 		long customer = jdbc.queryForObject("SELECT id FROM customers WHERE name = 'Dora Mocks'", Long.class);
@@ -96,8 +97,10 @@ class FulfillmentTest {
 
 	@Test
 	@DisplayName("a routine of the same package stubbed: FULFILL stops at the item, and never charges")
-	void a_routine_of_the_same_package() {
-		// arrange: in stock as far as the table goes, short as far as the stub goes
+	void a_routine_of_the_same_package(@Autowired PlsqlMocks mocks) {
+		// arrange: a mock of the interface, not of the bean's class, which is a proxy; in stock as far as the table
+		// goes, short as far as the stub goes
+		Fulfillment stock = mocks.mock(Fulfillment.class);
 		when(stock.checkStock(anyLong(), anyInt())).thenReturn(true);
 		when(stock.checkStock(anyLong(), eq(3))).thenReturn(false);
 		doNothing().when(gateway).charge(anyLong(), any(), out("AUTH-UNUSED"));
