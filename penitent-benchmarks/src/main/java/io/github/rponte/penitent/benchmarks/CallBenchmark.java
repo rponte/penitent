@@ -116,7 +116,7 @@ public class CallBenchmark {
 		requireEqual(ROWS.size(), products.products().size(), "products' rows");
 	}
 
-	private static void requireEqual(Object expected, Object actual, String what) {
+	static void requireEqual(Object expected, Object actual, String what) {
 		if (!expected.equals(actual)) {
 			throw new IllegalStateException(what + " on the fake driver gave " + actual + ", not " + expected);
 		}
@@ -163,7 +163,7 @@ public class CallBenchmark {
 		return rows;
 	}
 
-	private static String required(String name) {
+	static String required(String name) {
 		String value = System.getenv(name);
 		if (value == null || value.isBlank()) {
 			throw new IllegalStateException(name + " is not set: run the benchmarks with scripts/benchmark.sh");
