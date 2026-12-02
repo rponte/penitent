@@ -401,7 +401,8 @@ Two ways to handle it, both outside Penitent:
   On Oracle AI Database 26ai, the call then fails with `ORA-00028: session has been terminated`, a connection error,
   and HikariCP replaces the connection. On Oracle Database 23ai (23.9), the call fails with `ORA-04068` as before, but
   the session ends all the same: HikariCP finds out when it rolls back as the connection is closed, evicts it, and
-  `close()` throws `ORA-03113`, which a `try`-with-resources or a transaction manager passes on. **The whole
+  `close()` throws the driver's lost connection, a `SQLRecoverableException`, `ORA-03113` or `ORA-17410` by how the
+  driver finds the socket closed, which a `try`-with-resources or a transaction manager passes on. **The whole
   transaction is undone,** not only the call that failed, so nothing partial is left, and the next call works with the
   new state. It needs Oracle 19c RU 19.23 or later, and the right to change the parameter:
   on an Autonomous Database 19c, the statement failed with `ORA-01031: insufficient privileges`, and with it every new
