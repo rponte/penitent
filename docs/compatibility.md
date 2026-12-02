@@ -3,8 +3,8 @@
 Status of version `0.34.0`, measured on Java 17 and 21, with Oracle AI Database 26ai
 (`gvenzl/oracle-free:23.26.4`) and `ojdbc17`; the whole suite also runs with `ojdbc11` and `ojdbc8`, version
 23.26.3, and with drivers 21.24.0.0 and 19.33.0.0, as [Driver versions](#driver-versions) details, and against
-Oracle 21c and Oracle 19c with every one of those drivers, as [Database versions](#database-versions) details. Versions up to `0.22.0` need
-Java 21.
+Oracle Database 23ai (23.9), Oracle 21c (21.3) and Oracle 19c (19.33) with every one of those drivers, as
+[Database versions](#database-versions) details. Versions up to `0.22.0` need Java 21.
 
 | Status | Meaning |
 |---|---|
@@ -63,7 +63,7 @@ code from one to another. The whole suite runs against each database below, with
 
 | Database | Image | Status |
 |---|---|---|
-| Oracle AI Database 26ai | `gvenzl/oracle-free:23.26.4-slim-faststart` | ✅ Validated: the whole suite |
+| Oracle AI Database 26ai | `gvenzl/oracle-free:23.26.4-slim-faststart` (23.26.4) | ✅ Validated: the whole suite |
 | Oracle Database 23ai | `gvenzl/oracle-free:23.9-slim-faststart` (23.9) | ✅ Validated: the whole suite, with one difference, [`SESSION_EXIT_ON_PACKAGE_STATE_ERROR`](#transactions-and-connections) |
 | Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | ✅ Validated: the whole suite, with the differences below |
 | Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` (19.33) | ✅ Validated: the whole suite, with the differences below |
@@ -73,6 +73,22 @@ release update 23.26 on, reached with no database upgrade. Both report version 2
 `DBMS_DB_VERSION`, and Penitent treats them alike. Where this page says 23ai, as in "before 23ai", it means release
 23, 23ai and 26ai. What is new in 23.26, such as `RESETTABLE`, is not in 23ai. 23.9, the last release update of 23ai,
 runs the whole suite with every driver too ([#258](https://github.com/rponte/penitent/issues/258)).
+
+Which driver works with which database, as every build tests them:
+
+| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | Oracle Database 23ai (23.9) | Oracle 21c (21.3) | Oracle 19c (19.33) |
+|---|:---:|:---:|:---:|:---:|
+| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ ² | ✅ ² |
+| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
+| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
+| **18.x** and older | ❔ | ❔ | ❔ | ❔ |
+
+✅ every build runs the whole suite with it · ❔ not measured yet, on the [roadmap](roadmap.md)<br>
+¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose
+`false` they send as `TRUE`, refused: see [Driver versions](#driver-versions).<br>
+² except a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result`, which driver 23 reads as `true` or `false`
+before 23ai: Penitent warns, and [below](#a-null-boolean-from-driver-23-before-23ai) are the ways around it; a
+routine's is read right.
 
 Oracle 19c is measured on Oracle's Autonomous Database Free, the 19c image Oracle publishes for anyone to pull. It is
 Enterprise Edition with a recent release update and the same PL/SQL as any other 19c. The tests run as a regular

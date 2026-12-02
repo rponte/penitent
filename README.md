@@ -278,20 +278,21 @@ in the [roadmap](docs/roadmap.md#by-design).
 
 Which Oracle JDBC driver works with which Oracle Database, as the build tests them on every change:
 
-| Oracle JDBC driver | Oracle AI Database 26ai ³ | 21c | 19c |
-|---|:---:|:---:|:---:|
-| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ ² | ✅ ² |
-| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ✅ | ✅ |
-| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ✅ | ✅ |
-| **18.x** and older | ❔ | ❔ | ❔ |
+| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | Oracle Database 23ai (23.9) ³ | Oracle 21c (21.3) | Oracle 19c (19.33) |
+|---|:---:|:---:|:---:|:---:|
+| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ ² | ✅ ² |
+| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
+| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
+| **18.x** and older | ❔ | ❔ | ❔ | ❔ |
 
 ✅ every build runs the whole suite with it · ❔ not measured yet, on the [roadmap](docs/roadmap.md)<br>
 ¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose `false` they send as `TRUE`, refused: see [Driver versions](docs/compatibility.md#driver-versions).<br>
 ² except a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result`, which driver 23 reads as `true` or
 `false` before 23ai: Penitent warns, and [Database versions](docs/compatibility.md#database-versions) shows the ways
 around it; a routine's is read right. Before 23ai, `BOOLEAN` exists only in PL/SQL.<br>
-³ the successor of Oracle Database 23ai, the same release, 23, under a new name from release update 23.26 on; every
-build runs the whole suite against 23ai's last release update, 23.9, too: see [Database versions](docs/compatibility.md#database-versions).
+³ the predecessor of Oracle AI Database 26ai, the same release, 23, renamed 26ai from release update 23.26 on, with no
+database upgrade; 23.9 is 23ai's last release update. Both behave alike, except
+`SESSION_EXIT_ON_PACKAGE_STATE_ERROR`: see [Database versions](docs/compatibility.md#database-versions).
 
 - **Java 17 and 21.** The build runs on both, on Java 17 with `ojdbc17`. `0.22.0` and earlier need Java 21.
 - **The driver has a version of its own**, apart from the database's: drivers 21 and 19 talk to Oracle 26ai too.
