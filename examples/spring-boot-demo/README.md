@@ -27,7 +27,8 @@ To start the application on that same container:
 
 It creates the schema with Flyway and, having nothing to serve yet, stops. Against a database of your own, run
 `ShopApplication` with `spring.datasource.url`, `spring.datasource.username` and `spring.datasource.password` pointing
-at a schema with the [grants](#grants) below.
+at a schema with the [grants](#grants) below, and create `CARRIERS`, another team's schema in example 9, with
+`src/test/resources/db/init/02_carriers_schema.sql`.
 
 Every call shows up in the log, as the `io.github.rponte.penitent.call` logger writes it at `DEBUG`, which
 `application.yaml` turns on; and in the tests, with the values sent and read, as `io.github.rponte.penitent.bind`
@@ -71,6 +72,7 @@ that this table is what the database granted, no more and no less.
 | `CREATE PROCEDURE` | packages, and stand-alone functions and procedures | the migrations |
 | `CREATE TYPE` | OBJECT types and collections | the migrations |
 | `CREATE SYNONYM` | another name for an object | the migrations |
+| `EXECUTE ON CARRIERS.RATES_PKG` | another team's package, which example 9 calls through a synonym | the application |
 | `QUOTA UNLIMITED ON USERS` | room for the tables' rows | the migrations |
 | `CREATE ANY EDITION` | an edition for each test that mocks a routine | the tests, granted by `PlsqlMocks.prepare` |
 | `DROP ANY EDITION` | dropping that edition when the test ends | the tests, granted by `PlsqlMocks.prepare` |
@@ -82,12 +84,6 @@ on `SHOP` once, with `PlsqlMocks.prepare`, right after Flyway's migrations. That
 for every example: **no object that editions do not cover may depend on the demo's packages**, such as a trigger, a
 materialized view, a virtual column, a function-based index, or the body of an OBJECT type that calls them. With one,
 enabling editions fails with `ORA-38819`.
-
-Synonyms are the exception the tests make: `PlsqlMocks.prepare` leaves them without editions, for a DBA to decide, and a
-synonym without them cannot point to a package with them, which fails the same way. `LOGISTICS`, of
-[example 9](#more-of-what-real-schemas-have), points to `SHIPPING_PKG`, so `TestShopConfiguration` first runs
-`ALTER USER SHOP ENABLE EDITIONS FOR SYNONYM`, as SYSTEM: on a schema of your own with such a synonym, that is the step
-to ask a DBA for, on a test database.
 
 ## The examples
 
@@ -117,7 +113,7 @@ kinds of file:
 | 5. JSON | Oracle's `JSON` type as the document's text, written back by Oracle without the spacing sent and each number by its value; as a `Map` and a `List`, numbers as `BigDecimal`; as the application's class through a Jackson converter; a text that is not JSON refused before the call; `NULL` as `null`; a `CLOB` checked `IS JSON`, a plain text kept as written, which the database checks | [`ProductSpecs`](src/main/java/com/example/shop/json/ProductSpecs.java), [`ProductSpecJson`](src/main/java/com/example/shop/json/ProductSpecJson.java), [`product_specs` and `product_labels`](src/main/resources/com/example/shop/V0_7__product_specs_tables.sql), [`product_specs_pkg`](src/main/resources/com/example/shop/R__product_specs_pkg.sql) | [`ProductSpecsTest`](src/test/java/com/example/shop/json/ProductSpecsTest.java) |
 | 6. Stand-alone routines | functions and a procedure that live directly in the schema, outside any package, through an interface with `@PlsqlSchema`, the session's schema or one named; a parameter with a `DEFAULT`, left out by one method and given by another; an `OUT` from a procedure that writes; `@PlsqlPackage("")` refused, pointing to `@PlsqlSchema` | [`Pricing`](src/main/java/com/example/shop/standalone/Pricing.java), [`order_total`](src/main/resources/com/example/shop/R__order_total.sql), [`price_with_tax`](src/main/resources/com/example/shop/R__price_with_tax.sql), [`reprice_all`](src/main/resources/com/example/shop/R__reprice_all.sql) | [`PricingTest`](src/test/java/com/example/shop/standalone/PricingTest.java) |
 | 7. Anonymous blocks | `@PlsqlBlock` calling an OBJECT's member method on an instance sent from Java; an OBJECT and a collection built in PL/SQL, read with `resultType`; a cursor the block opens over a query of its own, with `OPEN :result FOR`; `@PlsqlType` on a record's class and on a collection parameter; a collection sent without it refused before the call; an interface of blocks only, without `@PlsqlPackage` | [`Discounts`](src/main/java/com/example/shop/blocks/Discounts.java), [`Discount`](src/main/java/com/example/shop/blocks/Discount.java), [`discount_t`](src/main/resources/com/example/shop/V0_8__discount_type.sql) and [its body](src/main/resources/com/example/shop/R__discount_t.sql) | [`DiscountsTest`](src/test/java/com/example/shop/blocks/DiscountsTest.java) |
-| 9. More of what real schemas have | overloaded functions, picked by the Java signature; `DEFAULT`s left out at the end of the list, by position, and anywhere, by name, with the parameters in Java's own order and `@PlsqlParam` for a `P_` prefix; a private synonym named by the interface; a `TIMESTAMP WITH TIME ZONE` as an `OffsetDateTime`, its offset kept; an `INTERVAL DAY TO SECOND` as a `Duration` and an `INTERVAL YEAR TO MONTH` as a `Period`; a `CLOB` and a `BLOB` above 32 KB, as a `String` and a `byte[]`; a `VARCHAR2` above 32 KB refused before the call, pointing to a `CLOB` | [`Shipping`](src/main/java/com/example/shop/shipping/Shipping.java), [`ShippingByName`](src/main/java/com/example/shop/shipping/ShippingByName.java), [`Logistics`](src/main/java/com/example/shop/shipping/Logistics.java), [`shipments`](src/main/resources/com/example/shop/V0_9__shipments_tables.sql), [`shipping_pkg`](src/main/resources/com/example/shop/R__shipping_pkg.sql), [the synonym](src/main/resources/com/example/shop/R__logistics_synonym.sql) | [`ShippingTest`](src/test/java/com/example/shop/shipping/ShippingTest.java) |
+| 9. More of what real schemas have | overloaded functions, picked by the Java signature; `DEFAULT`s left out at the end of the list, by position, and anywhere, by name, with the parameters in Java's own order and `@PlsqlParam` for a `P_` prefix; a private synonym for another schema's package, named by the interface; a `TIMESTAMP WITH TIME ZONE` as an `OffsetDateTime`, its offset kept; an `INTERVAL DAY TO SECOND` as a `Duration` and an `INTERVAL YEAR TO MONTH` as a `Period`; a `CLOB` and a `BLOB` above 32 KB, as a `String` and a `byte[]`; a `VARCHAR2` above 32 KB refused before the call, pointing to a `CLOB` | [`Shipping`](src/main/java/com/example/shop/shipping/Shipping.java), [`ShippingByName`](src/main/java/com/example/shop/shipping/ShippingByName.java), [`Rates`](src/main/java/com/example/shop/shipping/Rates.java), [`shipments`](src/main/resources/com/example/shop/V0_9__shipments_tables.sql), [`shipping_pkg`](src/main/resources/com/example/shop/R__shipping_pkg.sql), [the synonym](src/main/resources/com/example/shop/R__rates_synonym.sql) and [`CARRIERS`](src/test/resources/db/init/02_carriers_schema.sql) | [`ShippingTest`](src/test/java/com/example/shop/shipping/ShippingTest.java) |
 | 10. Transactions | a routine alone, committed as the call ends, without `@Transactional`; a `@Transactional` method with plain SQL through a `JdbcTemplate` and two routines, committed together, and rolled back together when the second routine raises an error; the same with `PlsqlTransactions`, the explicit way, `tx.using` and `tx.connection()`, declared with the starter's settings and Spring's exception translator, so that a commit that fails is a `DataAccessException`; a block inside a Spring transaction refused | [`Checkout`](src/main/java/com/example/shop/transactions/Checkout.java), [`ExplicitCheckout`](src/main/java/com/example/shop/transactions/ExplicitCheckout.java), [`OrderRepository`](src/main/java/com/example/shop/transactions/OrderRepository.java), [`Stock`](src/main/java/com/example/shop/transactions/Stock.java), [`stock_pkg`](src/main/resources/com/example/shop/R__stock_pkg.sql) | [`CheckoutTest`](src/test/java/com/example/shop/transactions/CheckoutTest.java) |
 
 Coming next: Oracle's own packages,
@@ -224,8 +220,12 @@ mocks of `penitent-test`.
   working, where by position two of the same type would swap values without an error: see
   [By position or by name](https://github.com/rponte/penitent/blob/main/docs/routines.md#by-position-or-by-name).
   `application.yaml` keeps the application by position, and `ShippingByName` declares its own.
-- **A synonym is named as the application's code already names it,** and resolved to its package; the call goes
-  through it, as PL/SQL's does. Its [editions](#editions-and-a-rule-for-the-schema) need a step of their own.
+- **A synonym is named as the application's code already names it,** never the schema behind it. `RATES` is
+  `SHOP`'s name for `CARRIERS.RATES_PKG`, a package of another team's schema, which a DBA creates and `SHOP` may only
+  execute: the `EXECUTE` grant is enough for Penitent to read its signature through the synonym, and the call goes
+  through the synonym, as PL/SQL's does, so one pointed elsewhere reaches its new package on the next call. The
+  other schema's objects are created with it, by the DBA's script, not by the application's migrations; the
+  application creates only the synonym.
 - **A time zone type needs a Java type with one,** an `OffsetDateTime`, a `ZonedDateTime` or an `Instant`; the offset
   sent is the offset read. A `LocalDateTime` for it is refused, as it would lose the zone. An interval is a `Duration`
   or a `Period`, within its type's precision.
