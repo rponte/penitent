@@ -1,7 +1,13 @@
 package com.example.shop.validation;
 
+import static io.github.rponte.penitent.mock.PlsqlMocks.any;
+import static io.github.rponte.penitent.mock.PlsqlMocks.never;
+import static io.github.rponte.penitent.mock.PlsqlMocks.times;
+import static io.github.rponte.penitent.mock.PlsqlMocks.verify;
+import static io.github.rponte.penitent.mock.PlsqlMocks.when;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.math.BigDecimal;
 import java.util.Map;
@@ -20,6 +26,8 @@ import com.example.shop.DemoTest;
 
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
+import io.github.rponte.penitent.mock.PlsqlMocks;
+import io.github.rponte.penitent.mock.spring.EnablePlsqlMocks;
 import io.github.rponte.penitent.spring.SpringPlsqlPackages;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -32,10 +40,12 @@ import jakarta.validation.constraints.Size;
 /**
  * Example 12, Bean Validation: {@link Reviews} has {@code @Validated} and constraints on its parameters, on the
  * components of {@link Review}, and on a return value. The tests read each violation by its path and its constraint,
- * not by its message, which Hibernate Validator writes in the JVM's language. Each test creates what it needs, and its
- * transaction is rolled back at its end.
+ * and, once, by its message, which {@link ValidationConfiguration} fixes in English. Two tests stub the routines with
+ * {@code penitent-test}, to {@code verify} whether a call reached them; the others call the real ones. Each test
+ * creates what it needs, and its transaction is rolled back at its end.
  */
 @DemoTest
+@EnablePlsqlMocks
 @Transactional
 @DisplayName("Bean Validation: constraints on the parameters and a record's components refused before the call")
 class ReviewsTest {
@@ -80,6 +90,21 @@ class ReviewsTest {
 	}
 
 	@Test
+	@DisplayName("the messages are in English, whatever the JVM's language, as ValidationConfiguration fixes them")
+	void messages_in_english() {
+		// arrange
+		Review invalid = new Review(mouse, 9, " ", "x".repeat(401));
+
+		// act, assert
+		assertThatThrownBy(() -> reviews.addReview(invalid))
+				.isInstanceOfSatisfying(ConstraintViolationException.class, e -> assertThat(messagesOf(e))
+						.containsOnly(
+								Map.entry("addReview.review.rating", "must be less than or equal to 5"),
+								Map.entry("addReview.review.author", "must not be blank"),
+								Map.entry("addReview.review.body", "size must be between 0 and 400")));
+	}
+
+	@Test
 	@DisplayName("constraints on plain parameters: a null record, an id that is not positive, a blank author")
 	void plain_parameters() {
 		// act, assert
@@ -92,6 +117,40 @@ class ReviewsTest {
 		assertThatThrownBy(() -> reviews.removeReviewsBy(""))
 				.isInstanceOfSatisfying(ConstraintViolationException.class, e -> assertThat(violationsOf(e))
 						.containsOnly(Map.entry("removeReviewsBy.author", NotBlank.class)));
+	}
+
+	@Test
+	@DisplayName("verify: a call refused by Bean Validation never reaches the routine")
+	void a_refused_call_never_reaches_the_routine(@Autowired PlsqlMocks mocks) {
+		// arrange: the routines stubbed, so that verify can count their calls
+		Reviews routines = mocks.mock(Reviews.class);
+		when(routines.addReview(any())).thenReturn(1L);
+		when(routines.removeReviewsBy(any())).thenReturn(0);
+
+		// act
+		catchThrowable(() -> reviews.addReview(new Review(mouse, 9, "Ana", null)));
+		catchThrowable(() -> reviews.removeReviewsBy(" "));
+
+		// assert: a record is matched with any(), a text by its value
+		verify(routines, never()).addReview(any());
+		verify(routines, never()).removeReviewsBy(" ");
+	}
+
+	@Test
+	@DisplayName("verify: a call Bean Validation accepts reaches the routine, once")
+	void an_accepted_call_reaches_the_routine(@Autowired PlsqlMocks mocks) {
+		// arrange
+		Reviews routines = mocks.mock(Reviews.class);
+		when(routines.addReview(any())).thenReturn(1L);
+		when(routines.removeReviewsBy(any())).thenReturn(0);
+
+		// act
+		reviews.addReview(new Review(mouse, 5, "Ana", null));
+		reviews.removeReviewsBy("Ana");
+
+		// assert
+		verify(routines, times(1)).addReview(any());
+		verify(routines, times(1)).removeReviewsBy("Ana");
 	}
 
 	@Test
@@ -125,6 +184,12 @@ class ReviewsTest {
 	private static Map<String, Class<?>> violationsOf(ConstraintViolationException e) {
 		return e.getConstraintViolations().stream().collect(Collectors.toMap(v -> v.getPropertyPath().toString(),
 				(ConstraintViolation<?> v) -> v.getConstraintDescriptor().getAnnotation().annotationType()));
+	}
+
+	/** Each violation's path, with its message. */
+	private static Map<String, String> messagesOf(ConstraintViolationException e) {
+		return e.getConstraintViolations().stream()
+				.collect(Collectors.toMap(v -> v.getPropertyPath().toString(), ConstraintViolation::getMessage));
 	}
 
 	/**
