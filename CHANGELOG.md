@@ -38,6 +38,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- `PlsqlMocks.prepare`, and `penitent-mock-admin.sql`, work on a schema whose private synonyms point to its packages,
+  routines or views, which failed with `ORA-38819`: editions are enabled for the synonyms too, with every type in one
+  statement, and they stay valid, a stub answering through them. Anything else that depends on them without editions,
+  such as a public synonym, a type body or another schema's package, stops the script with `ORA-20998`, before it
+  changes the type, naming each object and what to do, instead of Oracle's bare `ORA-38819`. `FORCE` is never used:
+  it would leave those objects `INVALID` for good ([#247](https://github.com/rponte/penitent/issues/247)).
 - Describing a routine on Oracle 21c, in a session with `NLS_COMP = LINGUISTIC` and a linguistic `NLS_SORT`, which
   `NLS_LANGUAGE` sets of its own, failed with `ORA-00600 [kkqcscpopnWithMap]`, an error inside Oracle's optimizer, and
   closed the connection: every call of the routine failed, and so did `validate`
