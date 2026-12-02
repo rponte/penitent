@@ -25,8 +25,8 @@ public final class Scripts {
 	private static final Set<Integer> ALREADY_APPLIED = Set.of(955);
 
 	/**
-	 * The admin script's own refusal, ORA-20998, which says what stands in the way of ENABLE EDITIONS and what to do:
-	 * its text is the message, without the PL/SQL block nor the stack after it.
+	 * The admin script's own refusal, ORA-20998, which names the script and says what stands in the way of ENABLE
+	 * EDITIONS and what to do: its text is the message, without the PL/SQL block nor the stack after it.
 	 */
 	private static final int REFUSED = 20998;
 
@@ -50,7 +50,7 @@ public final class Scripts {
 					statement.execute(sql);
 				} catch (SQLException e) {
 					if (e.getErrorCode() == REFUSED) {
-						throw new IllegalStateException("failed to apply " + script + ": " + refusal(e), e);
+						throw new IllegalStateException(refusal(e), e);
 					}
 					if (!ALREADY_APPLIED.contains(e.getErrorCode())) {
 						throw new IllegalStateException("failed to apply " + script + ": " + e.getMessage() + "\n" + sql, e);

@@ -783,8 +783,8 @@ For example:
 
 <!-- snippet: untested -->
 ```text
-failed to apply penitent-mock-admin.sql: cannot enable editions for PACKAGE in SHOP: Oracle refuses an object that
-editions do not cover depending on one they do (ORA-38819), and these do:
+penitent-mock-admin.sql: cannot enable editions for PACKAGE in SHOP: Oracle refuses an object that editions do
+not cover depending on one they do (ORA-38819), and these do:
   - PUBLIC.SHOP_RATES, a public synonym for SHOP.RATES_PKG: a public synonym is never editioned; drop it, or replace
     it with private synonyms in the schemas that use it
 FORCE is not used: it would leave them INVALID for good, as a recompilation cannot resolve an editioned object from

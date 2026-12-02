@@ -133,7 +133,7 @@ class PrepareEditionsTest {
 		// act, assert
 		assertThatThrownBy(schema::prepare)
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("cannot enable editions for PACKAGE in " + schema.name)
+				.hasMessageStartingWith("penitent-mock-admin.sql: cannot enable editions for PACKAGE in " + schema.name)
 				.hasMessageContaining(other.name + ".QUOTES, a package body of another schema that depends on "
 						+ schema.name + ".RATES_PKG: enable editions for " + other.name + " first, for its package"
 						+ " bodies, or make it not depend on " + schema.name + ".RATES_PKG");
@@ -176,7 +176,7 @@ class PrepareEditionsTest {
 			// act, assert
 			assertThatThrownBy(schema::prepare)
 					.isInstanceOf(IllegalStateException.class)
-					.hasMessageContaining("cannot enable editions for PACKAGE in " + schema.name)
+					.hasMessageStartingWith("penitent-mock-admin.sql: cannot enable editions for PACKAGE in " + schema.name)
 					.hasMessageContaining("ORA-38819")
 					.hasMessageContaining("PUBLIC." + publicSynonym + ", a public synonym for " + schema.name
 							+ ".RATES_PKG: a public synonym is never editioned; drop it, or replace it with private"
@@ -204,7 +204,7 @@ class PrepareEditionsTest {
 		// act, assert
 		assertThatThrownBy(schema::prepare)
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("cannot enable editions for PACKAGE in " + schema.name)
+				.hasMessageStartingWith("penitent-mock-admin.sql: cannot enable editions for PACKAGE in " + schema.name)
 				.hasMessageContaining(schema.name + ".PRICE_T, a type body that depends on " + schema.name
 						+ ".RATES_PKG: editions do not cover a type body in " + schema.name
 						+ "; make it not depend on " + schema.name + ".RATES_PKG");
@@ -229,7 +229,7 @@ class PrepareEditionsTest {
 		// act, assert
 		assertThatThrownBy(schema::prepare)
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("cannot enable editions for SYNONYM in " + schema.name)
+				.hasMessageStartingWith("penitent-mock-admin.sql: cannot enable editions for SYNONYM in " + schema.name)
 				.hasMessageContaining(schema.name + ".PRICE_T, a type that depends on " + schema.name
 						+ ".MONEY_SYN: editions do not cover a type in " + schema.name + "; make it not depend on "
 						+ schema.name + ".MONEY_SYN");
