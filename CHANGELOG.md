@@ -31,6 +31,12 @@ All notable changes to this project are listed here. The format follows
   with `ORA-04068`, not `ORA-00028`, and the session ends all the same, HikariCP's `close()` throwing the driver's
   lost connection, `ORA-03113` or `ORA-17410`, as it evicts the connection; the test of it now checks the new session
   and the transaction undone on both ([#258](https://github.com/rponte/penitent/issues/258)).
+
+- A method's call plan, the SQL and where each value is bound and read, is built once for its description and the
+  connection's driver, not on every call ([#160](https://github.com/rponte/penitent/issues/160)): on a driver that
+  does nothing, a scalar call takes 1.4 µs from 2.0 µs and allocates 5.0 KB from 7.9 KB. A routine described again,
+  as after a deploy that changed it, gets a new plan.
+
 - A call checks its Oracle types without compiling a regex on each check, which was most of what it allocated: on a
   driver that does nothing, a scalar call takes about a third of the time it did and allocates a tenth, 2.1 µs and
   7.9 KB from 6.7 µs and 72 KB ([#236](https://github.com/rponte/penitent/issues/236), measured with

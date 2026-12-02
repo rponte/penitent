@@ -58,6 +58,9 @@ final class RoutineCall {
 	/** Per instance, for the same reason as {@link TypeCache}. */
 	private final ConcurrentMap<Method, RoutineMetadata> routines = new ConcurrentHashMap<>();
 
+	/** Each method's call plan, built once per description and driver (#160). */
+	private final CallPlans plans = new CallPlans();
+
 	/** Where the package, or the standalone routines, were found: resolved once, not per method (#169). */
 	private final RoutineMetadata.Names names = new RoutineMetadata.Names();
 
@@ -474,8 +477,9 @@ final class RoutineCall {
 	private Object call(RoutineMetadata routine, Method method, Object[] args, boolean expectsResult,
 			Connection connection) {
 		// a type that the driver does not know, such as JSON with driver 19, is converted in the database
-		Carriers carriers = Carriers.of(DriverProfile.of(connection));
-		CallPlan plan = routine.callPlan(args.length, expectsResult, carriers);
+		DriverProfile profile = DriverProfile.of(connection);
+		Carriers carriers = Carriers.of(profile);
+		CallPlan plan = plans.of(method, routine, profile, p -> routine.callPlan(args.length, expectsResult, carriers));
 		CallLog log = CallLog.routine(routine.qualifiedName(), method, plan.statement());
 		try {
 			Object result = call(routine, method, args, expectsResult, connection, plan, log, carriers);
