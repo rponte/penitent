@@ -122,7 +122,12 @@ class CheckoutTest {
 	@DisplayName("PlsqlTransactions: a commit that fails arrives as Spring's DataAccessException, as from the"
 			+ " interfaces, and the block is rolled back")
 	void a_block_whose_commit_fails() {
-		// arrange: a constraint checked only at the commit, which fails it with ORA-02091
+		// arrange: the failure has to be the block's own, at the commit. The bean's translator handles only that, and a
+		// connection that cannot be obtained; a routine's error, as reserve's ORA-20010, is translated by the interface
+		// that raised it, Stock, and is a PlsqlRoutineRaisedException with either translator, so it would pass with a
+		// bean of the wrong translator too, as a_block_rolls_everything_back does. A constraint DEFERRABLE INITIALLY
+		// DEFERRED is checked only at the commit, which it fails with ORA-02091. The table is the test's alone, not the
+		// shop's, so it is created here and dropped at the end, rather than in a migration.
 		jdbc.execute("CREATE TABLE checked_at_commit (quantity NUMBER"
 				+ " CONSTRAINT positive_at_commit CHECK (quantity > 0) DEFERRABLE INITIALLY DEFERRED)");
 		try {
