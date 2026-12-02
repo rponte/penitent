@@ -59,13 +59,15 @@ jobs:
       # Maven's repository and wrapper, one cache per driver, saved by a build that needs all of it. setup-java's
       # cache had one key for every workflow, so the docs build, which needs a third of it, saved it first, and each
       # job of the matrix downloaded the rest at once, until Maven Central answered 429 (#182). The three databases of
-      # a driver need the same artifacts, and share it; only the library's POMs make the key, not the demo's
+      # a driver need the same artifacts, and share it; only the library's POMs make the key, not the demo's. The
+      # wrapper's properties too: a cache saved before a bump of the wrapper's Maven, under the same POMs, was hit
+      # exactly by every job, which then downloaded Maven and never saved it, until a download failed (#266)
       - uses: actions/cache@v6
         with:
           path: |
             ~/.m2/repository
             ~/.m2/wrapper
-          key: maven-build-${{ matrix.driver.artifact }}-${{ matrix.driver.version || 'bom' }}-${{ hashFiles('pom.xml', 'penitent-*/pom.xml') }}
+          key: maven-build-${{ matrix.driver.artifact }}-${{ matrix.driver.version || 'bom' }}-${{ hashFiles('pom.xml', 'penitent-*/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
           restore-keys: |
             maven-build-${{ matrix.driver.artifact }}-${{ matrix.driver.version || 'bom' }}-
             maven-build-
@@ -99,14 +101,14 @@ jobs:
           java-version: 21
 
       # a cache of its own, as the build's (#182), with the demo's dependencies too, and without the snapshot it
-      # installs, which each run builds again
+      # installs, which each run builds again; keyed on both wrappers too, the library's and the demo's (#266)
       - uses: actions/cache@v6
         with:
           path: |
             ~/.m2/repository
             ~/.m2/wrapper
             !~/.m2/repository/io/github/rponte
-          key: maven-demo-${{ hashFiles('pom.xml', 'penitent-*/pom.xml', 'examples/spring-boot-demo/pom.xml') }}
+          key: maven-demo-${{ hashFiles('pom.xml', 'penitent-*/pom.xml', 'examples/spring-boot-demo/pom.xml', '.mvn/wrapper/maven-wrapper.properties', 'examples/spring-boot-demo/.mvn/wrapper/maven-wrapper.properties') }}
           restore-keys: |
             maven-demo-
             maven-build-ojdbc17-bom-
