@@ -4,17 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.SQLException;
+import java.sql.Statement;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.example.shop.DemoTest;
 
+import io.github.rponte.penitent.PlsqlTransactions;
 import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
 
 /**
@@ -32,6 +35,7 @@ class CheckoutTest {
 	@Autowired ExplicitCheckout explicitCheckout;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired TransactionTemplate transaction;
+	@Autowired PlsqlTransactions transactions;
 
 	long customer;
 	long mouse;
@@ -112,6 +116,30 @@ class CheckoutTest {
 		// assert
 		assertThat(ordersOfTheCustomer()).isZero();
 		assertThat(stockOf(mouse)).isEqualTo(5);
+	}
+
+	@Test
+	@DisplayName("PlsqlTransactions: a commit that fails arrives as Spring's DataAccessException, as from the"
+			+ " interfaces, and the block is rolled back")
+	void a_block_whose_commit_fails() {
+		// arrange: a constraint checked only at the commit, which fails it with ORA-02091
+		jdbc.execute("CREATE TABLE checked_at_commit (quantity NUMBER"
+				+ " CONSTRAINT positive_at_commit CHECK (quantity > 0) DEFERRABLE INITIALLY DEFERRED)");
+		try {
+			// act, assert
+			assertThatThrownBy(() -> transactions.run(tx -> {
+				try (Statement insert = tx.connection().createStatement()) {
+					insert.executeUpdate("INSERT INTO checked_at_commit (quantity) VALUES (-1)");
+				}
+			}))
+					.isInstanceOf(DataAccessException.class)
+					.hasStackTraceContaining("ORA-02091");
+
+			// assert
+			assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM checked_at_commit", Integer.class)).isZero();
+		} finally {
+			jdbc.execute("DROP TABLE checked_at_commit PURGE");
+		}
 	}
 
 	@Test
