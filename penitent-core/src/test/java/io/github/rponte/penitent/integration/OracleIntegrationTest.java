@@ -30,7 +30,7 @@ import io.github.rponte.penitent.PlsqlPackages;
 abstract class OracleIntegrationTest {
 
 	private static final OracleUnderTest ORACLE = OracleUnderTest.start(System.getProperty("oracle.database.image",
-			"gvenzl/oracle-free:23.26.3-slim-faststart"));
+			"gvenzl/oracle-free:23.26.4-slim-faststart"));
 
 	protected static final DataSource DATA_SOURCE;
 

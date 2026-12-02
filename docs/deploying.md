@@ -398,9 +398,12 @@ Two ways to handle it, both outside Penitent:
   config.setConnectionInitSql("ALTER SESSION SET SESSION_EXIT_ON_PACKAGE_STATE_ERROR = TRUE");
   ```
 
-  The call then fails with `ORA-00028: session has been terminated`, a connection error, and HikariCP replaces the
-  connection. **The whole transaction is undone,** not only the call that failed, so nothing partial is left, and the
-  next call works with the new state. It needs Oracle 19c RU 19.23 or later, and the right to change the parameter:
+  On Oracle AI Database 26ai, the call then fails with `ORA-00028: session has been terminated`, a connection error,
+  and HikariCP replaces the connection. On Oracle Database 23ai (23.9), the call fails with `ORA-04068` as before, but
+  the session ends all the same: HikariCP finds out when it rolls back as the connection is closed, evicts it, and
+  `close()` throws `ORA-03113`, which a `try`-with-resources or a transaction manager passes on. **The whole
+  transaction is undone,** not only the call that failed, so nothing partial is left, and the next call works with the
+  new state. It needs Oracle 19c RU 19.23 or later, and the right to change the parameter:
   on an Autonomous Database 19c, the statement failed with `ORA-01031: insufficient privileges`, and with it every new
   connection of the pool. Ask the DBA, and try it before turning it on.
 

@@ -14,7 +14,7 @@ PORT=${BENCH_PORT:-15240}
 docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
 trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true' EXIT
 docker run -d --name "$CONTAINER" -p "$PORT:1521" -e ORACLE_PASSWORD=bench -e APP_USER=bench \
-	-e APP_USER_PASSWORD=bench gvenzl/oracle-free:23.26.3-slim-faststart >/dev/null
+	-e APP_USER_PASSWORD=bench gvenzl/oracle-free:23.26.4-slim-faststart >/dev/null
 until docker logs "$CONTAINER" 2>&1 | grep -q "DATABASE IS READY TO USE"; do
 	sleep 2
 done

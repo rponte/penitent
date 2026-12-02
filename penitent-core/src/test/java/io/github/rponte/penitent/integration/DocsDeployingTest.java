@@ -251,11 +251,44 @@ class DocsDeployingTest extends OracleIntegrationTest {
 		}
 	}
 
+	/**
+	 * The release update of a database of release 23, as 26 for {@code 23.26.3} (Oracle AI Database 26ai) and 9 for
+	 * {@code 23.9} (Oracle Database 23ai), from the version the driver reports: {@code DBMS_DB_VERSION.VERSION} is 23 on
+	 * both.
+	 */
+	private static int releaseUpdate() throws SQLException {
+		try (Connection c = DATA_SOURCE.getConnection()) {
+			String version = c.getMetaData().getDatabaseProductVersion();
+			java.util.regex.Matcher m = java.util.regex.Pattern.compile("Version \\d+\\.(\\d+)").matcher(version);
+			if (!m.find()) {
+				throw new IllegalStateException("no release update in the database's version: " + version);
+			}
+			return Integer.parseInt(m.group(1));
+		}
+	}
+
+	/** The audit session id of the pool's connection, which, unlike the SID, no later session takes again. */
+	private static String sessionOf(HikariDataSource hikari) throws SQLException {
+		try (Connection c = hikari.getConnection(); Statement s = c.createStatement();
+				ResultSet rows = s.executeQuery("SELECT SYS_CONTEXT('USERENV', 'SESSIONID') FROM DUAL")) {
+			rows.next();
+			return rows.getString(1);
+		}
+	}
+
+	/**
+	 * With {@code SESSION_EXIT_ON_PACKAGE_STATE_ERROR}, Oracle 26ai (23.26) fails the call with {@code ORA-00028}, which
+	 * HikariCP takes as a broken connection there and then. Oracle 23ai (23.9) fails it with {@code ORA-04068}, as
+	 * without the setting, and ends the session all the same: HikariCP finds out when it rolls back as the connection
+	 * is closed, with {@code ORA-03113}, evicts it and throws that error from {@code close()}. Either way the session
+	 * is replaced and the transaction undone; 23.9 is not in the build, and was checked by hand (#258).
+	 */
 	@Test
 	@DisplayName("SESSION_EXIT_ON_PACKAGE_STATE_ERROR: the session ends, the whole transaction is undone, and the pool"
 			+ " replaces the connection")
 	void session_exit() throws SQLException {
-		assumeTrue(DATABASE_MAJOR_VERSION >= 23, "measured on 23ai; 19c needs RU 19.23 and the privilege");
+		assumeTrue(DATABASE_MAJOR_VERSION >= 23, "measured on 23ai and 26ai; 19c needs RU 19.23 and the privilege");
+		boolean terminatedAtTheCall = releaseUpdate() >= 26;
 		ddl("BEGIN EXECUTE IMMEDIATE 'DROP TABLE deploy_log'; EXCEPTION WHEN OTHERS THEN NULL; END;",
 				"CREATE TABLE deploy_log (id NUMBER)");
 		counter(0);
@@ -265,18 +298,32 @@ class DocsDeployingTest extends OracleIntegrationTest {
 		// end-snippet
 		try (HikariDataSource hikari = pool(config)) {
 			assertThat(PlsqlPackages.create(Counter.class, hikari).next()).isEqualByComparingTo("1");
+			String before = sessionOf(hikari);
 			counter(100);
 
-			try (Connection connection = hikari.getConnection()) {
-				connection.setAutoCommit(false);
-				try (Statement statement = connection.createStatement()) {
-					statement.execute("INSERT INTO deploy_log VALUES (1)");
-				}
-				Counter inTransaction = PlsqlPackages.create(Counter.class, transactionOn(connection));
-				assertThatThrownBy(inTransaction::next)
-						.isInstanceOfSatisfying(PlsqlExecutionException.class, e -> assertThat(e.getCode()).isEqualTo(28));
+			Connection connection = hikari.getConnection();
+			connection.setAutoCommit(false);
+			try (Statement statement = connection.createStatement()) {
+				statement.execute("INSERT INTO deploy_log VALUES (1)");
 			}
+			Counter inTransaction = PlsqlPackages.create(Counter.class, transactionOn(connection));
+			assertThatThrownBy(inTransaction::next).isInstanceOfSatisfying(PlsqlExecutionException.class,
+					e -> assertThat(e.getCode()).isEqualTo(terminatedAtTheCall ? 28 : 4068));
+			SQLException onClose = null;
+			try {
+				connection.close();
+			} catch (SQLException e) {
+				onClose = e;
+			}
+			if (terminatedAtTheCall) {
+				assertThat((Throwable) onClose).as("the connection, already evicted, closed without an error").isNull();
+			} else {
+				assertThat((Throwable) onClose).as("the rollback of close(), on a session that ended").isNotNull();
+				assertThat(onClose.getErrorCode()).isEqualTo(3113);
+			}
+
 			assertThat(PlsqlPackages.create(Counter.class, hikari).next()).isEqualByComparingTo("101");
+			assertThat(sessionOf(hikari)).as("the pool's connection, on a new session").isNotEqualTo(before);
 		}
 		try (Connection c = DATA_SOURCE.getConnection(); Statement s = c.createStatement();
 				ResultSet rows = s.executeQuery("SELECT COUNT(*) FROM deploy_log")) {

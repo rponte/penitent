@@ -278,7 +278,7 @@ in the [roadmap](docs/roadmap.md#by-design).
 
 Which Oracle JDBC driver works with which Oracle Database, as the build tests them on every change:
 
-| Oracle JDBC driver | Oracle Database 23ai | 21c | 19c |
+| Oracle JDBC driver | Oracle AI Database 26ai ³ | 21c | 19c |
 |---|:---:|:---:|:---:|
 | **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ ² | ✅ ² |
 | **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ✅ | ✅ |
@@ -289,10 +289,12 @@ Which Oracle JDBC driver works with which Oracle Database, as the build tests th
 ¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose `false` they send as `TRUE`, refused: see [Driver versions](docs/compatibility.md#driver-versions).<br>
 ² except a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result`, which driver 23 reads as `true` or
 `false` before 23ai: Penitent warns, and [Database versions](docs/compatibility.md#database-versions) shows the ways
-around it; a routine's is read right. Before 23ai, `BOOLEAN` exists only in PL/SQL.
+around it; a routine's is read right. Before 23ai, `BOOLEAN` exists only in PL/SQL.<br>
+³ the successor of Oracle Database 23ai, the same release, 23, under a new name from release update 23.26 on; 23ai's
+last release update, 23.9, passed the whole suite once, by hand: see [Database versions](docs/compatibility.md#database-versions).
 
 - **Java 17 and 21.** The build runs on both, on Java 17 with `ojdbc17`. `0.22.0` and earlier need Java 21.
-- **The driver has a version of its own**, apart from the database's: drivers 21 and 19 talk to Oracle 23ai too.
+- **The driver has a version of its own**, apart from the database's: drivers 21 and 19 talk to Oracle 26ai too.
   The number in the artifact, as in `ojdbc11`, is the Java version the jar is built for, not the driver version;
   `ojdbc17` exists only from driver 23 on, and `ojdbc10` only in driver 19.
 
@@ -317,7 +319,7 @@ parent turns on.
 New to it? [How Penitent works](docs/concepts.md) explains the terms, [Coming from JDBC](docs/coming-from-jdbc.md)
 compares it with `SimpleJdbcCall`, and [Troubleshooting](docs/troubleshooting.md) goes through the common errors.
 To see it at work, the [Spring Boot demo](examples/spring-boot-demo) shows each feature in an example with its tests,
-against Oracle 23ai in a container; the examples are added one by one.
+against Oracle 26ai in a container; the examples are added one by one.
 The [Javadoc](https://rponte.github.io/penitent/api/) covers the public API, which is everything outside
 the packages named `internal`.
 

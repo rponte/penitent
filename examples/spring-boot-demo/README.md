@@ -9,14 +9,14 @@ It is a plain Spring Boot project: copy this folder alone, and it builds with Pe
 
 ## Running it
 
-You need Java 21 and Docker. The tests start Oracle 23ai in a container, through Testcontainers, so there is nothing
+You need Java 21 and Docker. The tests start Oracle 26ai in a container, through Testcontainers, so there is nothing
 to install or configure:
 
 ```
 ./mvnw verify
 ```
 
-The first run downloads the Oracle image (`gvenzl/oracle-free:23.26.3-slim-faststart`, about 1 GB compressed). One
+The first run downloads the Oracle image (`gvenzl/oracle-free:23.26.4-slim-faststart`, about 1 GB compressed). One
 container serves every test of the run, and goes away when it ends.
 
 To start the application on that same container:

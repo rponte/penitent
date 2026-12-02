@@ -273,7 +273,7 @@ Spring Boot, and add the Oracle driver your application uses:
 | [Getting started](getting-started.md) | From a PL/SQL package to a Java call, in plain Java and in Spring Boot, in about ten minutes |
 | [How Penitent works](concepts.md) | The terms (routine, container, dictionary) and what happens in a call |
 | [Coming from JDBC or Spring's `SimpleJdbcCall`](coming-from-jdbc.md) | The same call in each style, and what each one leaves to you |
-| [The Spring Boot demo](https://github.com/rponte/penitent/tree/main/examples/spring-boot-demo) | An application that shows Penitent at work, each feature in an example with its tests, against Oracle 23ai in a container; the examples are added one by one |
+| [The Spring Boot demo](https://github.com/rponte/penitent/tree/main/examples/spring-boot-demo) | An application that shows Penitent at work, each feature in an example with its tests, against Oracle 26ai in a container; the examples are added one by one |
 
 Every page uses the same orders package, so the examples build on each other.
 
@@ -311,7 +311,7 @@ Every page uses the same orders package, so the examples build on each other.
 
 Java 17 and 21, and these combinations of Oracle JDBC driver and database, tested on every change:
 
-| Oracle JDBC driver | Oracle Database 23ai | 21c | 19c |
+| Oracle JDBC driver | Oracle AI Database 26ai ³ | 21c | 19c |
 |---|:---:|:---:|:---:|
 | **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ ² | ✅ ² |
 | **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ✅ | ✅ |
@@ -328,6 +328,9 @@ Penitent refuses: see [Driver versions](compatibility.md#driver-versions).
 ² Driver 23 reads a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result` as `true` or `false` before
 23ai: Penitent warns, and [Database versions](compatibility.md#database-versions) shows the ways around it. A
 routine's return value, `OUT` and `IN OUT` are read right.
+³ Oracle AI Database 26ai is the successor of Oracle Database 23ai, the same release, 23, under a new name from release
+update 23.26 on; 23ai's last release update, 23.9, passed the whole suite once, by hand: see
+[Database versions](compatibility.md#database-versions).
 
 </div>
 

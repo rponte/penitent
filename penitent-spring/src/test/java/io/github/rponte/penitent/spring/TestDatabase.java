@@ -22,7 +22,7 @@ final class TestDatabase {
 	static synchronized DataSource dataSource() {
 		if (dataSource == null) {
 			oracle = OracleUnderTest.start(System.getProperty("oracle.database.image",
-					"gvenzl/oracle-free:23.26.3-slim-faststart"));
+					"gvenzl/oracle-free:23.26.4-slim-faststart"));
 			DataSource started = newDataSource();
 			createFixtures(new JdbcTemplate(started));
 			dataSource = started;
