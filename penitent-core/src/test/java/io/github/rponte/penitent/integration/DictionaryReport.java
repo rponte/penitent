@@ -42,7 +42,8 @@ import io.github.rponte.penitent.PlsqlSchema;
  * <pre>
  * ./mvnw -pl penitent-core test -Dtest=DictionaryReport -Dpenitent.dictionary.report=true \
  *     [-Dpenitent.dictionary.packages=2000] [-Dpenitent.dictionary.functions=500] [-Dpenitent.dictionary.others=500] \
- *     [-Dpenitent.dictionary.threads=4] [-Dpenitent.dictionary.runs=100] [-Doracle.database.image=...]
+ *     [-Dpenitent.dictionary.threads=4] [-Dpenitent.dictionary.runs=100] [-Doracle.database.image=...] \
+ *     [-Dpenitent.dictionary.baseline=/path/to/main.md]
  * </pre>
  *
  * <p>The sizes default to #253's, an ERP's: a smaller dictionary is quicker to build, but on 21c, with 500 packages,
@@ -55,6 +56,9 @@ import io.github.rponte.penitent.PlsqlSchema;
  * the queries it sent, from the shared pool: each one's plan hash, time and buffer gets per execution. The tables go to
  * the output and to {@code target/dictionary-report.md}, ready for a pull request, and the plans to
  * {@code target/dictionary-plans.txt}.
+ *
+ * <p>With {@code penitent.dictionary.baseline}, the path of an earlier run's {@code dictionary-report.md}, such as
+ * {@code main}'s, the report also compares this run with it, through {@link ReportComparison}: what changed, in bold.
  */
 class DictionaryReport extends OracleIntegrationTest {
 
@@ -182,6 +186,9 @@ class DictionaryReport extends OracleIntegrationTest {
 	@Test
 	void report() throws Exception {
 		assumeTrue(Boolean.getBoolean("penitent.dictionary.report"), "only when asked: -Dpenitent.dictionary.report=true");
+		String baselinePath = System.getProperty("penitent.dictionary.baseline", "");
+		// read before building, which takes minutes, and before this run writes over it
+		String baseline = baselinePath.isEmpty() ? null : Files.readString(Path.of(baselinePath), StandardCharsets.UTF_8);
 		ErpDictionary.Size size = new ErpDictionary.Size(Integer.getInteger("penitent.dictionary.packages", 2000),
 				Integer.getInteger("penitent.dictionary.functions", 500),
 				Integer.getInteger("penitent.dictionary.others", 500));
@@ -195,13 +202,13 @@ class DictionaryReport extends OracleIntegrationTest {
 			log.setLevel(Level.WARN);
 		}
 		try {
-			measure(size, build);
+			measure(size, build, baseline);
 		} finally {
 			levels.forEach(Logger::setLevel);
 		}
 	}
 
-	private void measure(ErpDictionary.Size size, ErpDictionary.Build build) throws Exception {
+	private void measure(ErpDictionary.Size size, ErpDictionary.Build build, String baseline) throws Exception {
 
 		List<Row> rows = new ArrayList<>();
 		StringBuilder plans = new StringBuilder();
@@ -238,6 +245,9 @@ class DictionaryReport extends OracleIntegrationTest {
 		}
 
 		String table = table(version, size, build, rows);
+		if (baseline != null) {
+			table += "\n" + ReportComparison.compare(baseline, table);
+		}
 		System.out.println(table);
 		write("dictionary-report.md", table);
 		write("dictionary-plans.txt", plans.toString());

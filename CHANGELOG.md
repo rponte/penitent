@@ -11,8 +11,9 @@ All notable changes to this project are listed here. The format follows
 - For development, `DictionaryReport`, in `penitent-core`'s integration tests, measures describing routines against a
   dictionary of an ERP's size, which it builds first, and which the test database's is not: the first call of a
   method and `validate`, in a session that compares in binary and in one that compares linguistically, and each
-  dictionary query's plan hash, time and buffer gets from the shared pool. It runs only when asked, on any database of
-  the matrix, and `CONTRIBUTING.md` says when ([#262](https://github.com/rponte/penitent/issues/262)).
+  dictionary query's plan hash, time and buffer gets from the shared pool. Given an earlier run's table, such as
+  `main`'s, it also compares the two, with what changed in bold. It runs only when asked, on any database of the
+  matrix, and `CONTRIBUTING.md` says when ([#262](https://github.com/rponte/penitent/issues/262)).
 
 ## [0.35.0]
 

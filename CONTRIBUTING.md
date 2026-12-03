@@ -88,7 +88,11 @@ dictionary's views needs privileges a regular user lacks. The table goes to `tar
 
 Run it, on every database of the matrix through `-Doracle.database.image`, for a change to a dictionary query, such
 as a hint or a new join, and for a report of a slow first call: a plan hash that changes between `main` and the
-branch is what to look at. The properties `penitent.dictionary.packages`, `penitent.dictionary.functions` and
+branch is what to look at. To find it, save `main`'s `target/dictionary-report.md` outside `target/`, and run the
+branch with `-Dpenitent.dictionary.baseline=` and that file's absolute path: the report then also compares the two,
+before and after, with a plan hash or a number of queries or round trips that changed in bold. It matches a query by
+what it reads, not by its SQL_ID, which changes with its text, and says when the dictionaries' sizes differ. Compare
+the times only between runs on the same machine; the buffer gets depend on it much less. The properties `penitent.dictionary.packages`, `penitent.dictionary.functions` and
 `penitent.dictionary.others` change the sizes, `penitent.dictionary.threads` the connections that compile at once, and
 `penitent.dictionary.runs` the runs of each scenario.
 
