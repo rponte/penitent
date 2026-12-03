@@ -24,8 +24,10 @@ import org.springframework.core.type.MethodMetadata;
 
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlSettings;
+import io.github.rponte.penitent.PlsqlTransactions;
 import io.github.rponte.penitent.spring.EnablePlsqlPackages;
 import io.github.rponte.penitent.spring.PlsqlPackagesValidator;
+import io.github.rponte.penitent.spring.SpringPlsqlTransactions;
 
 /**
  * Registers the interfaces of the application's packages as beans, as {@link EnablePlsqlPackages}
@@ -37,6 +39,8 @@ import io.github.rponte.penitent.spring.PlsqlPackagesValidator;
  * <li>A {@code PlsqlSettings} bean of the application wins, and then the {@code penitent.*} settings
  * properties do not apply; a warning at startup says which ones are set. To keep them and add
  * converters or a translator, declare a {@link PlsqlSettingsCustomizer} instead.
+ * <li>A {@link PlsqlTransactions}, from {@link SpringPlsqlTransactions}, for the blocks of an application moving to
+ * Spring's transactions; one of the application wins. In a Spring application, Spring owns the transactions.
  * <li>{@code penitent.validation.enabled} checks against the database at startup every interface
  * registered by the starter's scan or by an {@code @EnablePlsqlPackages}; not one created by hand as a
  * bean, with {@code SpringPlsqlPackages.create}, which its bean method validates (#231).
@@ -77,6 +81,18 @@ public class PlsqlAutoConfiguration implements SmartInitializingSingleton, BeanF
 					() -> customizer + " returned null; return the settings to use");
 		}
 		return settings;
+	}
+
+	/**
+	 * For the blocks of an application that moves to Spring's transactions a piece at a time (#245): on the
+	 * {@code DataSource} and with the {@code PlsqlSettings} the interfaces use, so that it fails as they do, with
+	 * Spring's exceptions, and the refusal of an interface called inside a block without {@code tx.using} knows
+	 * them. It keeps every refusal; new code uses Spring's transactions.
+	 */
+	@Bean
+	@ConditionalOnMissingBean
+	PlsqlTransactions plsqlTransactions(DataSource dataSource, PlsqlSettings settings) {
+		return SpringPlsqlTransactions.of(dataSource, settings);
 	}
 
 	@Bean

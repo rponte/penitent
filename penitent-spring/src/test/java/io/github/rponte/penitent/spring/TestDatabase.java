@@ -41,6 +41,9 @@ final class TestDatabase {
 
 	private static void createFixtures(JdbcTemplate jdbc) {
 		jdbc.execute("CREATE TABLE FIXTURE_SPRING_ITEM (ID NUMBER PRIMARY KEY)");
+		// checked only at the commit, so that a commit fails
+		jdbc.execute("CREATE TABLE FIXTURE_SPRING_DEFERRED (ID NUMBER, QTY NUMBER CONSTRAINT FIXTURE_SPRING_POSITIVE"
+				+ " CHECK (QTY > 0) DEFERRABLE INITIALLY DEFERRED)");
 		jdbc.execute("CREATE TYPE ADDRESS_T AS OBJECT (STREET VARCHAR2(60), NUM NUMBER(6))");
 		jdbc.execute("CREATE TYPE NAME_LIST_T AS TABLE OF VARCHAR2(60)");
 		jdbc.execute("""

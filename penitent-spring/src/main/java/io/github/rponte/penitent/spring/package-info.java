@@ -5,6 +5,9 @@
  *
  * <ul>
  * <li>{@link io.github.rponte.penitent.spring.SpringPlsqlPackages} creates an interface by hand.
+ * <li>{@link io.github.rponte.penitent.spring.SpringPlsqlTransactions} creates the core's
+ * {@code PlsqlTransactions} with Spring's exceptions, for the blocks of an application moving to Spring's
+ * transactions.
  * <li>{@link io.github.rponte.penitent.spring.EnablePlsqlPackages} registers every interface found in the
  * given packages as a bean, and may validate them at startup.
  * <li>{@link io.github.rponte.penitent.spring.PlsqlPackagesScanner} and
