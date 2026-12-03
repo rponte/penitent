@@ -7,6 +7,7 @@ import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.SQLExceptionTranslator;
 
+import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.exception.PlsqlExceptionTranslator;
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
@@ -24,6 +25,15 @@ public final class SpringPlsqlExceptionTranslator implements PlsqlExceptionTrans
 
 	public SpringPlsqlExceptionTranslator(DataSource dataSource) {
 		this.translator = new JdbcTemplate(dataSource).getExceptionTranslator();
+	}
+
+	/**
+	 * {@code settings} with this translator, for {@code dataSource}, unless they bring one, which is then used as
+	 * it is: the rule of {@link SpringPlsqlPackages} and {@link SpringPlsqlTransactions}.
+	 */
+	static PlsqlSettings unlessIn(PlsqlSettings settings, DataSource dataSource) {
+		return settings.exceptionTranslator().isPresent() ? settings
+				: settings.withExceptionTranslator(new SpringPlsqlExceptionTranslator(dataSource));
 	}
 
 	@Override

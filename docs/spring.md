@@ -66,6 +66,10 @@ How the starter finds the interfaces and the `DataSource`:
   annotation's packages are the only ones registered. Use it for interfaces outside the application's packages, or to
   choose a `DataSource` by name.
 - **`DataSource`:** a single one, or a primary one. With several and no primary, the starter backs off.
+- **A `PlsqlTransactions` bean,** for the blocks of an application that moves to Spring's transactions a piece at a
+  time: on the interfaces' `DataSource` and settings, with Spring's exceptions, as
+  [Keeping the blocks while you move](transactions.md#keeping-the-blocks-while-you-move) shows. One of the
+  application replaces it. New code uses `@Transactional`.
 - **`penitent.validation.enabled`** validates every interface the starter's scan or an `@EnablePlsqlPackages`
   registered. Not one created by hand as a bean, with `SpringPlsqlPackages.create`: validate it in its bean method,
   as [Converters and translator in code](#converters-and-translator-in-code) shows
@@ -106,7 +110,9 @@ Orders orders = SpringPlsqlPackages.create(Orders.class, dataSource);
 - **One transaction model:** Spring's. A `PlsqlTransactions` block keeps working outside Spring's transactions, and
   mixing the two, a block inside a Spring transaction or one inside a block, fails with a clear message instead of
   splitting the work in two. See [`PlsqlTransactions` in a Spring application](transactions.md#plsqltransactions-in-a-spring-application)
-  and [how to move to Spring's transactions](transactions.md#moving-from-plsqltransactions-to-spring).
+  and [how to move to Spring's transactions](transactions.md#moving-from-plsqltransactions-to-spring). While you
+  move, take the blocks from `SpringPlsqlTransactions.of(dataSource)`, or inject the starter's, so that they fail with
+  Spring's exceptions too: see [Keeping the blocks while you move](transactions.md#keeping-the-blocks-while-you-move).
 - **Exceptions:** infrastructure failures arrive as `DataAccessException`, with the same classes a `JdbcTemplate`
   would throw. A deadlock, for example, is a `PessimisticLockingFailureException`.
 - **Routine errors stay as they are:** an error raised by the routine arrives as `PlsqlRoutineRaisedException`, the

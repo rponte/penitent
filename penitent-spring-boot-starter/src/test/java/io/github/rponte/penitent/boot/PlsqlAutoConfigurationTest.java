@@ -25,6 +25,7 @@ import org.springframework.transaction.ConfigurableTransactionManager;
 import io.github.rponte.penitent.PlsqlBind;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlSettings;
+import io.github.rponte.penitent.PlsqlTransactions;
 import io.github.rponte.penitent.boot.app.Application;
 import io.github.rponte.penitent.boot.app.Arithmetic;
 import io.github.rponte.penitent.boot.app.Orders;
@@ -76,7 +77,8 @@ class PlsqlAutoConfigurationTest {
 				.withConfiguration(AutoConfigurations.of(PlsqlAutoConfiguration.class))
 				.withUserConfiguration(Application.class)
 				.run(context -> assertThat(context).hasNotFailed()
-						.doesNotHaveBean(Orders.class).doesNotHaveBean(PlsqlSettings.class));
+						.doesNotHaveBean(Orders.class).doesNotHaveBean(PlsqlSettings.class)
+						.doesNotHaveBean(PlsqlTransactions.class));
 	}
 
 	@Configuration

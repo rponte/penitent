@@ -6,6 +6,14 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `SpringPlsqlTransactions.of(dataSource[, settings])` in `penitent-spring`, and a `PlsqlTransactions` bean in the
+  starter, for the blocks of an application that moves to Spring's transactions a piece at a time: the core's block,
+  with every refusal, whose failed commit or unobtainable connection arrives as Spring's `DataAccessException`, as from
+  the interfaces next to it. The starter's bean uses their `DataSource` and `PlsqlSettings`; one of the application
+  replaces it ([#245](https://github.com/rponte/penitent/issues/245)).
+
 ## [0.35.0]
 
 With driver 19, Oracle's `JSON` type comes back from an `OUT` and an `IN OUT` too, and with driver 23 before Oracle
