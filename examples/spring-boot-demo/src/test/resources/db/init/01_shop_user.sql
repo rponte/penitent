@@ -33,5 +33,16 @@ GRANT CREATE TYPE TO shop;
 -- another name for an object, as some schemas call their packages
 GRANT CREATE SYNONYM TO shop;
 
+-- example 8's DBMS_ALERT, which is not PUBLIC's: a session waits for an alert another signals
+GRANT EXECUTE ON sys.dbms_alert TO shop;
+
+-- example 8's DBMS_SCHEDULER: jobs of its own, created, run and dropped
+GRANT CREATE JOB TO shop;
+
+-- example 8's Transactional Event Queues: creating its queue, in a migration, and enqueuing and dequeuing on it
+GRANT aq_administrator_role TO shop;
+GRANT aq_user_role TO shop;
+GRANT EXECUTE ON sys.dbms_aq TO shop;
+
 -- room for its rows: privileges alone do not let a table store any
 ALTER USER shop QUOTA UNLIMITED ON users;
