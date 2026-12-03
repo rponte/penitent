@@ -22,9 +22,10 @@ import com.example.shop.DemoTest;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
- * Example 9, more of what real schemas have: {@link Shipping} and {@link ShippingByName} call
- * {@code SHIPPING_PKG}, and {@link Rates} another schema's package, with overloads, {@code DEFAULT}s, binding by position and by name, a synonym, a time zone,
- * intervals, and a {@code CLOB} and a {@code BLOB} above 32 KB. Each test creates what it needs, and its transaction is
+ * Example 9, more of what real schemas have: {@link Shipping} and {@link ShippingByName} call {@code SHIPPING_PKG},
+ * {@link Logistics} the same package through a synonym of its own schema, and {@link Rates} another schema's package
+ * through a synonym, with overloads, {@code DEFAULT}s, binding by position and by name, a time zone, intervals, and a
+ * {@code CLOB} and a {@code BLOB} above 32 KB. Each test creates what it needs, and its transaction is
  * rolled back at its end.
  */
 @DemoTest
@@ -37,6 +38,7 @@ class ShippingTest {
 
 	@Autowired Shipping shipping;
 	@Autowired ShippingByName byName;
+	@Autowired Logistics logistics;
 	@Autowired Rates rates;
 	@Autowired JdbcTemplate jdbc;
 
@@ -108,6 +110,21 @@ class ShippingTest {
 		assertThat(shipping.carrierOf(shipment)).isEqualTo("POST");
 		assertThat(jdbc.queryForObject("SELECT order_id FROM shipments WHERE id = ?", Long.class, shipment))
 				.isEqualTo(order);
+	}
+
+	@Test
+	@DisplayName("a private synonym for a package of SHOP's own, editioned with it by PlsqlMocks.prepare")
+	void a_synonym_for_a_package_of_its_own() {
+		// arrange
+		shipping.ship(order, "BR-908", OffsetDateTime.parse("2026-12-02T10:00-03:00"), "COURIER");
+
+		// act
+		String carrier = logistics.carrierOf("BR-908");
+
+		// assert
+		assertThat(carrier).isEqualTo("COURIER");
+		assertThat(jdbc.queryForObject("SELECT editionable FROM user_objects WHERE object_name = 'LOGISTICS'",
+				String.class)).as("the synonym, editioned along with SHIPPING_PKG").isEqualTo("Y");
 	}
 
 	@Test
