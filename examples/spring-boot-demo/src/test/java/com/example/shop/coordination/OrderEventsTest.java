@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import io.github.rponte.penitent.PlsqlOut;
+
 import com.example.shop.DemoTest;
 
 /**
@@ -68,7 +70,7 @@ class OrderEventsTest {
 	}
 
 	@Test
-	@DisplayName("an event dequeued in a transaction rolled back goes back to the queue, and is dequeued again")
+	@DisplayName("an event dequeued in a transaction rolled back goes back to the queue, and comes again, one attempt on")
 	void consumed_and_rolled_back() {
 		// arrange
 		transaction.executeWithoutResult(status -> events.publish(PAID));
@@ -77,13 +79,62 @@ class OrderEventsTest {
 			status.setRollbackOnly();
 			return event;
 		});
+		PlsqlOut<MessageProperties> properties = new PlsqlOut<>();
 
 		// act
-		Optional<Map<String, Object>> again = transaction.execute(status -> events.nextEvent(1));
+		Optional<Map<String, Object>> again = transaction.execute(status -> events.nextEvent(1, properties));
 
 		// assert
 		assertThat(first).contains(PAID);
 		assertThat(again).contains(PAID);
+		assertThat(properties.get().attempts()).isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("DBMS_AQ's own record: a correlation id the publisher sets, read back by the consumer with the rest")
+	void options_and_properties() {
+		// arrange
+		transaction.executeWithoutResult(status -> events.publish(PAID, MessageOptions.correlated("order-81")));
+		PlsqlOut<MessageProperties> properties = new PlsqlOut<>();
+
+		// act
+		Optional<Map<String, Object>> consumed = transaction.execute(status -> events.nextEvent(1, properties));
+
+		// assert
+		assertThat(consumed).contains(PAID);
+		assertThat(properties.get().correlation()).isEqualTo("order-81");
+		assertThat(properties.get().attempts()).isZero();
+		assertThat(properties.get().enqueueTime()).as("the queue's, in UTC").isNotNull();
+	}
+
+	@Test
+	@DisplayName("DBMS_AQ's own record: an event published with a delay is not seen before it")
+	void a_delayed_event() {
+		// arrange
+		transaction.executeWithoutResult(
+				status -> events.publish(PAID, MessageOptions.correlated("order-81").delayedBy(2)));
+
+		// act
+		Optional<Map<String, Object>> right_away = transaction.execute(status -> events.nextEvent(0));
+		Optional<Map<String, Object>> later = transaction.execute(status -> events.nextEvent(10));
+
+		// assert
+		assertThat(right_away).isEmpty();
+		assertThat(later).contains(PAID);
+	}
+
+	@Test
+	@DisplayName("no event: the properties come back with every field null, as a PL/SQL RECORD is never NULL")
+	void no_event_no_properties() {
+		// arrange
+		PlsqlOut<MessageProperties> properties = new PlsqlOut<>();
+
+		// act
+		Optional<Map<String, Object>> consumed = transaction.execute(status -> events.nextEvent(0, properties));
+
+		// assert
+		assertThat(consumed).isEmpty();
+		assertThat(properties.get()).isEqualTo(new MessageProperties(null, null, null));
 	}
 
 	@Test

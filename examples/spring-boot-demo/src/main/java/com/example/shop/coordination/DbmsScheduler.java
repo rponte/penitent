@@ -7,6 +7,10 @@ import io.github.rponte.penitent.PlsqlPackage;
  * {@code DBMS_SCHEDULER}: a job that runs a PL/SQL block, created, run and dropped. {@code CREATE_JOB} has several
  * versions, three of whose first three parameters are texts; by name, {@code JOB_TYPE} and {@code JOB_ACTION} pick the
  * one for a block, and its other parameters keep their {@code DEFAULT}s. Each of these routines commits, as DDL does.
+ *
+ * @see <a href=
+ *      "https://docs.oracle.com/en/database/oracle/oracle-database/23/arpls/DBMS_SCHEDULER.html">
+ *      DBMS_SCHEDULER, in Oracle's PL/SQL Packages and Types Reference</a>
  */
 @PlsqlPackage(value = "DBMS_SCHEDULER", bind = PlsqlBind.BY_NAME)
 public interface DbmsScheduler {
