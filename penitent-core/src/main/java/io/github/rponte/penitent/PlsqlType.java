@@ -30,6 +30,17 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * int count(@PlsqlType("NAME_LIST_T") List<String> names);
  * }</pre>
  *
+ * <p>On a routine's parameter, or a {@link PlsqlOut}'s, it chooses between versions of an overloaded
+ * routine that differ only in a collection or a composite, which the Java type cannot tell apart, as
+ * {@code DBMS_OUTPUT.GET_LINES}'s: only the versions whose argument is that type fit. Where the
+ * routine is not overloaded, it must name the argument's type, as the class's must:
+ *
+ * <pre>{@code
+ * void getLines(@PlsqlType("DBMSOUTPUT_LINESARRAY") PlsqlOut<List<String>> lines, PlsqlOut<Integer> numlines);
+ * }</pre>
+ *
+ * <p>A composite whose class also has one is the type both name: they must agree.
+ *
  * <p>A composite parameter may take it from its class instead. Without either, a composite or
  * collection parameter of a block is a {@link PlsqlMappingException}, before the call.
  */

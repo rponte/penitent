@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import javax.sql.DataSource;
 
@@ -17,6 +18,8 @@ import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlParam;
 import io.github.rponte.penitent.PlsqlRoutine;
 import io.github.rponte.penitent.PlsqlSchema;
+import io.github.rponte.penitent.PlsqlTransactions;
+import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
@@ -52,6 +55,17 @@ class DocsRoutinesTest extends OracleIntegrationTest {
 		// snippet: routines/overload-methods
 		String describe(long orderId);    // describe(p_order_id NUMBER)
 		String describe(String status);   // describe(p_status VARCHAR2)
+		// end-snippet
+	}
+
+	@PlsqlPackage("DBMS_OUTPUT")
+	interface DbmsOutput {
+		void enable();
+
+		void putLine(String a);
+
+		// snippet: routines/overload-plsql-type
+		void getLines(@PlsqlType("DBMSOUTPUT_LINESARRAY") PlsqlOut<List<String>> lines, PlsqlOut<Integer> numlines);
 		// end-snippet
 	}
 
@@ -157,6 +171,22 @@ class DocsRoutinesTest extends OracleIntegrationTest {
 
 		assertThat(orders.describe(7)).isEqualTo("order 7");
 		assertThat(orders.describe("OPEN")).isEqualTo("orders with status OPEN");
+	}
+
+	@Test
+	@DisplayName("@PlsqlType on the parameter picks DBMS_OUTPUT.GET_LINES' version of a SQL VARRAY")
+	void overload_by_plsql_type() {
+		DbmsOutput output = pkg(DbmsOutput.class);
+		List<String> lines = PlsqlTransactions.of(DATA_SOURCE).runWithResult(tx -> {
+			DbmsOutput session = tx.using(output);
+			session.enable();
+			session.putLine("one");
+			PlsqlOut<List<String>> read = new PlsqlOut<>();
+			PlsqlOut<Integer> count = PlsqlOut.of(5);
+			session.getLines(read, count);
+			return read.get().subList(0, count.get());
+		});
+		assertThat(lines).containsExactly("one");
 	}
 
 	@Test

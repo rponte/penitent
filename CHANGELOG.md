@@ -19,6 +19,16 @@ All notable changes to this project are listed here. The format follows
   dictionary query's plan hash, time and buffer gets from the shared pool. Given an earlier run's table, such as
   `main`'s, it also compares the two, with what changed in bold. It runs only when asked, on any database of the
   matrix, and `CONTRIBUTING.md` says when ([#262](https://github.com/rponte/penitent/issues/262)).
+- `@PlsqlType` on a routine's parameter, or on a `PlsqlOut`'s, names its argument's Oracle type, as on a block, and
+  so chooses between versions that differ only in a collection or a composite, as `DBMS_OUTPUT.GET_LINES`'s package
+  `TABLE` and SQL `VARRAY`. On a routine that is not overloaded, a type that is not the argument's is refused
+  ([#285](https://github.com/rponte/penitent/issues/285)).
+
+### Changed
+
+- The message for an overload more than one version fits suggests `@PlsqlType` on the parameter only when the versions
+  differ in collections or composites, naming one of their types; for versions that differ in scalars, only
+  `@PlsqlBlock`, since no annotation tells those apart ([#285](https://github.com/rponte/penitent/issues/285)).
 
 ### Fixed
 
@@ -31,6 +41,10 @@ All notable changes to this project are listed here. The format follows
   `type DBMS_AQ.MESSAGE_PROPERTIES_T (PLSQL_RECORD) in PUBLIC does not exist`. Now the type behind the synonym is
   used, for a parameter, a return value, an attribute, a field and an element, in a call, in `validate` and in a stub
   ([#287](https://github.com/rponte/penitent/issues/287)).
+- In `penitent-test`, a stub of an overload whose versions have the same parameter names, and differ only in their
+  types, as `size_of(p_value CLOB)` and `size_of(p_value BLOB)`, no longer fails to find its definition in the body:
+  the types written in the body tell them apart, and each version's calls are recorded apart
+  ([#288](https://github.com/rponte/penitent/issues/288)).
 
 ## [0.35.0]
 
