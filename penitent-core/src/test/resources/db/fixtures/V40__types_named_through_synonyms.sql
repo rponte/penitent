@@ -4,6 +4,7 @@
 CREATE SYNONYM PRIV_SYN_ADDRESS FOR plsql_owner.SYN_ADDRESS_T;
 CREATE SYNONYM PRIV_SYN_NAMES FOR plsql_owner.SYN_NAMES_T;
 CREATE SYNONYM PRIV_SYN_TYPES FOR plsql_owner.SYN_TYPES_PKG;
+CREATE SYNONYM PRIV_SYN_ITEM FOR plsql_owner.SYN_ITEM_T;
 -- a synonym of a synonym
 CREATE SYNONYM PRIV_SYN_TYPES_AGAIN FOR PRIV_SYN_TYPES;
 
@@ -31,6 +32,9 @@ CREATE OR REPLACE PACKAGE FIXTURE_TYPE_SYNONYMS AS
 	FUNCTION private_entry(p_in priv_syn_types.entry_t, p_out OUT priv_syn_types.entry_t,
 		p_in_out IN OUT priv_syn_types.entry_t) RETURN priv_syn_types.entry_t;
 	FUNCTION entry_again(p_in priv_syn_types_again.entry_t) RETURN priv_syn_types_again.entry_t;
+
+	-- a table's %ROWTYPE
+	FUNCTION item(p_in priv_syn_item%ROWTYPE) RETURN priv_syn_item%ROWTYPE;
 
 	-- an OBJECT
 	FUNCTION public_address(p_in pub_syn_address, p_out OUT pub_syn_address) RETURN pub_syn_address;
@@ -74,6 +78,8 @@ CREATE OR REPLACE PACKAGE BODY FIXTURE_TYPE_SYNONYMS AS
 
 	FUNCTION entry_again(p_in priv_syn_types_again.entry_t) RETURN priv_syn_types_again.entry_t IS
 	BEGIN RETURN p_in; END;
+
+	FUNCTION item(p_in priv_syn_item%ROWTYPE) RETURN priv_syn_item%ROWTYPE IS BEGIN RETURN p_in; END;
 
 	FUNCTION public_address(p_in pub_syn_address, p_out OUT pub_syn_address) RETURN pub_syn_address IS
 	BEGIN p_out := p_in; RETURN p_in; END;

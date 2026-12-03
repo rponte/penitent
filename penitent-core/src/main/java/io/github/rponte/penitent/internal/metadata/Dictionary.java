@@ -261,7 +261,7 @@ public final class Dictionary {
 	public RoutineSignatures signatures(String owner, String packageName, Collection<String> routineNames) {
 		List<String> names = List.copyOf(new LinkedHashSet<>(routineNames));
 		Map<String, Map<String, List<Argument>>> versions = new LinkedHashMap<>();
-		Set<ObjectName> throughSynonyms = new LinkedHashSet<>();
+		Map<ObjectName, SynonymOf> throughSynonyms = new LinkedHashMap<>();
 		Map<String, Integer> counted = new HashMap<>();
 		for (int from = 0; from < names.size(); from += RoutineSignatures.NAMES_PER_QUERY) {
 			List<String> chunk = names.subList(from, Math.min(names.size(), from + RoutineSignatures.NAMES_PER_QUERY));
@@ -282,9 +282,9 @@ public final class Dictionary {
 						.computeIfAbsent(String.valueOf(rs.getString("overload")), k -> new ArrayList<>());
 				// a version without arguments shows up as a row without a type
 				if (rs.getString("data_type") != null) {
-					// a type named through a synonym has no TYPE_OBJECT_TYPE, and the synonym's owner and name (#287)
-					if (rs.getString("type_owner") != null && rs.getString("type_object_type") == null) {
-						throughSynonyms.add(new ObjectName(rs.getString("type_owner"), rs.getString("type_name")));
+					if ("Y".equals(rs.getString("type_through_synonym"))) {
+						throughSynonyms.put(new ObjectName(rs.getString("type_owner"), rs.getString("type_name")),
+								synonymKindOf(rs.getString("data_type"), rs.getString("type_subname")));
 					}
 					version.add(new Argument(
 							rs.getInt("position"),
@@ -325,56 +325,72 @@ public final class Dictionary {
 				argument.precision(), argument.scale());
 	}
 
-	/**
-	 * The object behind each of {@code synonyms} that is a synonym, through synonyms of synonyms; one that is not a
-	 * synonym, or whose target is in another database, is left out (#287). The dictionary records a type a routine,
-	 * an attribute or an element names through a synonym by the synonym, {@code PUBLIC}'s or a schema's, not by the
-	 * type: {@code ALL_SYNONYMS} says where it points, as PL/SQL resolved it when it compiled the code.
-	 *
-	 * <p>Only asked for names that are known, or very likely, to be synonyms, since {@code ALL_SYNONYMS} costs about
-	 * 50 ms a query on 21c: never on a type the dictionary records as itself.
-	 */
-	public Map<ObjectName, ObjectName> objectsBehind(Collection<ObjectName> synonyms) {
-		Map<ObjectName, ObjectName> behind = new HashMap<>();
-		Map<ObjectName, ObjectName> step = synonymTargets(synonyms);
-		behind.putAll(step);
-		// a synonym of a synonym: follow the targets that are synonyms too, a bounded number of times, as a cycle would
-		// not compile
-		for (int i = 0; i < MAX_SYNONYM_CHAIN && !step.isEmpty(); i++) {
-			Map<ObjectName, ObjectName> next = synonymTargets(new LinkedHashSet<>(step.values()));
-			if (next.isEmpty()) {
-				break;
-			}
-			behind.replaceAll((synonym, target) -> next.getOrDefault(target, target));
-			step = next;
+	/** What a synonym the dictionary records for a type points to, as {@code NAME_RESOLVE} resolves it in. */
+	public enum SynonymOf {
+		/** The package of a RECORD or a collection it declares. */
+		PACKAGE(PLSQL, 9),
+		/** An OBJECT or a collection of the schema. */
+		TYPE(Dictionary.TYPE, 13),
+		/** The table or view of a {@code %ROWTYPE}. */
+		TABLE(Dictionary.TABLE, 2, 4);
+
+		private final int context;
+		private final Set<Integer> objectTypes;
+
+		SynonymOf(int context, Integer... objectTypes) {
+			this.context = context;
+			this.objectTypes = Set.of(objectTypes);
 		}
+	}
+
+	/** What a type of {@code dataType} names: a package's type has a subname; a RECORD without one is a %ROWTYPE. */
+	private static SynonymOf synonymKindOf(String dataType, String typeSubname) {
+		if (typeSubname != null) {
+			return SynonymOf.PACKAGE;
+		}
+		return "PL/SQL RECORD".equals(dataType) ? SynonymOf.TABLE : SynonymOf.TYPE;
+	}
+
+	/**
+	 * The object behind each of {@code synonyms}, resolved by Oracle itself with {@code NAME_RESOLVE}, as the code
+	 * that names it was (#287): the dictionary records a type that a routine, an attribute or an element names through
+	 * a synonym, {@code PUBLIC}'s or a schema's, by the synonym, not by the type. Each name goes with its owner, so a
+	 * public synonym is {@code "PUBLIC"."NAME"}, which resolves whatever the session's schema; a synonym of a synonym
+	 * resolves in the same call. All the names of a kind go in one round trip.
+	 *
+	 * <p>Left out: a name that is not a synonym, one whose target is in another database, or is not of the kind
+	 * expected, and one Oracle does not resolve, such as a cycle or a target that is gone, which no compiled code can
+	 * name. Not {@code ALL_SYNONYMS}, whose view on 21c builds the tree of every synonym of the database before it
+	 * filters, about 45 ms a query whatever the names, and takes a query per step of a chain: {@code NAME_RESOLVE} took
+	 * under a millisecond there, and gave the same targets, as on 26ai.
+	 */
+	public Map<ObjectName, ObjectName> objectsBehind(Map<ObjectName, SynonymOf> synonyms) {
+		Map<ObjectName, ObjectName> behind = new HashMap<>();
+		Map<SynonymOf, List<ObjectName>> byKind = new java.util.EnumMap<>(SynonymOf.class);
+		synonyms.forEach((name, kind) -> byKind.computeIfAbsent(kind, k -> new ArrayList<>()).add(name));
+		byKind.forEach((kind, names) -> {
+			for (int from = 0; from < names.size(); from += NAMES_PER_RESOLVE) {
+				List<ObjectName> chunk = names.subList(from, Math.min(names.size(), from + NAMES_PER_RESOLVE));
+				List<Resolution> each = resolve(chunk.stream()
+						.map(name -> '"' + name.owner() + "\".\"" + name.name() + '"').toList(), kind.context).each();
+				for (int i = 0; i < chunk.size(); i++) {
+					Resolution resolution = each.get(i);
+					if (!resolution.resolved() || resolution.dblink() != null
+							|| !kind.objectTypes.contains(resolution.type()) || resolution.part2() != null) {
+						continue;
+					}
+					ObjectName target = new ObjectName(resolution.schema(), resolution.part1());
+					if (!target.equals(chunk.get(i))) {
+						behind.put(chunk.get(i), target);
+					}
+				}
+			}
+		});
 		return behind;
 	}
 
-	private static final int MAX_SYNONYM_CHAIN = 8;
-
-	/** One step: the target of each of {@code names} that is a local synonym. */
-	private Map<ObjectName, ObjectName> synonymTargets(Collection<ObjectName> names) {
-		Map<ObjectName, ObjectName> targets = new HashMap<>();
-		List<ObjectName> distinct = List.copyOf(new LinkedHashSet<>(names));
-		for (int from = 0; from < distinct.size(); from += RoutineSignatures.NAMES_PER_QUERY) {
-			List<ObjectName> chunk = distinct.subList(from,
-					Math.min(distinct.size(), from + RoutineSignatures.NAMES_PER_QUERY));
-			List<Object> binds = new ArrayList<>();
-			chunk.forEach(name -> {
-				binds.add(name.owner());
-				binds.add(name.name());
-			});
-			query("select owner, synonym_name, table_owner, table_name from all_synonyms"
-					+ " where (owner, synonym_name) in (" + String.join(", ",
-							java.util.Collections.nCopies(chunk.size(), "(?, ?)"))
-					+ ") and db_link is null", (rs, n) -> targets.put(
-							new ObjectName(rs.getString("owner"), rs.getString("synonym_name")),
-							new ObjectName(rs.getString("table_owner"), rs.getString("table_name"))),
-					binds.toArray());
-		}
-		return targets;
-	}
+	/** How many names one call of {@code NAME_RESOLVE}'s block takes, as for the routines' names: 9 binds each. */
+	private static final int NAMES_PER_RESOLVE = 50;
 
 	private static String signaturesSql(boolean inPackage, String marks) {
 		if (inPackage) {
@@ -385,9 +401,13 @@ public final class Dictionary {
 					   where owner = ? and object_name = ? and procedure_name in (:names)
 					   group by procedure_name)
 					select /*+ NO_EXPAND */ a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
-					       a.type_owner, a.type_name, a.type_subname, a.type_object_type, a.defaulted, a.pls_type,
+					       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
 					       a.data_precision, a.data_scale,
-				       v.versions
+				       v.versions,
+					       -- a type named through a synonym, public or private, has the synonym's owner and name, and no
+					       -- TYPE_OBJECT_TYPE, which says PACKAGE, TYPE or TABLE for a type named as itself (#287)
+					       case when a.type_owner is not null and a.type_object_type is null then 'Y' end
+					         as type_through_synonym
 					  from all_arguments a
 					  join versions v on v.procedure_name = a.object_name
 					 where a.owner = ? and a.package_name = ? and a.object_name in (:names) and a.data_level = 0
@@ -402,9 +422,12 @@ public final class Dictionary {
 				     and object_type in ('FUNCTION', 'PROCEDURE')
 				   group by object_name)
 				select /*+ NO_EXPAND */ a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
-				       a.type_owner, a.type_name, a.type_subname, a.type_object_type, a.defaulted, a.pls_type,
+				       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
 					       a.data_precision, a.data_scale,
-				       v.versions
+				       v.versions,
+				       -- a type named through a synonym: see the query for a package
+				       case when a.type_owner is not null and a.type_object_type is null then 'Y' end
+				         as type_through_synonym
 				  from all_arguments a
 				  join versions v on v.object_name = a.object_name
 				 where a.owner = ? and a.package_name is null and a.object_name in (:names) and a.data_level = 0

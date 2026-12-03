@@ -271,7 +271,7 @@ public final class TypeDescriptions {
 	 * or an element names through a synonym, {@code PUBLIC}'s or the schema's, by the synonym, and has no column that
 	 * tells, as {@code ALL_ARGUMENTS} has: a reference whose typecode is not there is the sign. The typecodes are the
 	 * ones read ahead anyway, so a type the dictionary records as itself costs nothing more; only those not there
-	 * ask {@code ALL_SYNONYMS}, once each. One that is not a synonym stays as it is, and raises, when asked for, what it
+	 * ask Oracle where they point, once each, with {@code NAME_RESOLVE}. One that is not a synonym stays as it is, and raises, when asked for, what it
 	 * raised. Nothing here raises: a failure leaves the references as they are.
 	 */
 	private Map<TypeName, TypeName> behindSynonyms(Dictionary dictionary, List<TypeName> references) {
@@ -280,16 +280,17 @@ public final class TypeDescriptions {
 		}
 		try {
 			readTypecodes(dictionary, new HashSet<>(references));
-			Set<Dictionary.ObjectName> unknown = new java.util.LinkedHashSet<>();
+			Map<Dictionary.ObjectName, Dictionary.SynonymOf> unknown = new LinkedHashMap<>();
 			for (TypeName reference : references) {
 				Dictionary.ObjectName key = synonymOf(reference);
 				if (typecodes.getOrDefault(reference, Optional.empty()).isEmpty() && !synonyms.containsKey(key)) {
-					unknown.add(key);
+					unknown.put(key, reference.packageName() != null ? Dictionary.SynonymOf.PACKAGE
+							: Dictionary.SynonymOf.TYPE);
 				}
 			}
 			if (!unknown.isEmpty()) {
 				Map<Dictionary.ObjectName, Dictionary.ObjectName> found = dictionary.objectsBehind(unknown);
-				unknown.forEach(key -> synonyms.putIfAbsent(key, Optional.ofNullable(found.get(key))));
+				unknown.keySet().forEach(key -> synonyms.putIfAbsent(key, Optional.ofNullable(found.get(key))));
 			}
 			Map<TypeName, TypeName> behind = new HashMap<>();
 			for (TypeName reference : references) {
