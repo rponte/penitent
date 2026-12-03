@@ -18,8 +18,10 @@ public interface Warehouse {
 	 * tried again. A product that does not exist, {@code ORA-20201}, and a short stock, {@code ORA-20202}, are the
 	 * routine's errors, {@code PlsqlRoutineRaisedException}, not tried again.
 	 *
-	 * <p>Called alone, each attempt is a transaction of its own. Inside a {@code @Transactional} method, the retry
-	 * belongs on that method instead, so that each attempt is a new transaction.
+	 * <p>Called outside a transaction, each attempt runs on a connection of its own, in the auto-commit Spring Boot's
+	 * pool gives it, so what an attempt did is committed as it ends: Penitent itself never commits. Inside a
+	 * {@code @Transactional} method, the retry belongs on that method instead, so that each attempt is a new
+	 * transaction.
 	 */
 	@Retry(name = "warehouse")
 	void reserve(String sku, int quantity);

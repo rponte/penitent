@@ -18,9 +18,9 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
 
 /**
- * Example 13, Resilience4j's circuit breaker: {@link Freight}'s {@code @CircuitBreaker} guards {@code FREIGHT_PKG.QUOTE}, which waits as
- * long as {@code CARRIER_LINK} says, set by each test. {@code FREIGHT_QUOTES} counts the quotes that reached the
- * database. Each test starts with the circuit closed.
+ * Example 13, Resilience4j's circuit breaker: {@link Freight}'s {@code @CircuitBreaker} guards
+ * {@code FREIGHT_PKG.QUOTE}, which waits as long as {@code CARRIER_LINK} says, set by each test.
+ * {@code FREIGHT_QUOTES} counts the quotes that reached the database. Each test starts with the circuit closed.
  *
  * <p>Not {@code @Transactional}: the routine waits on a latency the test commits. What each test commits, it puts
  * back at its end.

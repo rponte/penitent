@@ -317,10 +317,12 @@ Coming next: Oracle's own packages.
   `TransientDataAccessException`s; what the routine refused, `RAISE_APPLICATION_ERROR` or a constraint, as a
   `PlsqlRoutineRaisedException`, which would come back the same. `retry-exceptions` and `ignore-exceptions` say so,
   with no code to read.
-- **A retry goes around the transaction, never inside it:** `reserve`, called alone, is a transaction of its own
-  each attempt, committed as it ends. Called inside a `@Transactional` method, the retry belongs on that method, so
-  that each attempt is a new transaction: inside one, an attempt would run in a transaction that has already failed,
-  with the locks it took.
+- **A retry goes around the transaction, never inside it:** `reserve`, called outside a transaction, gets a connection
+  for each attempt in the auto-commit Spring Boot's pool gives it, so each attempt is committed as it ends; Penitent
+  itself never commits, and a pool without auto-commit would lose the work, as
+  [Transactions](https://github.com/rponte/penitent/blob/main/docs/transactions.md#a-pool-in-auto-commit) warns.
+  Called inside a `@Transactional` method, the retry belongs on that method, so that each attempt is a new
+  transaction: inside one, an attempt would run in a transaction that has already failed, with the locks it took.
 - **A circuit breaker counts the database's failures and the slow calls,** `DataAccessException` in
   `record-exceptions` and `slow-call-duration-threshold`: a quote slower than 500 ms is answered, and counted slow.
   Once the window's calls are, the next ones fail at once, with `CallNotPermittedException`, without taking a

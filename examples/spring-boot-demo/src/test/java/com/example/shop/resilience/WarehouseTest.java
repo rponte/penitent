@@ -28,10 +28,10 @@ import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
 
 /**
  * Example 13, Resilience4j's retry: {@link Warehouse}'s {@code @Retry} tries {@code WAREHOUSE_PKG.RESERVE} again while
- * another transaction holds the product, which the tests hold on a connection of their own, and not when the routine refused
- * it. The retry's metrics count the attempts.
+ * another transaction holds the product, which the tests hold on a connection of their own, and not when the
+ * routine refused it. The retry's metrics count the attempts.
  *
- * <p>Not {@code @Transactional}, as each attempt is a transaction of its own; what each test commits, it deletes at
+ * <p>Not {@code @Transactional}, as each attempt runs in the pool's auto-commit; what each test commits, it deletes at
  * its end.
  */
 @DemoTest
