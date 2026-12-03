@@ -399,6 +399,7 @@ the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | Overloaded routine, with the version picked by the Java method's signature | ✅ Validated |
 | Overload with `boolean`: the most restrictive version wins, `BOOLEAN`, then `NUMBER`, then `VARCHAR2` | ✅ Validated |
 | Overload with `@PlsqlBoolean` on the parameter: the literals pick text or number, and `BOOLEAN` comes last | ✅ Validated |
+| Overload where one version takes a type Penitent does not send (`BFILE`, `XMLTYPE`): the version of a type it sends wins, as for `DBMS_LOB.GETLENGTH`, `DBMS_LOB.SUBSTR` and `DBMS_AQ.ENQUEUE`; with such a type in a different parameter of each version, it is ambiguous ([#281](https://github.com/rponte/penitent/issues/281)) | ✅ Validated |
 | Overload with more than one version fitting the method and none more restrictive in every parameter | ❌ Not supported, with a clear error. For OBJECT, `@PlsqlType` breaks the tie |
 | Interface that inherits methods from another | ✅ Validated |
 | Package accessed through a private, public or chained synonym | ✅ Validated |

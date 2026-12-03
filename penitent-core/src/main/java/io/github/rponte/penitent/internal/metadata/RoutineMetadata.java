@@ -218,6 +218,20 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			return true;
 		}
 
+		/**
+		 * Whether Penitent sends a value of this Oracle type. The others, such as a {@code BFILE} or an {@code XMLTYPE},
+		 * still {@linkplain #accepts accept} any Java type, but a version that fits only through
+		 * one of them loses to a version that fits through a type Penitent sends (#281): {@code DBMS_LOB}'s versions
+		 * for a {@code BFILE} are not the ones meant by a {@code String} or a {@code byte[]}.
+		 */
+		boolean isSent() {
+			return isStruct() || isCollection() || isCursor() || dataType.contains("BOOLEAN") || isJson()
+					|| dataType.contains("CHAR") || dataType.endsWith("CLOB") || dataType.equals("LONG")
+					|| dataType.endsWith("ROWID") || dataType.equals("DATE") || dataType.startsWith("TIMESTAMP")
+					|| dataType.startsWith("INTERVAL") || isNumeric() || dataType.equals("RAW")
+					|| dataType.equals("LONG RAW") || dataType.equals("BLOB");
+		}
+
 		public boolean isNumeric() {
 			return dataType.equals("NUMBER") || dataType.equals("FLOAT") || dataType.contains("BINARY_")
 					|| dataType.contains("PLS_INTEGER");
@@ -233,8 +247,13 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		 * <p>With {@link PlsqlBoolean}, the parameter declared that it wants a literal, so
 		 * {@code BOOLEAN} comes last, and the literals themselves say whether they are numbers or
 		 * text.
+		 *
+		 * <p>A type Penitent does not {@linkplain #isSent send} comes after all of them, whatever the Java type.
 		 */
 		int permissivenessFor(Parameter parameter, Class<?> javaType) {
+			if (!isSent()) {
+				return NOT_SENT;
+			}
 			if (javaType != boolean.class && javaType != Boolean.class) {
 				return 0;
 			}
@@ -257,6 +276,9 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			}
 			return numericLiterals ? 1 : 0;
 		}
+
+		/** After the most permissive of the types Penitent sends, a text for a boolean literal of numbers. */
+		private static final int NOT_SENT = 4;
 
 		private static boolean isNumber(String text) {
 			try {
