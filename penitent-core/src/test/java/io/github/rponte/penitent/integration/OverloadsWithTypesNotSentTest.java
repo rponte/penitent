@@ -78,11 +78,19 @@ class OverloadsWithTypesNotSentTest extends OracleIntegrationTest {
 			String transactionGroup, Integer deliveryMode, Integer shardid) {
 	}
 
+	/** The attributes 19c has as well: {@code SHARDID} came after it. */
+	@PlsqlIgnoreAttributes(value = { "RECIPIENT_LIST", "SENDER_ID", "SIGNATURE", "USER_PROPERTY", "SHARDID" },
+			writesNull = true)
+	record MessageProperties19(Integer priority, Integer delay, Integer expiration, String correlation, Integer attempts,
+			String exceptionQueue, LocalDateTime enqueueTime, Integer state, byte[] originalMsgid,
+			String transactionGroup, Integer deliveryMode) {
+	}
+
 	/** Each payload also fits the {@code OPAQUE/XMLTYPE} version, which Penitent does not send. */
 	@PlsqlPackage("DBMS_AQ")
 	interface Aq {
 		@PlsqlRoutine("ENQUEUE")
-		void enqueueRaw(String queueName, EnqueueOptions enqueueOptions, MessageProperties messageProperties,
+		void enqueueRaw(String queueName, EnqueueOptions enqueueOptions, MessageProperties19 messageProperties,
 				byte[] payload, PlsqlOut<byte[]> msgid);
 	}
 
