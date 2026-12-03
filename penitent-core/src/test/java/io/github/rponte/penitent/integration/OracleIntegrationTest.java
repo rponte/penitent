@@ -55,7 +55,9 @@ abstract class OracleIntegrationTest {
 				"CREATE PUBLIC SYNONYM PREC_BOTH FOR plsql_owner.PREC_BOTH_PUB_T",
 				"CREATE PUBLIC SYNONYM PREC_PUBLIC_ONLY FOR plsql_owner.PREC_PUBLIC_ONLY_T",
 				"CREATE PUBLIC SYNONYM BLOCK_PUB_ADDRESS FOR plsql_owner.OWNER_ADDRESS_T",
-				"CREATE PUBLIC SYNONYM BLOCK_PUB_ITEM FOR plsql_owner.OWNER_ITEM");
+				"CREATE PUBLIC SYNONYM BLOCK_PUB_ITEM FOR plsql_owner.OWNER_ITEM",
+				// a package of Oracle's own that is not granted to PUBLIC, with overloads and records (#281)
+				"GRANT EXECUTE ON SYS.DBMS_AQ TO " + OracleUnderTest.USER);
 
 		Flyway.configure()
 				.dataSource(ORACLE.jdbcUrl(), OracleUnderTest.USER, OracleUnderTest.PASSWORD)

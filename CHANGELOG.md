@@ -14,6 +14,13 @@ All notable changes to this project are listed here. The format follows
   the interfaces next to it. The starter's bean uses their `DataSource` and `PlsqlSettings`; one of the application
   replaces it ([#245](https://github.com/rponte/penitent/issues/245)).
 
+### Fixed
+
+- A routine overloaded with a version for a type Penitent does not send, such as a `BFILE` or an `XMLTYPE`, is no
+  longer refused as ambiguous: the version of a type it sends wins. `DBMS_LOB.GETLENGTH` and `SUBSTR` take a `String`
+  and a `byte[]`, and `DBMS_AQ.ENQUEUE` a `byte[]` or a `Map` payload, in a call, in `validate` and in a stub
+  ([#281](https://github.com/rponte/penitent/issues/281)).
+
 ## [0.35.0]
 
 With driver 19, Oracle's `JSON` type comes back from an `OUT` and an `IN OUT` too, and with driver 23 before Oracle

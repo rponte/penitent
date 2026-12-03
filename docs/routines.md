@@ -128,6 +128,12 @@ If more than one version fits and none of them is more specific in every paramet
 `PlsqlMappingException` instead of picking one. For two versions that take different OBJECT types,
 [`@PlsqlType`](types.md#composite-types) breaks the tie.
 
+A version that takes a type Penitent does not send, such as a `BFILE` or an `XMLTYPE`, is chosen only when
+no version fits through the types it sends. That is how `DBMS_LOB.GETLENGTH` and `SUBSTR` take a `String` as a
+`CLOB` and a `byte[]` as a `BLOB`, and how `DBMS_AQ.ENQUEUE` takes a `byte[]` as a `RAW` and a `Map` as `JSON`,
+instead of being refused because their `BFILE` or `XMLTYPE` version fits as well. A routine whose only version takes
+such a type is still called, and the database says whether it takes the value.
+
 ## `OUT` and `IN OUT` parameters
 
 An `OUT` parameter is declared as `PlsqlOut<T>`, in the same position it has in the routine. Pass an empty one, and
