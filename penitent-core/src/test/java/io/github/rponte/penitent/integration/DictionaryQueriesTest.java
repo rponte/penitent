@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import com.zaxxer.hikari.HikariDataSource;
 
+import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackages;
 
 /**
@@ -116,6 +117,23 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void rowtype() {
 		assertCost(RecordAndRowtypeTest.Composites.class, s -> s.echoRowtype(new RecordAndRowtypeTest.Item(1L, "one",
 				BigDecimal.ONE, LocalDate.parse("2018-01-15"))), 3, 4);
+	}
+
+	@Test
+	@DisplayName("the first call of a routine that takes a RECORD named through a public synonym: ALL_SYNONYMS too,"
+			+ " a query per step of the package's synonyms, one of them a synonym of a synonym")
+	void record_through_a_synonym() {
+		TypesThroughSynonymsTest.Entry entry = new TypesThroughSynonymsTest.Entry(1, "one");
+		assertCost(TypesThroughSynonymsTest.Synonyms.class,
+				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), 6, 7);
+	}
+
+	@Test
+	@DisplayName("the first call of a routine that takes an OBJECT whose attributes are named through synonyms")
+	void attributes_through_synonyms() {
+		TypesThroughSynonymsTest.Address address = new TypesThroughSynonymsTest.Address("A", 1);
+		assertCost(TypesThroughSynonymsTest.Synonyms.class,
+				s -> s.holder(new TypesThroughSynonymsTest.Holder(address, address, List.of("a"))), 13, 14);
 	}
 
 	@Test

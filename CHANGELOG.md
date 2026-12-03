@@ -26,6 +26,11 @@ All notable changes to this project are listed here. The format follows
   longer refused as ambiguous: the version of a type it sends wins. `DBMS_LOB.GETLENGTH` and `SUBSTR` take a `String`
   and a `byte[]`, and `DBMS_AQ.ENQUEUE` a `byte[]` or a `Map` payload, in a call, in `validate` and in a stub
   ([#281](https://github.com/rponte/penitent/issues/281)).
+- A routine whose type is named through a synonym, public or private, as `dbms_aq.message_properties_t`, is mapped:
+  the dictionary records the synonym's owner and name, and Penitent looked for the type there, as
+  `type DBMS_AQ.MESSAGE_PROPERTIES_T (PLSQL_RECORD) in PUBLIC does not exist`. Now the type behind the synonym is
+  used, for a parameter, a return value, an attribute, a field and an element, in a call, in `validate` and in a stub
+  ([#287](https://github.com/rponte/penitent/issues/287)).
 
 ## [0.35.0]
 
