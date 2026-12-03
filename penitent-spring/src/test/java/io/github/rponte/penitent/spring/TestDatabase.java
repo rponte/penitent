@@ -3,7 +3,10 @@ package io.github.rponte.penitent.spring;
 import javax.sql.DataSource;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import com.zaxxer.hikari.HikariDataSource;
 
 /**
  * One Oracle for all the test classes of this module, started on first use, with the
@@ -23,9 +26,16 @@ final class TestDatabase {
 		if (dataSource == null) {
 			oracle = OracleUnderTest.start(System.getProperty("oracle.database.image",
 					"gvenzl/oracle-free:23.26.4-slim-faststart"));
-			DataSource started = newDataSource();
+			// a pool, as penitent-core's tests have: a connection per call, as DriverManagerDataSource opens, came
+			// faster than the listener counted them as closed, and it refused the next ones with ORA-12516
+			HikariDataSource started = new HikariDataSource();
+			started.setJdbcUrl(oracle.jdbcUrl());
+			started.setUsername(OracleUnderTest.USER);
+			started.setPassword(OracleUnderTest.PASSWORD);
+			started.setMaximumPoolSize(5);
 			createFixtures(new JdbcTemplate(started));
-			dataSource = started;
+			// without close(), which a test's Spring context would call on a bean of it, closing the pool for the next
+			dataSource = new DelegatingDataSource(started);
 		}
 		return dataSource;
 	}
