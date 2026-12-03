@@ -249,7 +249,7 @@ FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT
     l_penitent_args CLOB;
   BEGIN
     SELECT JSON_ARRAY(P_ORIGIN, P_DESTINATION NULL ON NULL RETURNING CLOB) INTO l_penitent_args FROM DUAL;
-    PENITENT_MOCK.record('PLSQL_TEST.FREIGHTS.CALCULATE(P_ORIGIN,P_DESTINATION)', l_penitent_args);
+    PENITENT_MOCK.record('PLSQL_TEST.FREIGHTS.CALCULATE(P_ORIGIN,P_DESTINATION)#23f26fd6', l_penitent_args);
     IF P_ORIGIN = 'SP' AND P_DESTINATION = 'CE' THEN
       RETURN 24.90;
     END IF;
@@ -259,7 +259,8 @@ FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT
 
 - **The heading is the body's own,** as written, so `%TYPE`, the `SUBTYPE` `money` and the `DEFAULT` are kept.
 - **The arguments are recorded first,** as a JSON array of the `IN` parameters, in a `CLOB`, which no long text nor
-  LOB overflows, with the routine and its parameter names, which tell overloads apart. The message of a call that no
+  LOB overflows, with the routine, its parameter names and a hash of their types, which tell overloads apart, even
+  those with the same parameter names (#288). The message of a call that no
   stub matches shows the first 1,500 characters of the arguments, and their length when there is more.
 - **Each stub is an `IF`,** the last stub made first, so that the last one that matches wins. A matcher such as
   `any()` adds no condition; `isNull()` adds `IS NULL`. A second stub of the routine, for the same arguments or for

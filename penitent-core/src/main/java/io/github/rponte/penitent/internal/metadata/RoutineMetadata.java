@@ -289,8 +289,33 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			}
 		}
 
+		/**
+		 * Whether {@code declared}, a {@code @PlsqlType} on the parameter, names this argument's type, as a block's
+		 * names one (#285): a collection or a composite, by its name, its package's and its name, or with its owner
+		 * too. A scalar has no name to give.
+		 */
+		boolean isNamed(String declared) {
+			if (!isStruct() && !isCollection()) {
+				return false;
+			}
+			String name = normalizeTypeName(declared);
+			String simple = isStruct() ? compositeType(null).simpleName() : typeSubname != null ? typeSubname : typeName;
+			String inPackage = typeSubname != null ? typeName + "." + typeSubname : typeName;
+			return name.equals(simple) || name.equals(inPackage)
+					|| typeOwner != null && name.equals(typeOwner + "." + inPackage);
+		}
+
+		/** With {@code @PlsqlType} on the parameter, which names the type: only the Java type's shape decides. */
+		boolean acceptsNamed(Class<?> javaType) {
+			return isStruct() ? javaType == Object.class || acceptsComposite(javaType, false) : accepts(javaType);
+		}
+
 		/** With {@code @PlsqlType}, the class says which type is its own; without it, only the shape decides. */
 		private boolean acceptsComposite(Class<?> javaType) {
+			return acceptsComposite(javaType, true);
+		}
+
+		private boolean acceptsComposite(Class<?> javaType, boolean byClass) {
 			if (javaType.isPrimitive() || javaType.isEnum() || javaType.isArray()
 					|| Number.class.isAssignableFrom(javaType) || CharSequence.class.isAssignableFrom(javaType)
 					|| Boolean.class == javaType || Temporal.class.isAssignableFrom(javaType)
@@ -298,7 +323,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 					|| Map.class.isAssignableFrom(javaType)) {
 				return false;
 			}
-			PlsqlType declared = javaType.getAnnotation(PlsqlType.class);
+			PlsqlType declared = byClass ? javaType.getAnnotation(PlsqlType.class) : null;
 			if (declared == null) {
 				return true;
 			}
@@ -367,9 +392,10 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 					target.via()));
 		}
 		if (byName) {
-			return chooseByName(routines, method, converters);
+			return chooseByName(routines, method, converters).requireNamedTypes(method);
 		}
-		return routines.size() == 1 ? routines.get(0) : chooseVersion(routines, method, converters);
+		return (routines.size() == 1 ? routines.get(0) : chooseVersion(routines, method, converters))
+				.requireNamedTypes(method);
 	}
 
 	/**
@@ -477,11 +503,46 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		String qualifiedName = versions.get(0).qualifiedName();
 		String all = versions.stream().map(RoutineMetadata::signature).collect(Collectors.joining(", "));
 		if (candidates.isEmpty()) {
-			throw new PlsqlMappingException("no version of " + qualifiedName + " matches the method: " + all);
+			String named = java.util.Arrays.stream(method.getParameters())
+					.filter(parameter -> parameter.isAnnotationPresent(PlsqlType.class))
+					.map(parameter -> javaNameOf(parameter) + " @PlsqlType(\""
+							+ parameter.getAnnotation(PlsqlType.class).value() + "\")")
+					.collect(Collectors.joining(", "));
+			throw new PlsqlMappingException("no version of " + qualifiedName + " matches the method"
+					+ (named.isEmpty() ? "" : ", with " + named) + ": " + all);
 		}
 		throw new PlsqlMappingException("more than one version of " + qualifiedName + " matches the method: "
-				+ candidates.stream().map(RoutineMetadata::signature).collect(Collectors.joining(", "))
-				+ ". Annotate the type with @PlsqlType or call the desired version with @PlsqlBlock.");
+				+ candidates.stream().map(RoutineMetadata::signature).collect(Collectors.joining(", ")) + ". "
+				+ wayOut(candidates, method.getParameterCount()));
+	}
+
+	/**
+	 * What tells the versions apart: {@code @PlsqlType} on the parameter, when the arguments that differ are all
+	 * composites or collections, which it names; a block, always (#285).
+	 */
+	private static String wayOut(List<RoutineMetadata> candidates, int javaParameters) {
+		boolean named = true;
+		String example = null;
+		for (int i = 0; i < javaParameters; i++) {
+			int position = i;
+			List<Argument> arguments = candidates.stream().map(version -> version.parameters().get(position)).toList();
+			boolean differ = arguments.stream().map(a -> java.util.Arrays.asList(a.dataType(), a.typeOwner(),
+					a.typeName(), a.typeSubname())).distinct().count() > 1;
+			if (!differ) {
+				continue;
+			}
+			if (arguments.stream().allMatch(a -> a.isStruct() || a.isCollection())) {
+				Argument first = arguments.get(0);
+				example = example != null ? example
+						: first.typeSubname() != null ? first.typeName() + "." + first.typeSubname() : first.typeName();
+			} else {
+				named = false;
+			}
+		}
+		return named && example != null
+				? "Name its Oracle type with @PlsqlType on the parameter, as @PlsqlType(\"" + example
+						+ "\"), or call the desired version with @PlsqlBlock."
+				: "Call the desired version with @PlsqlBlock.";
 	}
 
 	/**
@@ -524,11 +585,33 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			if (holder && OutParameters.valueClassOf(javaParameter) == null) {
 				return false;
 			}
-			if (!param.accepts(sentTypeOf(method, javaParameter, converters))) {
+			Class<?> sent = sentTypeOf(method, javaParameter, converters);
+			PlsqlType named = javaParameter.getAnnotation(PlsqlType.class);
+			if (named != null ? !param.isNamed(named.value()) || !param.acceptsNamed(sent) : !param.accepts(sent)) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * Fails if a parameter's {@code @PlsqlType} does not name its argument's type in the version chosen, as when the
+	 * routine is not overloaded and there was nothing to choose (#285): the annotation says which type it is, and an
+	 * annotation that says otherwise is a mistake, as the class's is.
+	 */
+	private RoutineMetadata requireNamedTypes(Method method) {
+		Parameter[] javaParameters = method.getParameters();
+		List<Argument> params = parameters();
+		for (int i = 0; i < javaParameters.length && i < params.size(); i++) {
+			PlsqlType named = javaParameters[i].getAnnotation(PlsqlType.class);
+			if (named != null && !params.get(i).isNamed(named.value())) {
+				throw new PlsqlMappingException("parameter " + javaNameOf(javaParameters[i]) + " declares @PlsqlType(\""
+						+ named.value() + "\"), but " + params.get(i) + " of " + qualifiedName() + " is not of that type"
+						+ (params.get(i).isStruct() || params.get(i).isCollection() ? ""
+								: ": @PlsqlType names a composite or a collection, not a scalar"));
+			}
+		}
+		return this;
 	}
 
 	/** The type that actually goes to the database: the {@code D} of the parameter's converter, if there is a scalar one. */

@@ -125,8 +125,19 @@ orders.describe("OPEN");   // "orders with status OPEN"
 ```
 
 If more than one version fits and none of them is more specific in every parameter, the call fails with a
-`PlsqlMappingException` instead of picking one. For two versions that take different OBJECT types,
-[`@PlsqlType`](types.md#composite-types) breaks the tie.
+`PlsqlMappingException` instead of picking one. When the versions differ in a collection or a composite, which a Java
+type cannot tell apart, `@PlsqlType` on the parameter names the type of the version you mean, as
+`DBMS_OUTPUT.GET_LINES` needs, with a package's `TABLE` in one version and a SQL `VARRAY` in the other:
+
+<!-- snippet: routines/overload-plsql-type -->
+```java
+void getLines(@PlsqlType("DBMSOUTPUT_LINESARRAY") PlsqlOut<List<String>> lines, PlsqlOut<Integer> numlines);
+```
+
+The type is named as on a [block](anonymous-blocks.md): `TYPE`, `PACKAGE.TYPE`, or with the schema. On an OBJECT's class,
+[`@PlsqlType`](types.md#composite-types) does the same for every parameter of that class. When the versions differ in
+scalars only, as `NUMBER` and `BINARY_DOUBLE` for an `int`, no annotation tells them apart: call the one you mean from
+a [`@PlsqlBlock`](anonymous-blocks.md).
 
 A version that takes a type Penitent does not send, such as a `BFILE` or an `XMLTYPE`, is chosen only when
 no version fits through the types it sends. That is how `DBMS_LOB.GETLENGTH` and `SUBSTR` take a `String` as a

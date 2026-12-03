@@ -241,11 +241,19 @@ final class BodyRewriter {
 		return parameter.dataType().endsWith("LOB");
 	}
 
-	/** How a call of {@code routine} is recorded: its name and its parameters, which tell overloads apart. */
+	/**
+	 * How a call of {@code routine} is recorded: its name and its parameters, and a hash of their types, which tell
+	 * overloads apart, even those with the same names (#288). The hash keeps the key short, as the table's column is.
+	 */
 	static String callKey(RoutineMetadata routine) {
 		StringJoiner key = new StringJoiner(",", routine.qualifiedName() + "(", ")");
-		routine.parameters().forEach(parameter -> key.add(parameter.name()));
-		return key.toString();
+		StringJoiner types = new StringJoiner(",");
+		routine.parameters().forEach(parameter -> {
+			key.add(parameter.name());
+			types.add(parameter.dataType() + "/" + parameter.typeOwner() + "." + parameter.typeName() + "."
+					+ parameter.typeSubname());
+		});
+		return key + "#" + Integer.toHexString(types.toString().hashCode());
 	}
 
 	/**
@@ -266,6 +274,9 @@ final class BodyRewriter {
 				.filter(definition -> identifier(nameOf(definition)).equals(routine.routineName()))
 				.filter(definition -> declares(definition, routine))
 				.toList();
+		if (matching.size() > 1) {
+			matching = byTypes(matching, routine);
+		}
 		if (matching.size() != 1) {
 			throw new IllegalStateException(matching.size() + " definitions of " + routine.routineName() + wanted
 					+ " were found in the body of " + qualifiedPackage + ", where exactly one was expected");
@@ -287,6 +298,127 @@ final class BodyRewriter {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * Among definitions with the same parameter names, those whose types are the routine's (#288): PL/SQL overloads
+	 * may differ in the types alone. A parameter's type, as the body writes it, is compared with the dictionary's: a
+	 * type it cannot tell, a {@code %TYPE}, a {@code SUBTYPE} or a type named through a synonym, neither fits nor
+	 * excludes; a built-in type of another family, as a {@code BLOB} for a {@code CLOB}, excludes. The definition that
+	 * fits best, if one does, is the routine's; else all of them stay, and the caller says so.
+	 */
+	private static List<ParserRuleContext> byTypes(List<ParserRuleContext> definitions, RoutineMetadata routine) {
+		Map<ParserRuleContext, Integer> scores = new LinkedHashMap<>();
+		for (ParserRuleContext definition : definitions) {
+			List<ParameterDeclarationContext> declared = parametersOf(definition);
+			int total = 0;
+			for (RoutineMetadata.Argument parameter : routine.parameters()) {
+				int index = parameter.position() - 1;
+				int score = index < declared.size() ? typeScore(declared.get(index).type.getText(), parameter) : 0;
+				if (score == 0) {
+					total = -1;
+					break;
+				}
+				total += score;
+			}
+			if (total >= 0) {
+				scores.put(definition, total);
+			}
+		}
+		int best = scores.values().stream().max(Integer::compare).orElse(-1);
+		List<ParserRuleContext> fitting = scores.entrySet().stream().filter(entry -> entry.getValue() == best)
+				.map(Map.Entry::getKey).toList();
+		return fitting.size() == 1 ? fitting : definitions;
+	}
+
+	/** 2 when the written type is the argument's, 1 when it cannot be told, 0 when it is another. */
+	private static int typeScore(String written, RoutineMetadata.Argument argument) {
+		String text = written.replace("\"", "").toUpperCase(Locale.ROOT);
+		String family = familyOfWritten(text);
+		if (argument.isStruct() || argument.isCollection()) {
+			if (family != null) {
+				return 0;
+			}
+			String last = text.substring(text.lastIndexOf('.') + 1);
+			String named = argument.typeSubname() != null ? argument.typeSubname() : argument.typeName();
+			return last.equals(named) ? 2 : 1;
+		}
+		String argumentFamily = familyOfDictionary(argument.dataType());
+		if (family == null || argumentFamily == null) {
+			return 1;
+		}
+		return family.equals(argumentFamily) ? 2 : 0;
+	}
+
+	/** The family of a built-in type as a body writes it, its tokens joined, or {@code null} for any other type. */
+	private static String familyOfWritten(String text) {
+		if (text.endsWith("%TYPE") || text.endsWith("%ROWTYPE")) {
+			return null;
+		}
+		String base = text.contains("(") ? text.substring(0, text.indexOf('(')) : text;
+		// TIMESTAMP, TIMESTAMP(6), TIMESTAMP(6)WITHTIMEZONE..., but not a type named TIMESTAMP_T
+		if (base.equals("TIMESTAMP") || base.startsWith("TIMESTAMPWITH")) {
+			return text.contains("WITHLOCALTIMEZONE") ? "TSLTZ" : text.contains("WITHTIMEZONE") ? "TSTZ" : "TS";
+		}
+		if (base.startsWith("INTERVALDAY")) {
+			return "IDS";
+		}
+		if (base.startsWith("INTERVALYEAR")) {
+			return "IYM";
+		}
+		return switch (base) {
+			case "VARCHAR2", "VARCHAR", "STRING", "CHAR", "CHARACTER", "NVARCHAR2", "NCHAR", "LONG" -> "TEXT";
+			case "CLOB", "NCLOB" -> "CLOB";
+			case "BLOB" -> "BLOB";
+			case "BFILE" -> "BFILE";
+			case "RAW", "LONGRAW" -> "RAW";
+			case "NUMBER", "NUMERIC", "DECIMAL", "DEC", "INTEGER", "INT", "SMALLINT", "REAL", "DOUBLEPRECISION",
+					"FLOAT" -> "NUMBER";
+			case "PLS_INTEGER", "BINARY_INTEGER", "NATURAL", "NATURALN", "POSITIVE", "POSITIVEN", "SIGNTYPE",
+					"SIMPLE_INTEGER" -> "PLS_INTEGER";
+			case "BINARY_DOUBLE" -> "BINARY_DOUBLE";
+			case "BINARY_FLOAT" -> "BINARY_FLOAT";
+			case "DATE" -> "DATE";
+			case "BOOLEAN" -> "BOOLEAN";
+			case "ROWID", "UROWID" -> "ROWID";
+			case "JSON" -> "JSON";
+			case "XMLTYPE", "SYS.XMLTYPE" -> "XMLTYPE";
+			default -> null;
+		};
+	}
+
+	/** The family of a type as the dictionary's {@code DATA_TYPE} names it, or {@code null} for one not known. */
+	private static String familyOfDictionary(String dataType) {
+		if (dataType.contains("BOOLEAN")) {
+			return "BOOLEAN";
+		}
+		if (dataType.contains("PLS_INTEGER") || dataType.contains("BINARY_INTEGER")) {
+			return "PLS_INTEGER";
+		}
+		if (dataType.startsWith("TIMESTAMP")) {
+			return dataType.contains("LOCAL") ? "TSLTZ" : dataType.contains("TIME ZONE") ? "TSTZ" : "TS";
+		}
+		if (dataType.startsWith("INTERVAL DAY")) {
+			return "IDS";
+		}
+		if (dataType.startsWith("INTERVAL YEAR")) {
+			return "IYM";
+		}
+		return switch (dataType) {
+			case "VARCHAR2", "CHAR", "NVARCHAR2", "NCHAR", "LONG" -> "TEXT";
+			case "CLOB", "NCLOB" -> "CLOB";
+			case "BLOB" -> "BLOB";
+			case "BFILE" -> "BFILE";
+			case "RAW", "LONG RAW" -> "RAW";
+			case "NUMBER", "FLOAT" -> "NUMBER";
+			case "BINARY_DOUBLE" -> "BINARY_DOUBLE";
+			case "BINARY_FLOAT" -> "BINARY_FLOAT";
+			case "DATE" -> "DATE";
+			case "ROWID", "UROWID" -> "ROWID";
+			case "JSON" -> "JSON";
+			case "OPAQUE/XMLTYPE" -> "XMLTYPE";
+			default -> null;
+		};
 	}
 
 	private static String identifier(String text) {
