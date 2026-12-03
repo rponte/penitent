@@ -102,8 +102,13 @@ jobs:
             maven-build-${{ matrix.artifact }}-${{ matrix.version || 'bom' }}-
             maven-build-
 
-      # the same command as on a developer's machine: the build pins its own locale and time zone
-      - run: >-
+      # the same command as on a developer's machine: the build pins its own locale and time zone. One Oracle for
+      # the whole job: each module's tests reuse the container the first one started, instead of starting their own,
+      # which on 19c took a minute and a half each time; OracleUnderTest drops what the previous module left (#294).
+      # The runner goes away with the container
+      - env:
+          TESTCONTAINERS_REUSE_ENABLE: true
+        run: >-
           ./mvnw -B verify -Doracle.jdbc.artifact=${{ matrix.artifact }}
           ${{ matrix.version && format('-Doracle.jdbc.version={0}', matrix.version) || '' }}
           ${{ matrix.image && format('-Doracle.database.image={0}', matrix.image) || '' }}

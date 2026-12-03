@@ -5,6 +5,8 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -30,6 +32,12 @@ import com.github.dockerjava.api.model.Device;
  * <p>Every image is reached the same way: plain TCP, a service name, an administrator for what a regular user
  * cannot do, and the default tablespace read from the database, {@code USERS} or, on the Autonomous Database,
  * {@code DATA}.
+ *
+ * <p>Each module's tests start their own container, in a JVM of their own. With {@code TESTCONTAINERS_REUSE_ENABLE}
+ * on, as the CI has it (#294), Testcontainers gives the next module the container the previous one started, instead
+ * of a new one, which on the Autonomous Database takes a minute and a half: this class then drops what the previous
+ * module's tests left, as {@link #prepare()} says, so that each module still starts from a database as a new container
+ * has it. Without it, as on a developer's machine by default, each module has a new container, as before.
  */
 abstract class OracleUnderTest {
 
@@ -45,10 +53,108 @@ abstract class OracleUnderTest {
 	static OracleUnderTest start(String image) {
 		OracleUnderTest oracle = image.contains("adb-free") ? new Autonomous(image) : new Gvenzl(image);
 		oracle.startContainer();
+		oracle.prepare();
 		return oracle;
 	}
 
 	abstract void startContainer();
+
+	abstract GenericContainer<?> container();
+
+	/**
+	 * Where a new container writes down the users it has before any test runs, but {@value #USER}: the image's own,
+	 * which a reused container keeps.
+	 */
+	private static final String USERS_BEFORE_THE_TESTS = "/tmp/penitent-users-before-the-tests";
+
+	/**
+	 * Leaves the database with {@value #USER}, with the grants of gvenzl's Oracle XE, and nothing else of the tests. A
+	 * new container's users are written down in it; a reused one has what the tests of a previous module left: the
+	 * editions under {@code ORA$BASE}, which the mocks' tests create, the users that are not written down, and the
+	 * public synonyms for their objects. Those are dropped, and {@value #USER} created again.
+	 */
+	private void prepare() {
+		List<String> before = usersBeforeTheTests();
+		if (before == null) {
+			List<String> users = users();
+			// gvenzl's image creates it; the Autonomous Database has no user but its own
+			boolean created = users.remove(USER.toUpperCase());
+			writeUsersBeforeTheTests(users);
+			if (!created) {
+				createTestUser();
+			}
+			return;
+		}
+		List<String> left = users();
+		left.removeAll(before);
+		for (String edition : queryAsAdmin("SELECT edition_name FROM dba_editions WHERE edition_name <> 'ORA$BASE'"
+				+ " START WITH edition_name = 'ORA$BASE' CONNECT BY PRIOR edition_name = parent_edition_name"
+				+ " ORDER BY LEVEL DESC")) {
+			executeAsAdmin("DROP EDITION \"" + edition + "\" CASCADE");
+		}
+		for (String user : left) {
+			for (String synonym : queryAsAdmin("SELECT synonym_name FROM dba_synonyms WHERE owner = 'PUBLIC'"
+					+ " AND table_owner = '" + user + "'")) {
+				executeAsAdmin("DROP PUBLIC SYNONYM \"" + synonym + "\"");
+			}
+			executeAsAdmin("DROP USER \"" + user + "\" CASCADE");
+		}
+		createTestUser();
+	}
+
+	/** The users that are not Oracle's own. */
+	private List<String> users() {
+		return queryAsAdmin("SELECT username FROM dba_users WHERE oracle_maintained = 'N'");
+	}
+
+	private void createTestUser() {
+		executeAsAdmin(
+				"CREATE USER " + USER + " IDENTIFIED BY \"" + PASSWORD + "\" QUOTA UNLIMITED ON " + defaultTablespace(),
+				"GRANT CONNECT, RESOURCE, CREATE VIEW, CREATE MATERIALIZED VIEW, CREATE SYNONYM TO " + USER);
+	}
+
+	/** The users written down in the container, or {@code null} in a new container, which has not written them yet. */
+	private List<String> usersBeforeTheTests() {
+		var result = exec("cat", USERS_BEFORE_THE_TESTS);
+		if (result.getExitCode() != 0) {
+			return null;
+		}
+		return result.getStdout().lines().filter(line -> !line.isBlank()).toList();
+	}
+
+	private void writeUsersBeforeTheTests(List<String> users) {
+		List<String> command = new ArrayList<>(List.of("sh", "-c", "printf '%s\\n' \"$@\" > " + USERS_BEFORE_THE_TESTS, "sh"));
+		command.addAll(users);
+		var result = exec(command.toArray(String[]::new));
+		if (result.getExitCode() != 0) {
+			throw new IllegalStateException("failed to write down the users of the test database: " + result.getStderr());
+		}
+	}
+
+	private org.testcontainers.containers.Container.ExecResult exec(String... command) {
+		try {
+			return container().execInContainer(command);
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("interrupted while preparing the test database", e);
+		}
+	}
+
+	private List<String> queryAsAdmin(String query) {
+		try (Connection connection = admin();
+				Statement statement = connection.createStatement();
+				var result = statement.executeQuery(query)) {
+			List<String> values = new ArrayList<>();
+			while (result.next()) {
+				values.add(result.getString(1));
+			}
+			return values;
+		} catch (SQLException e) {
+			throw new IllegalStateException("failed to read the test database: " + query, e);
+		}
+	}
 
 	/** The tablespace a new user's tables go to, for its quota. */
 	String defaultTablespace() {
@@ -95,12 +201,18 @@ abstract class OracleUnderTest {
 				}
 			}
 					.withUsername(USER)
-					.withPassword(PASSWORD);
+					.withPassword(PASSWORD)
+					.withReuse(true);
+		}
+
+		@Override
+		GenericContainer<?> container() {
+			return container;
 		}
 
 		@Override
 		void startContainer() {
-			// no stop: Testcontainers tears the container down when the JVM exits
+			// no stop: Testcontainers tears the container down when the JVM exits, unless it is reused
 			container.start();
 		}
 
@@ -128,7 +240,7 @@ abstract class OracleUnderTest {
 
 		private final GenericContainer<?> container;
 
-		@SuppressWarnings("resource") // no stop: Testcontainers tears the container down when the JVM exits
+		@SuppressWarnings("resource") // no stop: Testcontainers tears the container down when the JVM exits, unless it is reused
 		Autonomous(String image) {
 			container = new GenericContainer<>(DockerImageName.parse(image))
 					.withEnv("WORKLOAD_TYPE", "ATP")
@@ -139,16 +251,19 @@ abstract class OracleUnderTest {
 							.withCapAdd(Capability.SYS_ADMIN)
 							.withDevices(Device.parse("/dev/fuse")))
 					.withExposedPorts(PORT)
-					.waitingFor(Wait.forHealthcheck().withStartupTimeout(Duration.ofMinutes(10)));
+					.waitingFor(Wait.forHealthcheck().withStartupTimeout(Duration.ofMinutes(10)))
+					.withReuse(true);
+		}
+
+		@Override
+		GenericContainer<?> container() {
+			return container;
 		}
 
 		@Override
 		void startContainer() {
 			container.start();
 			awaitAdminPassword();
-			executeAsAdmin(
-					"CREATE USER " + USER + " IDENTIFIED BY \"" + PASSWORD + "\" QUOTA UNLIMITED ON " + defaultTablespace(),
-					"GRANT CONNECT, RESOURCE, CREATE VIEW, CREATE MATERIALIZED VIEW, CREATE SYNONYM TO " + USER);
 		}
 
 		/**

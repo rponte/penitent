@@ -10,7 +10,7 @@ import com.zaxxer.hikari.HikariDataSource;
 
 /**
  * One Oracle for all the test classes of this module, started on first use, with the
- * {@code FIXTURE_SPRING} package and its objects. Testcontainers stops it when the JVM ends.
+ * {@code FIXTURE_SPRING} package and its objects. Testcontainers stops it when the JVM ends, unless it is reused: see {@link OracleUnderTest}.
  */
 final class TestDatabase {
 
