@@ -120,8 +120,9 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("the first call of a routine that takes a RECORD named through a public synonym: ALL_SYNONYMS too,"
-			+ " a query per step of the package's synonyms, one of them a synonym of a synonym")
+	@DisplayName("the first call of a routine that takes a RECORD named through a public synonym: NAME_RESOLVE too,"
+			+ " a round trip for each kind of the package's synonyms, of packages, of types and of a table, a synonym of a"
+			+ " synonym included")
 	void record_through_a_synonym() {
 		TypesThroughSynonymsTest.Entry entry = new TypesThroughSynonymsTest.Entry(1, "one");
 		assertCost(TypesThroughSynonymsTest.Synonyms.class,
@@ -133,7 +134,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void attributes_through_synonyms() {
 		TypesThroughSynonymsTest.Address address = new TypesThroughSynonymsTest.Address("A", 1);
 		assertCost(TypesThroughSynonymsTest.Synonyms.class,
-				s -> s.holder(new TypesThroughSynonymsTest.Holder(address, address, List.of("a"))), 13, 14);
+				s -> s.holder(new TypesThroughSynonymsTest.Holder(address, address, List.of("a"))), 12, 13);
 	}
 
 	@Test

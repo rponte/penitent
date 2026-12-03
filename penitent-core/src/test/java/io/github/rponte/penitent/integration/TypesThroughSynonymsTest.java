@@ -34,6 +34,9 @@ class TypesThroughSynonymsTest extends OracleIntegrationTest {
 	record Wrap(Entry publicEntry, Entry privateEntry) {
 	}
 
+	record Item(Integer id, String name) {
+	}
+
 	/** The attributes 19c has as well: {@code SHARDID} came after it. */
 	@PlsqlIgnoreAttributes(value = { "RECIPIENT_LIST", "SENDER_ID", "SIGNATURE", "USER_PROPERTY", "SHARDID" },
 			writesNull = true)
@@ -49,6 +52,8 @@ class TypesThroughSynonymsTest extends OracleIntegrationTest {
 		Entry privateEntry(Entry in, PlsqlOut<Entry> out, PlsqlOut<Entry> inOut);
 
 		Entry entryAgain(Entry in);
+
+		Item item(Item in);
 
 		Address publicAddress(Address in, PlsqlOut<Address> out);
 
@@ -102,6 +107,12 @@ class TypesThroughSynonymsTest extends OracleIntegrationTest {
 		assertThat(out.get()).isEqualTo(ENTRY);
 		assertThat(inOut.get()).isEqualTo(new Entry(2, "one"));
 		assertThat(synonyms.entryAgain(ENTRY)).isEqualTo(ENTRY);
+	}
+
+	@Test
+	@DisplayName("a table's %ROWTYPE through a private synonym")
+	void rowtype() {
+		assertThat(synonyms.item(new Item(3, "three"))).isEqualTo(new Item(3, "three"));
 	}
 
 	@Test
