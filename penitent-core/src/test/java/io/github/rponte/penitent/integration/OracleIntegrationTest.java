@@ -29,8 +29,11 @@ import io.github.rponte.penitent.PlsqlPackages;
  */
 abstract class OracleIntegrationTest {
 
-	private static final OracleUnderTest ORACLE = OracleUnderTest.start(System.getProperty("oracle.database.image",
-			"gvenzl/oracle-free:23.26.4-slim-faststart"));
+	/** The image the tests run against: Oracle AI Database 26ai, or the {@code oracle.database.image} property's. */
+	protected static final String DATABASE_IMAGE = System.getProperty("oracle.database.image",
+			"gvenzl/oracle-free:23.26.4-slim-faststart");
+
+	private static final OracleUnderTest ORACLE = OracleUnderTest.start(DATABASE_IMAGE);
 
 	protected static final DataSource DATA_SOURCE;
 
@@ -110,12 +113,28 @@ abstract class OracleIntegrationTest {
 	}
 
 	protected static HikariDataSource newPool() {
+		return newPool(OracleUnderTest.USER);
+	}
+
+	/** A pool of {@code user}'s connections, a user created with {@link #createUser}. */
+	protected static HikariDataSource newPool(String user) {
 		HikariDataSource dataSource = new HikariDataSource();
 		dataSource.setJdbcUrl(ORACLE.jdbcUrl());
-		dataSource.setUsername(OracleUnderTest.USER);
+		dataSource.setUsername(user);
 		dataSource.setPassword(OracleUnderTest.PASSWORD);
 		dataSource.setMaximumPoolSize(5);
 		return dataSource;
+	}
+
+	/** A connection as {@code user}, a user created with {@link #createUser}. */
+	protected static Connection connectionAs(String user) throws SQLException {
+		return java.sql.DriverManager.getConnection(ORACLE.jdbcUrl(), user, OracleUnderTest.PASSWORD);
+	}
+
+	/** Creates {@code user}, with the tests' password and a quota on the default tablespace, and grants it {@code privileges}. */
+	protected static void createUser(String user, String privileges) {
+		ORACLE.executeAsAdmin("CREATE USER " + user + " IDENTIFIED BY \"" + OracleUnderTest.PASSWORD
+				+ "\" QUOTA UNLIMITED ON " + ORACLE.defaultTablespace(), "GRANT " + privileges + " TO " + user);
 	}
 
 	protected static <T> T pkg(Class<T> type) {

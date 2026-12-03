@@ -63,6 +63,41 @@ that needs what only 23ai has, such as SQL `BOOLEAN`, checks the database's vers
 `DBMS_DB_VERSION.VERSION`, as `V3__additional_types.sql` does, and the test with `assumeSqlBoolean()`, so that it
 skips itself on an older database.
 
+### Measuring how routines are described
+
+Two reports in `penitent-core`'s integration tests measure what describing routines costs. They are reports, not
+checks: time varies with the machine, so they run only when asked, never in the build nor in the CI, and each writes
+its table to `target/`, ready for a pull request. `DictionaryQueriesTest`, which the build runs, pins the number of
+queries.
+
+```
+./mvnw -pl penitent-core test -Dtest=DescribeTimingReport -Dpenitent.describe.report=true      # the test database
+./mvnw -pl penitent-core test -Dtest=DictionaryReport -Dpenitent.dictionary.report=true        # an ERP's dictionary
+```
+
+`DescribeTimingReport` times the first call of a method and `validate` against the test database, whose dictionary
+is small: a few hundred routines. `DictionaryReport` builds a dictionary of an ERP's size first, and the optimizer
+may choose another plan there: 2,000 packages of 20 to 30 routines each and 500 stand-alone functions in one schema,
+500 packages in another, and a user who calls them through grants and private synonyms and sees about 575,000
+arguments, with the dictionary's statistics gathered. It times the first call of a scalar, of a routine with
+overloads and of an OBJECT, and `validate` of 30 methods of a package and of 30 stand-alone functions through
+synonyms, in a session that compares in binary and in one that compares linguistically; and reads each dictionary
+query's plan hash, time and buffer gets per execution from `V$SQL`, as the administrator, since `EXPLAIN PLAN` on the
+dictionary's views needs privileges a regular user lacks. The table goes to `target/dictionary-report.md`, and each query's plan, from
+`DBMS_XPLAN.DISPLAY_CURSOR`, to `target/dictionary-plans.txt`.
+
+Run it, on every database of the matrix through `-Doracle.database.image`, for a change to a dictionary query, such
+as a hint or a new join, and for a report of a slow first call: a plan hash that changes between `main` and the
+branch is what to look at. The properties `penitent.dictionary.packages`, `penitent.dictionary.functions` and
+`penitent.dictionary.others` change the sizes, `penitent.dictionary.threads` the connections that compile at once, and
+`penitent.dictionary.runs` the runs of each scenario.
+
+Building takes about 35 s on 26ai, 2 and a half minutes on 19c and 5 on 21c, emulated on an Apple Silicon machine.
+A smaller dictionary is quicker, but it is not the same: on 21c, with 500 packages in place of 2,000, the optimizer
+chose another plan for `ALL_PLSQL_TYPE_ATTRS` in the session that compares linguistically, every time, so the sizes
+default to the ERP's. On the 19c image, the Autonomous Database keeps the dictionary's statistics itself and refuses
+to gather them, which the report says.
+
 ### The documentation site
 
 The pages in `docs/` are plain Markdown, and [Zensical](https://zensical.org) builds them into the site, with the
