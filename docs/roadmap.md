@@ -47,7 +47,9 @@ Each proxy reads the dictionary on the first call of each method and keeps the r
   round trip ([#174](https://github.com/rponte/penitent/issues/174)), and an `@PlsqlSchema` interface's signatures
   are read in a query per owner. Each type a proxy uses is described once, whole, and the types it refers to are read ahead, a
   level at a time, in a query per view.
-  `DictionaryQueriesTest` holds today's numbers, and `DescribeTimingReport` the time.
+  `DictionaryQueriesTest` holds today's numbers, `DescribeTimingReport` the time, and `DictionaryReport` both, with
+  each query's plan, against a dictionary of an ERP's size
+  ([#262](https://github.com/rponte/penitent/issues/262)).
 - **Cache shared between proxies** ([#170](https://github.com/rponte/penitent/issues/170)): two interfaces that use
   the same type read it twice. It cannot be static, because of the classloader trap, and it touches rules the library
   holds on purpose, so it is discussed before it is designed.
