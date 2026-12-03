@@ -22,12 +22,13 @@ import com.github.dockerjava.api.model.Device;
  *
  * <ul>
  * <li>{@code gvenzl/oracle-free} and {@code gvenzl/oracle-xe}, as {@code gvenzl/oracle-xe:21-slim-faststart} for
- * Oracle 21c, through the Testcontainers module, which creates the user;
+ * Oracle 21c, through the Testcontainers module;
  * <li>{@code ghcr.io/oracle/adb-free}, Oracle's Autonomous Database Free, as {@code ghcr.io/oracle/adb-free:26.11.3.1}
  * for Oracle 19c, the only 19c image that Oracle publishes without a login: a versioned tag, since {@code latest}
- * moves to each new build (#269). It has no user but {@code ADMIN}, so this class
- * creates {@value #USER} with the grants that gvenzl's Oracle XE gives it.
+ * moves to each new build (#269). It has no user but {@code ADMIN} and its own.
  * </ul>
+ *
+ * <p>On either, this class creates {@value #USER}, with the grants that gvenzl's Oracle XE gives it.
  *
  * <p>A copy of penitent-core's {@code OracleUnderTest}: a test class cannot be shared between modules without
  * publishing a test jar.
@@ -39,7 +40,7 @@ import com.github.dockerjava.api.model.Device;
  * <p>Each module's tests start their own container, in a JVM of their own. With {@code TESTCONTAINERS_REUSE_ENABLE}
  * on, as the CI has it (#294), Testcontainers gives the next module the container the previous one started, instead
  * of a new one, which on the Autonomous Database takes a minute and a half: this class then drops what the previous
- * module's tests left, as {@link #prepare()} says, so that each module still starts from a database as a new container
+ * module's tests left, as {@code prepare()} says, so that each module still starts from a database as a new container
  * has it. Without it, as on a developer's machine by default, each module has a new container, as before.
  */
 abstract class OracleUnderTest {
@@ -62,87 +63,32 @@ abstract class OracleUnderTest {
 
 	abstract void startContainer();
 
-	abstract GenericContainer<?> container();
-
 	/**
-	 * Where a new container writes down the users it has before any test runs, but {@value #USER}: the image's own,
-	 * which a reused container keeps.
-	 */
-	private static final String USERS_BEFORE_THE_TESTS = "/tmp/penitent-users-before-the-tests";
-
-	/**
-	 * Leaves the database with {@value #USER}, with the grants of gvenzl's Oracle XE, and nothing else of the tests. A
-	 * new container's users are written down in it; a reused one has what the tests of a previous module left: the
-	 * editions under {@code ORA$BASE}, which the mocks' tests create, the users that are not written down, and the
-	 * public synonyms for their objects. Those are dropped, and {@value #USER} created again.
+	 * Leaves the database with {@value #USER}, with the grants of gvenzl's Oracle XE, and nothing else of the tests,
+	 * which a reused container has from a previous module. The users the tests create are named {@code PLSQL_...}, as
+	 * {@value #USER} is, but the dictionary report's, {@code ERP_APP}, {@code ERP_OTHER} and {@code APP_USER}; an
+	 * image's own users are not, and the Autonomous Database creates some of them after it is healthy, such as ORDS's,
+	 * still connected. Those users are dropped, with their public synonyms, and the editions under {@code ORA$BASE},
+	 * which the mocks' tests create; then {@value #USER} is created again, also on a new gvenzl container, whose image
+	 * created it with the same grants.
 	 */
 	private void prepare() {
-		List<String> before = usersBeforeTheTests();
-		if (before == null) {
-			List<String> users = users();
-			// gvenzl's image creates it; the Autonomous Database has no user but its own
-			boolean created = users.remove(USER.toUpperCase());
-			writeUsersBeforeTheTests(users);
-			if (!created) {
-				createTestUser();
-			}
-			return;
-		}
-		List<String> left = users();
-		left.removeAll(before);
 		for (String edition : queryAsAdmin("SELECT edition_name FROM dba_editions WHERE edition_name <> 'ORA$BASE'"
 				+ " START WITH edition_name = 'ORA$BASE' CONNECT BY PRIOR edition_name = parent_edition_name"
 				+ " ORDER BY LEVEL DESC")) {
 			executeAsAdmin("DROP EDITION \"" + edition + "\" CASCADE");
 		}
-		for (String user : left) {
+		for (String user : queryAsAdmin("SELECT username FROM dba_users WHERE oracle_maintained = 'N'"
+				+ " AND (username LIKE 'PLSQL\\_%' ESCAPE '\\' OR username IN ('ERP_APP', 'ERP_OTHER', 'APP_USER'))")) {
 			for (String synonym : queryAsAdmin("SELECT synonym_name FROM dba_synonyms WHERE owner = 'PUBLIC'"
 					+ " AND table_owner = '" + user + "'")) {
 				executeAsAdmin("DROP PUBLIC SYNONYM \"" + synonym + "\"");
 			}
 			executeAsAdmin("DROP USER \"" + user + "\" CASCADE");
 		}
-		createTestUser();
-	}
-
-	/** The users that are not Oracle's own. */
-	private List<String> users() {
-		return queryAsAdmin("SELECT username FROM dba_users WHERE oracle_maintained = 'N'");
-	}
-
-	private void createTestUser() {
 		executeAsAdmin(
 				"CREATE USER " + USER + " IDENTIFIED BY \"" + PASSWORD + "\" QUOTA UNLIMITED ON " + defaultTablespace(),
 				"GRANT CONNECT, RESOURCE, CREATE VIEW, CREATE MATERIALIZED VIEW, CREATE SYNONYM TO " + USER);
-	}
-
-	/** The users written down in the container, or {@code null} in a new container, which has not written them yet. */
-	private List<String> usersBeforeTheTests() {
-		var result = exec("cat", USERS_BEFORE_THE_TESTS);
-		if (result.getExitCode() != 0) {
-			return null;
-		}
-		return result.getStdout().lines().filter(line -> !line.isBlank()).toList();
-	}
-
-	private void writeUsersBeforeTheTests(List<String> users) {
-		List<String> command = new ArrayList<>(List.of("sh", "-c", "printf '%s\\n' \"$@\" > " + USERS_BEFORE_THE_TESTS, "sh"));
-		command.addAll(users);
-		var result = exec(command.toArray(String[]::new));
-		if (result.getExitCode() != 0) {
-			throw new IllegalStateException("failed to write down the users of the test database: " + result.getStderr());
-		}
-	}
-
-	private org.testcontainers.containers.Container.ExecResult exec(String... command) {
-		try {
-			return container().execInContainer(command);
-		} catch (java.io.IOException e) {
-			throw new java.io.UncheckedIOException(e);
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new IllegalStateException("interrupted while preparing the test database", e);
-		}
 	}
 
 	private List<String> queryAsAdmin(String query) {
@@ -204,11 +150,6 @@ abstract class OracleUnderTest {
 		}
 
 		@Override
-		GenericContainer<?> container() {
-			return container;
-		}
-
-		@Override
 		void startContainer() {
 			// no stop: Testcontainers tears the container down when the JVM exits, unless it is reused
 			container.start();
@@ -251,11 +192,6 @@ abstract class OracleUnderTest {
 					.withExposedPorts(PORT)
 					.waitingFor(Wait.forHealthcheck().withStartupTimeout(Duration.ofMinutes(10)))
 					.withReuse(true);
-		}
-
-		@Override
-		GenericContainer<?> container() {
-			return container;
 		}
 
 		@Override
