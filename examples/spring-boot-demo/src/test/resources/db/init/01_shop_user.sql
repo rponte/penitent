@@ -44,5 +44,8 @@ GRANT aq_administrator_role TO shop;
 GRANT aq_user_role TO shop;
 GRANT EXECUTE ON sys.dbms_aq TO shop;
 
+-- example 8's DBMS_CRYPTO, which is not PUBLIC's: digests, keyed digests and ciphers
+GRANT EXECUTE ON sys.dbms_crypto TO shop;
+
 -- room for its rows: privileges alone do not let a table store any
 ALTER USER shop QUOTA UNLIMITED ON users;
