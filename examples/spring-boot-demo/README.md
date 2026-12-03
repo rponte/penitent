@@ -121,6 +121,7 @@ kinds of file:
 | 14. A controller tested with mocks | example 11's `CouponsController` through MockMvc, with `COUPONS_PKG`'s routines stubbed by `penitent-test`, `@EnablePlsqlMocks`: a value returned with no row in the table; the routine's errors raised by stubs, `thenThrow` and `doRaise(DUP_VAL_ON_INDEX)`, as `404`, `409` and `410`, through the application's translator; `verify` of what the request sent | [`CouponsController`](src/main/java/com/example/shop/errors/CouponsController.java), [`CouponErrors`](src/main/java/com/example/shop/errors/CouponErrors.java), of example 11 | [`CouponsControllerTest`](src/test/java/com/example/shop/controller/CouponsControllerTest.java) |
 | 15. Startup | `penitent.validation.enabled` in `application.yaml`: the application starts against its schema, every interface checked; ahead of its schema, with an interface that maps a routine the package does not have yet, it does not start, naming the routine and what the package has; without the validation, it starts, and the same mismatch waits for the first call | [`application.yaml`](src/main/resources/application.yaml), [`CouponsOfANewerRelease`](src/test/java/com/example/newerrelease/CouponsOfANewerRelease.java) | [`StartupValidationTest`](src/test/java/com/example/shop/startup/StartupValidationTest.java) |
 | 16. Mocks | a routine running for real, `FULFILL`, with the routines it calls stubbed by `penitent-test`: one of the same package, `CHECK_STOCK`, and one of another, `PAYMENT_GATEWAY_PKG.CHARGE`, a system the tests cannot reach; an `OUT` set by the stub, `out(...)`, which the real routine writes; errors raised by the stub, one the routine handles and one that reaches Java; `verify` of what the real routine sent, and `never()` | [`Fulfillment`](src/main/java/com/example/shop/mocks/Fulfillment.java), [`PaymentGateway`](src/main/java/com/example/shop/mocks/PaymentGateway.java), [`fulfillments`](src/main/resources/com/example/shop/V0_11__fulfillments_tables.sql), [`fulfillment_pkg`](src/main/resources/com/example/shop/R__fulfillment_pkg.sql), [`payment_gateway_pkg`](src/main/resources/com/example/shop/R__payment_gateway_pkg.sql) | [`FulfillmentTest`](src/test/java/com/example/shop/mocks/FulfillmentTest.java) |
+| 17. The same on every machine | numbers and dates kept as text, as older code keeps them, converted in Java, one way, whatever the session's NLS settings, which the driver takes from the JVM's locale: a numeric text sent to a `NUMBER` and a `NUMBER` read into a `String`, the same with a comma as the session's decimal separator; a `DATE` read into a `String` as ISO 8601; the routine's own `TO_CHAR`, which still writes by the session; refused before the call: `1,5` for a number, a decimal for a `PLS_INTEGER`, a `LocalDate` sent to a `VARCHAR2` and a `VARCHAR2` read into a `LocalDate`, both by `validate`, and the converter that states the format, `DD/MM/YYYY`; a `java.time.Year`, a type Penitent does not carry, refused naming the converter | [`LegacyBilling`](src/main/java/com/example/shop/determinism/LegacyBilling.java), [`DayMonthYear`](src/main/java/com/example/shop/determinism/DayMonthYear.java), [`legacy_billing_pkg`](src/main/resources/com/example/shop/R__legacy_billing_pkg.sql) | [`LegacyBillingTest`](src/test/java/com/example/shop/determinism/LegacyBillingTest.java) |
 
 Coming next: Oracle's own packages and Resilience4j.
 
@@ -367,3 +368,25 @@ Coming next: Oracle's own packages and Resilience4j.
   routine too.
 - **The last stub that matches wins,** as in Mockito: `checkStock` answers `true` for any item, and `false` for one of
   3 units, made after.
+
+### The same on every machine
+
+- **Oracle would convert a value of another kind by the session,** whose NLS settings the driver takes from the JVM's
+  locale and time zone: `1,5` a number on a machine in Brazil and an error in the United States, a `NUMBER` read as
+  `1,5` or `1.5`, a date as `28/11/26` or `28-NOV-26`. Penitent knows every parameter's type from the dictionary, and
+  converts in Java, one way, or refuses before the call; the tests change the session's settings to show it.
+- **A numeric text is read as `BigDecimal` reads it,** a point as the decimal separator, and a `NUMBER` or a `DATE`
+  read into a `String` is written one way, `102.5` and `2026-12-28T00:00:00`, whatever the session's.
+- **Where only the application knows the format, it is refused,** saying how to state it: `1,5` for a number; a
+  decimal for an integer, which Oracle would round; a date sent to a text or a text read into a date, whose format
+  the routine has. `validate`, which the application runs at startup, refuses a pair refused whatever the value, as a
+  `LocalDate` for a `VARCHAR2`; a value refused by what it is, as `1,5`, is refused on the call, which does not run.
+- **The converter states the format at a single point,** as `DayMonthYear` does with `DD/MM/YYYY`, on the parameter
+  and on the return value with `@PlsqlConvert`; not in the registry, which would apply it to a `DATE`'s `LocalDate`
+  too. Better still, when the routine is the application's, a `DATE` parameter, for every caller.
+- **The routine's own conversions are still the session's:** `amount_as_text`'s `TO_CHAR` writes `1,5` in a session
+  with a comma. Penitent does not change the session, which belongs to the connection; to fix it for the routines
+  that rely on it, set it in the pool's `connection-init-sql`.
+- **A type Penitent does not carry is refused, naming the converter,** as a `java.time.Year` for a `NUMBER`, before
+  the call; [converters](#converters) shows the converter. See
+  [A value of another kind than its Oracle type](https://github.com/rponte/penitent/blob/main/docs/types.md#a-value-of-another-kind-than-its-oracle-type).
