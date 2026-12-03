@@ -394,7 +394,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		if (byName) {
 			return chooseByName(routines, method, converters).requireNamedTypes(method);
 		}
-		return (routines.size() == 1 ? routines.get(0) : chooseVersion(routines, method, converters))
+		return (routines.size() == 1 ? routines.get(0) : chooseVersion(routines, method, converters, false))
 				.requireNamedTypes(method);
 	}
 
@@ -420,7 +420,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			throw new PlsqlMappingException("no version of " + versions.get(0).qualifiedName()
 					+ " matches by name: " + String.join("; ", new java.util.LinkedHashSet<>(refusals)));
 		}
-		return bound.size() == 1 ? bound.get(0) : chooseVersion(bound, method, converters);
+		return bound.size() == 1 ? bound.get(0) : chooseVersion(bound, method, converters, true);
 	}
 
 	/**
@@ -486,7 +486,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 * doubt it fails, instead of calling a version picked by luck.
 	 */
 	private static RoutineMetadata chooseVersion(List<RoutineMetadata> versions, Method method,
-			PlsqlConverters converters) {
+			PlsqlConverters converters, boolean byName) {
 		List<RoutineMetadata> candidates = versions.stream().filter(version -> version.fits(method, converters))
 				.toList();
 
@@ -513,19 +513,22 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		}
 		throw new PlsqlMappingException("more than one version of " + qualifiedName + " matches the method: "
 				+ candidates.stream().map(RoutineMetadata::signature).collect(Collectors.joining(", ")) + ". "
-				+ wayOut(candidates, method.getParameterCount()));
+				+ wayOut(candidates, method.getParameterCount(), byName));
 	}
 
 	/**
-	 * What tells the versions apart: {@code @PlsqlType} on the parameter, when the arguments that differ are all
-	 * composites or collections, which it names; a block, always (#285).
+	 * What tells the versions apart (#285): {@code @PlsqlType} on the parameter, when the arguments that differ are all
+	 * composites or collections, which it names; binding by name, when the routine is bound by position and the
+	 * versions name their parameters differently, as PL/SQL's named notation tells them apart (#159); a block, always.
 	 */
-	private static String wayOut(List<RoutineMetadata> candidates, int javaParameters) {
+	private static String wayOut(List<RoutineMetadata> candidates, int javaParameters, boolean byName) {
 		boolean named = true;
+		boolean namesDiffer = false;
 		String example = null;
 		for (int i = 0; i < javaParameters; i++) {
 			int position = i;
 			List<Argument> arguments = candidates.stream().map(version -> version.parameters().get(position)).toList();
+			namesDiffer |= arguments.stream().map(Argument::name).distinct().count() > 1;
 			boolean differ = arguments.stream().map(a -> java.util.Arrays.asList(a.dataType(), a.typeOwner(),
 					a.typeName(), a.typeSubname())).distinct().count() > 1;
 			if (!differ) {
@@ -539,10 +542,18 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 				named = false;
 			}
 		}
-		return named && example != null
-				? "Name its Oracle type with @PlsqlType on the parameter, as @PlsqlType(\"" + example
-						+ "\"), or call the desired version with @PlsqlBlock."
-				: "Call the desired version with @PlsqlBlock.";
+		List<String> ways = new ArrayList<>();
+		if (named && example != null) {
+			ways.add("name its Oracle type with @PlsqlType on the parameter, as @PlsqlType(\"" + example + "\")");
+		}
+		if (!byName && namesDiffer) {
+			ways.add("bind by name, with @PlsqlPackage(bind = PlsqlBind.BY_NAME) and @PlsqlParam where a Java name is"
+					+ " not the Oracle one, since the versions name their parameters differently");
+		}
+		ways.add("call the desired version with @PlsqlBlock");
+		String joined = ways.size() == 1 ? ways.get(0)
+				: String.join(", ", ways.subList(0, ways.size() - 1)) + ", or " + ways.get(ways.size() - 1);
+		return Character.toUpperCase(joined.charAt(0)) + joined.substring(1) + ".";
 	}
 
 	/**

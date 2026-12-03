@@ -135,9 +135,10 @@ void getLines(@PlsqlType("DBMSOUTPUT_LINESARRAY") PlsqlOut<List<String>> lines, 
 ```
 
 The type is named as on a [block](anonymous-blocks.md): `TYPE`, `PACKAGE.TYPE`, or with the schema. On an OBJECT's class,
-[`@PlsqlType`](types.md#composite-types) does the same for every parameter of that class. When the versions differ in
-scalars only, as `NUMBER` and `BINARY_DOUBLE` for an `int`, no annotation tells them apart: call the one you mean from
-a [`@PlsqlBlock`](anonymous-blocks.md).
+[`@PlsqlType`](types.md#composite-types) does the same for every parameter of that class. When the versions name their
+parameters differently, [binding by name](#binding-by-name) tells them apart. When they differ in scalars only, as
+`NUMBER` and `BINARY_DOUBLE` for an `int`, no annotation does: call the one you mean from a
+[`@PlsqlBlock`](anonymous-blocks.md). The message of the refusal says which of these applies.
 
 A version that takes a type Penitent does not send, such as a `BFILE` or an `XMLTYPE`, is chosen only when
 no version fits through the types it sends. That is how `DBMS_LOB.GETLENGTH` and `SUBSTR` take a `String` as a
