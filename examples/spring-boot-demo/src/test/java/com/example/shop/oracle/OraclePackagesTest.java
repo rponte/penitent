@@ -37,6 +37,7 @@ class OraclePackagesTest {
 
 	@Autowired DbmsUtility utility;
 	@Autowired DbmsRandom random;
+	@Autowired DbmsLob lob;
 	@Autowired UtlRaw raw;
 	@Autowired UtlMatch match;
 	@Autowired DbmsAssert asserts;
@@ -89,6 +90,28 @@ class OraclePackagesTest {
 
 		// assert
 		assertThat(first).matches("[A-Z]{8}").isEqualTo(again);
+	}
+
+	@Test
+	@DisplayName("DBMS_LOB: a String picks the CLOB overload and a byte[] the BLOB one, above 32 KB")
+	void dbms_lob_overloads() {
+		// arrange
+		String text = "x".repeat(100_000) + "END";
+		byte[] data = new byte[70_000];
+
+		// act, assert
+		assertThat(lob.getLength(text)).isEqualTo(100_003);
+		assertThat(lob.getLength(data)).isEqualTo(70_000);
+		assertThat(lob.instr(text, "END")).isEqualTo(100_001);
+		assertThat(lob.substr(text, 3, 100_001)).isEqualTo("END");
+	}
+
+	@Test
+	@DisplayName("DBMS_LOB: past the end, NULL as null, and a pattern not found as 0")
+	void dbms_lob_past_the_end() {
+		// act, assert
+		assertThat(lob.substr("short", 3, 100)).isNull();
+		assertThat(lob.instr("short", "long")).isZero();
 	}
 
 	@Test
@@ -237,6 +260,22 @@ class OraclePackagesTest {
 		// assert
 		assertThat(status.get()).isEqualTo(1);
 		assertThat(line.get()).isNull();
+	}
+
+	@Test
+	@DisplayName("DBMS_OUTPUT: GET_LINES, its VARRAY version named by @PlsqlType, up to the lines asked for")
+	void dbms_output_get_lines() {
+		// arrange
+		output.putLines(List.of("first", "second", "third"));
+		PlsqlOut<List<String>> lines = new PlsqlOut<>();
+		PlsqlOut<Integer> count = PlsqlOut.of(2);
+
+		// act
+		output.getLines(lines, count);
+
+		// assert
+		assertThat(count.get()).isEqualTo(2);
+		assertThat(lines.get()).containsExactly("first", "second");
 	}
 
 	@Test

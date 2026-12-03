@@ -1,6 +1,7 @@
 package com.example.shop.coordination;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.util.Map;
@@ -15,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.github.rponte.penitent.PlsqlOut;
+import io.github.rponte.penitent.exception.PlsqlExecutionException;
 
 import com.example.shop.DemoTest;
 
@@ -30,6 +32,7 @@ class OrderEventsTest {
 	static final Map<String, Object> PAID = Map.of("type", "ORDER_PAID", "order", new BigDecimal("81"));
 
 	@Autowired OrderEvents events;
+	@Autowired DbmsAq aq;
 	@Autowired TransactionTemplate transaction;
 
 	@AfterEach
@@ -150,5 +153,35 @@ class OrderEventsTest {
 
 		// assert
 		assertThat(waiting.get(15, TimeUnit.SECONDS)).contains(PAID);
+	}
+
+	@Test
+	@DisplayName("DBMS_AQ called directly: ENQUEUE and DEQUEUE with Oracle's own option records, the payload a Map")
+	void enqueued_and_dequeued_directly() {
+		// arrange
+		PlsqlOut<byte[]> enqueued = new PlsqlOut<>();
+		transaction.executeWithoutResult(status -> aq.enqueue("ORDER_EVENTS", EnqueueOptions.onCommit(),
+				MessageOptions.correlated("order-81"), PAID, enqueued));
+		PlsqlOut<MessageProperties> properties = new PlsqlOut<>();
+		PlsqlOut<Map<String, Object>> payload = new PlsqlOut<>();
+		PlsqlOut<byte[]> dequeued = new PlsqlOut<>();
+
+		// act
+		transaction.executeWithoutResult(
+				status -> aq.dequeue("ORDER_EVENTS", DequeueOptions.next(1), properties, payload, dequeued));
+
+		// assert
+		assertThat(payload.get()).isEqualTo(PAID);
+		assertThat(dequeued.get()).hasSize(16).isEqualTo(enqueued.get());
+		assertThat(properties.get().correlation()).isEqualTo("order-81");
+	}
+
+	@Test
+	@DisplayName("DBMS_AQ called directly: a dequeue that finds nothing is ORA-25228, where the package says empty")
+	void nothing_to_dequeue_directly() {
+		// act, assert
+		assertThatThrownBy(() -> transaction.executeWithoutResult(status -> aq.dequeue("ORDER_EVENTS",
+				DequeueOptions.next(DbmsAq.NO_WAIT), new PlsqlOut<>(), new PlsqlOut<>(), new PlsqlOut<>())))
+				.isInstanceOfSatisfying(PlsqlExecutionException.class, e -> assertThat(e.getCode()).isEqualTo(25228));
 	}
 }

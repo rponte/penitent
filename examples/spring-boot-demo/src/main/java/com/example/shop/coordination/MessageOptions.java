@@ -4,10 +4,10 @@ import io.github.rponte.penitent.PlsqlIgnoreAttributes;
 
 /**
  * What a publisher chooses of a message: {@code DBMS_AQ.MESSAGE_PROPERTIES_T}, a record of Oracle's own package, seen
- * from the side that writes it, as a parameter of {@code ORDER_EVENTS_PKG.PUBLISH}. Its other fields are the queue's
- * to fill, as the attempts or the time it was enqueued, or ones Penitent does not send, as {@code RECIPIENT_LIST}, an
- * {@code INDEX BY} (#227): they are ignored, and sent as {@code NULL}, since the package copies only these three into
- * the record it enqueues with.
+ * from the side that writes it, as a parameter of {@code ORDER_EVENTS_PKG.PUBLISH} and of {@code DBMS_AQ.ENQUEUE}
+ * itself, through {@link DbmsAq}. Its other fields are the queue's to fill, as the attempts or the time it was
+ * enqueued, or ones Penitent does not send, as {@code RECIPIENT_LIST}, an {@code INDEX BY} (#227): they are ignored,
+ * and sent as {@code NULL}, which {@code ENQUEUE} accepts, as it accepts a {@code NULL} delay and expiration.
  *
  * @param delay       seconds before a consumer may see it; none when {@code null}
  * @param expiration  seconds it may wait for a consumer; forever when {@code null}
