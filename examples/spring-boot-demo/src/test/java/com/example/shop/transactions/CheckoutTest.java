@@ -57,7 +57,7 @@ class CheckoutTest {
 	}
 
 	@Test
-	@DisplayName("one routine, outside a transaction: committed as the call ends, without @Transactional")
+	@DisplayName("one routine, outside a transaction: committed as the call ends by the pool's auto-commit")
 	void one_routine_on_its_own() {
 		// act
 		checkout.restock(mouse, 3);

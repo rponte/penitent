@@ -36,8 +36,7 @@ public final class SpringPlsqlPackages {
 	 * {@link SpringPlsqlExceptionTranslator}; with one, that one is used as it is.
 	 */
 	public static <T> T create(Class<T> type, DataSource dataSource, PlsqlSettings settings) {
-		PlsqlSettings withTranslator = settings.exceptionTranslator().isPresent() ? settings
-				: settings.withExceptionTranslator(new SpringPlsqlExceptionTranslator(dataSource));
-		return PlsqlPackages.create(type, new TransactionAwareDataSourceProxy(dataSource), withTranslator);
+		return PlsqlPackages.create(type, new TransactionAwareDataSourceProxy(dataSource),
+				SpringPlsqlExceptionTranslator.unlessIn(settings, dataSource));
 	}
 }

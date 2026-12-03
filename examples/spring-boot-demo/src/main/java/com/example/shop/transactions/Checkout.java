@@ -20,8 +20,10 @@ public class Checkout {
 	}
 
 	/**
-	 * One routine, without {@code @Transactional}: outside a transaction, the call is a transaction of its own,
-	 * committed as it ends, as a {@code JdbcTemplate} call would be.
+	 * One routine, without {@code @Transactional}: outside a transaction, the call runs on a connection in
+	 * auto-commit, as HikariCP, Spring Boot's pool, hands its connections out by default ({@code autoCommit}, default
+	 * {@code true}, in <a href="https://github.com/brettwooldridge/HikariCP#frequently-used">its configuration</a>), so
+	 * it is committed as it ends, as a {@code JdbcTemplate} call would be. Penitent itself never commits.
 	 */
 	public void restock(long productId, int quantity) {
 		stock.restock(productId, quantity);

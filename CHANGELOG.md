@@ -8,6 +8,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- `SpringPlsqlTransactions.of(dataSource[, settings])` in `penitent-spring`, and a `PlsqlTransactions` bean in the
+  starter, for the blocks of an application that moves to Spring's transactions a piece at a time: the core's block,
+  with every refusal, whose failed commit or unobtainable connection arrives as Spring's `DataAccessException`, as from
+  the interfaces next to it. The starter's bean uses their `DataSource` and `PlsqlSettings`; one of the application
+  replaces it ([#245](https://github.com/rponte/penitent/issues/245)).
 - For development, `DictionaryReport`, in `penitent-core`'s integration tests, measures describing routines against a
   dictionary of an ERP's size, which it builds first, and which the test database's is not: the first call of a
   method and `validate`, in a session that compares in binary and in one that compares linguistically, and each

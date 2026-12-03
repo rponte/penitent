@@ -68,7 +68,8 @@ bound connection. Still open:
   manager, so that the same block would run with or without Spring. Today an application has one transaction model:
   in a Spring application, Spring's, and `penitent-spring` refuses a block inside a Spring transaction and a Spring
   transaction inside a block. A bridge between the two models would bring back the questions that rule settles, so it
-  waits for a concrete case, such as a module that has to run both with and without Spring.
+  waits for a concrete case, such as a module that has to run both with and without Spring. `SpringPlsqlTransactions`
+  is not that bridge: it is the core's block with Spring's exceptions, for an application moving to Spring.
 - **Noticing a routine that ends the caller's transaction,** by comparing the transaction before and after the call,
   for instance through `DBMS_TRANSACTION.LOCAL_TRANSACTION_ID`, to warn or to fail.
 

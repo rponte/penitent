@@ -98,7 +98,8 @@ The `penitent-spring` tests cover each of these.
 
 In a Spring application, Spring owns the transactions. A `PlsqlTransactions` block mixed with them would take a
 connection of its own and commit on its own, so the work would quietly split in two. With `penitent-spring`, each
-overlap [fails with a clear message](#plsqltransactions-in-a-spring-application) before anything runs, and
+overlap [fails with a clear message](#plsqltransactions-in-a-spring-application) before anything runs, the blocks
+you still have [keep running](#keeping-the-blocks-while-you-move) while you move, and
 [moving from blocks to Spring](#moving-from-plsqltransactions-to-spring) is mechanical.
 
 </div>
@@ -448,6 +449,65 @@ Boot creates included. Out of their reach are:
 - **work with no Spring transaction behind it,** such as a `JdbcTemplate` call, or a method with `SUPPORTS`,
   `NOT_SUPPORTED` or `NEVER` propagation, inside a block: like any JDBC outside `tx.connection()`, it runs on a
   connection of its own.
+
+### Keeping the blocks while you move
+
+An application that adopts Spring a piece at a time keeps its blocks running, outside Spring's transactions, until it
+rewrites them. They should fail as the interfaces next to them do, so take the `PlsqlTransactions` from
+`penitent-spring`, not from the core:
+
+- **With the starter,** inject it: the starter registers one, on the `DataSource` and with the `PlsqlSettings` its
+  interfaces use. A `PlsqlTransactions` bean of your own replaces it.
+
+<!-- snippet: untested -->
+```java
+@Service
+class LegacyCheckout {
+
+    private final PlsqlTransactions transactions;   // the starter's
+    private final Orders orders;
+
+    LegacyCheckout(PlsqlTransactions transactions, Orders orders) {
+        this.transactions = transactions;
+        this.orders = orders;
+    }
+
+    long checkout(long customerId, BigDecimal total) {
+        return transactions.runWithResult(tx -> {
+            Orders inTransaction = tx.using(orders);   // the block's connection, not Spring's
+
+            PlsqlOut<Long> orderId = new PlsqlOut<>();
+            inTransaction.placeOrder(customerId, total, orderId);
+            return orderId.get();
+        });   // committed: the block returned
+    }
+}
+```
+
+- **With `@EnablePlsqlPackages`, or by hand,** declare it with `SpringPlsqlTransactions.of`, from the same
+  `DataSource` object as the interfaces, and the same `PlsqlSettings` if they have some:
+
+<!-- snippet: untested -->
+```java
+@Bean
+PlsqlTransactions plsqlTransactions(DataSource dataSource) {
+    return SpringPlsqlTransactions.of(dataSource);   // or of(dataSource, settings)
+}
+```
+
+What it changes from `PlsqlTransactions.of`:
+
+| | `PlsqlTransactions.of` | `SpringPlsqlTransactions.of` and the starter's bean |
+|---|---|---|
+| A commit that fails, such as a constraint checked at the commit | `PlsqlExecutionException` | Spring's `DataAccessException`, as a `JdbcTemplate` would throw: `PessimisticLockingFailureException` for `ORA-02091`, which the driver reports as a `SQLTransactionRollbackException` |
+| A connection that cannot be obtained | `PlsqlExecutionException` | Spring's `DataAccessException`, such as `RecoverableDataAccessException` |
+| A translator in the settings | used | used as it is, as `SpringPlsqlPackages.create` does |
+| What the block throws, a routine's error included | as it was thrown | as it was thrown |
+
+Everything else is the core's block, refusals included: it is not a bridge to Spring's transactions. It takes a
+connection of its own, commits on its own, and is refused inside a Spring transaction, as a Spring transaction is
+inside it. An interface of `@EnablePlsqlPackages(dataSource = "...")` on another `DataSource` than the block's is
+another resource, and runs on its own inside the block, as in the core.
 
 ### Moving from `PlsqlTransactions` to Spring
 

@@ -5,7 +5,8 @@ import io.github.rponte.penitent.PlsqlPackage;
 /**
  * {@code STOCK_PKG}, of {@code R__stock_pkg.sql}: routines that write, and never commit nor roll back. Penitent does
  * neither either: a call runs in the transaction of the connection it gets, Spring's inside a {@code @Transactional}
- * method, a {@code PlsqlTransactions} block's through {@code tx.using}, or one of its own, committed as it ends.
+ * method, a {@code PlsqlTransactions} block's through {@code tx.using}, or, outside both, the pool's auto-commit,
+ * which commits the call as it ends.
  */
 @PlsqlPackage("STOCK_PKG")
 public interface Stock {

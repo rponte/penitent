@@ -27,6 +27,8 @@
 			-Dpenitent.version, and the Release X.Y.Z commit moves it to the new version.
 		-->
 		<penitent.version>0.35.0</penitent.version>
+		<!-- example 13's retry and circuit breaker; Spring Boot does not manage its version -->
+		<resilience4j.version>2.4.0</resilience4j.version>
 		<!-- a demo, never published -->
 		<maven.deploy.skip>true</maven.deploy.skip>
 	</properties>
@@ -51,6 +53,17 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-validation</artifactId>
+		</dependency>
+		<!-- example 13: Resilience4j's retry and circuit breaker, as annotations on the application's services, which
+			Spring's AOP applies -->
+		<dependency>
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-spring-boot4</artifactId>
+			<version>${resilience4j.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-aspectj</artifactId>
 		</dependency>
 		<!-- the schema: its tables and types as versioned migrations, its packages as repeatable ones -->
 		<dependency>
