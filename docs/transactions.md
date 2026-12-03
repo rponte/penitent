@@ -472,8 +472,14 @@ class LegacyCheckout {
         this.orders = orders;
     }
 
-    void checkout(long customerId, BigDecimal total) {
-        transactions.run(tx -> tx.using(orders).placeOrder(customerId, total, new PlsqlOut<>()));
+    long checkout(long customerId, BigDecimal total) {
+        return transactions.runWithResult(tx -> {
+            Orders inTransaction = tx.using(orders);   // the block's connection, not Spring's
+
+            PlsqlOut<Long> orderId = new PlsqlOut<>();
+            inTransaction.placeOrder(customerId, total, orderId);
+            return orderId.get();
+        });   // committed: the block returned
     }
 }
 ```
