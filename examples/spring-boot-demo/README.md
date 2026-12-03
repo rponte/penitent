@@ -318,8 +318,10 @@ Coming next: Oracle's own packages.
   `PlsqlRoutineRaisedException`, which would come back the same. `retry-exceptions` and `ignore-exceptions` say so,
   with no code to read.
 - **A retry goes around the transaction, never inside it:** `reserve`, called outside a transaction, gets a connection
-  for each attempt in the auto-commit Spring Boot's pool gives it, so each attempt is committed as it ends; Penitent
-  itself never commits, and a pool without auto-commit would lose the work, as
+  for each attempt in auto-commit, as HikariCP, Spring Boot's pool, hands its connections out by default
+  ([`autoCommit`](https://github.com/brettwooldridge/HikariCP#frequently-used), `true` unless
+  `spring.datasource.hikari.auto-commit` says otherwise), so each attempt is committed as it ends. Penitent itself
+  never commits, and a pool without auto-commit would lose the work, as
   [Transactions](https://github.com/rponte/penitent/blob/main/docs/transactions.md#a-pool-in-auto-commit) warns.
   Called inside a `@Transactional` method, the retry belongs on that method, so that each attempt is a new
   transaction: inside one, an attempt would run in a transaction that has already failed, with the locks it took.
