@@ -26,9 +26,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
-- The message for an overload more than one version fits suggests `@PlsqlType` on the parameter only when the versions
-  differ in collections or composites, naming one of their types; for versions that differ in scalars, only
-  `@PlsqlBlock`, since no annotation tells those apart ([#285](https://github.com/rponte/penitent/issues/285)).
+- The message for an overload more than one version fits says what tells its versions apart: `@PlsqlType` on the
+  parameter only when they differ in collections or composites, naming one of their types; binding by name, with
+  `PlsqlBind.BY_NAME` and `@PlsqlParam`, when the routine is bound by position and the versions name their parameters
+  differently; and `@PlsqlBlock`, always. Before, it suggested `@PlsqlType` for any overload
+  ([#285](https://github.com/rponte/penitent/issues/285)).
 
 ### Fixed
 

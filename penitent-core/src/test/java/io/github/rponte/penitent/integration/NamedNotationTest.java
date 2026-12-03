@@ -82,6 +82,10 @@ class NamedNotationTest extends OracleIntegrationTest {
 		String period(LocalDate pEnd, LocalDate pStart);
 
 		int f(int pA, int pB, int pC);
+
+		/** G's versions differ only in their parameter's name: by position, either fits. */
+		@PlsqlRoutine("G")
+		String g(int pY);
 	}
 
 	private static final LocalDate STARTS = LocalDate.parse("2018-01-01");
@@ -126,6 +130,19 @@ class NamedNotationTest extends OracleIntegrationTest {
 	@DisplayName("an overload that differs only by parameter name is chosen by name")
 	void overload_by_name() {
 		assertThat(byName.g(1)).isEqualTo("y");
+	}
+
+	@Test
+	@DisplayName("by position, versions that differ only by parameter name are ambiguous, and the message says to bind"
+			+ " by name, not @PlsqlType")
+	void overload_by_name_suggested() {
+		assertThatThrownBy(() -> pkg(ByPosition.class).g(1))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("more than one version of PLSQL_TEST.FIXTURE_NAMED.G")
+				.hasMessageContaining("Bind by name")
+				.hasMessageContaining("PlsqlBind.BY_NAME")
+				.hasMessageContaining("@PlsqlParam")
+				.hasMessageNotContaining("@PlsqlType");
 	}
 
 	@Test
