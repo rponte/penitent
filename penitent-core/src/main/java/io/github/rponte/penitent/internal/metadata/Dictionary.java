@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import io.github.rponte.penitent.exception.PlsqlFailure;
@@ -260,6 +261,7 @@ public final class Dictionary {
 	public RoutineSignatures signatures(String owner, String packageName, Collection<String> routineNames) {
 		List<String> names = List.copyOf(new LinkedHashSet<>(routineNames));
 		Map<String, Map<String, List<Argument>>> versions = new LinkedHashMap<>();
+		Set<ObjectName> throughSynonyms = new LinkedHashSet<>();
 		Map<String, Integer> counted = new HashMap<>();
 		for (int from = 0; from < names.size(); from += RoutineSignatures.NAMES_PER_QUERY) {
 			List<String> chunk = names.subList(from, Math.min(names.size(), from + RoutineSignatures.NAMES_PER_QUERY));
@@ -280,6 +282,10 @@ public final class Dictionary {
 						.computeIfAbsent(String.valueOf(rs.getString("overload")), k -> new ArrayList<>());
 				// a version without arguments shows up as a row without a type
 				if (rs.getString("data_type") != null) {
+					// a type named through a synonym has no TYPE_OBJECT_TYPE, and the synonym's owner and name (#287)
+					if (rs.getString("type_owner") != null && rs.getString("type_object_type") == null) {
+						throughSynonyms.add(new ObjectName(rs.getString("type_owner"), rs.getString("type_name")));
+					}
 					version.add(new Argument(
 							rs.getInt("position"),
 							rs.getString("argument_name"),
@@ -296,13 +302,78 @@ public final class Dictionary {
 				return null;
 			}, binds.toArray());
 		}
+		Map<ObjectName, ObjectName> behind = throughSynonyms.isEmpty() ? Map.of() : objectsBehind(throughSynonyms);
 		Map<String, RoutineSignatures.Listing> routines = new HashMap<>();
 		versions.forEach((routine, byOverload) -> {
 			Map<String, List<Argument>> copied = new LinkedHashMap<>();
-			byOverload.forEach((overload, arguments) -> copied.put(overload, List.copyOf(arguments)));
+			byOverload.forEach((overload, arguments) -> copied.put(overload,
+					arguments.stream().map(argument -> behindSynonym(argument, behind)).toList()));
 			routines.put(routine, new RoutineSignatures.Listing(java.util.Collections.unmodifiableMap(copied), counted.get(routine)));
 		});
 		return RoutineSignatures.of(routines);
+	}
+
+	/** {@code argument} with the type behind its synonym, if {@code behind} has one for it; else as it is. */
+	private static Argument behindSynonym(Argument argument, Map<ObjectName, ObjectName> behind) {
+		ObjectName target = argument.typeOwner() == null ? null
+				: behind.get(new ObjectName(argument.typeOwner(), argument.typeName()));
+		if (target == null) {
+			return argument;
+		}
+		return new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(),
+				target.owner(), target.name(), argument.typeSubname(), argument.defaulted(), argument.plsType(),
+				argument.precision(), argument.scale());
+	}
+
+	/**
+	 * The object behind each of {@code synonyms} that is a synonym, through synonyms of synonyms; one that is not a
+	 * synonym, or whose target is in another database, is left out (#287). The dictionary records a type a routine,
+	 * an attribute or an element names through a synonym by the synonym, {@code PUBLIC}'s or a schema's, not by the
+	 * type: {@code ALL_SYNONYMS} says where it points, as PL/SQL resolved it when it compiled the code.
+	 *
+	 * <p>Only asked for names that are known, or very likely, to be synonyms, since {@code ALL_SYNONYMS} costs about
+	 * 50 ms a query on 21c: never on a type the dictionary records as itself.
+	 */
+	public Map<ObjectName, ObjectName> objectsBehind(Collection<ObjectName> synonyms) {
+		Map<ObjectName, ObjectName> behind = new HashMap<>();
+		Map<ObjectName, ObjectName> step = synonymTargets(synonyms);
+		behind.putAll(step);
+		// a synonym of a synonym: follow the targets that are synonyms too, a bounded number of times, as a cycle would
+		// not compile
+		for (int i = 0; i < MAX_SYNONYM_CHAIN && !step.isEmpty(); i++) {
+			Map<ObjectName, ObjectName> next = synonymTargets(new LinkedHashSet<>(step.values()));
+			if (next.isEmpty()) {
+				break;
+			}
+			behind.replaceAll((synonym, target) -> next.getOrDefault(target, target));
+			step = next;
+		}
+		return behind;
+	}
+
+	private static final int MAX_SYNONYM_CHAIN = 8;
+
+	/** One step: the target of each of {@code names} that is a local synonym. */
+	private Map<ObjectName, ObjectName> synonymTargets(Collection<ObjectName> names) {
+		Map<ObjectName, ObjectName> targets = new HashMap<>();
+		List<ObjectName> distinct = List.copyOf(new LinkedHashSet<>(names));
+		for (int from = 0; from < distinct.size(); from += RoutineSignatures.NAMES_PER_QUERY) {
+			List<ObjectName> chunk = distinct.subList(from,
+					Math.min(distinct.size(), from + RoutineSignatures.NAMES_PER_QUERY));
+			List<Object> binds = new ArrayList<>();
+			chunk.forEach(name -> {
+				binds.add(name.owner());
+				binds.add(name.name());
+			});
+			query("select owner, synonym_name, table_owner, table_name from all_synonyms"
+					+ " where (owner, synonym_name) in (" + String.join(", ",
+							java.util.Collections.nCopies(chunk.size(), "(?, ?)"))
+					+ ") and db_link is null", (rs, n) -> targets.put(
+							new ObjectName(rs.getString("owner"), rs.getString("synonym_name")),
+							new ObjectName(rs.getString("table_owner"), rs.getString("table_name"))),
+					binds.toArray());
+		}
+		return targets;
 	}
 
 	private static String signaturesSql(boolean inPackage, String marks) {
@@ -314,7 +385,8 @@ public final class Dictionary {
 					   where owner = ? and object_name = ? and procedure_name in (:names)
 					   group by procedure_name)
 					select /*+ NO_EXPAND */ a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
-					       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type, a.data_precision, a.data_scale,
+					       a.type_owner, a.type_name, a.type_subname, a.type_object_type, a.defaulted, a.pls_type,
+					       a.data_precision, a.data_scale,
 				       v.versions
 					  from all_arguments a
 					  join versions v on v.procedure_name = a.object_name
@@ -330,7 +402,8 @@ public final class Dictionary {
 				     and object_type in ('FUNCTION', 'PROCEDURE')
 				   group by object_name)
 				select /*+ NO_EXPAND */ a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
-				       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type, a.data_precision, a.data_scale,
+				       a.type_owner, a.type_name, a.type_subname, a.type_object_type, a.defaulted, a.pls_type,
+					       a.data_precision, a.data_scale,
 				       v.versions
 				  from all_arguments a
 				  join versions v on v.object_name = a.object_name

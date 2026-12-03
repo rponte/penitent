@@ -341,6 +341,10 @@ interface declares `@PlsqlPackage` or `@PlsqlSchema`, never both, and one made o
   a synonym that points through a database link is not. The call goes through the synonym, as PL/SQL's does, so a
   synonym pointed to another package reaches it on the next call: see
   [Deploying](deploying.md#a-synonym-pointed-elsewhere).
+- **Types named through synonyms:** a routine may take or return another schema's type as its code names it, through
+  a public or private synonym, as `dbms_aq.message_properties_t` or `pub_types.entry_t`: a RECORD, an OBJECT or a
+  collection, and inside one, an attribute, a field or an element. The dictionary records the synonym, not the type,
+  and Penitent finds the type behind it, as PL/SQL did when it compiled the routine.
 
 ### Upper case, lower case and quotes
 

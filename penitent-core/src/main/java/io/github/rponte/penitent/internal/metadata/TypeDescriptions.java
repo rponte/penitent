@@ -1,5 +1,6 @@
 package io.github.rponte.penitent.internal.metadata;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +37,8 @@ public final class TypeDescriptions {
 	private final ConcurrentMap<CompositeType, TypeDescription.Composite> composites = new ConcurrentHashMap<>();
 	private final ConcurrentMap<TypeName, TypeDescription.Collection> collections = new ConcurrentHashMap<>();
 	private final ConcurrentMap<TypeName, Optional<String>> typecodes = new ConcurrentHashMap<>();
+	private final ConcurrentMap<Dictionary.ObjectName, Optional<Dictionary.ObjectName>> synonyms =
+			new ConcurrentHashMap<>();
 
 	/** {@code type}'s attributes, none if it is not there; read, with what it refers to, if it was not described yet. */
 	public TypeDescription.Composite composite(CompositeType type, Dictionary dictionary) {
@@ -72,6 +75,7 @@ public final class TypeDescriptions {
 		composites.clear();
 		collections.clear();
 		typecodes.clear();
+		synonyms.clear();
 	}
 
 	/** The types asked for, as on demand, then what they refer to, ahead. */
@@ -113,9 +117,13 @@ public final class TypeDescriptions {
 			CompositeType first = group.get(0);
 			Map<String, List<Dictionary.Attribute>> attributes = dictionary.attributesOf(first.kind(), first.schema(),
 					first.container(), group.stream().map(CompositeType::simpleName).toList());
+			Map<TypeName, TypeName> behind = behindSynonyms(dictionary, attributes.values().stream()
+					.flatMap(List::stream).map(attribute -> referenceOf(attribute, first.schema()))
+					.filter(java.util.Objects::nonNull).toList());
 			for (CompositeType type : group) {
 				TypeDescription.Composite described = new TypeDescription.Composite(type,
-						List.copyOf(attributes.getOrDefault(type.simpleName(), List.of())));
+						attributes.getOrDefault(type.simpleName(), List.of()).stream()
+								.map(attribute -> behind(attribute, first.schema(), behind)).toList());
 				if (composites.putIfAbsent(type, described) == null) {
 					readComposites.add(described);
 				}
@@ -135,9 +143,13 @@ public final class TypeDescriptions {
 			TypeName first = group.get(0);
 			Map<String, Dictionary.CollectionOf> found = dictionary.collectionsOf(first.owner(), first.packageName(),
 					group.stream().map(TypeName::name).toList());
+			Map<TypeName, TypeName> behind = behindSynonyms(dictionary, found.values().stream()
+					.map(collection -> referenceOf(collection.element(), first.owner()))
+					.filter(java.util.Objects::nonNull).toList());
 			for (TypeName name : group) {
 				Dictionary.CollectionOf collection = found.get(name.name());
-				Dictionary.Element element = collection == null ? null : collection.element();
+				Dictionary.Element element = collection == null ? null
+						: behind(collection.element(), name.owner(), behind);
 				TypeDescription.Collection described = new TypeDescription.Collection(name, element,
 						element == null ? "" : element.name(), collection == null ? null : collection.indexBy());
 				if (collections.putIfAbsent(name, described) == null) {
@@ -213,6 +225,92 @@ public final class TypeDescriptions {
 			}
 		}
 		return new Wanted(next, nextCollections);
+	}
+
+	/**
+	 * The type an attribute refers to, as the dictionary names it, or {@code null} for a scalar, a {@code REF} and a
+	 * {@code %ROWTYPE}, which no synonym names.
+	 */
+	private static TypeName referenceOf(Dictionary.Attribute attribute, String schema) {
+		if (attribute.isRef() || attribute.typeOwner() == null && attribute.typePackage() == null
+				|| attribute.typeName() == null || attribute.typeName().endsWith("%ROWTYPE")) {
+			return null;
+		}
+		return new TypeName(attribute.typeOwner() != null ? attribute.typeOwner() : schema, attribute.typePackage(),
+				attribute.typeName());
+	}
+
+	/** The type an element is, as the dictionary names it, or {@code null}, as for an attribute. */
+	private static TypeName referenceOf(Dictionary.Element element, String schema) {
+		if (element == null || element.isRef() || element.owner() == null && element.packageName() == null
+				|| element.name() == null || element.name().endsWith("%ROWTYPE")) {
+			return null;
+		}
+		return new TypeName(element.owner() != null ? element.owner() : schema, element.packageName(), element.name());
+	}
+
+	private static Dictionary.Attribute behind(Dictionary.Attribute attribute, String schema,
+			Map<TypeName, TypeName> behind) {
+		TypeName reference = referenceOf(attribute, schema);
+		TypeName real = reference == null ? null : behind.get(reference);
+		return real == null ? attribute
+				: new Dictionary.Attribute(attribute.position(), attribute.name(), real.name(), real.owner(),
+						real.packageName(), attribute.modifier(), attribute.precision(), attribute.scale());
+	}
+
+	private static Dictionary.Element behind(Dictionary.Element element, String schema, Map<TypeName, TypeName> behind) {
+		TypeName reference = referenceOf(element, schema);
+		TypeName real = reference == null ? null : behind.get(reference);
+		return real == null ? element
+				: new Dictionary.Element(real.owner(), real.packageName(), real.name(), element.modifier(),
+						element.precision(), element.scale());
+	}
+
+	/**
+	 * The types behind the synonyms among {@code references} (#287). The dictionary records a type that an attribute
+	 * or an element names through a synonym, {@code PUBLIC}'s or the schema's, by the synonym, and has no column that
+	 * tells, as {@code ALL_ARGUMENTS} has: a reference whose typecode is not there is the sign. The typecodes are the
+	 * ones read ahead anyway, so a type the dictionary records as itself costs nothing more; only those not there
+	 * ask {@code ALL_SYNONYMS}, once each. One that is not a synonym stays as it is, and raises, when asked for, what it
+	 * raised. Nothing here raises: a failure leaves the references as they are.
+	 */
+	private Map<TypeName, TypeName> behindSynonyms(Dictionary dictionary, List<TypeName> references) {
+		if (references.isEmpty()) {
+			return Map.of();
+		}
+		try {
+			readTypecodes(dictionary, new HashSet<>(references));
+			Set<Dictionary.ObjectName> unknown = new java.util.LinkedHashSet<>();
+			for (TypeName reference : references) {
+				Dictionary.ObjectName key = synonymOf(reference);
+				if (typecodes.getOrDefault(reference, Optional.empty()).isEmpty() && !synonyms.containsKey(key)) {
+					unknown.add(key);
+				}
+			}
+			if (!unknown.isEmpty()) {
+				Map<Dictionary.ObjectName, Dictionary.ObjectName> found = dictionary.objectsBehind(unknown);
+				unknown.forEach(key -> synonyms.putIfAbsent(key, Optional.ofNullable(found.get(key))));
+			}
+			Map<TypeName, TypeName> behind = new HashMap<>();
+			for (TypeName reference : references) {
+				if (typecodes.getOrDefault(reference, Optional.empty()).isPresent()) {
+					continue;
+				}
+				synonyms.getOrDefault(synonymOf(reference), Optional.empty())
+						.ifPresent(target -> behind.put(reference, reference.packageName() != null
+								? new TypeName(target.owner(), target.name(), reference.name())
+								: new TypeName(target.owner(), null, target.name())));
+			}
+			return behind;
+		} catch (RuntimeException e) {
+			return Map.of();
+		}
+	}
+
+	/** The object a synonym would name for {@code reference}: its package, or the type itself. */
+	private static Dictionary.ObjectName synonymOf(TypeName reference) {
+		return new Dictionary.ObjectName(reference.owner(),
+				reference.packageName() != null ? reference.packageName() : reference.name());
 	}
 
 	/** The typecodes of {@code names} not known yet, in a query per owner and package; empty for one not there. */
