@@ -405,8 +405,8 @@ Two ways to handle it, both outside Penitent:
   driver finds the socket closed, which a `try`-with-resources or a transaction manager passes on. **The whole
   transaction is undone,** not only the call that failed, so nothing partial is left, and the next call works with the
   new state. It needs Oracle 19c RU 19.23 or later, and the right to change the parameter:
-  on an Autonomous Database 19c, the statement failed with `ORA-01031: insufficient privileges`, and with it every new
-  connection of the pool. Ask the DBA, and try it before turning it on.
+  on the Autonomous Database, 19c and 26ai, the statement fails with `ORA-01031: insufficient privileges`, and with
+  it every new connection of the pool. Ask the DBA, and try it before turning it on.
 
 - **Retry the whole unit of work,** in the application, at the boundary of its transaction, with Spring Retry or
   Resilience4j: retry when the cause is a `PlsqlExecutionException` whose `getCode()` is `4068`, or the connection

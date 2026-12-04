@@ -1,5 +1,9 @@
 package io.github.rponte.penitent.mock;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -25,7 +29,8 @@ import com.github.dockerjava.api.model.Device;
  * Oracle 21c, through the Testcontainers module;
  * <li>{@code ghcr.io/oracle/adb-free}, Oracle's Autonomous Database Free, as {@code ghcr.io/oracle/adb-free:26.11.3.1}
  * for Oracle 19c, the only 19c image that Oracle publishes without a login: a versioned tag, since {@code latest}
- * moves to each new build (#269). It has no user but {@code ADMIN} and its own.
+ * moves to each new build (#269); and as {@code ghcr.io/oracle/adb-free:26.11.3.1-26ai} for Oracle AI Database
+ * 26ai on the Autonomous Database (#265). It has no user but {@code ADMIN} and its own.
  * </ul>
  *
  * <p>On either, this class creates {@value #USER}, with the grants that gvenzl's Oracle XE gives it.
@@ -33,9 +38,9 @@ import com.github.dockerjava.api.model.Device;
  * <p>A copy of penitent-core's {@code OracleUnderTest}: a test class cannot be shared between modules without
  * publishing a test jar.
  *
- * <p>Every image is reached the same way: plain TCP, a service name, an administrator for what a regular user
- * cannot do, and the default tablespace read from the database, {@code USERS} or, on the Autonomous Database,
- * {@code DATA}.
+ * <p>Every image is reached the same way: a service name, an administrator for what a regular user cannot do, and
+ * the default tablespace read from the database, {@code USERS} or, on the Autonomous Database, {@code DATA}. gvenzl's
+ * images over plain TCP; the Autonomous Database over TLS, as the cloud only accepts it.
  *
  * <p>Each module's tests start their own container, in a JVM of their own. With {@code TESTCONTAINERS_REUSE_ENABLE}
  * on, as the CI has it (#294), Testcontainers gives the next module the container the previous one started, instead
@@ -190,17 +195,30 @@ abstract class OracleUnderTest {
 	}
 
 	/**
-	 * Oracle's Autonomous Database Free. Its listener takes plain TCP on 1521, besides TLS on 1522, which its
-	 * documentation is about: no wallet is needed. It mounts a file system of its own, hence {@code SYS_ADMIN} and
-	 * {@code /dev/fuse}, and it reports itself ready through the container's health check. The image is for
-	 * {@code linux/amd64} only; on an ARM machine, Docker runs it emulated.
+	 * Oracle's Autonomous Database Free. It mounts a file system of its own, hence {@code SYS_ADMIN} and
+	 * {@code /dev/fuse}, and it reports itself ready through the container's health check. The 19c image is for
+	 * {@code linux/amd64} only, which Docker runs emulated on an ARM machine; the 26ai one is for {@code linux/arm64}
+	 * too.
+	 *
+	 * <p>The tests connect over TLS, on 1522, as the cloud only accepts it, besides plain TCP on 1521, which the
+	 * container takes too (#265). One-way TLS: the listener takes a client without a certificate, as the cloud does
+	 * with an access list. The driver trusts the certificate of the wallet the container generates, through its
+	 * {@code truststore.jks}, and checks the name in it, the container's host name, which is not the host it
+	 * connects to: through {@code ssl_server_cert_dn}, as drivers 19 and 21 check the host name even with
+	 * {@code ssl_server_dn_match} off. All of it in the URL, so that every connection of the tests takes it, and no
+	 * driver needs the wallet's jars, {@code oraclepki} and, before driver 23, {@code osdt_core} and
+	 * {@code osdt_cert}, which {@code cwallet.sso} would.
 	 */
 	private static final class Autonomous extends OracleUnderTest {
 
-		private static final int PORT = 1521;
+		private static final int PORT = 1522;
 		private static final String SERVICE = "myatp_tp.adb.oraclecloud.com";
+		private static final String TRUSTSTORE = "/u01/app/oracle/wallets/tls_wallet/truststore.jks";
 
 		private final GenericContainer<?> container;
+
+		/** The wallet's truststore, copied out of the container once it has generated it. */
+		private Path truststore;
 
 		@SuppressWarnings("resource") // no stop: Testcontainers tears the container down when the JVM exits, unless it is reused
 		Autonomous(String image) {
@@ -225,14 +243,17 @@ abstract class OracleUnderTest {
 
 		/**
 		 * The health check turns healthy before the container sets {@code ADMIN}'s password, which until then
-		 * refuses the login with ORA-01017: the login is retried for a while.
+		 * refuses the login with ORA-01017, and may turn it before the wallet is there: both are retried for a while.
 		 */
 		private void awaitAdminPassword() {
 			long deadline = System.nanoTime() + Duration.ofMinutes(5).toNanos();
 			while (true) {
-				try (Connection connection = DriverManager.getConnection(jdbcUrl(), adminUser(), PASSWORD)) {
-					return;
-				} catch (SQLException e) {
+				try {
+					copyTruststore();
+					try (Connection connection = DriverManager.getConnection(jdbcUrl(), adminUser(), PASSWORD)) {
+						return;
+					}
+				} catch (SQLException | RuntimeException e) {
 					if (System.nanoTime() > deadline) {
 						throw new IllegalStateException("the test database did not accept the administrator's login", e);
 					}
@@ -246,9 +267,31 @@ abstract class OracleUnderTest {
 			}
 		}
 
+		private void copyTruststore() {
+			if (truststore != null) {
+				return;
+			}
+			try {
+				Path copy = Files.createTempFile("penitent-adb-truststore", ".jks");
+				copy.toFile().deleteOnExit();
+				container.copyFileFromContainer(TRUSTSTORE, copy.toString());
+				truststore = copy;
+			} catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
+		}
+
+		/**
+		 * EZConnect Plus, which drivers 19, 21 and 23 read alike: the TLS settings as parameters of the URL, the
+		 * certificate's name quoted, as it has an equals sign.
+		 */
 		@Override
 		String jdbcUrl() {
-			return "jdbc:oracle:thin:@//" + container.getHost() + ":" + container.getMappedPort(PORT) + "/" + SERVICE;
+			return "jdbc:oracle:thin:@tcps://" + container.getHost() + ":" + container.getMappedPort(PORT) + "/" + SERVICE
+					+ "?ssl_server_cert_dn=\"CN=" + container.getContainerInfo().getConfig().getHostName() + "\""
+					+ "&javax.net.ssl.trustStore=" + truststore
+					+ "&javax.net.ssl.trustStorePassword=" + PASSWORD
+					+ "&javax.net.ssl.trustStoreType=JKS";
 		}
 
 		@Override

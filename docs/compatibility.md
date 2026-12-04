@@ -4,7 +4,8 @@ Status of version `0.35.0`, measured on Java 17 and 21, with Oracle AI Database 
 (`gvenzl/oracle-free:23.26.4`) and `ojdbc17`, version 23.26.3; the whole suite also runs with drivers 21.24.0.0
 and 19.33.0.0, as [Driver versions](#driver-versions) details, and against
 Oracle Database 23ai (23.9), Oracle 21c (21.3) and Oracle 19c (19.33) with every one of those drivers, as
-[Database versions](#database-versions) details. Versions up to `0.22.0` need Java 21.
+[Database versions](#database-versions) details; and on Oracle's Autonomous Database Free, 26ai and 19c, over TLS, as
+[Cloud](#cloud) details. Versions up to `0.22.0` need Java 21.
 
 | Status | Meaning |
 |---|---|
@@ -68,7 +69,8 @@ code from one to another. The whole suite runs against each database below, with
 | Oracle AI Database 26ai | `gvenzl/oracle-free:23.26.4-slim-faststart` (23.26.4) | ✅ Validated: the whole suite |
 | Oracle Database 23ai | `gvenzl/oracle-free:23.9-slim-faststart` (23.9) | ✅ Validated: the whole suite, with one difference, [`SESSION_EXIT_ON_PACKAGE_STATE_ERROR`](#transactions-and-connections) |
 | Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | ✅ Validated: the whole suite, with the differences below |
-| Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` (19.33) | ✅ Validated: the whole suite, with the differences below |
+| Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` (19.33) | ✅ Validated: the whole suite, over TLS, with the differences below |
+| Oracle AI Database 26ai on the Autonomous Database | `ghcr.io/oracle/adb-free:26.11.3.1-26ai` (23.26.4.1) | ⚠️ Validated: the whole suite, over TLS, with `ojdbc17` in every build, and with every driver above measured once; with one difference, [`SESSION_EXIT_ON_PACKAGE_STATE_ERROR`](#transactions-and-connections). See [Cloud](#cloud) |
 
 Oracle AI Database 26ai is the successor of Oracle Database 23ai: the same release, 23, under a new name from its
 release update 23.26 on, reached with no database upgrade. Both report version 23, to the driver and to
@@ -78,14 +80,14 @@ runs the whole suite with every driver too ([#258](https://github.com/rponte/pen
 
 Which driver works with which database, as every build tests them:
 
-| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | Oracle Database 23ai (23.9) | Oracle 21c (21.3) | Oracle 19c (19.33) |
-|---|:---:|:---:|:---:|:---:|
-| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ ² | ✅ ² |
-| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
-| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
-| **18.x** and older | ❔ | ❔ | ❔ | ❔ |
+| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | 26ai on the Autonomous Database (23.26.4.1) | Oracle Database 23ai (23.9) | Oracle 21c (21.3) | Oracle 19c (19.33) |
+|---|:---:|:---:|:---:|:---:|:---:|
+| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² |
+| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ |
+| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ |
+| **18.x** and older | ❔ | ❔ | ❔ | ❔ | ❔ |
 
-✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ❔ not measured yet, on the [roadmap](roadmap.md)<br>
+✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ⚠️ the whole suite ran once, by hand, with each artifact of the version, over TLS, as [Cloud](#cloud) details · ❔ not measured yet, on the [roadmap](roadmap.md)<br>
 ¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose
 `false` they send as `TRUE`, refused: see [Driver versions](#driver-versions).<br>
 ² except a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result`, which driver 23 reads as `true` or `false`
@@ -95,7 +97,7 @@ routine's is read right.
 Oracle 19c is measured on Oracle's Autonomous Database Free, the 19c image Oracle publishes for anyone to pull. It is
 Enterprise Edition with a recent release update and the same PL/SQL as any other 19c. The tests run as a regular
 user with the usual grants, and none of them depends on a feature of the Autonomous Database. Oracle 19c and 21c
-behave the same in every test.
+behave the same in every test, except `SESSION_EXIT_ON_PACKAGE_STATE_ERROR`, which the Autonomous Database refuses.
 
 Before 23ai, `BOOLEAN` exists only in PL/SQL. In PL/SQL it works as on 23ai: a parameter, a return value, an `OUT`,
 the field of a RECORD and a block's `:result`, with `true`, `false` and `null`.
@@ -155,6 +157,46 @@ keeps the `null`:
 
 The second is the block's own: hand the value back as `CASE WHEN flag THEN 'Y' WHEN NOT flag THEN 'N' END`. Where
 the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
+
+## Cloud
+
+Oracle's cloud runs Oracle two ways that matter here: the **Autonomous Database**, serverless or dedicated, and the
+**Base Database Service**. Penitent does not open connections: it uses the application's `DataSource`, so how the
+application connects, TLS, a wallet or a pool, is the application's, and nothing in the library depends on it
+([#265](https://github.com/rponte/penitent/issues/265)).
+
+**Measured: the Autonomous Database Free.** Oracle publishes the Autonomous Database as a container,
+`ghcr.io/oracle/adb-free`, in 19c and in 26ai. It is the cloud service's database, Enterprise Edition with the
+service's lockdown profile, `OLTP`, and `ADMIN` in place of `SYS`, but it is not the cloud: its lockdown may be milder
+than the cloud's. On both, the build:
+
+- connects over TLS on port 1522, as the cloud only accepts it, one-way, trusting the certificate of the wallet the
+  container generates;
+- runs the whole suite as a regular user that `ADMIN` creates, and the mocks with what `penitent-mock-admin.sql` asks
+  of `ADMIN`: `ENABLE EDITIONS`, `CREATE ANY EDITION` and `DROP ANY EDITION`, then creating an edition, compiling into
+  it, `ALTER SESSION SET EDITION` and dropping it;
+- finds one difference: `SESSION_EXIT_ON_PACKAGE_STATE_ERROR` refused with `ORA-01031`, see
+  [Transactions and connections](#transactions-and-connections).
+
+On 26ai, the release update is 23.26.4.1, the same release update as the 26ai of the rest of this page. The 26ai job
+of the build uses `ojdbc17`; drivers 21 and 19, and `ojdbc11` and `ojdbc8` of driver 23, ran the whole suite on it
+once, over TLS, with the same result.
+
+| Over TLS, with each driver… | What works | Status |
+|---|---|---|
+| one-way TLS, trusting the wallet's `truststore.jks` | drivers 23, 21 and 19, with no other jar | ✅ Validated: the build connects so |
+| mutual TLS, with the wallet's `keystore.jks` too, the cloud's default | drivers 23, 21 and 19, with no other jar | ⚠️ Measured by hand |
+| the wallet itself, `cwallet.sso`, with `TNS_ADMIN` or `wallet_location` | driver 23 with `oraclepki`; drivers 21 and 19 with `oraclepki`, `osdt_core` and `osdt_cert`, the same version as the driver. Without them, `ORA-17957: Unable to initialize the key store`, or no connection at all | ⚠️ Measured by hand |
+
+The container's certificate names the container's host, not `localhost`, so the tests give it to the driver with
+`ssl_server_cert_dn`; drivers 21 and 19 check the host name even with `ssl_server_dn_match` off. In the cloud, the
+certificate names the host the application connects to, and this does not come up.
+
+**Expected: the Base Database Service.** It is a regular Enterprise Edition database, 19c or 26ai, on a machine
+Oracle manages, with `SYS` and the usual network access. Nothing in it is specific to Penitent beyond what the 19c and
+26ai rows above measure, and the edition does not matter: the 19c above is Enterprise Edition already.
+
+**Not measured: the cloud itself,** on [Not measured](#not-measured).
 
 ## Scalar types as parameters and return values
 
@@ -524,7 +566,7 @@ the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | A routine changed after the proxy described it, as a deploy does: a parameter added, renamed when binding by name, a function turned into a procedure, or the routine removed: the call that fails says the routine changed since the proxy described it, with what no longer fits, and the calls after it are refused before they run; a `PLS-00306` raised inside the routine, when nothing changed, stays as Oracle says it; on 23ai, 21c and 19c; with `penitent-spring`, a `PlsqlMappingException`, not the `BadSqlGrammarException` of `ORA-06550` | ✅ Validated |
 | An object type changed after the proxy described it: the call says the type changed, with the attributes the Java type lacks, or, on 21c, whose `ORA-00600` closes the connection, the next call does; `ORA-17049` keeps its code and says to renew the connections; on 23ai, 21c and 19c | ✅ Validated |
 | A package body with state recompiled: `ORA-04068` once on the connection, as a `PlsqlExecutionException` with `getCode()` 4068, and the new body on the next call; on 23ai, 21c and 19c | ✅ Validated |
-| `SESSION_EXIT_ON_PACKAGE_STATE_ERROR` set with HikariCP's `connectionInitSql`: the session ends, the transaction's earlier work undone, and a new connection, on a new session, with the new body. On 26ai the call fails with `ORA-00028` instead of `ORA-04068`; on 23ai (23.9) it fails with `ORA-04068`, and closing the connection throws the driver's lost connection, `ORA-03113` or `ORA-17410`, as HikariCP evicts it. On an Autonomous Database 19c, `ORA-01031: insufficient privileges` | ⚠️ Validated on 26ai and 23ai (23.9); measured by hand on 19c |
+| `SESSION_EXIT_ON_PACKAGE_STATE_ERROR` set with HikariCP's `connectionInitSql`: the session ends, the transaction's earlier work undone, and a new connection, on a new session, with the new body. On 26ai the call fails with `ORA-00028` instead of `ORA-04068`; on 23ai (23.9) it fails with `ORA-04068`, and closing the connection throws the driver's lost connection, `ORA-03113` or `ORA-17410`, as HikariCP evicts it. On the Autonomous Database, 19c and 26ai, the statement fails with `ORA-01031: insufficient privileges`, and with it the pool, whose every new connection runs it | ⚠️ Validated: on 26ai and 23ai (23.9), and refused on the Autonomous Database |
 
 ## Interface behavior
 
@@ -573,8 +615,8 @@ the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 
 ## Mocking PL/SQL in tests
 
-With `penitent-test`, measured on Oracle 23ai, 21c and 19c, the last on Oracle's Autonomous Database Free, whose
-`ADMIN` enables editions and grants what `penitent-mock-admin.sql` asks for, as [Testing](testing.md#mocking-a-routine)
+With `penitent-test`, measured on Oracle 23ai, 21c and 19c, and on Oracle's Autonomous Database Free, 19c and 26ai,
+whose `ADMIN` enables editions and grants what `penitent-mock-admin.sql` asks for, as [Testing](testing.md#mocking-a-routine)
 shows. A `BOOLEAN`
 argument goes into SQL only from 23ai on, so a call records it as `'true'` or `'false'`, and `verify` compares it as
 that text, on every version.
@@ -640,6 +682,11 @@ that text, on every version.
 
 ## Not measured
 
+- Oracle's cloud itself, on a real Autonomous Database: whether its lockdown profile lets `ADMIN` run
+  `penitent-mock-admin.sql` and a test user create, use and drop an edition, as the Autonomous Database Free does;
+  `ADMIN`'s privileges in the dedicated service, which lacks some `CREATE ANY` and `BECOME` privileges; the release
+  updates the cloud applies before they reach a container; and the workload services' limits, `_tp`, `_low` and
+  `_high`, on the dictionary queries' cost ([#265](https://github.com/rponte/penitent/issues/265)).
 - A database of a character set other than Unicode, such as `WE8MSWIN1252`, where a national text sent in the
   database's character set would lose what it cannot hold: the tests run on `AL32UTF8`, where no loss shows, and
   Penitent sends national text as Oracle documents to avoid it ([#215](https://github.com/rponte/penitent/issues/215)).

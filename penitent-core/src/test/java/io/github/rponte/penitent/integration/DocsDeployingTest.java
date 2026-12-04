@@ -2,6 +2,7 @@ package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
@@ -267,6 +268,15 @@ class DocsDeployingTest extends OracleIntegrationTest {
 		}
 	}
 
+	/** Whether the database is an Autonomous Database, which names its workload, as {@code OLTP}; others name none. */
+	private static boolean autonomousDatabase() throws SQLException {
+		try (Connection c = DATA_SOURCE.getConnection(); Statement s = c.createStatement();
+				ResultSet rows = s.executeQuery("SELECT SYS_CONTEXT('USERENV', 'CLOUD_SERVICE') FROM DUAL")) {
+			rows.next();
+			return rows.getString(1) != null;
+		}
+	}
+
 	/** The audit session id of the pool's connection, which, unlike the SID, no later session takes again. */
 	private static String sessionOf(HikariDataSource hikari) throws SQLException {
 		try (Connection c = hikari.getConnection(); Statement s = c.createStatement();
@@ -283,12 +293,14 @@ class DocsDeployingTest extends OracleIntegrationTest {
 	 * is closed, evicts it and throws that error from {@code close()}: a {@link java.sql.SQLRecoverableException}, the
 	 * driver's lost connection, whose code depends on how the driver finds the socket closed, {@code ORA-03113} on a
 	 * Mac's Docker and {@code ORA-17410} on GitHub's runners, so the test does not fix it. Either way the session is
-	 * replaced and the transaction undone (#258).
+	 * replaced and the transaction undone (#258). The Autonomous Database refuses the setting: see
+	 * {@link #session_exit_refused_on_the_autonomous_database()}.
 	 */
 	@Test
 	@DisplayName("SESSION_EXIT_ON_PACKAGE_STATE_ERROR: the session ends, the whole transaction is undone, and the pool"
 			+ " replaces the connection")
 	void session_exit() throws SQLException {
+		assumeFalse(autonomousDatabase(), "the Autonomous Database refuses the setting");
 		assumeTrue(DATABASE_MAJOR_VERSION >= 23, "measured on 23ai and 26ai; 19c needs RU 19.23 and the privilege");
 		boolean terminatedAtTheCall = releaseUpdate() >= 26;
 		ddl("BEGIN EXECUTE IMMEDIATE 'DROP TABLE deploy_log'; EXCEPTION WHEN OTHERS THEN NULL; END;",
@@ -332,6 +344,21 @@ class DocsDeployingTest extends OracleIntegrationTest {
 			rows.next();
 			assertThat(rows.getInt(1)).as("the row inserted before the call, undone with the session").isZero();
 		}
+	}
+
+	/**
+	 * The Autonomous Database, 19c and 26ai, does not let a regular user set {@code SESSION_EXIT_ON_PACKAGE_STATE_ERROR}:
+	 * {@code ORA-01031}, and with it the pool, whose every new connection runs the statement, does not start (#265).
+	 */
+	@Test
+	@DisplayName("SESSION_EXIT_ON_PACKAGE_STATE_ERROR on the Autonomous Database: refused with ORA-01031, and the pool"
+			+ " does not start")
+	void session_exit_refused_on_the_autonomous_database() throws SQLException {
+		assumeTrue(autonomousDatabase(), "only the Autonomous Database refuses the setting");
+		HikariConfig config = new HikariConfig();
+		config.setConnectionInitSql("ALTER SESSION SET SESSION_EXIT_ON_PACKAGE_STATE_ERROR = TRUE");
+		assertThatThrownBy(() -> pool(config).close()).cause().isInstanceOfSatisfying(SQLException.class,
+				e -> assertThat(e.getErrorCode()).isEqualTo(1031));
 	}
 
 	@Test
