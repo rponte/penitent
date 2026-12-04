@@ -108,6 +108,20 @@ countOrders(long): parameter customerId looks for P_CUSTOMER, which SHOP.ORDERS_
 - **A global `BY_NAME`**, in [Settings](settings.md) or `penitent.bind`, also applies to the interfaces written for
   binding by position. Give those `bind = PlsqlBind.BY_POSITION`, or add `@PlsqlParam` to their parameters.
 
+## @PlsqlParam does not name the parameter at its position
+
+<!-- snippet: param-not-at-its-position -->
+```text
+countOrders(long): parameter customerId declares @PlsqlParam("P_CUSTOMER"), but the parameter at its position in SHOP.ORDERS_PKG.COUNT_ORDERS is P_CUSTOMER_ID NUMBER. Bound by position, @PlsqlParam binds nothing and must name that parameter: fix the name, or bind by name, with bind = PlsqlBind.BY_NAME on its @PlsqlPackage or @PlsqlSchema.
+```
+
+**What to do:** bound by position, `@PlsqlParam` binds nothing, so Penitent checks that it names the parameter at its
+position. Fix the name, or remove it, or bind the interface by name, where it is what binds.
+
+- **The routine renamed the parameter:** the check is what caught it. Update the name.
+- **The parameters are in another order than the routine's:** by position the order is what binds. Reorder them, or
+  bind by name.
+
 ## A value does not convert
 
 Penitent refuses a value that would change on its way, rather than let it arrive different. Each message names where

@@ -113,6 +113,11 @@ class DocsRoutinesTest extends OracleIntegrationTest {
 		interface OrderSearch {
 			long countOrders(@PlsqlParam("P_CUSTOMER") long customerId);
 		}
+
+		@PlsqlPackage("ORDERS_PKG")
+		interface OrderSearchByPosition {
+			long countOrders(@PlsqlParam("P_CUSTOMER") long customerId);
+		}
 	}
 
 	private final DataSource dataSource = DATA_SOURCE;
@@ -262,5 +267,11 @@ class DocsRoutinesTest extends OracleIntegrationTest {
 				.isInstanceOf(PlsqlMappingException.class)
 				.satisfies(e -> Docs.assertPagesShow(Docs.asDocumented(e.getMessage(), Broken.class),
 						"routines.md#unknown-name", "troubleshooting.md#unknown-name"));
+
+		Broken.OrderSearchByPosition byPosition = PlsqlPackages.create(Broken.OrderSearchByPosition.class, dataSource);
+		assertThatThrownBy(() -> byPosition.countOrders(104))
+				.isInstanceOf(PlsqlMappingException.class)
+				.satisfies(e -> Docs.assertPagesShow(Docs.asDocumented(e.getMessage(), Broken.class),
+						"routines.md#param-not-at-its-position", "troubleshooting.md#param-not-at-its-position"));
 	}
 }

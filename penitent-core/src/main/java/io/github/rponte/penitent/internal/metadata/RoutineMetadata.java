@@ -395,7 +395,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			return chooseByName(routines, method, converters).requireNamedTypes(method);
 		}
 		return (routines.size() == 1 ? routines.get(0) : chooseVersion(routines, method, converters, false))
-				.requireNamedTypes(method);
+				.requireNamedTypes(method)
+				.requireNamedParams(method);
 	}
 
 	/**
@@ -620,6 +621,27 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 						+ named.value() + "\"), but " + params.get(i) + " of " + qualifiedName() + " is not of that type"
 						+ (params.get(i).isStruct() || params.get(i).isCollection() ? ""
 								: ": @PlsqlType names a composite or a collection, not a scalar"));
+			}
+		}
+		return this;
+	}
+
+	/**
+	 * Fails if a parameter's {@code @PlsqlParam} does not name the parameter at its position in the version chosen, bound
+	 * by position (#292): there the annotation does not bind, and one that names another parameter, or one renamed
+	 * since, is a mistake that would otherwise pass without a word. Binding by name, it is what binds.
+	 */
+	private RoutineMetadata requireNamedParams(Method method) {
+		Parameter[] javaParameters = method.getParameters();
+		List<Argument> params = parameters();
+		for (int i = 0; i < javaParameters.length && i < params.size(); i++) {
+			PlsqlParam named = javaParameters[i].getAnnotation(PlsqlParam.class);
+			if (named != null && !normalize(named.value()).equals(params.get(i).name())) {
+				String parameter = javaParameters[i].isNamePresent() ? javaParameters[i].getName() : "#" + (i + 1);
+				throw new PlsqlMappingException("parameter " + parameter + " declares @PlsqlParam(\"" + named.value()
+						+ "\"), but the parameter at its position in " + qualifiedName() + " is " + params.get(i)
+						+ ". Bound by position, @PlsqlParam binds nothing and must name that parameter: fix the name,"
+						+ " or bind by name, with bind = PlsqlBind.BY_NAME on its @PlsqlPackage or @PlsqlSchema.");
 			}
 		}
 		return this;
