@@ -58,6 +58,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- `@PlsqlType` on a class naming its type through a synonym, private or public, or with its schema, as
+  `OTHER.ADDRESS_T`, `OTHER.PKG.RECORD_T` or `OTHER.TABLE%ROWTYPE`, is resolved as on a block's parameter, and agrees
+  with the type it names, in a routine and in a block alike. Before, it was compared as text with the type's bare
+  name and refused. One that names another type, or none, is still refused, now naming what each side is
+  ([#313](https://github.com/rponte/penitent/issues/313)).
 - A routine overloaded with a version for a type Penitent does not send, such as a `BFILE` or an `XMLTYPE`, is no
   longer refused as ambiguous: the version of a type it sends wins. `DBMS_LOB.GETLENGTH` and `SUBSTR` take a `String`
   and a `byte[]`, and `DBMS_AQ.ENQUEUE` a `byte[]` or a `Map` payload, in a call, in `validate` and in a stub

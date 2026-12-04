@@ -27,6 +27,7 @@ import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.convert.TextConversions;
+import io.github.rponte.penitent.internal.metadata.BlockMetadata;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.CompositeType;
 import io.github.rponte.penitent.internal.metadata.Dictionary;
@@ -210,7 +211,7 @@ public final class TypeBinding {
 		}
 
 		String oracleType = type.bindName();
-		requireDeclaredTypeToAgree(javaType, type);
+		requireDeclaredTypeToAgree(types, dictionary, javaType, type);
 		PlsqlIgnoreAttributes ignoring = javaType.getAnnotation(PlsqlIgnoreAttributes.class);
 		java.util.Set<String> toIgnore = new java.util.LinkedHashSet<>();
 		if (ignoring != null) {
@@ -398,17 +399,40 @@ public final class TypeBinding {
 	 * {@code @PlsqlType} is optional: the dictionary already says which type this argument uses. But
 	 * when it is present and disagrees, the class is most likely bound to the wrong type, and saying
 	 * so is better than silently matching the attributes of another type.
+	 *
+	 * <p>The class's name is resolved as a block's {@code @PlsqlType} is, in the session's schema, through a private
+	 * or public synonym, or in the schema it names (#313): compared as text, a synonym or a name with its schema
+	 * never matched, though it names the very type. The bare name of the type, as before, needs no lookup.
 	 */
-	private static void requireDeclaredTypeToAgree(Class<?> javaType, CompositeType type) {
+	private static void requireDeclaredTypeToAgree(TypeDescriptions types, Dictionary dictionary, Class<?> javaType,
+			CompositeType type) {
 		PlsqlType declared = javaType.getAnnotation(PlsqlType.class);
 		if (declared == null) {
 			return;
 		}
 		String declaredName = RoutineMetadata.normalizeTypeName(declared.value());
-		if (!declaredName.equals(type.simpleName()) && !declaredName.equals(type.bindName())) {
-			throw new PlsqlMappingException(javaType.getSimpleName() + " declares @PlsqlType(\"" + declaredName
-					+ "\"), but the dictionary says this argument is " + type.bindName());
+		if (declaredName.equals(type.simpleName()) || declaredName.equals(type.bindName())) {
+			return;
 		}
+		BlockMetadata.DeclaredType resolved = BlockMetadata.declaredType(types, dictionary,
+				dictionary.currentSchema(), declared.value());
+		CompositeType named = resolved.composite();
+		if (named != null && named.kind() == type.kind() && named.schema().equals(type.schema())
+				&& java.util.Objects.equals(named.container(), type.container())
+				&& named.simpleName().equals(type.simpleName())) {
+			return;
+		}
+		String which = named == null ? "a collection, " + resolved.collection().bindName()
+				: exists(types, dictionary, named) ? named.qualifiedBindName() : "no type that exists";
+		throw new PlsqlMappingException(javaType.getSimpleName() + " declares @PlsqlType(\"" + declared.value()
+				+ "\"), which names " + which + ", but it is bound here to " + type.qualifiedBindName());
+	}
+
+	/** Whether the type a class names exists: a {@code %ROWTYPE}'s table was looked up when it was resolved. */
+	private static boolean exists(TypeDescriptions types, Dictionary dictionary, CompositeType named) {
+		return named.kind() == CompositeType.Kind.ROWTYPE || types.typecode(
+				new TypeDescription.TypeName(named.schema(), named.container(), named.simpleName()), dictionary)
+				.isPresent();
 	}
 
 	private record OracleAttribute(int attrNo, String name, String typeName, Shape shape, Integer precision,

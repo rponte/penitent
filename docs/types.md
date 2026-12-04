@@ -829,7 +829,9 @@ CustomerSummary summary(long id);
 - **`null`:** a whole OBJECT can be `null`. A RECORD cannot be null in PL/SQL, so it comes back with null fields.
 - **`@PlsqlType("POSTAL_ADDRESS_T")`** on the class is optional for a routine, and must agree with the dictionary if
   present. It is required in an [anonymous block](anonymous-blocks.md), which has no signature in the dictionary,
-  and it breaks a tie between two overloads that take different OBJECT types.
+  and it breaks a tie between two overloads that take different OBJECT types. The name is resolved as PL/SQL
+  resolves it, from the session's schema: through a private or public synonym, or with its schema, as
+  `OTHER.POSTAL_ADDRESS_T`, it agrees with the type it names.
 
 ### Attributes the class does not map
 

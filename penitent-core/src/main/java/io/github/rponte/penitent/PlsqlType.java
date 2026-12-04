@@ -50,9 +50,10 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
 public @interface PlsqlType {
 
 	/**
-	 * Name of the type in Oracle, without the schema: {@code TYPE}, {@code PACKAGE.RECORD} or
-	 * {@code TABLE%ROWTYPE}, an OBJECT, RECORD or collection. As in SQL, an unquoted name is read in
-	 * upper case, and one in double quotes keeps its case.
+	 * Name of the type in Oracle: {@code TYPE}, {@code PACKAGE.RECORD} or {@code TABLE%ROWTYPE}, an OBJECT, RECORD
+	 * or collection, with its schema or without. It is resolved as PL/SQL resolves it, from the session's schema,
+	 * through a private or public synonym. As in SQL, an unquoted name is read in upper case, and one in double quotes
+	 * keeps its case.
 	 */
 	String value();
 }
