@@ -107,6 +107,11 @@ The same goes for a `List`, array, `record` or JavaBean parameter without `@Plsq
 without `resultType` and without `OPEN :result FOR`, and for a `record` or JavaBean `:result` with neither
 `resultType` nor `@PlsqlType` on its class.
 
+A `Map`, as a parameter or as `:result`, is refused too, unless a converter of the application's says what it is. It
+could be JSON text, Oracle's `JSON` type or something else, and a block has no dictionary to say which. For a JSON
+document, declare a `String` with its text, and convert it in the block: `json_object_t(:document)` going in,
+`:result := o.to_clob` coming back.
+
 ### Binds have no type of their own
 
 A routine's parameter has its Oracle type in the dictionary, so Penitent converts a value for it in Java, the same on

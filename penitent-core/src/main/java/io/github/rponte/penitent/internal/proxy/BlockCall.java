@@ -98,6 +98,10 @@ final class BlockCall {
 	 * before the call (#204): a block has no Oracle type to check it against, and the driver sent a time of day with a
 	 * date it made up, {@code 1970-01-01}, and a {@code :result} was read from the session's text after the call. A
 	 * class of the application's is a composite, which {@code @PlsqlType} declares.
+	 *
+	 * <p>A {@code Map} is refused too, without a converter (#286): it could be JSON text, a {@code JSON} value or
+	 * something else, and guessing which is not the library's to do. Sent, it failed in the driver with
+	 * {@code ORA-17004}; read, it failed to convert after the block had run.
 	 */
 	private void requireCarried(Method method) {
 		for (java.lang.reflect.Parameter parameter : method.getParameters()) {
@@ -105,6 +109,13 @@ final class BlockCall {
 					parameter.getAnnotation(PlsqlConvert.class), parameter.getType(),
 					RoutineMetadata.elementClassOf(parameter.getParameterizedType()), "parameter " + parameter.getName());
 			Class<?> sent = applied == null || applied.elementWise() ? parameter.getType() : applied.databaseType();
+			if (parameter.getAnnotation(PlsqlType.class) == null && Map.class.isAssignableFrom(sent)) {
+				String name = BlockMetadata.nameOf(method, parameter);
+				throw new PlsqlMappingException("parameter " + name + " is " + articled(sent) + ", which says nothing of"
+						+ " the Oracle type it is, and a block has no dictionary to say it: declare a String, with the JSON"
+						+ " text, and convert it in the block, as in json_object_t(:" + name + "), or declare a converter,"
+						+ " with @PlsqlConvert");
+			}
 			if (parameter.getAnnotation(PlsqlType.class) == null && isUncarriedJdkType(sent)) {
 				throw new PlsqlMappingException("parameter " + BlockMetadata.nameOf(method, parameter) + " is "
 						+ articled(sent) + ", which is not a type Penitent carries: declare a converter, with"
@@ -116,6 +127,12 @@ final class BlockCall {
 			AppliedConverter applied = RoutineMetadata.converterOfReturn(method, types.converters());
 			Class<?> received = applied == null || applied.elementWise() ? ReturnType.of(method)
 					: applied.databaseType();
+			if (Map.class.isAssignableFrom(received)) {
+				throw new PlsqlMappingException(":result is " + articled(received) + ", which says nothing of the Oracle"
+						+ " type it is, and a block has no dictionary to say it: declare a String, assign the JSON text to"
+						+ " :result, as in :result := o.to_clob, and read the map from it, or declare a converter, with"
+						+ " @PlsqlConvert");
+			}
 			if (isUncarriedJdkType(received)) {
 				throw new PlsqlMappingException(":result is " + articled(received) + ", which is not a type Penitent"
 						+ " carries: declare a converter, with @PlsqlConvert, to one it carries, as PlsqlConverter<"
