@@ -20,9 +20,10 @@ import com.example.shop.DemoTest;
 
 /**
  * Example 8, Transactional Event Queues: {@link OrderEvents} publishes and reads {@link OrderEvent}s on
- * {@code ORDER_EVENTS}, each in a transaction of Spring's, committed or rolled back, and the queue holds them as plain
- * JSON, which {@link DbmsAq} reads and writes here as any other client would. Not {@code @Transactional}: the point is
- * the commit. Each test leaves the queue empty.
+ * {@code ORDER_EVENTS}, and the queue holds them as plain JSON, which {@link DbmsAq} reads and writes here as any other
+ * client would. Both are {@code @Transactional}, so each call commits by itself; the tests that roll back open the
+ * transaction the call takes part in, with a {@code TransactionTemplate}. Not {@code @Transactional} itself: the point
+ * is the commit. Each test leaves the queue empty.
  */
 @DemoTest
 @DisplayName("Transactional Event Queues: OrderEvents published and read in the caller's transaction, as JSON")
@@ -36,7 +37,7 @@ class OrderEventsTest {
 
 	@AfterEach
 	void an_empty_queue() {
-		while (transaction.execute(status -> events.nextEvent(0)).isPresent()) {
+		while (events.nextEvent(0).isPresent()) {
 			// drained
 		}
 	}
@@ -45,10 +46,10 @@ class OrderEventsTest {
 	@DisplayName("an event published and committed is read as the event sent, with a message id")
 	void published_and_consumed() {
 		// arrange
-		byte[] id = transaction.execute(status -> events.publish(PAID));
+		byte[] id = events.publish(PAID);
 
 		// act
-		Optional<OrderEvent> consumed = transaction.execute(status -> events.nextEvent(1));
+		Optional<OrderEvent> consumed = events.nextEvent(1);
 
 		// assert
 		assertThat(id).hasSize(16);
@@ -65,7 +66,7 @@ class OrderEventsTest {
 		});
 
 		// act
-		Optional<OrderEvent> consumed = transaction.execute(status -> events.nextEvent(1));
+		Optional<OrderEvent> consumed = events.nextEvent(1);
 
 		// assert
 		assertThat(consumed).isEmpty();
@@ -75,7 +76,7 @@ class OrderEventsTest {
 	@DisplayName("an event dequeued in a transaction rolled back goes back to the queue, and comes again, one attempt on")
 	void consumed_and_rolled_back() {
 		// arrange
-		transaction.executeWithoutResult(status -> events.publish(PAID));
+		events.publish(PAID);
 		Optional<OrderEvent> first = transaction.execute(status -> {
 			Optional<OrderEvent> event = events.nextEvent(1);
 			status.setRollbackOnly();
@@ -85,7 +86,7 @@ class OrderEventsTest {
 		PlsqlOut<MessageProperties> properties = new PlsqlOut<>();
 
 		// act
-		boolean came = transaction.execute(status -> events.nextEvent(1, again, properties));
+		boolean came = events.nextEvent(1, again, properties);
 
 		// assert
 		assertThat(first).contains(PAID);
@@ -98,12 +99,12 @@ class OrderEventsTest {
 	@DisplayName("DBMS_AQ's own record: a correlation id the publisher sets, read back by the consumer with the rest")
 	void options_and_properties() {
 		// arrange
-		transaction.executeWithoutResult(status -> events.publish(PAID, MessageOptions.correlated("order-81")));
+		events.publish(PAID, MessageOptions.correlated("order-81"));
 		PlsqlOut<OrderEvent> consumed = new PlsqlOut<>();
 		PlsqlOut<MessageProperties> properties = new PlsqlOut<>();
 
 		// act
-		transaction.executeWithoutResult(status -> events.nextEvent(1, consumed, properties));
+		events.nextEvent(1, consumed, properties);
 
 		// assert
 		assertThat(consumed.get()).isEqualTo(PAID);
@@ -116,12 +117,11 @@ class OrderEventsTest {
 	@DisplayName("DBMS_AQ's own record: an event published with a delay is not seen before it")
 	void a_delayed_event() {
 		// arrange
-		transaction.executeWithoutResult(
-				status -> events.publish(PAID, MessageOptions.correlated("order-81").delayedBy(2)));
+		events.publish(PAID, MessageOptions.correlated("order-81").delayedBy(2));
 
 		// act
-		Optional<OrderEvent> right_away = transaction.execute(status -> events.nextEvent(0));
-		Optional<OrderEvent> later = transaction.execute(status -> events.nextEvent(10));
+		Optional<OrderEvent> right_away = events.nextEvent(0);
+		Optional<OrderEvent> later = events.nextEvent(10);
 
 		// assert
 		assertThat(right_away).isEmpty();
@@ -136,7 +136,7 @@ class OrderEventsTest {
 		PlsqlOut<MessageProperties> properties = new PlsqlOut<>();
 
 		// act
-		boolean came = transaction.execute(status -> events.nextEvent(0, event, properties));
+		boolean came = events.nextEvent(0, event, properties);
 
 		// assert
 		assertThat(came).isFalse();
@@ -148,11 +148,11 @@ class OrderEventsTest {
 	void a_consumer_that_waits() throws Exception {
 		// arrange: the consumer waits up to 10 s, on a thread of its own
 		CompletableFuture<Optional<OrderEvent>> waiting = CompletableFuture
-				.supplyAsync(() -> transaction.execute(status -> events.nextEvent(10)));
+				.supplyAsync(() -> events.nextEvent(10));
 		Thread.sleep(500);
 
 		// act
-		transaction.executeWithoutResult(status -> events.publish(PAID));
+		events.publish(PAID);
 
 		// assert
 		assertThat(waiting.get(15, TimeUnit.SECONDS)).contains(PAID);
@@ -162,10 +162,10 @@ class OrderEventsTest {
 	@DisplayName("what the queue holds is plain JSON: an event published is read, through DBMS_AQ, as the document")
 	void published_as_plain_json() {
 		// arrange
-		transaction.executeWithoutResult(status -> events.publish(PAID));
+		events.publish(PAID);
 
 		// act
-		Optional<Map<String, Object>> document = transaction.execute(status -> aq.dequeue("ORDER_EVENTS", 1));
+		Optional<Map<String, Object>> document = aq.dequeue("ORDER_EVENTS", 1);
 
 		// assert
 		assertThat(document).contains(Map.of("type", "ORDER_PAID", "orderId", new BigDecimal("81")));
@@ -175,11 +175,10 @@ class OrderEventsTest {
 	@DisplayName("a JSON document another producer enqueued, through DBMS_AQ, is read as an OrderEvent")
 	void plain_json_consumed() {
 		// arrange
-		transaction.executeWithoutResult(
-				status -> aq.enqueue("ORDER_EVENTS", Map.of("type", "ORDER_PAID", "orderId", 81)));
+		aq.enqueue("ORDER_EVENTS", Map.of("type", "ORDER_PAID", "orderId", 81));
 
 		// act
-		Optional<OrderEvent> consumed = transaction.execute(status -> events.nextEvent(1));
+		Optional<OrderEvent> consumed = events.nextEvent(1);
 
 		// assert
 		assertThat(consumed).contains(PAID);

@@ -268,7 +268,10 @@ Coming next: Oracle's own packages.
 - **These packages answer to the commit,** as the rest of the database does: an alert signaled, or an event
   published, reaches the other session only once the transaction commits, and never when it rolls back; an event
   dequeued goes back to the queue when the dequeuing transaction rolls back. Penitent takes part in Spring's
-  transactions, so `TransactionTemplate` and `@Transactional` decide.
+  transactions, so `TransactionTemplate` and `@Transactional` decide. `OrderEvents` and `DbmsAq` are themselves
+  `@Transactional`, on the interface: a call joins the caller's transaction, a service's, say, or opens one of its own,
+  so it is committed as it ends without relying on the pool's auto-commit; only the tests that roll back open a
+  transaction, with a `TransactionTemplate`.
 - **An overload picked by name:** `DBMS_SCHEDULER.CREATE_JOB` has versions whose first three parameters are all
   texts, so by position the method would fit more than one, and `DbmsScheduler` binds by name: `JOB_TYPE` and
   `JOB_ACTION` pick the version for a PL/SQL block. It is the demo's case of names choosing between versions the
