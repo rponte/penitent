@@ -1,4 +1,4 @@
-package com.example.shop.coordination;
+package com.example.shop.oracle.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -20,8 +20,9 @@ import com.example.shop.DemoTest;
 
 /**
  * Example 8, {@code DBMS_AQ} called directly: {@link DbmsAq} maps {@code ENQUEUE} and {@code DEQUEUE} with Oracle's own
- * option records, on the same {@code ORDER_EVENTS} queue {@link OrderEvents} wraps, the payload a {@code Map} that
- * picks the {@code JSON} version of each; and its {@code default} methods, the common use, which fill the records in.
+ * option records, on the same {@code ORDER_EVENTS} queue {@link com.example.shop.messaging.OrderEvents} wraps, the
+ * payload a {@code Map} that picks the {@code JSON} version of each; and its {@code default} methods, the common use,
+ * which fill the records in.
  * {@link DbmsAq} is {@code @Transactional}, so each call commits by itself; the tests that roll back open the
  * transaction the call takes part in, with a {@code TransactionTemplate}. Not {@code @Transactional} itself: the
  * point is the commit. Each test leaves the queue empty.

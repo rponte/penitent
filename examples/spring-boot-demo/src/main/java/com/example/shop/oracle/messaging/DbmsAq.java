@@ -1,4 +1,4 @@
-package com.example.shop.coordination;
+package com.example.shop.oracle.messaging;
 
 import java.util.Map;
 import java.util.Optional;
@@ -17,8 +17,8 @@ import io.github.rponte.penitent.exception.PlsqlExecutionException;
  * {@code XMLTYPE}. The package's constants, which only PL/SQL reads, are here as Oracle documents them. A dequeue that
  * waits and finds nothing is Oracle's {@code ORA-25228}. The {@code default} methods are the common use: a payload
  * enqueued or dequeued with the options filled in, the id handed back, and no message an empty {@code Optional}.
- * {@code @Transactional}, as {@link OrderEvents}: each call takes part in the caller's transaction, or opens one of its
- * own, so it does not rely on the pool's auto-commit.
+ * {@code @Transactional}, as {@link com.example.shop.messaging.OrderEvents}: each call takes part in the caller's
+ * transaction, or opens one of its own, so it does not rely on the pool's auto-commit.
  *
  * @see <a href=
  *      "https://docs.oracle.com/en/database/oracle/oracle-database/23/arpls/DBMS_AQ.html">

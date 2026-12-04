@@ -1,4 +1,4 @@
-package com.example.shop.coordination;
+package com.example.shop.messaging;
 
 import java.util.Optional;
 
@@ -6,6 +6,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
+
+import com.example.shop.oracle.messaging.MessageOptions;
+import com.example.shop.oracle.messaging.MessageProperties;
 
 /**
  * {@code ORDER_EVENTS_PKG}, of {@code R__order_events_pkg.sql}: the shop's events on a Transactional Event Queue,
