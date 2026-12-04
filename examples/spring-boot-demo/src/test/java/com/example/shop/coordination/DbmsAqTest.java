@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,11 +21,11 @@ import com.example.shop.DemoTest;
 /**
  * Example 8, {@code DBMS_AQ} called directly: {@link DbmsAq} maps {@code ENQUEUE} and {@code DEQUEUE} with Oracle's own
  * option records, on the same {@code ORDER_EVENTS} queue {@link OrderEvents} wraps, the payload a {@code Map} that
- * picks the {@code JSON} version of each. Not {@code @Transactional}: the point is the commit. Each test leaves the
+ * picks the {@code JSON} version of each; and its {@code default} methods, the common use, which fill the records in. Not {@code @Transactional}: the point is the commit. Each test leaves the
  * queue empty.
  */
 @DemoTest
-@DisplayName("DBMS_AQ called directly: ENQUEUE and DEQUEUE with Oracle's own option records")
+@DisplayName("DBMS_AQ called directly: ENQUEUE and DEQUEUE, through default methods and with Oracle's option records")
 class DbmsAqTest {
 
 	static final Map<String, Object> PAID = Map.of("type", "ORDER_PAID", "orderId", new BigDecimal("81"));
@@ -34,19 +35,42 @@ class DbmsAqTest {
 
 	@AfterEach
 	void an_empty_queue() {
-		try {
-			while (true) {
-				transaction.executeWithoutResult(status -> aq.dequeue("ORDER_EVENTS",
-						DequeueOptions.next(DbmsAq.NO_WAIT), new PlsqlOut<>(), new PlsqlOut<>(), new PlsqlOut<>()));
-			}
-		} catch (PlsqlExecutionException e) {
-			assertThat(e.getCode()).as("ORA-25228, nothing left").isEqualTo(25228);
+		while (transaction.execute(status -> aq.dequeue("ORDER_EVENTS", DbmsAq.NO_WAIT)).isPresent()) {
+			// drained
 		}
 	}
 
 	@Test
-	@DisplayName("a JSON document enqueued and committed is dequeued as sent, with the same message id and properties")
+	@DisplayName("the common use, through default methods: a payload enqueued, and dequeued with its properties")
 	void enqueued_and_dequeued() {
+		// arrange
+		byte[] id = transaction.execute(
+				status -> aq.enqueue("ORDER_EVENTS", PAID, MessageOptions.correlated("order-81")));
+		PlsqlOut<MessageProperties> properties = new PlsqlOut<>();
+
+		// act
+		Optional<Map<String, Object>> payload = transaction
+				.execute(status -> aq.dequeue("ORDER_EVENTS", 1, properties));
+
+		// assert
+		assertThat(id).hasSize(16);
+		assertThat(payload).contains(PAID);
+		assertThat(properties.get().correlation()).isEqualTo("order-81");
+	}
+
+	@Test
+	@DisplayName("the common use: a dequeue that finds nothing is an empty Optional")
+	void nothing_to_dequeue() {
+		// act
+		Optional<Map<String, Object>> payload = transaction.execute(status -> aq.dequeue("ORDER_EVENTS", 0));
+
+		// assert
+		assertThat(payload).isEmpty();
+	}
+
+	@Test
+	@DisplayName("ENQUEUE and DEQUEUE themselves, with Oracle's option records: the same message id both ways")
+	void enqueued_and_dequeued_with_the_records() {
 		// arrange
 		PlsqlOut<byte[]> enqueued = new PlsqlOut<>();
 		transaction.executeWithoutResult(status -> aq.enqueue("ORDER_EVENTS", EnqueueOptions.onCommit(),
@@ -66,11 +90,12 @@ class DbmsAqTest {
 	}
 
 	@Test
-	@DisplayName("a dequeue that finds nothing is ORA-25228, where ORDER_EVENTS_PKG says empty")
-	void nothing_to_dequeue() {
+	@DisplayName("DEQUEUE itself, finding nothing: Oracle's ORA-25228, which the default method turns into empty")
+	void nothing_to_dequeue_with_the_records() {
 		// act, assert
 		assertThatThrownBy(() -> transaction.executeWithoutResult(status -> aq.dequeue("ORDER_EVENTS",
 				DequeueOptions.next(DbmsAq.NO_WAIT), new PlsqlOut<>(), new PlsqlOut<>(), new PlsqlOut<>())))
-				.isInstanceOfSatisfying(PlsqlExecutionException.class, e -> assertThat(e.getCode()).isEqualTo(25228));
+				.isInstanceOfSatisfying(PlsqlExecutionException.class,
+						e -> assertThat(e.getCode()).isEqualTo(DbmsAq.NO_MESSAGE));
 	}
 }

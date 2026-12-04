@@ -163,22 +163,20 @@ class OrderEventsTest {
 	void published_as_plain_json() {
 		// arrange
 		transaction.executeWithoutResult(status -> events.publish(PAID));
-		PlsqlOut<Map<String, Object>> document = new PlsqlOut<>();
 
 		// act
-		transaction.executeWithoutResult(status -> aq.dequeue("ORDER_EVENTS", DequeueOptions.next(1),
-				new PlsqlOut<>(), document, new PlsqlOut<>()));
+		Optional<Map<String, Object>> document = transaction.execute(status -> aq.dequeue("ORDER_EVENTS", 1));
 
 		// assert
-		assertThat(document.get()).isEqualTo(Map.of("type", "ORDER_PAID", "orderId", new BigDecimal("81")));
+		assertThat(document).contains(Map.of("type", "ORDER_PAID", "orderId", new BigDecimal("81")));
 	}
 
 	@Test
 	@DisplayName("a JSON document another producer enqueued, through DBMS_AQ, is read as an OrderEvent")
 	void plain_json_consumed() {
 		// arrange
-		transaction.executeWithoutResult(status -> aq.enqueue("ORDER_EVENTS", EnqueueOptions.onCommit(),
-				MessageOptions.correlated("order-81"), Map.of("type", "ORDER_PAID", "orderId", 81), new PlsqlOut<>()));
+		transaction.executeWithoutResult(
+				status -> aq.enqueue("ORDER_EVENTS", Map.of("type", "ORDER_PAID", "orderId", 81)));
 
 		// act
 		Optional<OrderEvent> consumed = transaction.execute(status -> events.nextEvent(1));
