@@ -67,10 +67,10 @@ code from one to another. The whole suite runs against each database below, with
 | Database | Image | Status |
 |---|---|---|
 | Oracle AI Database 26ai | `gvenzl/oracle-free:23.26.4-slim-faststart` (23.26.4) | ✅ Validated: the whole suite |
-| Oracle Database 23ai | `gvenzl/oracle-free:23.9-slim-faststart` (23.9) | ✅ Validated: the whole suite, with one difference, [`SESSION_EXIT_ON_PACKAGE_STATE_ERROR`](#transactions-and-connections) |
+| Oracle Database 23ai | `gvenzl/oracle-free:23.9-slim-faststart` (23.9) | ✅ Validated: the whole suite |
 | Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | ✅ Validated: the whole suite, with the differences below |
 | Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` (19.33) | ✅ Validated: the whole suite, over TLS, with the differences below |
-| Oracle AI Database 26ai on the Autonomous Database | `ghcr.io/oracle/adb-free:26.11.3.1-26ai` (23.26.4.1) | ⚠️ Validated: the whole suite, over TLS, with `ojdbc17` in every build, and with every driver above measured once; with one difference, [`SESSION_EXIT_ON_PACKAGE_STATE_ERROR`](#transactions-and-connections). See [Cloud](#cloud) |
+| Oracle AI Database 26ai on the Autonomous Database | `ghcr.io/oracle/adb-free:26.11.3.1-26ai` (23.26.4.1) | ⚠️ Validated: the whole suite, over TLS, with `ojdbc17` in every build, and with every driver above measured once. See [Cloud](#cloud) |
 
 Oracle AI Database 26ai is the successor of Oracle Database 23ai: the same release, 23, under a new name from its
 release update 23.26 on, reached with no database upgrade. Both report version 23, to the driver and to
@@ -97,7 +97,7 @@ routine's is read right.
 Oracle 19c is measured on Oracle's Autonomous Database Free, the 19c image Oracle publishes for anyone to pull. It is
 Enterprise Edition with a recent release update and the same PL/SQL as any other 19c. The tests run as a regular
 user with the usual grants, and none of them depends on a feature of the Autonomous Database. Oracle 19c and 21c
-behave the same in every test, except `SESSION_EXIT_ON_PACKAGE_STATE_ERROR`, which the Autonomous Database refuses.
+behave the same in every test of the library.
 
 Before 23ai, `BOOLEAN` exists only in PL/SQL. In PL/SQL it works as on 23ai: a parameter, a return value, an `OUT`,
 the field of a RECORD and a block's `:result`, with `true`, `false` and `null`.
@@ -174,9 +174,7 @@ than the cloud's. On both, the build:
   container generates;
 - runs the whole suite as a regular user that `ADMIN` creates, and the mocks with what `penitent-mock-admin.sql` asks
   of `ADMIN`: `ENABLE EDITIONS`, `CREATE ANY EDITION` and `DROP ANY EDITION`, then creating an edition, compiling into
-  it, `ALTER SESSION SET EDITION` and dropping it;
-- finds one difference: `SESSION_EXIT_ON_PACKAGE_STATE_ERROR` refused with `ORA-01031`, see
-  [Transactions and connections](#transactions-and-connections).
+  it, `ALTER SESSION SET EDITION` and dropping it.
 
 On 26ai, the release update is 23.26.4.1, one revision after the 23.26.4.0 of the rest of this page. The 26ai job
 of the build uses `ojdbc17`; drivers 21 and 19, and `ojdbc11` and `ojdbc8` of driver 23, ran the whole suite on it
