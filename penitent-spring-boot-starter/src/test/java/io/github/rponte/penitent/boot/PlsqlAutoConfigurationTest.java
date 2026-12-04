@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.lang.reflect.Proxy;
 import java.sql.SQLException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.sql.DataSource;
 
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.beans.factory.FactoryBean;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
@@ -354,6 +356,43 @@ class PlsqlAutoConfigurationTest {
 		withoutScan.withUserConfiguration(BrokenHandMadePrototype.class)
 				.withPropertyValues("penitent.validation.enabled=true")
 				.run(context -> assertThat(context).hasNotFailed());
+	}
+
+	/** Another library's factory, whose object is made only when asked for. */
+	static final class LazyFactory implements FactoryBean<StringBuilder> {
+
+		static final AtomicInteger MADE = new AtomicInteger();
+
+		@Override
+		public StringBuilder getObject() {
+			MADE.incrementAndGet();
+			return new StringBuilder();
+		}
+
+		@Override
+		public Class<?> getObjectType() {
+			return StringBuilder.class;
+		}
+	}
+
+	@Configuration
+	static class OtherFactory {
+
+		@Bean
+		LazyFactory lazyFactory() {
+			return new LazyFactory();
+		}
+	}
+
+	@Test
+	@DisplayName("looking for the interfaces does not make the object of another library's FactoryBean")
+	void validation_leaves_other_factories_alone() {
+		LazyFactory.MADE.set(0);
+		withoutScan.withUserConfiguration(OtherFactory.class).withPropertyValues("penitent.validation.enabled=true")
+				.run(context -> {
+					assertThat(context).hasNotFailed();
+					assertThat(LazyFactory.MADE).hasValue(0);
+				});
 	}
 
 	@Test

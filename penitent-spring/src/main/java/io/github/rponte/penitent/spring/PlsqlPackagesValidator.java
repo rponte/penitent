@@ -85,7 +85,7 @@ public final class PlsqlPackagesValidator implements SmartInitializingSingleton,
 	 * The library's proxies among the singletons already created, in this context and its ancestors, each once,
 	 * in the order of their names: a scanned interface's, made by its {@link PlsqlPackageFactoryBean}, and one created
 	 * by hand. A name without a singleton yet, as a lazy bean's, is skipped rather than created, and so is a bean of
-	 * another scope.
+	 * another scope and another library's {@code FactoryBean}.
 	 */
 	private Collection<Object> interfacesInContext() {
 		Map<Object, Boolean> found = new IdentityHashMap<>();
@@ -100,7 +100,7 @@ public final class PlsqlPackagesValidator implements SmartInitializingSingleton,
 				String[] names = listable.getBeanNamesForType(Object.class, false, false);
 				Arrays.sort(names);
 				for (String name : names) {
-					if (listable.containsSingleton(name)) {
+					if (listable.containsSingleton(name) && ownsObject(listable, name)) {
 						Object bean = listable.getBean(name);
 						if (Views.isProxy(bean) && found.put(bean, Boolean.TRUE) == null) {
 							interfaces.add(bean);
@@ -111,5 +111,15 @@ public final class PlsqlPackagesValidator implements SmartInitializingSingleton,
 			factory = factory instanceof HierarchicalBeanFactory hierarchical ? hierarchical.getParentBeanFactory() : null;
 		}
 		return interfaces;
+	}
+
+	/**
+	 * Whether asking for {@code name}'s bean makes nothing new: a bean, or the interface of a
+	 * {@link PlsqlPackageFactoryBean}. Another library's {@code FactoryBean} may make its object only when asked for,
+	 * which looking for the interfaces must not do.
+	 */
+	private static boolean ownsObject(ConfigurableListableBeanFactory factory, String name) {
+		return !factory.isFactoryBean(name)
+				|| factory.getBean(BeanFactory.FACTORY_BEAN_PREFIX + name) instanceof PlsqlPackageFactoryBean;
 	}
 }
