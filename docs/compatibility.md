@@ -178,7 +178,7 @@ than the cloud's. On both, the build:
 - finds one difference: `SESSION_EXIT_ON_PACKAGE_STATE_ERROR` refused with `ORA-01031`, see
   [Transactions and connections](#transactions-and-connections).
 
-On 26ai, the release update is 23.26.4.1, the same release update as the 26ai of the rest of this page. The 26ai job
+On 26ai, the release update is 23.26.4.1, one revision after the 23.26.4.0 of the rest of this page. The 26ai job
 of the build uses `ojdbc17`; drivers 21 and 19, and `ojdbc11` and `ojdbc8` of driver 23, ran the whole suite on it
 once, over TLS, with the same result.
 
@@ -191,6 +191,16 @@ once, over TLS, with the same result.
 The container's certificate names the container's host, not `localhost`, so the tests give it to the driver with
 `ssl_server_cert_dn`; drivers 21 and 19 check the host name even with `ssl_server_dn_match` off. In the cloud, the
 certificate names the host the application connects to, and this does not come up.
+
+**Describing routines costs the same order.** `DictionaryReport`, on a dictionary of an ERP's size (see
+`CONTRIBUTING.md`), on the 26ai Autonomous Database against the 26ai of the rest of this page, on the same machine:
+the same queries and round trips in every scenario, and `NAME_RESOLVE` as fast, at the same buffer gets. The
+Autonomous Database refuses to gather the dictionary's statistics, as on 19c, and the plans of the dictionary's views
+change, all of them; none of them blows up, at 290 buffer gets an execution at most. The one that grew most,
+`ALL_PLSQL_TYPE_ATTRS`, takes about half a millisecond more, once per method, as the library keeps what it
+described; a `validate` of 30 methods of a package, the scenario that grew most, takes 4.2 ms at the median, from
+3.4, and 6.4 ms at the 99th percentile, from 4.6. On the Autonomous Database, the optimizer, not the library, chooses
+these plans, and changed one of them between its first execution and the next.
 
 **Expected: the Base Database Service.** It is a regular Enterprise Edition database, 19c or 26ai, on a machine
 Oracle manages, with `SYS` and the usual network access. Nothing in it is specific to Penitent beyond what the 19c and
