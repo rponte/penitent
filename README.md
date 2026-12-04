@@ -291,11 +291,10 @@ Which Oracle JDBC driver works with which Oracle Database, as the build tests th
 `false` before 23ai: Penitent warns, and [Database versions](docs/compatibility.md#database-versions) shows the ways
 around it; a routine's is read right. Before 23ai, `BOOLEAN` exists only in PL/SQL.<br>
 ³ the predecessor of Oracle AI Database 26ai, the same release, 23, renamed 26ai from release update 23.26 on, with no
-database upgrade; 23.9 is 23ai's last release update. Both behave alike, except
-`SESSION_EXIT_ON_PACKAGE_STATE_ERROR`: see [Database versions](docs/compatibility.md#database-versions).<br>
+database upgrade; 23.9 is 23ai's last release update. Both behave alike.<br>
 ⁴ Oracle's Autonomous Database Free, the cloud service's database in a container, reached over TLS, as the cloud only
-accepts it. It behaves as the other databases, except `SESSION_EXIT_ON_PACKAGE_STATE_ERROR`, which it refuses with
-`ORA-01031`; the cloud itself is not measured: see [Cloud](docs/compatibility.md#cloud).
+accepts it. It behaves as the other databases; the cloud itself is not measured: see
+[Cloud](docs/compatibility.md#cloud).
 
 - **Java 17 and 21.** The build runs on both, on Java 17 with `ojdbc17`. `0.22.0` and earlier need Java 21.
 - **The driver has a version of its own**, apart from the database's: drivers 21 and 19 talk to Oracle 26ai too.
