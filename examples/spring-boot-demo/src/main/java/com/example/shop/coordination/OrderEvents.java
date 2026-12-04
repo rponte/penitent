@@ -2,6 +2,8 @@ package com.example.shop.coordination;
 
 import java.util.Optional;
 
+import org.springframework.transaction.annotation.Transactional;
+
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 
@@ -10,8 +12,9 @@ import io.github.rponte.penitent.PlsqlPackage;
  * through {@code DBMS_AQ}. The application publishes and reads an {@link OrderEvent}, the package's
  * {@code ORDER_EVENT_T} record, and the package writes and reads it as the {@code JSON} document the queue holds,
  * which any other consumer reads as plain JSON: the format stays in the database, and Java needs no JSON library.
- * Each call takes part in the caller's transaction, as any other routine's: an event published is seen once the
- * transaction commits, and one consumed goes back to the queue when it rolls back.
+ * {@code @Transactional}: each call takes part in the caller's transaction, a service's, say, and opens one of its
+ * own when there is none, so it is committed as it ends whether the pool is in auto-commit or not. An event published
+ * is seen once the transaction commits, and one consumed goes back to the queue when it rolls back.
  *
  * @see <a href=
  *      "https://docs.oracle.com/en/database/oracle/oracle-database/23/arpls/DBMS_AQ.html">
@@ -22,6 +25,7 @@ import io.github.rponte.penitent.PlsqlPackage;
  *      Oracle's Transactional Event Queues and Advanced Queuing User's Guide</a>
  */
 @PlsqlPackage("ORDER_EVENTS_PKG")
+@Transactional
 public interface OrderEvents {
 
 	/** Enqueues the event, which the package writes as a JSON document; the message's id, a {@code RAW(16)}. */

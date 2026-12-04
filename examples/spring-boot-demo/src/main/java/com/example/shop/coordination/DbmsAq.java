@@ -3,6 +3,8 @@ package com.example.shop.coordination;
 import java.util.Map;
 import java.util.Optional;
 
+import org.springframework.transaction.annotation.Transactional;
+
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.exception.PlsqlExecutionException;
@@ -14,14 +16,16 @@ import io.github.rponte.penitent.exception.PlsqlExecutionException;
  * OBJECT type and {@code XMLTYPE}: the {@code Map} picks the first, as Penitent sends a {@code JSON} and not an
  * {@code XMLTYPE}. The package's constants, which only PL/SQL reads, are here as Oracle documents them. A dequeue that
  * waits and finds nothing is Oracle's {@code ORA-25228}. The {@code default} methods are the common use: a payload
- * enqueued or dequeued in the caller's transaction, the options filled in, the id handed back, and no message an empty
- * {@code Optional}.
+ * enqueued or dequeued with the options filled in, the id handed back, and no message an empty {@code Optional}.
+ * {@code @Transactional}, as {@link OrderEvents}: each call takes part in the caller's transaction, or opens one of its
+ * own, so it does not rely on the pool's auto-commit.
  *
  * @see <a href=
  *      "https://docs.oracle.com/en/database/oracle/oracle-database/23/arpls/DBMS_AQ.html">
  *      DBMS_AQ, in Oracle's PL/SQL Packages and Types Reference</a>
  */
 @PlsqlPackage("DBMS_AQ")
+@Transactional
 public interface DbmsAq {
 
 	/** {@code DBMS_AQ.IMMEDIATE}: the operation is a transaction of its own. */
