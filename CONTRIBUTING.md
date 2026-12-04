@@ -34,11 +34,14 @@ properties pick it, and they are about different things:
 ```
 ./mvnw verify -Doracle.jdbc.artifact=ojdbc11                                  # another artifact, same version
 ./mvnw verify -Doracle.jdbc.artifact=ojdbc11 -Doracle.jdbc.version=21.24.0.0  # an older driver
-./mvnw verify -Doracle.jdbc.artifact=ojdbc8 -Doracle.jdbc.version=19.33.0.0   # the oldest one the build tests
+./mvnw verify -Doracle.jdbc.artifact=ojdbc10 -Doracle.jdbc.version=19.33.0.0  # the oldest one the build tests
 ```
 
 Neither changes the database the tests connect to: see the next section. Each driver version comes in its own
 artifacts: 23 in `ojdbc17`, `ojdbc11` and `ojdbc8`, 21 in `ojdbc11` and `ojdbc8`, and 19 in `ojdbc10` and `ojdbc8`.
+They are the same code built for different Java versions, and no difference between them has ever shown up, so the CI
+runs each version with its newest artifact only, the first of each list
+([#304](https://github.com/rponte/penitent/issues/304)).
 
 Where an older driver behaves differently, the library takes one code path for every version, usually by reading or
 building the bytes of Oracle's types itself, as the `*Codec` classes in `internal.convert` do. Their Javadoc says

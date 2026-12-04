@@ -43,12 +43,8 @@ jobs:
           DRIVERS: >-
             [{"java": "21", "artifact": "ojdbc17"},
              {"java": "17", "artifact": "ojdbc17"},
-             {"java": "21", "artifact": "ojdbc11"},
-             {"java": "21", "artifact": "ojdbc8"},
              {"java": "21", "artifact": "ojdbc11", "version": "21.24.0.0"},
-             {"java": "21", "artifact": "ojdbc8", "version": "21.24.0.0"},
-             {"java": "21", "artifact": "ojdbc10", "version": "19.33.0.0"},
-             {"java": "21", "artifact": "ojdbc8", "version": "19.33.0.0"}]
+             {"java": "21", "artifact": "ojdbc10", "version": "19.33.0.0"}]
           PULL_REQUEST: >-
             [{"database": "19c", "java": "21", "artifact": "ojdbc10", "version": "19.33.0.0"},
              {"database": "26ai", "java": "21", "artifact": "ojdbc17"},
