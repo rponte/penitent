@@ -951,7 +951,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 *
 	 * <pre>{@code
 	 * DECLARE penitent_2 BOOLEAN; penitent_3 BOOLEAN; penitent_r BOOLEAN;
-	 * BEGIN penitent_3 := CASE ? WHEN 1 THEN TRUE WHEN 0 THEN FALSE END;
+	 * BEGIN penitent_3 := (? = 1);
 	 * penitent_r := PKG.F(P_A => ?, P_O => penitent_2, P_IO => penitent_3);
 	 * ? := CASE WHEN penitent_r THEN 1 WHEN NOT penitent_r THEN 0 END;
 	 * ? := CASE WHEN penitent_2 THEN 1 WHEN NOT penitent_2 THEN 0 END;

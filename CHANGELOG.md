@@ -71,6 +71,12 @@ All notable changes to this project are listed here. The format follows
   types, as `size_of(p_value CLOB)` and `size_of(p_value BLOB)`, no longer fails to find its definition in the body:
   the types written in the body tell them apart, and each version's calls are recorded apart
   ([#288](https://github.com/rponte/penitent/issues/288)).
+- A routine with a `BOOLEAN` `IN OUT` and a `JSON` `OUT`, called with driver 23 on Oracle 21c, no longer fails with
+  `ORA-00600 [kollAdjustDuration - compile time VBL, run time RBL]`. The block that reads a null `BOOLEAN` right there
+  set the `IN OUT`'s value with a `CASE` before the call, and 21c (21.3) fails on any branch that depends on a
+  run-time value before a `JSON` `OUT` bind; the value is now set with a comparison, `(? = 1)`, with the same results
+  for `true`, `false` and `null`. Routines that mix `JSON` and `BOOLEAN` are tested on every combination of driver and
+  database ([#315](https://github.com/rponte/penitent/issues/315)).
 
 ## [0.35.0]
 

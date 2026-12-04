@@ -120,7 +120,7 @@ class CallPlanTest {
 		CallPlan plan = booleans().callPlan(5, true, DRIVER_23_ON_21C);
 
 		assertThat(plan.statement().sql()).isEqualTo("DECLARE penitent_2 BOOLEAN; penitent_3 BOOLEAN; penitent_r BOOLEAN;"
-				+ " BEGIN penitent_3 := CASE ? WHEN 1 THEN TRUE WHEN 0 THEN FALSE END;"
+				+ " BEGIN penitent_3 := (? = 1);"
 				+ " penitent_r := SHOP.FLAGS_PKG.F(A => ?, O => penitent_2, IO => penitent_3, T => ?, B => ?);"
 				+ " ? := CASE WHEN penitent_r THEN 1 WHEN NOT penitent_r THEN 0 END;"
 				+ " ? := CASE WHEN penitent_2 THEN 1 WHEN NOT penitent_2 THEN 0 END;"
@@ -216,6 +216,89 @@ class CallPlanTest {
 
 			assertThat(plan.statement().sql()).as(profile.toString())
 					.isEqualTo("{? = call SHOP.DOCS_PKG.F(P_IN => ?, N => ?, P_OUT => ?, P_IO => ?, T => ?)}");
+		}
+	}
+
+	/**
+	 * A routine that takes both JSON and BOOLEAN (#315). The two carriers that need a block never apply to the same
+	 * call, JSON's only before driver 21 and BOOLEAN's only from driver 23 on: one type builds the block, and the other
+	 * goes through its usual bind inside it.
+	 */
+	private static RoutineMetadata mixed() {
+		return new RoutineMetadata("SHOP", "MIX_PKG", "F", List.of(returns("JSON"),
+				parameter(1, "J_IN", "JSON", "IN", false), parameter(2, "B_IN", "PL/SQL BOOLEAN", "IN", false),
+				parameter(3, "J_OUT", "JSON", "OUT", false), parameter(4, "B_OUT", "PL/SQL BOOLEAN", "OUT", false),
+				parameter(5, "J_IO", "JSON", "IN/OUT", false), parameter(6, "B_IO", "PL/SQL BOOLEAN", "IN/OUT", false)),
+				false);
+	}
+
+	private static RoutineMetadata mixedReturningBoolean() {
+		return new RoutineMetadata("SHOP", "MIX_PKG", "G", List.of(returns("PL/SQL BOOLEAN"),
+				parameter(1, "J_IO", "JSON", "IN/OUT", false), parameter(2, "B_OUT", "PL/SQL BOOLEAN", "OUT", false)),
+				false);
+	}
+
+	@Test
+	@DisplayName("JSON and BOOLEAN with driver 19 on 21c: the JSON's block, each BOOLEAN a bind of the call inside it")
+	void mixed_json_block() {
+		CallPlan plan = mixed().callPlan(6, true, DRIVER_19_ON_21C);
+
+		assertThat(plan.statement().sql()).isEqualTo("DECLARE penitent_3 JSON; penitent_5 JSON;"
+				+ " BEGIN penitent_5 := JSON(?);"
+				+ " ? := JSON_SERIALIZE(SHOP.MIX_PKG.F(J_IN => JSON(?), B_IN => ?, J_OUT => penitent_3, B_OUT => ?,"
+				+ " J_IO => penitent_5, B_IO => ?) RETURNING CLOB);"
+				+ " ? := JSON_SERIALIZE(penitent_3 RETURNING CLOB);"
+				+ " ? := JSON_SERIALIZE(penitent_5 RETURNING CLOB); END;");
+		assertThat(plan.result()).isEqualTo(2);
+		assertThat(plan.slots()).containsExactly(new Slot(3, Slot.NONE), new Slot(4, Slot.NONE), new Slot(Slot.NONE, 7),
+				new Slot(Slot.NONE, 5), new Slot(1, 8), new Slot(6, 6));
+	}
+
+	@Test
+	@DisplayName("JSON and BOOLEAN with driver 23 on 21c: the BOOLEAN's block, each JSON a bind of the call inside it")
+	void mixed_boolean_block() {
+		CallPlan plan = mixed().callPlan(6, true, DRIVER_23_ON_21C);
+
+		assertThat(plan.statement().sql()).isEqualTo("DECLARE penitent_4 BOOLEAN; penitent_6 BOOLEAN;"
+				+ " BEGIN penitent_6 := (? = 1);"
+				+ " ? := SHOP.MIX_PKG.F(J_IN => ?, B_IN => ?, J_OUT => ?, B_OUT => penitent_4, J_IO => ?,"
+				+ " B_IO => penitent_6);"
+				+ " ? := CASE WHEN penitent_4 THEN 1 WHEN NOT penitent_4 THEN 0 END;"
+				+ " ? := CASE WHEN penitent_6 THEN 1 WHEN NOT penitent_6 THEN 0 END; END;");
+		assertThat(plan.result()).isEqualTo(2);
+		assertThat(plan.slots()).containsExactly(new Slot(3, Slot.NONE), new Slot(4, Slot.NONE), new Slot(Slot.NONE, 5),
+				new Slot(Slot.NONE, 7), new Slot(6, 6), new Slot(1, 8));
+	}
+
+	@Test
+	@DisplayName("a BOOLEAN return value next to a JSON IN OUT: inside the JSON's block with driver 19, its own with 23")
+	void mixed_returning_boolean() {
+		CallPlan json = mixedReturningBoolean().callPlan(2, true, DRIVER_19_ON_21C);
+
+		assertThat(json.statement().sql()).isEqualTo("DECLARE penitent_1 JSON; BEGIN penitent_1 := JSON(?);"
+				+ " ? := SHOP.MIX_PKG.G(J_IO => penitent_1, B_OUT => ?);"
+				+ " ? := JSON_SERIALIZE(penitent_1 RETURNING CLOB); END;");
+		assertThat(json.result()).isEqualTo(2);
+		assertThat(json.slots()).containsExactly(new Slot(1, 4), new Slot(Slot.NONE, 3));
+
+		CallPlan bool = mixedReturningBoolean().callPlan(2, true, DRIVER_23_ON_21C);
+
+		assertThat(bool.statement().sql()).isEqualTo("DECLARE penitent_2 BOOLEAN; penitent_r BOOLEAN;"
+				+ " BEGIN penitent_r := SHOP.MIX_PKG.G(J_IO => ?, B_OUT => penitent_2);"
+				+ " ? := CASE WHEN penitent_r THEN 1 WHEN NOT penitent_r THEN 0 END;"
+				+ " ? := CASE WHEN penitent_2 THEN 1 WHEN NOT penitent_2 THEN 0 END; END;");
+		assertThat(bool.result()).isEqualTo(2);
+		assertThat(bool.slots()).containsExactly(new Slot(1, 1), new Slot(Slot.NONE, 3));
+	}
+
+	@Test
+	@DisplayName("JSON and BOOLEAN: the direct call with driver 21, and with driver 23 on 23ai")
+	void mixed_direct() {
+		for (DriverProfile profile : List.of(new DriverProfile(21, 21), new DriverProfile(23, 23))) {
+			assertThat(mixed().callPlan(6, true, Carriers.of(profile)).statement().sql()).as(profile.toString())
+					.isEqualTo("{? = call SHOP.MIX_PKG.F(J_IN => ?, B_IN => ?, J_OUT => ?, B_OUT => ?, J_IO => ?, B_IO => ?)}");
+			assertThat(mixedReturningBoolean().callPlan(2, true, Carriers.of(profile)).statement().sql())
+					.as(profile.toString()).isEqualTo("{? = call SHOP.MIX_PKG.G(J_IO => ?, B_OUT => ?)}");
 		}
 	}
 }

@@ -37,6 +37,13 @@ public final class Carriers {
 	 * {@code BOOLEAN}, which the block hands back as {@code 1}, {@code 0} or {@code NULL}, a {@code NUMBER} the driver
 	 * reads right; an {@code IN OUT}'s value goes in the same way. Documented PL/SQL only, and the routine runs once.
 	 * A {@code BOOLEAN} inside a RECORD or a collection crosses as the composite's number already, and is read right.
+	 *
+	 * <p>The input is a comparison, {@code (? = 1)}, not a {@code CASE}: {@code 1}, {@code 0} and {@code NULL} give
+	 * {@code TRUE}, {@code FALSE} and {@code NULL} the same, and the block has no branch before the call. On Oracle
+	 * 21c (21.3), a branch that depends on a run-time value, a {@code CASE} or an {@code IF}, before a call with a
+	 * {@code JSON} {@code OUT} bind fails with {@code ORA-00600 [kollAdjustDuration - compile time VBL, run time RBL]},
+	 * with drivers 21 and 23; 26ai runs the same block. Measured, with no public reference to the error (#315). The
+	 * output's {@code CASE} comes after the call, where it does not fail.
 	 */
 	private enum BooleanAsNumber implements BlockCarrier {
 		INSTANCE;
@@ -48,7 +55,7 @@ public final class Carriers {
 
 		@Override
 		public String input(String variable) {
-			return variable + " := CASE ? WHEN 1 THEN TRUE WHEN 0 THEN FALSE END;";
+			return variable + " := (? = 1);";
 		}
 
 		@Override

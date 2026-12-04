@@ -191,7 +191,7 @@ class BooleanOutputsTest extends OracleIntegrationTest {
 					debug + "  penitent_4 BOOLEAN;",
 					debug + "  penitent_r BOOLEAN;",
 					debug + "BEGIN",
-					debug + "  penitent_4 := CASE ? WHEN 1 THEN TRUE WHEN 0 THEN FALSE END;",
+					debug + "  penitent_4 := (? = 1);",
 					debug + "  penitent_r := PENITENT_IT_CORE.BOT_PKG.MULTI(",
 					debug + "    W  => ?,",
 					debug + "    A  => ?,",
