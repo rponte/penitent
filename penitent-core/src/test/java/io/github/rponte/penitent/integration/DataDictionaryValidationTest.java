@@ -196,7 +196,7 @@ class DataDictionaryValidationTest extends OracleIntegrationTest {
 		assertThatThrownBy(() -> composites.ofAnotherType(new AddressOfAnotherType("Street A", 1)))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("OTHER_TYPE")
-				.hasMessageContaining("the dictionary says this argument is ADDRESS_T");
+				.hasMessageContaining("but it is bound here to PENITENT_IT_CORE.ADDRESS_T");
 	}
 
 	@Test
