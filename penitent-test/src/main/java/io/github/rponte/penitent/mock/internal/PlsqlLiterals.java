@@ -344,8 +344,8 @@ public final class PlsqlLiterals {
 
 	/**
 	 * Every way to read a name the driver gives as an owner, a type and, between them, a package. Every driver writes
-	 * a quoted name that holds a dot without its quotes, {@code PLSQL_TEST.Dot.Crate_T} for {@code "Dot.Crate_T"}, as it
-	 * writes {@code PLSQL_TEST.FREIGHTS.CRATE_T} for a type of a package: only the dictionary tells where the parts end.
+	 * a quoted name that holds a dot without its quotes, {@code SHOP.Dot.Crate_T} for {@code "Dot.Crate_T"}, as it
+	 * writes {@code SHOP.FREIGHTS.CRATE_T} for a type of a package: only the dictionary tells where the parts end.
 	 */
 	public static List<List<String>> readings(String driverName) {
 		String name = driverName.replace("\"", "");

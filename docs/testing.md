@@ -468,8 +468,8 @@ For an `IN OUT`, in a stub and in `verify`:
   same, stubbed or not, as in production: see
   [Attributes the class does not map](types.md#attributes-the-class-does-not-map).
 - **A `RECORD`, a `%ROWTYPE` and an `INDEX BY`:** PL/SQL has no constructor for these, so the stub writes a qualified
-  expression: a `RECORD` as `"PLSQL_TEST"."FREIGHTS"."QUOTE_T"('CE', 24.9)`, in the order of its fields, whatever the
-  order of the Java ones; an `INDEX BY` with named indexes from 1, `"PLSQL_TEST"."FREIGHTS"."IDS_T"(1 => 10, 2 =>
+  expression: a `RECORD` as `"SHOP"."FREIGHTS"."QUOTE_T"('CE', 24.9)`, in the order of its fields, whatever the
+  order of the Java ones; an `INDEX BY` with named indexes from 1, `"SHOP"."FREIGHTS"."IDS_T"(1 => 10, 2 =>
   20)`, which Java reads back as the same `List`; and a `%ROWTYPE` as a `RECORD` of the table's columns, which the
   mocks declare in the test's edition and Oracle assigns to the `%ROWTYPE`. An `INDEX BY VARCHAR2` is refused, as a
   call would refuse it. The [compatibility page](compatibility.md#not-measured) lists what the tests of this do not
@@ -503,7 +503,7 @@ value as the expected side shows it, so that a near miss stands out:
 
 <!-- snippet: testing/verify-failure -->
 ```text
-PLSQL_TEST.FREIGHTS.CALCULATE('SP', 'CE') was expected 1 time in this test, and was called 0 times. The calls of PLSQL_TEST.FREIGHTS.CALCULATE in this test, in order:
+SHOP.FREIGHTS.CALCULATE('SP', 'CE') was expected 1 time in this test, and was called 0 times. The calls of SHOP.FREIGHTS.CALCULATE in this test, in order:
   1. ('SP', 'ce')
   2. ('RJ', null)
 ```
@@ -690,9 +690,9 @@ The first mock above then logs its test from beginning to end:
 <!-- snippet: untested -->
 ```text
 DEBUG Began mocks         : edition PENITENT_MOCK_5F2A91C3D4E6 in 18 ms
-DEBUG Stubbed routine     : PLSQL_TEST.FREIGHTS.CALCULATE('SP', 'CE') -> RETURN 24.90 in 11 ms
-DEBUG Calling routine     : PLSQL_TEST.FREIGHTS.CALCULATE <- Freights.calculate
-DEBUG -> SQL              : {? = call PLSQL_TEST.FREIGHTS.CALCULATE(P_ORIGIN => ?, P_DESTINATION => ?)}
+DEBUG Stubbed routine     : SHOP.FREIGHTS.CALCULATE('SP', 'CE') -> RETURN 24.90 in 11 ms
+DEBUG Calling routine     : SHOP.FREIGHTS.CALCULATE <- Freights.calculate
+DEBUG -> SQL              : {? = call SHOP.FREIGHTS.CALCULATE(P_ORIGIN => ?, P_DESTINATION => ?)}
 DEBUG <- completed        : 3 ms
 DEBUG Ended mocks         : edition PENITENT_MOCK_5F2A91C3D4E6 dropped in 15 ms
 ```
@@ -737,9 +737,9 @@ The stub is not a Java trick: it is PL/SQL, compiled into the database, where on
 
   <!-- snippet: untested -->
   ```text
-  DEBUG Calling routine     : PLSQL_TEST.FREIGHTS.DESCRIBE <- Freights.describe
-  DEBUG -> SQL              : {? = call PLSQL_TEST.FREIGHTS.DESCRIBE(P_ROW => ?)}
-  DEBUG -> type name        : "PLSQL_TEST".FREIGHT_ITEM%ROWTYPE as PLSQL_TEST.PENITENT_ROW_5F2A91C3D4E6_1.ROW_T
+  DEBUG Calling routine     : SHOP.FREIGHTS.DESCRIBE <- Freights.describe
+  DEBUG -> SQL              : {? = call SHOP.FREIGHTS.DESCRIBE(P_ROW => ?)}
+  DEBUG -> type name        : "SHOP".FREIGHT_ITEM%ROWTYPE as SHOP.PENITENT_ROW_5F2A91C3D4E6_1.ROW_T
   DEBUG <- completed        : 4 ms
   ```
 

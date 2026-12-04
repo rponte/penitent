@@ -106,7 +106,7 @@ class VerifyFailureTest {
 						+ "  1. ('SP', 'ce')\n"
 						+ "  2. ('RJ', null)")
 				// the testing page shows this message, as the library prints it, in the schema a reader has
-				.satisfies(e -> assertThat(e.getMessage().replace("PENITENT_IT_MOCKS", "PLSQL_TEST"))
+				.satisfies(e -> assertThat(e.getMessage().replace("PENITENT_IT_MOCKS", "SHOP"))
 						.isEqualTo(page("testing.md#testing/verify-failure")));
 	}
 
