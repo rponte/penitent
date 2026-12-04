@@ -90,7 +90,7 @@ class ChangedAndDescribedAgainTest extends OracleIntegrationTest {
 
 			assertThatThrownBy(() -> sig.f(TEN, THREE))
 					.isInstanceOfSatisfying(PlsqlExecutionException.class, e -> assertThat(e.getCode()).isEqualTo(6550))
-					.hasMessageStartingWith("PLSQL_TEST.CHG_AGAIN.F changed since this proxy described it, and was"
+					.hasMessageStartingWith("PENITENT_IT_CORE.CHG_AGAIN.F changed since this proxy described it, and was"
 							+ " described again: the call did not run, and the next one uses the new signature."
 							+ " Parameters before: [P_A NUMBER, P_B NUMBER]; now: [P_A NUMBER, P_C NUMBER].")
 					.hasMessageContaining("PLS-00306")

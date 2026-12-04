@@ -23,7 +23,7 @@ import io.github.rponte.penitent.PlsqlPackages;
  */
 class ApplyScriptSynonymTest {
 
-	static final String SCHEMA = "PLSQL_SYNONYMS";
+	static final String SCHEMA = "PENITENT_IT_MOCKS_SYNONYMS";
 
 	/** Reached through the synonym RATES, which points to REAL_RATES. */
 	@PlsqlPackage("RATES")

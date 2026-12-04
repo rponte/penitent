@@ -86,9 +86,10 @@ class DocsTestingTest {
 	void prepare() {
 		DataSource admin = TestDatabase.adminPool();
 		DataSource pool = DocsTestingTest.pool;
+		String schema = "PENITENT_IT_MOCKS";
 		// snippet: testing/prepare
-		// admin: a DBA's DataSource; pool: the DataSource of the schema that owns the packages
-		PlsqlMocks.prepare(admin, pool, "PLSQL_TEST");
+		// admin: a DBA's DataSource; pool: the DataSource of the schema that owns the packages; schema: its name
+		PlsqlMocks.prepare(admin, pool, schema);
 		// end-snippet
 	}
 

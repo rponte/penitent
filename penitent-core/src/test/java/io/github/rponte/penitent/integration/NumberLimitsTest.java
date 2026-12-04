@@ -121,11 +121,11 @@ class NumberLimitsTest extends OracleIntegrationTest {
 	void every_path() {
 		assertThatThrownBy(() -> limits().attrText(new NumberAttr(new BigDecimal("1E+200"), null)))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("attribute N of PLSQL_TEST.NUMBER_ATTR_T: the value 1E+200 " + BEYOND);
+				.hasMessageContaining("attribute N of PENITENT_IT_CORE.NUMBER_ATTR_T: the value 1E+200 " + BEYOND);
 		assertThat(limits().attrText(new NumberAttr(BigDecimal.ONE, 1e200))).isEqualTo("1 9.9999999999999997E+199");
 		assertThatThrownBy(() -> limits().listText(List.of(BigDecimal.ONE, new BigDecimal("1E+200"))))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("element 2 of PLSQL_TEST.NUMBER_LIST_T: the value 1E+200 " + BEYOND);
+				.hasMessageContaining("element 2 of PENITENT_IT_CORE.NUMBER_LIST_T: the value 1E+200 " + BEYOND);
 		assertThatThrownBy(() -> pkg(Blocks.class).numText(new BigDecimal("1E+200")))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("parameter amount: the value 1E+200 " + BEYOND);

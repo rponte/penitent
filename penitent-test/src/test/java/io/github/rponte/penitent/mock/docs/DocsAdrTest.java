@@ -53,7 +53,9 @@ class DocsAdrTest {
 				.filter(line -> line.startsWith("-> generated PL/SQL"))
 				.findFirst().orElseThrow()
 				.replaceFirst("^-> generated PL/SQL : ", "")
-				.replace("\n" + " ".repeat(22), "\n");
+				.replace("\n" + " ".repeat(22), "\n")
+				// in the schema the ADR names, a reader's, not the tests' own
+				.replace("PENITENT_IT_MOCKS", "PLSQL_TEST");
 
 		assertThat(Files.readString(ADR)).as("the generated PL/SQL, in a block of ADR 0001")
 				.contains("```sql\n" + generated + "\n```");

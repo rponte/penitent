@@ -68,7 +68,7 @@ class RoutinesTest extends OracleIntegrationTest {
 		String onlyFirst(String pFirst);
 	}
 
-	@PlsqlSchema("plsql_test")
+	@PlsqlSchema("penitent_it_core")
 	interface OutsidePackageInSchema {
 		int fixtureStandaloneFunction(int value);
 	}
@@ -177,10 +177,10 @@ class RoutinesTest extends OracleIntegrationTest {
 
 		assertThatThrownBy(() -> outside.doesNotExist(1))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("standalone routine PLSQL_TEST.DOES_NOT_EXIST does not exist or is not visible");
+				.hasMessageContaining("standalone routine PENITENT_IT_CORE.DOES_NOT_EXIST does not exist or is not visible");
 		assertThatThrownBy(outside::packageAsRoutine)
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("standalone routine PLSQL_TEST.FIXTURE_SCALARS does not exist");
+				.hasMessageContaining("standalone routine PENITENT_IT_CORE.FIXTURE_SCALARS does not exist");
 	}
 
 	@Test

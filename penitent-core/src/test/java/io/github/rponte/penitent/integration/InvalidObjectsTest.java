@@ -100,8 +100,8 @@ class InvalidObjectsTest extends OracleIntegrationTest {
 				return;
 			}
 			assertThatThrownBy(() -> pkg.plus(BigDecimal.ONE)).isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("package PLSQL_TEST.INV_PKG is INVALID")
-					.hasMessageContaining("ALTER PACKAGE PLSQL_TEST.INV_PKG COMPILE");
+					.hasMessageContaining("package PENITENT_IT_CORE.INV_PKG is INVALID")
+					.hasMessageContaining("ALTER PACKAGE PENITENT_IT_CORE.INV_PKG COMPILE");
 			assertThatThrownBy(() -> PlsqlPackages.validate(PlsqlPackages.create(Pkg.class, DATA_SOURCE)))
 					.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("INV_PKG is INVALID");
 
@@ -126,8 +126,8 @@ class InvalidObjectsTest extends OracleIntegrationTest {
 			}
 			assertThatThrownBy(() -> standalone.invFn(new Value(BigDecimal.ONE)))
 					.isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("standalone routine PLSQL_TEST.INV_FN is INVALID")
-					.hasMessageContaining("ALTER FUNCTION PLSQL_TEST.INV_FN COMPILE");
+					.hasMessageContaining("standalone routine PENITENT_IT_CORE.INV_FN is INVALID")
+					.hasMessageContaining("ALTER FUNCTION PENITENT_IT_CORE.INV_FN COMPILE");
 		} finally {
 			ddl("DROP FUNCTION inv_fn", "DROP TYPE inv_fn_t FORCE");
 		}

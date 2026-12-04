@@ -39,7 +39,7 @@ import oracle.jdbc.OracleDriver;
  * name the library uses.
  * <li>A package collection binds as an {@link Array} by {@code PACKAGE.TYPE}; the name alone is
  * {@code ORA-17074}. Its elements are the RECORD or the {@code %ROWTYPE} above.
- * <li>A name is read with its exact case, without quotes: {@code PLSQL_TEST.Mixed_T} is the type created as
+ * <li>A name is read with its exact case, without quotes: {@code PENITENT_IT_CORE.Mixed_T} is the type created as
  * {@code "Mixed_T"}, not {@code MIXED_T}. A name that needs quotes for more than its case, such as one with a space,
  * resolves on every driver only with every part in quotes; {@code QuotedTypeNamesTest} shows the library binding it.
  * </ul>
@@ -86,14 +86,14 @@ class DriverAddressingTest extends OracleIntegrationTest {
 		assumeTrue(DRIVER < 23, "only drivers before 23 put the name in quotes");
 		assertThat(failureOnNewConnection("ECHO_ROWTYPE", Types.STRUCT, "FIXTURE_ITEM%ROWTYPE"))
 				.isEqualTo(FAIL_TO_CONSTRUCT_DESCRIPTOR);
-		assertThat(failureOnNewConnection("ECHO_ROWTYPE", Types.STRUCT, "PLSQL_TEST.FIXTURE_ITEM%ROWTYPE"))
+		assertThat(failureOnNewConnection("ECHO_ROWTYPE", Types.STRUCT, "PENITENT_IT_CORE.FIXTURE_ITEM%ROWTYPE"))
 				.isEqualTo(FAIL_TO_CONSTRUCT_DESCRIPTOR);
 	}
 
 	@Test
 	@DisplayName("with the owner in quotes, a %ROWTYPE binds on every driver, in both directions")
 	void rowtype_with_quoted_owner() throws SQLException {
-		String name = "\"PLSQL_TEST\".FIXTURE_ITEM%ROWTYPE";
+		String name = "\"PENITENT_IT_CORE\".FIXTURE_ITEM%ROWTYPE";
 		Struct echo = call("ECHO_ROWTYPE", Types.STRUCT, name, connection -> connection.createStruct(name, item(7)));
 
 		assertThat(echo.getAttributes()).hasSize(4);
@@ -113,7 +113,7 @@ class DriverAddressingTest extends OracleIntegrationTest {
 		Array echo = call("ECHO_RECORDS", Types.ARRAY, PACKAGE + ".MINI_ITEM_LIST",
 				connection -> records(connection, 10, 32));
 
-		assertThat(echo.getBaseTypeName()).isEqualTo("PLSQL_TEST." + PACKAGE + ".MINI_ITEM");
+		assertThat(echo.getBaseTypeName()).isEqualTo("PENITENT_IT_CORE." + PACKAGE + ".MINI_ITEM");
 		Object[] elements = (Object[]) echo.getArray();
 		assertThat(elements).hasSize(2);
 		assertThat(((Struct) elements[0]).getAttributes()).hasSize(3);
@@ -126,8 +126,8 @@ class DriverAddressingTest extends OracleIntegrationTest {
 				connection -> rowtypes(connection, 10, 32));
 
 		// driver 23 quotes the element's name, an older one does not
-		assertThat(echo.getBaseTypeName()).isEqualTo(DRIVER >= 23 ? "\"PLSQL_TEST\".\"FIXTURE_ITEM%ROWTYPE\""
-				: "PLSQL_TEST.FIXTURE_ITEM%ROWTYPE");
+		assertThat(echo.getBaseTypeName()).isEqualTo(DRIVER >= 23 ? "\"PENITENT_IT_CORE\".\"FIXTURE_ITEM%ROWTYPE\""
+				: "PENITENT_IT_CORE.FIXTURE_ITEM%ROWTYPE");
 		Object[] elements = (Object[]) echo.getArray();
 		assertThat(elements).hasSize(2);
 		assertThat(((Struct) elements[0]).getAttributes()).hasSize(4);
@@ -160,22 +160,22 @@ class DriverAddressingTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a type's name is read with its exact case, unquoted: Mixed_T is the quoted \"Mixed_T\", not MIXED_T")
 	void exact_case_of_an_object_type() throws SQLException {
-		assertThat(structOnNewConnection("PLSQL_TEST.Mixed_T", BigDecimal.ONE, "one").getSQLTypeName())
-				.isEqualTo("PLSQL_TEST.Mixed_T");
-		assertThat(structOnNewConnection("PLSQL_TEST.MIXED_T", "code").getSQLTypeName())
-				.isEqualTo("PLSQL_TEST.MIXED_T");
+		assertThat(structOnNewConnection("PENITENT_IT_CORE.Mixed_T", BigDecimal.ONE, "one").getSQLTypeName())
+				.isEqualTo("PENITENT_IT_CORE.Mixed_T");
+		assertThat(structOnNewConnection("PENITENT_IT_CORE.MIXED_T", "code").getSQLTypeName())
+				.isEqualTo("PENITENT_IT_CORE.MIXED_T");
 	}
 
 	@Test
 	@DisplayName("so is a %ROWTYPE's table, and a package RECORD's name: each reaches the type of that exact case")
 	void exact_case_of_a_rowtype_and_a_record() throws SQLException {
-		assertThat(structOnNewConnection("\"PLSQL_TEST\".Mixed%ROWTYPE", BigDecimal.ONE, "one").getAttributes())
+		assertThat(structOnNewConnection("\"PENITENT_IT_CORE\".Mixed%ROWTYPE", BigDecimal.ONE, "one").getAttributes())
 				.hasSize(2);
-		assertThat(structOnNewConnection("\"PLSQL_TEST\".MIXED%ROWTYPE", "code").getAttributes()).hasSize(1);
-		assertThat(structOnNewConnection("PLSQL_TEST.FIXTURE_QUOTED.Mixed_Rec", BigDecimal.ONE, "one").getAttributes())
+		assertThat(structOnNewConnection("\"PENITENT_IT_CORE\".MIXED%ROWTYPE", "code").getAttributes()).hasSize(1);
+		assertThat(structOnNewConnection("PENITENT_IT_CORE.FIXTURE_QUOTED.Mixed_Rec", BigDecimal.ONE, "one").getAttributes())
 				.hasSize(2);
-		assertThat(structOnNewConnection("PLSQL_TEST.FIXTURE_QUOTED.MIXED_REC", "code").getAttributes()).hasSize(1);
-		assertThat(structOnNewConnection("PLSQL_TEST.Mixed_Pkg.ITEM_REC", BigDecimal.ONE, "one").getAttributes())
+		assertThat(structOnNewConnection("PENITENT_IT_CORE.FIXTURE_QUOTED.MIXED_REC", "code").getAttributes()).hasSize(1);
+		assertThat(structOnNewConnection("PENITENT_IT_CORE.Mixed_Pkg.ITEM_REC", BigDecimal.ONE, "one").getAttributes())
 				.hasSize(2);
 	}
 
@@ -212,8 +212,8 @@ class DriverAddressingTest extends OracleIntegrationTest {
 
 	/**
 	 * The driver keeps the descriptors it resolved in the connection, and finds a name there by what it
-	 * resolved to, whatever the spelling: on a connection where {@code "PLSQL_TEST".FIXTURE_ITEM%ROWTYPE}
-	 * was resolved, {@code PLSQL_TEST.FIXTURE_ITEM%ROWTYPE} resolves too, even on driver 21. So these
+	 * resolved to, whatever the spelling: on a connection where {@code "PENITENT_IT_CORE".FIXTURE_ITEM%ROWTYPE}
+	 * was resolved, {@code PENITENT_IT_CORE.FIXTURE_ITEM%ROWTYPE} resolves too, even on driver 21. So these
 	 * probes have a pool of their own, which leaves the descriptors of the other tests' pool alone, and
 	 * a name expected to fail is tried on a new connection.
 	 */
@@ -271,7 +271,7 @@ class DriverAddressingTest extends OracleIntegrationTest {
 	private static Array rowtypes(Connection connection, int... ids) throws SQLException {
 		Object[] elements = new Object[ids.length];
 		for (int i = 0; i < ids.length; i++) {
-			elements[i] = connection.createStruct("\"PLSQL_TEST\".FIXTURE_ITEM%ROWTYPE", item(ids[i]));
+			elements[i] = connection.createStruct("\"PENITENT_IT_CORE\".FIXTURE_ITEM%ROWTYPE", item(ids[i]));
 		}
 		return connection.unwrap(OracleConnection.class).createOracleArray(PACKAGE + ".ITEM_LIST", elements);
 	}

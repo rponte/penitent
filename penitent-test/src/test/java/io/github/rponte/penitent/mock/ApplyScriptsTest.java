@@ -189,9 +189,9 @@ class ApplyScriptsTest {
 	@Test
 	@DisplayName("an object of another schema is refused before running: its editioned types cannot be checked")
 	void refused_other_schema() {
-		assertThatThrownBy(() -> mocks.applyScriptText("CREATE OR REPLACE VIEW plsql_registry.region_v AS SELECT 1 AS id FROM dual"))
+		assertThatThrownBy(() -> mocks.applyScriptText("CREATE OR REPLACE VIEW penitent_it_mocks_registry.region_v AS SELECT 1 AS id FROM dual"))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("PLSQL_REGISTRY");
+				.hasMessageContaining("PENITENT_IT_MOCKS_REGISTRY");
 	}
 
 	@Test

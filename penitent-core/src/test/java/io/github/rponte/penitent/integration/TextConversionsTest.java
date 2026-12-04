@@ -383,7 +383,7 @@ class TextConversionsTest extends OracleIntegrationTest {
 			TextToNumber p = proxy(TextToNumber.class, ds);
 			for (String text : new String[] { "1,5", "1.234,5", "1,234.5", "1 000", "abc", "R$ 10", "10%" }) {
 				assertThatThrownBy(() -> p.num(text)).as(text).isInstanceOf(PlsqlMappingException.class)
-						.hasMessageContaining("P_VALUE of PLSQL_TEST.TXC_PKG.NUM is a NUMBER")
+						.hasMessageContaining("P_VALUE of PENITENT_IT_CORE.TXC_PKG.NUM is a NUMBER")
 						.hasMessageContaining("'" + text + "'")
 						.hasMessageContaining("a point as the decimal separator")
 						.hasMessageContaining("BigDecimal");
@@ -428,14 +428,14 @@ class TextConversionsTest extends OracleIntegrationTest {
 		onEverySession(ds -> {
 			TextToNumber p = proxy(TextToNumber.class, ds);
 			assertThatThrownBy(() -> p.pint("1.5")).isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("P_VALUE of PLSQL_TEST.TXC_PKG.PINT is a PLS_INTEGER, an integer")
+					.hasMessageContaining("P_VALUE of PENITENT_IT_CORE.TXC_PKG.PINT is a PLS_INTEGER, an integer")
 					.hasMessageContaining("1.5").hasMessageContaining("round");
 			assertThatThrownBy(() -> p.pintDecimal(new BigDecimal("1.5"))).isInstanceOf(PlsqlMappingException.class)
 					.hasMessageContaining("an integer").hasMessageContaining("setScale");
 			assertThatThrownBy(() -> p.pintDouble(1.7d)).isInstanceOf(PlsqlMappingException.class)
 					.hasMessageContaining("an integer");
 			assertThatThrownBy(() -> p.intg("2.5")).isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("P_VALUE of PLSQL_TEST.TXC_PKG.INTG is an INTEGER, an integer");
+					.hasMessageContaining("P_VALUE of PENITENT_IT_CORE.TXC_PKG.INTG is an INTEGER, an integer");
 			assertThatThrownBy(() -> p.intgDecimal(new BigDecimal("2.5"))).isInstanceOf(PlsqlMappingException.class)
 					.hasMessageContaining("an integer");
 		});
@@ -466,7 +466,7 @@ class TextConversionsTest extends OracleIntegrationTest {
 		onEverySession(ds -> {
 			NumberToText p = proxy(NumberToText.class, ds);
 			assertThatThrownBy(() -> p.txtDecimal(new BigDecimal("1.5"))).isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("P_VALUE of PLSQL_TEST.TXC_PKG.TXT is a VARCHAR2")
+					.hasMessageContaining("P_VALUE of PENITENT_IT_CORE.TXC_PKG.TXT is a VARCHAR2")
 					.hasMessageContaining("1.5").hasMessageContaining("decimal separator")
 					.hasMessageContaining("send a String").hasMessageContaining("@PlsqlConvert");
 			assertThatThrownBy(() -> p.txtDouble(1.5d)).isInstanceOf(PlsqlMappingException.class)
@@ -500,7 +500,7 @@ class TextConversionsTest extends OracleIntegrationTest {
 					{ TimestampToText.class, (Runnable) () -> proxy(TimestampToText.class, ds)
 							.txtTimestamp(Timestamp.valueOf("2026-11-28 13:45:00")), "a Timestamp" } }) {
 				assertThatThrownBy(((Runnable) c[1])::run).as((String) c[2]).isInstanceOf(PlsqlMappingException.class)
-						.hasMessageContaining("P_VALUE of PLSQL_TEST.TXC_PKG.TXT is a VARCHAR2")
+						.hasMessageContaining("P_VALUE of PENITENT_IT_CORE.TXC_PKG.TXT is a VARCHAR2")
 						.hasMessageContaining((String) c[2])
 						.hasMessageContaining("DateTimeFormatter").hasMessageContaining("@PlsqlConvert");
 				assertThatThrownBy(() -> PlsqlPackages.validate(proxy((Class<?>) c[0], ds))).as((String) c[2])
@@ -555,14 +555,14 @@ class TextConversionsTest extends OracleIntegrationTest {
 			assertThat(p.objIn(new Obj("1.5", new BigDecimal("7"), new BigDecimal("8"), new BigDecimal("42"), null)))
 					.isEqualTo("1.5 7 8 [42] NULL");
 			assertThatThrownBy(() -> p.objIn(new Obj("1,5", null, null, null, null)))
-					.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("N of PLSQL_TEST.TXC_T")
+					.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("N of PENITENT_IT_CORE.TXC_T")
 					.hasMessageContaining("'1,5'").hasMessageContaining("a point as the decimal separator");
 			assertThatThrownBy(() -> p.objIn(new Obj(null, new BigDecimal("1.5"), null, null, null)))
-					.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("I of PLSQL_TEST.TXC_T is an INTEGER");
+					.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("I of PENITENT_IT_CORE.TXC_T is an INTEGER");
 			assertThatThrownBy(() -> p.objIn(new Obj(null, null, new BigDecimal("1.5"), null, null)))
-					.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("K of PLSQL_TEST.TXC_T is a NUMBER(5,0)");
+					.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("K of PENITENT_IT_CORE.TXC_T is a NUMBER(5,0)");
 			assertThatThrownBy(() -> p.objIn(new Obj(null, null, null, new BigDecimal("1.5"), null)))
-					.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("S of PLSQL_TEST.TXC_T is a VARCHAR2");
+					.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("S of PENITENT_IT_CORE.TXC_T is a VARCHAR2");
 		});
 	}
 
@@ -574,10 +574,10 @@ class TextConversionsTest extends OracleIntegrationTest {
 			assertThatThrownBy(() -> p.objIn(new ObjDateAsText(null, null, null, LocalDate.of(2026, 11, 28), null)))
 					// refused as the binding is made, since it writes and reads the attribute (#199)
 					.isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("S of PLSQL_TEST.TXC_T, which ObjDateAsText.s maps, is a VARCHAR2, and a LocalDate"
+					.hasMessageContaining("S of PENITENT_IT_CORE.TXC_T, which ObjDateAsText.s maps, is a VARCHAR2, and a LocalDate"
 							+ " would be written into its text and read from it");
 			assertThatThrownBy(() -> PlsqlPackages.validate(p)).isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("of PLSQL_TEST.TXC_T, which ObjDateAsText.");
+					.hasMessageContaining("of PENITENT_IT_CORE.TXC_T, which ObjDateAsText.");
 		});
 	}
 
@@ -649,7 +649,7 @@ class TextConversionsTest extends OracleIntegrationTest {
 	void text_to_raw() {
 		onEverySession(ds -> {
 			assertThatThrownBy(() -> proxy(TextToRaw.class, ds).rawHex("1A")).isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("P_VALUE of PLSQL_TEST.TXC_PKG.RAW_HEX is a RAW")
+					.hasMessageContaining("P_VALUE of PENITENT_IT_CORE.TXC_PKG.RAW_HEX is a RAW")
 					.hasMessageContaining("hexadecimal").hasMessageContaining("byte[]");
 			assertThatThrownBy(() -> PlsqlPackages.validate(proxy(TextToRaw.class, ds)))
 					.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("is a RAW");
@@ -675,7 +675,7 @@ class TextConversionsTest extends OracleIntegrationTest {
 	void text_to_boolean() {
 		onEverySession(ds -> {
 			assertThatThrownBy(() -> proxy(TextToBoolean.class, ds).bool("TRUE")).isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("P_VALUE of PLSQL_TEST.TXC_PKG.BOOL is a")
+					.hasMessageContaining("P_VALUE of PENITENT_IT_CORE.TXC_PKG.BOOL is a")
 					.hasMessageContaining("BOOLEAN").hasMessageContaining("Boolean").hasMessageContaining("@PlsqlBoolean");
 			assertThatThrownBy(() -> PlsqlPackages.validate(proxy(TextToBoolean.class, ds)))
 					.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("BOOLEAN");

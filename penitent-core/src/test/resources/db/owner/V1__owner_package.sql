@@ -1,6 +1,6 @@
 --
 -- A schema other than the session's, like the one owning a package called through a synonym.
--- The names do not exist in PLSQL_TEST, so that a name without an owner cannot find the wrong type by luck.
+-- The names do not exist in PENITENT_IT_CORE, so that a name without an owner cannot find the wrong type by luck.
 --
 
 CREATE TABLE OWNER_ITEM
@@ -61,9 +61,9 @@ CREATE OR REPLACE PACKAGE BODY FIXTURE_OF_OWNER AS
 END FIXTURE_OF_OWNER;
 /
 
-GRANT EXECUTE ON FIXTURE_OF_OWNER TO plsql_test;
-GRANT EXECUTE ON OWNER_ADDRESS_T TO plsql_test;
-GRANT EXECUTE ON OWNER_ADDRESS_LIST_T TO plsql_test;
-GRANT EXECUTE ON OWNER_NAME_LIST_T TO plsql_test;
-GRANT EXECUTE ON OWNER_WITH_ADDRESS_T TO plsql_test;
-GRANT SELECT ON OWNER_ITEM TO plsql_test;
+GRANT EXECUTE ON FIXTURE_OF_OWNER TO penitent_it_core;
+GRANT EXECUTE ON OWNER_ADDRESS_T TO penitent_it_core;
+GRANT EXECUTE ON OWNER_ADDRESS_LIST_T TO penitent_it_core;
+GRANT EXECUTE ON OWNER_NAME_LIST_T TO penitent_it_core;
+GRANT EXECUTE ON OWNER_WITH_ADDRESS_T TO penitent_it_core;
+GRANT SELECT ON OWNER_ITEM TO penitent_it_core;

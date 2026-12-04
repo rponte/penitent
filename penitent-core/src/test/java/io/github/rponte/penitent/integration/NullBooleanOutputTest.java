@@ -73,7 +73,7 @@ class NullBooleanOutputTest extends OracleIntegrationTest {
 		assumeTrue(nullBooleanOutputMisread(), "only driver 23 or later against a database before 23ai");
 
 		try (java.sql.Connection c = DATA_SOURCE.getConnection();
-				java.sql.CallableStatement call = c.prepareCall("{? = call PLSQL_TEST.FIXTURE_SCALARS.NEGATE(?)}")) {
+				java.sql.CallableStatement call = c.prepareCall("{? = call PENITENT_IT_CORE.FIXTURE_SCALARS.NEGATE(?)}")) {
 			call.registerOutParameter(1, oracle.jdbc.OracleTypes.PLSQL_BOOLEAN);
 			call.setNull(2, oracle.jdbc.OracleTypes.PLSQL_BOOLEAN);
 			call.execute();

@@ -75,12 +75,12 @@ class ChangedSinceDescribedTest extends OracleIntegrationTest {
 
 			assertThatThrownBy(() -> sig.f(TEN, THREE))
 					.isInstanceOf(PlsqlMappingException.class)
-					.hasMessageContaining("PLSQL_TEST.CHG_SIG.F changed since this proxy described it")
-					.hasMessageContaining("the method declares 2 parameters, but PLSQL_TEST.CHG_SIG.F expects 3");
+					.hasMessageContaining("PENITENT_IT_CORE.CHG_SIG.F changed since this proxy described it")
+					.hasMessageContaining("the method declares 2 parameters, but PENITENT_IT_CORE.CHG_SIG.F expects 3");
 			// the proxy now holds the new signature: the next call is refused before it runs, as by a new proxy
 			assertThatThrownBy(() -> sig.f(TEN, THREE))
 					.isInstanceOf(PlsqlMappingException.class)
-					.hasMessage("f(BigDecimal, BigDecimal): the method declares 2 parameters, but PLSQL_TEST.CHG_SIG.F"
+					.hasMessage("f(BigDecimal, BigDecimal): the method declares 2 parameters, but PENITENT_IT_CORE.CHG_SIG.F"
 							+ " expects 3: [P_A NUMBER, P_B NUMBER, P_C NUMBER]");
 		}
 	}
@@ -103,7 +103,7 @@ class ChangedSinceDescribedTest extends OracleIntegrationTest {
 			assertThatThrownBy(() -> again.f(TEN, THREE))
 					.isInstanceOf(PlsqlMappingException.class)
 					.hasMessageContaining("changed since this proxy described it")
-					.hasMessageContaining("routine PLSQL_TEST.CHG_SIG.F does not exist. Available: G");
+					.hasMessageContaining("routine PENITENT_IT_CORE.CHG_SIG.F does not exist. Available: G");
 		}
 	}
 
@@ -209,7 +209,7 @@ class ChangedSinceDescribedTest extends OracleIntegrationTest {
 						e -> assertThat(e.getCode()).isEqualTo(600));
 			} else {
 				assertThat(first).isInstanceOf(PlsqlMappingException.class)
-						.hasMessageContaining("a type of PLSQL_TEST.CHG_OBJ.ECHO changed since this proxy described it")
+						.hasMessageContaining("a type of PENITENT_IT_CORE.CHG_OBJ.ECHO changed since this proxy described it")
 						.hasMessageContaining("Pair does not cover attribute(s) of CHG_PAIR_T: [C NUMBER]");
 			}
 			assertThatThrownBy(() -> pairs.echo(PAIR))

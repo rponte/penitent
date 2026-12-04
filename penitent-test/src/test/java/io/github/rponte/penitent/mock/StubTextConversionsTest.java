@@ -249,7 +249,7 @@ class StubTextConversionsTest {
 
 		assertThatThrownBy(() -> when(values.date()).thenReturn(LocalDate.of(2026, 11, 28)))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("the return value of PLSQL_TEST.STXC_PKG.TXT_F is a VARCHAR2, and a LocalDate would"
+				.hasMessageContaining("the return value of PENITENT_IT_MOCKS.STXC_PKG.TXT_F is a VARCHAR2, and a LocalDate would"
 						+ " be read from its text");
 	}
 

@@ -44,25 +44,25 @@ abstract class OracleIntegrationTest {
 		createOwnerSchema();
 
 		Flyway.configure()
-				.dataSource(ORACLE.jdbcUrl(), "plsql_owner", OracleUnderTest.PASSWORD)
+				.dataSource(ORACLE.jdbcUrl(), "penitent_it_core_owner", OracleUnderTest.PASSWORD)
 				.locations("classpath:db/owner")
 				.placeholderReplacement(false)
 				.load()
 				.migrate();
 
-		ORACLE.executeAsAdmin("CREATE PUBLIC SYNONYM FIXTURE_OWNER_PUBLIC FOR plsql_owner.FIXTURE_OF_OWNER",
-				"CREATE PUBLIC SYNONYM LEG_PUB_01 FOR plsql_owner.LEG_PUB_01_T",
-				"CREATE PUBLIC SYNONYM LEG_PUB_02 FOR plsql_owner.LEG_PUB_02_T",
-				"CREATE PUBLIC SYNONYM LEG_PUB_03 FOR plsql_owner.LEG_PUB_03_T",
-				"CREATE PUBLIC SYNONYM PREC_SHADOWED FOR plsql_owner.PREC_SHADOWED_T",
-				"CREATE PUBLIC SYNONYM PREC_BOTH FOR plsql_owner.PREC_BOTH_PUB_T",
-				"CREATE PUBLIC SYNONYM PREC_PUBLIC_ONLY FOR plsql_owner.PREC_PUBLIC_ONLY_T",
-				"CREATE PUBLIC SYNONYM BLOCK_PUB_ADDRESS FOR plsql_owner.OWNER_ADDRESS_T",
-				"CREATE PUBLIC SYNONYM BLOCK_PUB_ITEM FOR plsql_owner.OWNER_ITEM",
+		ORACLE.executeAsAdmin("CREATE PUBLIC SYNONYM FIXTURE_OWNER_PUBLIC FOR penitent_it_core_owner.FIXTURE_OF_OWNER",
+				"CREATE PUBLIC SYNONYM LEG_PUB_01 FOR penitent_it_core_owner.LEG_PUB_01_T",
+				"CREATE PUBLIC SYNONYM LEG_PUB_02 FOR penitent_it_core_owner.LEG_PUB_02_T",
+				"CREATE PUBLIC SYNONYM LEG_PUB_03 FOR penitent_it_core_owner.LEG_PUB_03_T",
+				"CREATE PUBLIC SYNONYM PREC_SHADOWED FOR penitent_it_core_owner.PREC_SHADOWED_T",
+				"CREATE PUBLIC SYNONYM PREC_BOTH FOR penitent_it_core_owner.PREC_BOTH_PUB_T",
+				"CREATE PUBLIC SYNONYM PREC_PUBLIC_ONLY FOR penitent_it_core_owner.PREC_PUBLIC_ONLY_T",
+				"CREATE PUBLIC SYNONYM BLOCK_PUB_ADDRESS FOR penitent_it_core_owner.OWNER_ADDRESS_T",
+				"CREATE PUBLIC SYNONYM BLOCK_PUB_ITEM FOR penitent_it_core_owner.OWNER_ITEM",
 				// types a routine names through a public synonym, which the dictionary records as PUBLIC's (#287)
-				"CREATE PUBLIC SYNONYM PUB_SYN_ADDRESS FOR plsql_owner.SYN_ADDRESS_T",
-				"CREATE PUBLIC SYNONYM PUB_SYN_NAMES FOR plsql_owner.SYN_NAMES_T",
-				"CREATE PUBLIC SYNONYM PUB_SYN_TYPES FOR plsql_owner.SYN_TYPES_PKG",
+				"CREATE PUBLIC SYNONYM PUB_SYN_ADDRESS FOR penitent_it_core_owner.SYN_ADDRESS_T",
+				"CREATE PUBLIC SYNONYM PUB_SYN_NAMES FOR penitent_it_core_owner.SYN_NAMES_T",
+				"CREATE PUBLIC SYNONYM PUB_SYN_TYPES FOR penitent_it_core_owner.SYN_TYPES_PKG",
 				// a package of Oracle's own that is not granted to PUBLIC, with overloads and records (#281, #287)
 				"GRANT EXECUTE ON SYS.DBMS_AQ TO " + OracleUnderTest.USER);
 
@@ -108,9 +108,9 @@ abstract class OracleIntegrationTest {
 	/** The owner of {@code db/owner}: its packages are only visible through grants, as in production. */
 	private static void createOwnerSchema() {
 		ORACLE.executeAsAdmin(
-				"CREATE USER plsql_owner IDENTIFIED BY \"" + OracleUnderTest.PASSWORD + "\" QUOTA UNLIMITED ON "
+				"CREATE USER penitent_it_core_owner IDENTIFIED BY \"" + OracleUnderTest.PASSWORD + "\" QUOTA UNLIMITED ON "
 						+ ORACLE.defaultTablespace(),
-				"GRANT CREATE SESSION, CREATE TABLE, CREATE PROCEDURE, CREATE TYPE TO plsql_owner");
+				"GRANT CREATE SESSION, CREATE TABLE, CREATE PROCEDURE, CREATE TYPE TO penitent_it_core_owner");
 	}
 
 	/** A connection as the database's administrator, which reads the statistics of another session. */

@@ -58,7 +58,7 @@ class MockLoggingTest {
 	record FreightItem(Long id, String uf) {
 	}
 
-	/** A row of PLSQL_REGISTRY.REGION. */
+	/** A row of PENITENT_IT_MOCKS_REGISTRY.REGION. */
 	record Region(Long id, String uf) {
 	}
 
@@ -111,9 +111,9 @@ class MockLoggingTest {
 		assertThat(lines()).hasSize(4);
 		assertThat(lines().get(0)).matches("DEBUG Began mocks         : edition PENITENT_MOCK_\\w+ in \\d+ ms");
 		assertThat(lines().get(1)).matches(
-				"DEBUG Stubbed routine     : PLSQL_TEST\\.FREIGHTS\\.CALCULATE\\('SP', 'CE'\\) -> RETURN 24\\.90 in \\d+ ms");
+				"DEBUG Stubbed routine     : PENITENT_IT_MOCKS\\.FREIGHTS\\.CALCULATE\\('SP', 'CE'\\) -> RETURN 24\\.90 in \\d+ ms");
 		assertThat(lines().get(2)).isEqualTo(
-				"DEBUG Verified routine    : PLSQL_TEST.FREIGHTS.CALCULATE('SP', 'CE') called 1 time, as expected");
+				"DEBUG Verified routine    : PENITENT_IT_MOCKS.FREIGHTS.CALCULATE('SP', 'CE') called 1 time, as expected");
 		assertThat(lines().get(3)).matches("DEBUG Ended mocks         : edition PENITENT_MOCK_\\w+ dropped in \\d+ ms");
 	}
 
@@ -131,7 +131,7 @@ class MockLoggingTest {
 				.contains("RAISE_APPLICATION_ERROR(-20200, 'no freight');")
 				.contains("END calculate;"));
 		assertThat(lines()).anySatisfy(line -> assertThat(line).matches(
-				"DEBUG Stubbed routine     : PLSQL_TEST\\.FREIGHTS\\.CALCULATE\\('SP', 'CE'\\)"
+				"DEBUG Stubbed routine     : PENITENT_IT_MOCKS\\.FREIGHTS\\.CALCULATE\\('SP', 'CE'\\)"
 						+ " -> RAISE_APPLICATION_ERROR\\(-20200, 'no freight'\\) in \\d+ ms"));
 	}
 
@@ -157,15 +157,15 @@ class MockLoggingTest {
 			calls.setLevel(callsConfigured);
 		}
 
-		String alias = "PLSQL_TEST\\.PENITENT_ROW_\\w+\\.ROW_T";
+		String alias = "PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w+\\.ROW_T";
 		assertThat(lines()).filteredOn(line -> line.contains("Aliased row type")).singleElement().asString()
-				.matches("DEBUG Aliased row type    : \"PLSQL_TEST\"\\.FREIGHT_ITEM%ROWTYPE as " + alias + " in \\d+ ms");
+				.matches("DEBUG Aliased row type    : \"PENITENT_IT_MOCKS\"\\.FREIGHT_ITEM%ROWTYPE as " + alias + " in \\d+ ms");
 		assertThat(lines()).anySatisfy(line -> assertThat(line).matches("(?s)TRACE -> generated PL/SQL : CREATE OR"
-				+ " REPLACE PACKAGE \"PLSQL_TEST\"\\.PENITENT_ROW_\\w+ AS\n +SUBTYPE ROW_T IS \"PLSQL_TEST\"\\.FREIGHT_ITEM%ROWTYPE;"
-				+ "\n +TYPE LITERAL_T IS RECORD \\(\"ID\" \"PLSQL_TEST\"\\.\"FREIGHT_ITEM\"\\.\"ID\"%TYPE, \"UF\""
-				+ " \"PLSQL_TEST\"\\.\"FREIGHT_ITEM\"\\.\"UF\"%TYPE\\);\n +END PENITENT_ROW_\\w+;"));
+				+ " REPLACE PACKAGE \"PENITENT_IT_MOCKS\"\\.PENITENT_ROW_\\w+ AS\n +SUBTYPE ROW_T IS \"PENITENT_IT_MOCKS\"\\.FREIGHT_ITEM%ROWTYPE;"
+				+ "\n +TYPE LITERAL_T IS RECORD \\(\"ID\" \"PENITENT_IT_MOCKS\"\\.\"FREIGHT_ITEM\"\\.\"ID\"%TYPE, \"UF\""
+				+ " \"PENITENT_IT_MOCKS\"\\.\"FREIGHT_ITEM\"\\.\"UF\"%TYPE\\);\n +END PENITENT_ROW_\\w+;"));
 		assertThat(lines()).filteredOn(line -> line.contains("-> type name")).hasSize(2).allSatisfy(line -> assertThat(line)
-				.matches("DEBUG -> type name        : \"PLSQL_TEST\"\\.FREIGHT_ITEM%ROWTYPE as " + alias));
+				.matches("DEBUG -> type name        : \"PENITENT_IT_MOCKS\"\\.FREIGHT_ITEM%ROWTYPE as " + alias));
 		// which integration renamed it is no news to the reader: the line of each renaming, above, says what happened
 		assertThat(lines()).noneMatch(line -> line.contains("Type names"));
 	}
@@ -185,10 +185,10 @@ class MockLoggingTest {
 		}
 
 		assertThat(lines()).filteredOn(line -> line.contains("Aliased row type")).satisfiesExactly(
-				line -> assertThat(line).matches("DEBUG Aliased row type    : \"PLSQL_TEST\"\\.FREIGHT_ITEM%ROWTYPE as"
-						+ " PLSQL_TEST\\.PENITENT_ROW_\\w{12}_1\\.ROW_T in \\d+ ms"),
-				line -> assertThat(line).matches("DEBUG Aliased row type    : \"PLSQL_REGISTRY\"\\.REGION%ROWTYPE as"
-						+ " PLSQL_TEST\\.PENITENT_ROW_\\w{12}_2\\.ROW_T in \\d+ ms"));
+				line -> assertThat(line).matches("DEBUG Aliased row type    : \"PENITENT_IT_MOCKS\"\\.FREIGHT_ITEM%ROWTYPE as"
+						+ " PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w{12}_1\\.ROW_T in \\d+ ms"),
+				line -> assertThat(line).matches("DEBUG Aliased row type    : \"PENITENT_IT_MOCKS_REGISTRY\"\\.REGION%ROWTYPE as"
+						+ " PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w{12}_2\\.ROW_T in \\d+ ms"));
 	}
 
 	@Test
@@ -201,7 +201,7 @@ class MockLoggingTest {
 		}
 
 		assertThat(lines()).anySatisfy(line -> assertThat(line).matches("DEBUG Stubbed routine     :"
-				+ " PLSQL_TEST\\.FREIGHTS\\.ITEM_OF\\(1\\) -> RETURN \"PLSQL_TEST\"\\.\"FREIGHT_ITEM_T\"\\(1, 'SP'\\) in \\d+ ms"));
+				+ " PENITENT_IT_MOCKS\\.FREIGHTS\\.ITEM_OF\\(1\\) -> RETURN \"PENITENT_IT_MOCKS\"\\.\"FREIGHT_ITEM_T\"\\(1, 'SP'\\) in \\d+ ms"));
 	}
 
 	@Test

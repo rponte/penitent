@@ -28,7 +28,7 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  */
 class LongRawCompositeTest extends OracleIntegrationTest {
 
-	private static final String FIELD = "BYTES of PLSQL_TEST.LRC_PKG.NOTE, which Note.bytes maps, is a LONG RAW, which"
+	private static final String FIELD = "BYTES of PENITENT_IT_CORE.LRC_PKG.NOTE, which Note.bytes maps, is a LONG RAW, which"
 			+ " Oracle does not carry in a RECORD: read, it fails with ORA-00600 on the server, and sent, with ORA-17072"
 			+ " in the driver; declare the field a RAW(32767) or a BLOB";
 

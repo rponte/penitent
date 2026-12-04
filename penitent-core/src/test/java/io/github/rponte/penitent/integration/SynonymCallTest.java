@@ -32,7 +32,7 @@ class SynonymCallTest extends OracleIntegrationTest {
 		BigDecimal f(BigDecimal pA);
 	}
 
-	@PlsqlPackage(value = "SYN_SVC", schema = "plsql_test")
+	@PlsqlPackage(value = "SYN_SVC", schema = "penitent_it_core")
 	interface SvcInSchema {
 		BigDecimal f(BigDecimal pA);
 	}
@@ -104,15 +104,15 @@ class SynonymCallTest extends OracleIntegrationTest {
 				"DROP PACKAGE syn_other", "DROP FUNCTION syn_fn_green" }) {
 			quietly(() -> user(sql));
 		}
-		for (String sql : new String[] { "DROP PUBLIC SYNONYM syn_pub_svc", "DROP PACKAGE plsql_owner.syn_blue",
-				"DROP FUNCTION plsql_owner.syn_fn_blue" }) {
+		for (String sql : new String[] { "DROP PUBLIC SYNONYM syn_pub_svc", "DROP PACKAGE penitent_it_core_owner.syn_blue",
+				"DROP FUNCTION penitent_it_core_owner.syn_fn_blue" }) {
 			quietly(() -> admin(sql));
 		}
 	}
 
 	private static void blueAndGreen() {
-		admin(pkg("plsql_owner.syn_blue", "p_a", 1));
-		admin("GRANT EXECUTE ON plsql_owner.syn_blue TO plsql_test");
+		admin(pkg("penitent_it_core_owner.syn_blue", "p_a", 1));
+		admin("GRANT EXECUTE ON penitent_it_core_owner.syn_blue TO penitent_it_core");
 		user(pkg("syn_green", "p_a", 2));
 	}
 
@@ -120,14 +120,14 @@ class SynonymCallTest extends OracleIntegrationTest {
 	@DisplayName("a private synonym pointed elsewhere: the proxy's next call goes there, and on once the old one is gone")
 	void private_synonym_pointed_elsewhere() {
 		blueAndGreen();
-		user("CREATE SYNONYM syn_svc FOR plsql_owner.syn_blue");
+		user("CREATE SYNONYM syn_svc FOR penitent_it_core_owner.syn_blue");
 		Svc svc = PlsqlPackages.create(Svc.class, DATA_SOURCE);
 		assertThat(svc.f(BigDecimal.ONE)).isEqualByComparingTo("101");
 
 		user("CREATE OR REPLACE SYNONYM syn_svc FOR syn_green");
 		assertThat(svc.f(BigDecimal.ONE)).isEqualByComparingTo("102");
 
-		admin("DROP PACKAGE plsql_owner.syn_blue");
+		admin("DROP PACKAGE penitent_it_core_owner.syn_blue");
 		assertThat(svc.f(BigDecimal.ONE)).isEqualByComparingTo("102");
 	}
 
@@ -135,7 +135,7 @@ class SynonymCallTest extends OracleIntegrationTest {
 	@DisplayName("with the schema declared: the same")
 	void declared_schema() {
 		blueAndGreen();
-		user("CREATE SYNONYM syn_svc FOR plsql_owner.syn_blue");
+		user("CREATE SYNONYM syn_svc FOR penitent_it_core_owner.syn_blue");
 		SvcInSchema svc = PlsqlPackages.create(SvcInSchema.class, DATA_SOURCE);
 		assertThat(svc.f(BigDecimal.ONE)).isEqualByComparingTo("101");
 
@@ -147,22 +147,22 @@ class SynonymCallTest extends OracleIntegrationTest {
 	@DisplayName("a public synonym pointed elsewhere: the same")
 	void public_synonym_pointed_elsewhere() {
 		blueAndGreen();
-		admin("GRANT EXECUTE ON plsql_test.syn_green TO plsql_owner",
-				"CREATE OR REPLACE PUBLIC SYNONYM syn_pub_svc FOR plsql_owner.syn_blue");
+		admin("GRANT EXECUTE ON penitent_it_core.syn_green TO penitent_it_core_owner",
+				"CREATE OR REPLACE PUBLIC SYNONYM syn_pub_svc FOR penitent_it_core_owner.syn_blue");
 		PublicSvc svc = PlsqlPackages.create(PublicSvc.class, DATA_SOURCE);
 		assertThat(svc.f(BigDecimal.ONE)).isEqualByComparingTo("101");
 
-		admin("CREATE OR REPLACE PUBLIC SYNONYM syn_pub_svc FOR plsql_test.syn_green");
+		admin("CREATE OR REPLACE PUBLIC SYNONYM syn_pub_svc FOR penitent_it_core.syn_green");
 		assertThat(svc.f(BigDecimal.ONE)).isEqualByComparingTo("102");
 	}
 
 	@Test
 	@DisplayName("a standalone function's synonym pointed elsewhere: the same")
 	void standalone_synonym_pointed_elsewhere() {
-		admin("CREATE OR REPLACE FUNCTION plsql_owner.syn_fn_blue(p_a NUMBER) RETURN NUMBER IS BEGIN RETURN p_a * 100 + 1;"
-				+ " END;", "GRANT EXECUTE ON plsql_owner.syn_fn_blue TO plsql_test");
+		admin("CREATE OR REPLACE FUNCTION penitent_it_core_owner.syn_fn_blue(p_a NUMBER) RETURN NUMBER IS BEGIN RETURN p_a * 100 + 1;"
+				+ " END;", "GRANT EXECUTE ON penitent_it_core_owner.syn_fn_blue TO penitent_it_core");
 		user("CREATE OR REPLACE FUNCTION syn_fn_green(p_a NUMBER) RETURN NUMBER IS BEGIN RETURN p_a * 100 + 2; END;",
-				"CREATE SYNONYM syn_fn FOR plsql_owner.syn_fn_blue");
+				"CREATE SYNONYM syn_fn FOR penitent_it_core_owner.syn_fn_blue");
 		Standalone standalone = PlsqlPackages.create(Standalone.class, DATA_SOURCE);
 		assertThat(standalone.fn(BigDecimal.ONE)).isEqualByComparingTo("101");
 
@@ -182,16 +182,16 @@ class SynonymCallTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a package RECORD, pointed elsewhere: the call fails once, since the RECORD is the old package's, then works")
 	void package_record_pointed_elsewhere() {
-		admin(recordPkg("plsql_owner.syn_blue", 1));
-		admin("GRANT EXECUTE ON plsql_owner.syn_blue TO plsql_test");
+		admin(recordPkg("penitent_it_core_owner.syn_blue", 1));
+		admin("GRANT EXECUTE ON penitent_it_core_owner.syn_blue TO penitent_it_core");
 		user(recordPkg("syn_green", 2));
-		user("CREATE SYNONYM syn_svc FOR plsql_owner.syn_blue");
+		user("CREATE SYNONYM syn_svc FOR penitent_it_core_owner.syn_blue");
 		RecordSvc svc = PlsqlPackages.create(RecordSvc.class, DATA_SOURCE);
 		assertThat(svc.echoRec(new Rec(BigDecimal.ONE))).isEqualByComparingTo("101");
 
 		user("CREATE OR REPLACE SYNONYM syn_svc FOR syn_green");
 		assertThatThrownBy(() -> svc.echoRec(new Rec(BigDecimal.ONE))).isInstanceOf(PlsqlExecutionException.class)
-				.hasMessageContaining("SYN_SVC now points to PLSQL_TEST.SYN_GREEN, not PLSQL_OWNER.SYN_BLUE");
+				.hasMessageContaining("SYN_SVC now points to PENITENT_IT_CORE.SYN_GREEN, not PENITENT_IT_CORE_OWNER.SYN_BLUE");
 		assertThat(svc.echoRec(new Rec(BigDecimal.ONE))).isEqualByComparingTo("102");
 	}
 
@@ -200,13 +200,13 @@ class SynonymCallTest extends OracleIntegrationTest {
 	void pointed_to_another_signature() {
 		blueAndGreen();
 		user(pkg("syn_other", "p_x", 3));
-		user("CREATE SYNONYM syn_svc FOR plsql_owner.syn_blue");
+		user("CREATE SYNONYM syn_svc FOR penitent_it_core_owner.syn_blue");
 		Svc svc = PlsqlPackages.create(Svc.class, DATA_SOURCE);
 		assertThat(svc.f(BigDecimal.ONE)).isEqualByComparingTo("101");
 
 		user("CREATE OR REPLACE SYNONYM syn_svc FOR syn_other");
 		assertThatThrownBy(() -> svc.f(BigDecimal.ONE)).isInstanceOf(PlsqlExecutionException.class)
-				.hasMessageContaining("SYN_SVC now points to PLSQL_TEST.SYN_OTHER, not PLSQL_OWNER.SYN_BLUE");
+				.hasMessageContaining("SYN_SVC now points to PENITENT_IT_CORE.SYN_OTHER, not PENITENT_IT_CORE_OWNER.SYN_BLUE");
 		assertThat(svc.f(BigDecimal.ONE)).isEqualByComparingTo("103");
 	}
 }

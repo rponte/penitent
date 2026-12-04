@@ -138,7 +138,7 @@ class NamedNotationTest extends OracleIntegrationTest {
 	void overload_by_name_suggested() {
 		assertThatThrownBy(() -> pkg(ByPosition.class).g(1))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("more than one version of PLSQL_TEST.FIXTURE_NAMED.G")
+				.hasMessageContaining("more than one version of PENITENT_IT_CORE.FIXTURE_NAMED.G")
 				.hasMessageContaining("Bind by name")
 				.hasMessageContaining("PlsqlBind.BY_NAME")
 				.hasMessageContaining("@PlsqlParam")
@@ -183,7 +183,7 @@ class NamedNotationTest extends OracleIntegrationTest {
 	void overload_without_match() {
 		assertThatThrownBy(() -> pkg(UnpairedOverload.class).g(1))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("g(int): no version of PLSQL_TEST.FIXTURE_NAMED.G matches by name")
+				.hasMessageContaining("g(int): no version of PENITENT_IT_CORE.FIXTURE_NAMED.G matches by name")
 				.hasMessageContaining("P_X NUMBER")
 				.hasMessageContaining("P_Y NUMBER");
 	}
@@ -194,7 +194,7 @@ class NamedNotationTest extends OracleIntegrationTest {
 		List<String> lines = capturing(() -> pkg(ByName.class).outOfOrder(3, 1));
 
 		assertThat(lines).filteredOn(l -> l.startsWith("DEBUG -> SQL")).containsExactly(
-				"DEBUG -> SQL              : {? = call PLSQL_TEST.FIXTURE_NAMED.F(P_C => ?, P_A => ?)}");
+				"DEBUG -> SQL              : {? = call PENITENT_IT_CORE.FIXTURE_NAMED.F(P_C => ?, P_A => ?)}");
 		assertThat(lines).filteredOn(l -> l.startsWith("TRACE")).containsExactly(
 				"TRACE -> with bind values : P_C=3, P_A=1",
 				"TRACE <- result           : 173");
@@ -209,7 +209,7 @@ class NamedNotationTest extends OracleIntegrationTest {
 		String trace = "TRACE " + " ".repeat(22);
 		// after "Read dictionary" and "Calling routine", and before "<- completed"
 		assertThat(lines.subList(2, lines.size() - 1)).containsExactly(
-				"DEBUG -> SQL              : {? = call PLSQL_TEST.FIXTURE_NAMED.F(",
+				"DEBUG -> SQL              : {? = call PENITENT_IT_CORE.FIXTURE_NAMED.F(",
 				debug + "  P_A => ?,",
 				debug + "  P_B => ?,",
 				debug + "  P_C => ?",
@@ -230,7 +230,7 @@ class NamedNotationTest extends OracleIntegrationTest {
 		String debug = "DEBUG " + " ".repeat(22);
 		String trace = "TRACE " + " ".repeat(22);
 		assertThat(lines.subList(2, lines.size() - 1)).containsExactly(
-				"DEBUG -> SQL              : {? = call PLSQL_TEST.FIXTURE_NAMED.F(",
+				"DEBUG -> SQL              : {? = call PENITENT_IT_CORE.FIXTURE_NAMED.F(",
 				debug + "  P_A => ?,",
 				debug + "  P_B => ?,",
 				debug + "  P_C => ?",

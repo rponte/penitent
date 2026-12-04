@@ -17,7 +17,7 @@ import com.zaxxer.hikari.HikariDataSource;
 public final class TestDatabase {
 
 	/** A schema without editions, whose table a package of the test user takes as a {@code %ROWTYPE}. */
-	static final String REGISTRY = "PLSQL_REGISTRY";
+	static final String REGISTRY = "PENITENT_IT_MOCKS_REGISTRY";
 
 	private static OracleUnderTest oracle;
 

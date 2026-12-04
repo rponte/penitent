@@ -140,7 +140,7 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 	void table_of_boolean_refused_before_driver_23() {
 		assumeFalse(sendsBooleanElements(), "driver 23 sends the elements right");
 		assertThatThrownBy(() -> flags.boolsSent(Arrays.asList(true, false))).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("PLSQL_TEST.BCT_PKG.BOOLS is a collection of BOOLEAN, and driver "
+				.hasMessageContaining("PENITENT_IT_CORE.BCT_PKG.BOOLS is a collection of BOOLEAN, and driver "
 						+ new OracleDriver().getMajorVersion() + " sends each of its elements that is not null as TRUE")
 				.hasMessageContaining("SYS.ODCINUMBERLIST");
 		assertThatThrownBy(() -> flags.recordSent(new Holder(1L, Arrays.asList(true, false))))
@@ -159,14 +159,14 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 		}
 		int driver = new OracleDriver().getMajorVersion();
 		assertThatThrownBy(() -> PlsqlPackages.validate(pkg(SendsList.class))).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("L of PLSQL_TEST.BCT_PKG.BOOLS_SENT: PLSQL_TEST.BCT_PKG.BOOLS is a collection of"
+				.hasMessageContaining("L of PENITENT_IT_CORE.BCT_PKG.BOOLS_SENT: PENITENT_IT_CORE.BCT_PKG.BOOLS is a collection of"
 						+ " BOOLEAN, and driver " + driver + " sends each of its elements that is not null as TRUE, whatever"
 						+ " the Java value. Send it with driver 23 or later; or, with any driver, as numbers: through a"
 						+ " routine that takes a collection of NUMBER, as SYS.ODCINUMBERLIST, and builds the collection of"
 						+ " BOOLEAN in PL/SQL, or through a @PlsqlBlock that does the same. Reading it is right with every"
 						+ " driver");
 		assertThatThrownBy(() -> PlsqlPackages.validate(pkg(SendsRecord.class))).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("FLAGS of PLSQL_TEST.BCT_PKG.HOLDER: PLSQL_TEST.BCT_PKG.BOOLS is a collection of"
+				.hasMessageContaining("FLAGS of PENITENT_IT_CORE.BCT_PKG.HOLDER: PENITENT_IT_CORE.BCT_PKG.BOOLS is a collection of"
 						+ " BOOLEAN, and driver " + driver);
 	}
 

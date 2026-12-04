@@ -155,10 +155,10 @@ class DateLimitsTest extends OracleIntegrationTest {
 				.hasMessageContaining("P_VALUE is DATE: the value +10000-01-01 " + BEYOND);
 		assertThatThrownBy(() -> dates().attrText(new DateAttr(beyond)))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("attribute D of PLSQL_TEST.DATE_ATTR_T: the value +10000-01-01 " + BEYOND);
+				.hasMessageContaining("attribute D of PENITENT_IT_CORE.DATE_ATTR_T: the value +10000-01-01 " + BEYOND);
 		assertThatThrownBy(() -> dates().listText(List.of(LAST_DAY, beyond)))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("element 2 of PLSQL_TEST.DATE_LIST_T: the value +10000-01-01 " + BEYOND);
+				.hasMessageContaining("element 2 of PENITENT_IT_CORE.DATE_LIST_T: the value +10000-01-01 " + BEYOND);
 		assertThatThrownBy(() -> pkg(Blocks.class).dateText(beyond))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("parameter day: the value +10000-01-01 " + BEYOND);

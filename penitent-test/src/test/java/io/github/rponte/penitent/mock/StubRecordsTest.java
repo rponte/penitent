@@ -303,7 +303,7 @@ class StubRecordsTest {
 
 		assertThatThrownBy(() -> when(mock.routeOf("north")).thenReturn(new Route("north", List.of("SP", "RJ"))))
 				.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
-				.hasMessageContaining("UFS of PLSQL_TEST.FREIGHT_RECORDS.ROUTE_T is INDEX BY");
+				.hasMessageContaining("UFS of PENITENT_IT_MOCKS.FREIGHT_RECORDS.ROUTE_T is INDEX BY");
 	}
 
 	@Test
@@ -314,7 +314,7 @@ class StubRecordsTest {
 
 		assertThatThrownBy(() -> doNothing().when(mocks.mock(ByName.class)).settle(out(CE), any(), eq("CE")))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("PLSQL_TEST.FREIGHT_RECORDS.SETTLE")
+				.hasMessageContaining("PENITENT_IT_MOCKS.FREIGHT_RECORDS.SETTLE")
 				.hasMessageContaining("[P_UF, P_DAY, P_QUOTE] and [P_QUOTE, P_DAY, P_UF]")
 				.hasMessageContaining("stub a routine through one interface in a test");
 		PlsqlOut<Quote> quote = new PlsqlOut<>();

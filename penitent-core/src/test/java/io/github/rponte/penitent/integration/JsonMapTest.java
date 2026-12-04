@@ -237,11 +237,11 @@ class JsonMapTest extends OracleIntegrationTest {
 	void shape_mismatch_refused() {
 		assertThatThrownBy(() -> documents().asList("{\"a\":1}"))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("the return value of PLSQL_TEST.FIXTURE_JSON.ECHO: the document is a JSON object, which"
+				.hasMessageContaining("the return value of PENITENT_IT_CORE.FIXTURE_JSON.ECHO: the document is a JSON object, which"
 						+ " List does not hold: declare Map<String, Object>, or String for its text");
 		assertThatThrownBy(() -> documents().scalarAsMap())
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("the return value of PLSQL_TEST.FIXTURE_JSON.SCALAR: the document is a JSON number, which"
+				.hasMessageContaining("the return value of PENITENT_IT_CORE.FIXTURE_JSON.SCALAR: the document is a JSON number, which"
 						+ " Map does not hold: declare BigDecimal or another numeric type, or String for its text");
 		assertThatThrownBy(() -> documents().parse("\"abc\""))
 				.isInstanceOf(PlsqlMappingException.class)
@@ -255,7 +255,7 @@ class JsonMapTest extends OracleIntegrationTest {
 		doc.put("items", List.of(Map.of("when", LocalDate.of(2026, 11, 19))));
 		assertThatThrownBy(() -> documents().echoMap(doc))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("P_DOC of PLSQL_TEST.FIXTURE_JSON.ECHO: $.items[0].when is a java.time.LocalDate,"
+				.hasMessageContaining("P_DOC of PENITENT_IT_CORE.FIXTURE_JSON.ECHO: $.items[0].when is a java.time.LocalDate,"
 						+ " which JSON has no form for: put a String, a Number, a Boolean, a Map or a List there, or"
 						+ " use a converter");
 		Map<String, Object> notFinite = new LinkedHashMap<>();
@@ -288,7 +288,7 @@ class JsonMapTest extends OracleIntegrationTest {
 	@DisplayName("a number beyond the range of Oracle's NUMBER, such as 1e200, which the JSON type stores numbers as, is"
 			+ " refused before the call, as a text or in a Map, the same with every driver and database (#140)")
 	void number_out_of_range() {
-		String expected = "P_DOC of PLSQL_TEST.FIXTURE_JSON.ECHO: $.big is 1E+200, beyond the range of Oracle's NUMBER,"
+		String expected = "P_DOC of PENITENT_IT_CORE.FIXTURE_JSON.ECHO: $.big is 1E+200, beyond the range of Oracle's NUMBER,"
 				+ " whose magnitude goes from 1E-130 to just under 1E+126, besides 0, which the JSON type stores numbers"
 				+ " as: keep such a number as a JSON string";
 		assertThatThrownBy(() -> documents().echoText("{\"big\":1e200}"))
@@ -313,7 +313,7 @@ class JsonMapTest extends OracleIntegrationTest {
 				.isEqualTo(DRIVER_MAJOR_VERSION >= 21 ? "{\"big\":1.0E200}" : "{\"big\":1E+200}");
 		assertThatThrownBy(() -> documents().beyondNumber())
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("the return value of PLSQL_TEST.FIXTURE_JSON.BEYOND_NUMBER: the document holds a"
+				.hasMessageContaining("the return value of PENITENT_IT_CORE.FIXTURE_JSON.BEYOND_NUMBER: the document holds a"
 						+ " number that the driver's JSON parser does not read");
 		if (DRIVER_MAJOR_VERSION >= 21) {
 			assertThat(pkg(Rows.class).beyondNumberRows())

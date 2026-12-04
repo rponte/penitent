@@ -58,11 +58,11 @@ class OtherSchemaTest extends OracleIntegrationTest {
 	interface ByPublicSynonym extends Owner {
 	}
 
-	@PlsqlPackage(value = "FIXTURE_OF_OWNER", schema = "plsql_owner")
+	@PlsqlPackage(value = "FIXTURE_OF_OWNER", schema = "penitent_it_core_owner")
 	interface ByExplicitSchema extends Owner {
 	}
 
-	@PlsqlPackage(value = "FIXTURE_OWNER_PUBLIC", schema = "plsql_owner")
+	@PlsqlPackage(value = "FIXTURE_OWNER_PUBLIC", schema = "penitent_it_core_owner")
 	interface PublicSynonymWithSchema {
 		int constant();
 	}
@@ -113,6 +113,6 @@ class OtherSchemaTest extends OracleIntegrationTest {
 	void public_synonym_with_schema() {
 		assertThatThrownBy(() -> pkg(PublicSynonymWithSchema.class).constant())
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("PLSQL_OWNER.FIXTURE_OWNER_PUBLIC");
+				.hasMessageContaining("PENITENT_IT_CORE_OWNER.FIXTURE_OWNER_PUBLIC");
 	}
 }

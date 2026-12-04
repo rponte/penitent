@@ -67,7 +67,7 @@ class PlsqlMocksTest {
 		String describeRegion(Region pRegion);
 	}
 
-	/** A row of PLSQL_REGISTRY.REGION, a table of a schema without editions. */
+	/** A row of PENITENT_IT_MOCKS_REGISTRY.REGION, a table of a schema without editions. */
 	record Region(Long id, String uf) {
 	}
 

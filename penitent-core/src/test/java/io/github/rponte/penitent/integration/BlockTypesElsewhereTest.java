@@ -14,7 +14,7 @@ import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
- * A block's {@code @PlsqlType} and {@code resultType} naming a type of another schema, {@code PLSQL_OWNER}, or one
+ * A block's {@code @PlsqlType} and {@code resultType} naming a type of another schema, {@code PENITENT_IT_CORE_OWNER}, or one
  * reached through a private synonym, as PL/SQL would name it.
  */
 class BlockTypesElsewhereTest extends OracleIntegrationTest {
@@ -30,33 +30,33 @@ class BlockTypesElsewhereTest extends OracleIntegrationTest {
 
 	interface Blocks {
 		@PlsqlBlock("begin :result := :value.street; end;")
-		String streetOfOwner(@PlsqlType("PLSQL_OWNER.OWNER_ADDRESS_T") Address value);
+		String streetOfOwner(@PlsqlType("PENITENT_IT_CORE_OWNER.OWNER_ADDRESS_T") Address value);
 
 		@PlsqlBlock("begin :result := :value.street; end;")
 		String streetOfSynonym(@PlsqlType("OWNER_ADDRESS_SYN") Address value);
 
-		@PlsqlBlock(value = "begin :result := plsql_owner.owner_address_list_t(plsql_owner.owner_address_t('B', 2));"
-				+ " end;", resultType = "PLSQL_OWNER.OWNER_ADDRESS_LIST_T")
+		@PlsqlBlock(value = "begin :result := penitent_it_core_owner.owner_address_list_t(penitent_it_core_owner.owner_address_t('B', 2));"
+				+ " end;", resultType = "PENITENT_IT_CORE_OWNER.OWNER_ADDRESS_LIST_T")
 		List<Address> addressesOfOwner();
 
-		@PlsqlBlock(value = "begin :result := plsql_owner.owner_address_list_t(plsql_owner.owner_address_t('B', 2));"
+		@PlsqlBlock(value = "begin :result := penitent_it_core_owner.owner_address_list_t(penitent_it_core_owner.owner_address_t('B', 2));"
 				+ " end;", resultType = "OWNER_ADDRESSES_SYN")
 		List<Address> addressesOfSynonym();
 
 		@PlsqlBlock("begin :result := :value.description; end;")
-		String descriptionOfOwnerRecord(@PlsqlType("PLSQL_OWNER.FIXTURE_OF_OWNER.OWNER_ENTRY") Entry value);
+		String descriptionOfOwnerRecord(@PlsqlType("PENITENT_IT_CORE_OWNER.FIXTURE_OF_OWNER.OWNER_ENTRY") Entry value);
 
 		@PlsqlBlock("begin :result := :value.description; end;")
 		String descriptionOfSynonymRecord(@PlsqlType("FIXTURE_OWNER_SYNONYM.OWNER_ENTRY") Entry value);
 
 		@PlsqlBlock("begin :result := :value.description; end;")
-		String descriptionOfOwnerRow(@PlsqlType("PLSQL_OWNER.OWNER_ITEM%ROWTYPE") Entry value);
+		String descriptionOfOwnerRow(@PlsqlType("PENITENT_IT_CORE_OWNER.OWNER_ITEM%ROWTYPE") Entry value);
 
 		@PlsqlBlock("begin :result := :value.description; end;")
 		String descriptionOfSynonymRow(@PlsqlType("OWNER_ITEM_SYN%ROWTYPE") Entry value);
 
 		@PlsqlBlock("begin :result := :value.street; end;")
-		String streetOfMissing(@PlsqlType("PLSQL_OWNER.NO_SUCH_T") Address value);
+		String streetOfMissing(@PlsqlType("PENITENT_IT_CORE_OWNER.NO_SUCH_T") Address value);
 
 		@PlsqlBlock("begin :result := :value.street; end;")
 		String streetOfPublicSynonym(@PlsqlType("BLOCK_PUB_ADDRESS") Address value);
@@ -66,7 +66,7 @@ class BlockTypesElsewhereTest extends OracleIntegrationTest {
 
 		/** With the schema named, a public synonym does not count, as PL/SQL does not take it either. */
 		@PlsqlBlock("begin :result := :value.street; end;")
-		String streetOfSchemaNamedPublicSynonym(@PlsqlType("PLSQL_TEST.BLOCK_PUB_ADDRESS") Address value);
+		String streetOfSchemaNamedPublicSynonym(@PlsqlType("PENITENT_IT_CORE.BLOCK_PUB_ADDRESS") Address value);
 
 		@PlsqlBlock("begin :result := :value.description; end;")
 		String descriptionOfPublicSynonymRecord(@PlsqlType("FIXTURE_OWNER_PUBLIC.OWNER_ENTRY") Entry value);
@@ -145,6 +145,6 @@ class BlockTypesElsewhereTest extends OracleIntegrationTest {
 	void missing() {
 		assertThatThrownBy(() -> blocks.streetOfMissing(ADDRESS))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("PLSQL_OWNER.NO_SUCH_T");
+				.hasMessageContaining("PENITENT_IT_CORE_OWNER.NO_SUCH_T");
 	}
 }

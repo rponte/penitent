@@ -100,7 +100,7 @@ class ApplyScriptSpecTest {
 	void incompatible_spec_alone() {
 		assertThatThrownBy(() -> mocks.applyScriptText(SPEC_WITH_FEE))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("statement 1 (line 1): the spec of PLSQL_TEST.CHECKOUT replaced without its body"
+				.hasMessageContaining("statement 1 (line 1): the spec of PENITENT_IT_MOCKS.CHECKOUT replaced without its body"
 						+ " leaves the body invalid in the test's edition")
 				.hasMessageContaining("PLS-00323")
 				.hasMessageContaining("Replace the body in the same script, after the spec");

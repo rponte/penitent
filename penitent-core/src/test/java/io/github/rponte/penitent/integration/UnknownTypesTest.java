@@ -293,7 +293,7 @@ class UnknownTypesTest extends OracleIntegrationTest {
 		refusedBeforeTheCall(softly, "an OUT", () -> unknown.out(new PlsqlOut<>()), taxId);
 		refusedBeforeTheCall(softly, "an IN OUT", () -> unknown.inOut(PlsqlOut.of(new TaxId("x"))), taxId);
 		refusedBeforeTheCall(softly, "an attribute read", unknown::attributeRead,
-				"S of PLSQL_TEST.UTX_T, which Row.s maps, is a VARCHAR2, and TaxId is not a type Penitent carries");
+				"S of PENITENT_IT_CORE.UTX_T, which Row.s maps, is a VARCHAR2, and TaxId is not a type Penitent carries");
 		refusedBeforeTheCall(softly, "an attribute sent, which was written as its toString()",
 				() -> unknown.attributeSent(new Row(new TaxId("x"))), "TaxId is not a type Penitent carries");
 		refusedBeforeTheCall(softly, "an element read", unknown::elementRead,

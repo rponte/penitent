@@ -199,7 +199,7 @@ class InvalidConversionTest extends OracleIntegrationTest {
 		// a text for a number is read in Java (#199), so the refusal names the attribute, its type and how to write it
 		assertThatThrownBy(() -> composites.numberAsText(new NumberAsText("Street A", "abc")))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("NUM of PLSQL_TEST.ADDRESS_T is a NUMBER(6,0)")
+				.hasMessageContaining("NUM of PENITENT_IT_CORE.ADDRESS_T is a NUMBER(6,0)")
 				.hasMessageContaining("'abc' is not a number");
 		assertThatThrownBy(() -> composites.elementAsText(List.of("abc")))
 				.isInstanceOf(PlsqlMappingException.class)

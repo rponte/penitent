@@ -191,7 +191,7 @@ class PlsqlSizeLimitTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a text above 32,767 bytes, IN and IN OUT: refused before the call, naming the size and a CLOB")
 	void texts_above_the_limit() {
-		String message = "P_TEXT of PLSQL_TEST.PSL_PKG.TEXT_BYTES is a VARCHAR2, which PL/SQL holds up to 32,767 bytes"
+		String message = "P_TEXT of PENITENT_IT_CORE.PSL_PKG.TEXT_BYTES is a VARCHAR2, which PL/SQL holds up to 32,767 bytes"
 				+ " in the database's character set, and the value is 32,768: declare the parameter a CLOB";
 		assertThatThrownBy(() -> sizes.textBytes("a".repeat(LIMIT + 1))).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageEndingWith(message);
@@ -208,7 +208,7 @@ class PlsqlSizeLimitTest extends OracleIntegrationTest {
 						+ " set, and the value is 32,768: declare the parameter a CLOB");
 		assertThatThrownBy(() -> sizes.textInOut(PlsqlOut.of("a".repeat(LIMIT + 1))))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageEndingWith("P_TEXT of PLSQL_TEST.PSL_PKG.TEXT_INOUT is a VARCHAR2, which PL/SQL holds up to"
+				.hasMessageEndingWith("P_TEXT of PENITENT_IT_CORE.PSL_PKG.TEXT_INOUT is a VARCHAR2, which PL/SQL holds up to"
 						+ " 32,767 bytes in the database's character set, and the value is 32,768: declare the"
 						+ " parameter a CLOB");
 	}
@@ -233,7 +233,7 @@ class PlsqlSizeLimitTest extends OracleIntegrationTest {
 	@DisplayName("bytes above 32,767, IN and IN OUT: refused before the call, naming the size and a BLOB")
 	void bytes_above_the_limit() {
 		assertThatThrownBy(() -> sizes.rawBytes(bytes(LIMIT + 1))).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageEndingWith("P_BYTES of PLSQL_TEST.PSL_PKG.RAW_BYTES is a RAW, which PL/SQL holds up to"
+				.hasMessageEndingWith("P_BYTES of PENITENT_IT_CORE.PSL_PKG.RAW_BYTES is a RAW, which PL/SQL holds up to"
 						+ " 32,767 bytes, and the value is 32,768: declare the parameter a BLOB");
 		assertThatThrownBy(() -> sizes.longRawBytes(bytes(LIMIT + 1))).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageEndingWith("is a LONG RAW, which PL/SQL holds up to 32,767 bytes, and the value is 32,768:"
@@ -269,7 +269,7 @@ class PlsqlSizeLimitTest extends OracleIntegrationTest {
 		assertThat(wideInOut.get()).isEqualTo(wide);
 		assertThat(sizes.ntextLength(wide)).isEqualTo(16_383);
 		assertThatThrownBy(() -> sizes.ntextLength("a".repeat(16_384))).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageEndingWith("P_TEXT of PLSQL_TEST.PSL_PKG.NTEXT_LENGTH is an NVARCHAR2, which PL/SQL holds up"
+				.hasMessageEndingWith("P_TEXT of PENITENT_IT_CORE.PSL_PKG.NTEXT_LENGTH is an NVARCHAR2, which PL/SQL holds up"
 						+ " to 32,767 bytes in the national character set, and the value is 32,768: declare the"
 						+ " parameter an NCLOB");
 		assertThatThrownBy(() -> sizes.ntextInOut(PlsqlOut.of("a".repeat(16_384))))
@@ -290,7 +290,7 @@ class PlsqlSizeLimitTest extends OracleIntegrationTest {
 		sizes.ncharOut("中", 16_383L, out);
 		assertThat(out.get()).isEqualTo(wide);
 		assertThatThrownBy(() -> sizes.ncharLength("a".repeat(16_384))).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageEndingWith("P_TEXT of PLSQL_TEST.PSL_PKG.NCHAR_LENGTH is an NCHAR, which PL/SQL holds up to"
+				.hasMessageEndingWith("P_TEXT of PENITENT_IT_CORE.PSL_PKG.NCHAR_LENGTH is an NCHAR, which PL/SQL holds up to"
 						+ " 32,767 bytes in the national character set, and the value is 32,768: declare the parameter"
 						+ " an NCLOB");
 		assertThatThrownBy(() -> sizes.ncharInOut(PlsqlOut.of("a".repeat(16_384))))

@@ -8,6 +8,7 @@ import static io.github.rponte.penitent.mock.PlsqlMocks.out;
 import static io.github.rponte.penitent.mock.PlsqlMocks.times;
 import static io.github.rponte.penitent.mock.PlsqlMocks.verify;
 import static io.github.rponte.penitent.mock.PlsqlMocks.when;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -100,12 +101,13 @@ class VerifyFailureTest {
 
 		assertThatThrownBy(() -> verify(mock).calculate("SP", "CE"))
 				.isInstanceOf(AssertionError.class)
-				.hasMessage("PLSQL_TEST.FREIGHTS.CALCULATE('SP', 'CE') was expected 1 time in this test, and was called"
-						+ " 0 times. The calls of PLSQL_TEST.FREIGHTS.CALCULATE in this test, in order:\n"
+				.hasMessage("PENITENT_IT_MOCKS.FREIGHTS.CALCULATE('SP', 'CE') was expected 1 time in this test, and was called"
+						+ " 0 times. The calls of PENITENT_IT_MOCKS.FREIGHTS.CALCULATE in this test, in order:\n"
 						+ "  1. ('SP', 'ce')\n"
 						+ "  2. ('RJ', null)")
-				// the testing page shows this message, as the library prints it
-				.hasMessage(page("testing.md#testing/verify-failure"));
+				// the testing page shows this message, as the library prints it, in the schema a reader has
+				.satisfies(e -> assertThat(e.getMessage().replace("PENITENT_IT_MOCKS", "PLSQL_TEST"))
+						.isEqualTo(page("testing.md#testing/verify-failure")));
 	}
 
 	/** A block of the docs, by its {@code page#name}, as the page shows it. */
@@ -131,8 +133,8 @@ class VerifyFailureTest {
 		freights.calculate("SP", "CE");
 
 		assertThatThrownBy(() -> verify(mock).calculate("SP", "CE"))
-				.hasMessage("PLSQL_TEST.FREIGHTS.CALCULATE('SP', 'CE') was expected 1 time in this test, and was called"
-						+ " 2 times. The calls of PLSQL_TEST.FREIGHTS.CALCULATE in this test, in order:\n"
+				.hasMessage("PENITENT_IT_MOCKS.FREIGHTS.CALCULATE('SP', 'CE') was expected 1 time in this test, and was called"
+						+ " 2 times. The calls of PENITENT_IT_MOCKS.FREIGHTS.CALCULATE in this test, in order:\n"
 						+ "  1. ('SP', 'CE')\n"
 						+ "  2. ('SP', 'CE')");
 		assertThatThrownBy(() -> verify(mock, never()).calculate(eq("SP"), any()))
@@ -146,8 +148,8 @@ class VerifyFailureTest {
 		when(mock.calculate(any(), any())).thenReturn(BigDecimal.ONE);
 
 		assertThatThrownBy(() -> verify(mock).calculate("SP", "CE"))
-				.hasMessage("PLSQL_TEST.FREIGHTS.CALCULATE('SP', 'CE') was expected 1 time in this test, and was called"
-						+ " 0 times. PLSQL_TEST.FREIGHTS.CALCULATE was not called at all in this test");
+				.hasMessage("PENITENT_IT_MOCKS.FREIGHTS.CALCULATE('SP', 'CE') was expected 1 time in this test, and was called"
+						+ " 0 times. PENITENT_IT_MOCKS.FREIGHTS.CALCULATE was not called at all in this test");
 	}
 
 	@Test
