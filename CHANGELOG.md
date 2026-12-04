@@ -31,6 +31,11 @@ All notable changes to this project are listed here. The format follows
   `PlsqlBind.BY_NAME` and `@PlsqlParam`, when the routine is bound by position and the versions name their parameters
   differently; and `@PlsqlBlock`, always. Before, it suggested `@PlsqlType` for any overload
   ([#285](https://github.com/rponte/penitent/issues/285)).
+- `@PlsqlParam` on a routine bound by position, which had no effect, is checked: it must name the parameter at its
+  position, in the version of an overload the types chose, or the method is refused at its first call and in
+  `validate`, naming both. An interface with a wrong or stale name there, which worked, is now refused; fix the name,
+  or bind by name. `routines.md` says when to use `@PlsqlParam` and when `@PlsqlType`: an annotation is never
+  ignored, it decides or it is checked ([#292](https://github.com/rponte/penitent/issues/292)).
 
 ### Fixed
 

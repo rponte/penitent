@@ -228,10 +228,10 @@ Penitent matches each Java parameter to an Oracle parameter in one of two ways, 
 | | By position, the default | By name, `bind = PlsqlBind.BY_NAME` |
 |---|---|---|
 | **The Java method declares** | the parameters in the routine's order | parameters named as the routine's, in any order |
-| **Java names** | free: `customerId` can stand for `PI_CUSTOMER_ID` | the Oracle name in SNAKE_CASE, or `@PlsqlParam("PI_CUSTOMER_ID")` |
+| **Java names** | free: `customerId` can stand for `PI_CUSTOMER_ID`; a `@PlsqlParam` is [checked](#plsqlparam-or-plsqltype) against the parameter at its position | the Oracle name in SNAKE_CASE, or `@PlsqlParam("PI_CUSTOMER_ID")` |
 | **Compiling with `-parameters`** | not needed | needed, unless every parameter has `@PlsqlParam` |
 | **Leaving out a `DEFAULT` parameter** | only at the end of the list | anywhere |
-| **The routine renames a parameter** | keeps working | fails, saying which name is missing, until the Java is updated |
+| **The routine renames a parameter** | keeps working, unless a `@PlsqlParam` names it: then it fails, saying the new name | fails, saying which name is missing, until the Java is updated |
 | **The routine changes the order of its parameters** | the values can go to the wrong parameters, with no error: see below | keeps working |
 
 **Choose by position** when the Java interface should not depend on the database's parameter names: a package
@@ -313,6 +313,40 @@ parent already turns on. `@PlsqlParam` works without it.
   name can be told apart.
 - **For every interface:** instead of repeating `bind` on each one, set it once in [Settings](settings.md) or, with
   Spring Boot, with `penitent.bind: BY_NAME`. An interface that declares `bind` keeps its own.
+
+## `@PlsqlParam` or `@PlsqlType`
+
+Both go on a parameter. **`@PlsqlParam` says which parameter** a Java one is, and **`@PlsqlType` says which Oracle
+type** its value has. Neither is ever ignored: where Penitent needs one to decide, it decides; where it does not, it
+checks it, and refuses one that disagrees with the routine, naming both. So a stale name or type fails at the first
+call and in [`validate`](validation.md), instead of passing without a word.
+
+| | Decides | Checked |
+|---|---|---|
+| `@PlsqlParam` | a block's `:name`; a routine's parameter [by name](#binding-by-name), and so the version of an overload whose versions name their parameters differently | a routine bound by position: it must name the parameter at its position, in the version the types chose |
+| `@PlsqlType` | a block's parameter type; the version of an overload that differs in a collection or a composite | a routine that is not overloaded; a composite's class |
+
+Which one, by what you need:
+
+| You need | Use |
+|---|---|
+| a Java name other than the Oracle one, binding by name | `@PlsqlParam` |
+| to bind by name, or a block, without compiling with `-parameters` | `@PlsqlParam` on each parameter |
+| a block's `:name` other than the Java name | `@PlsqlParam` |
+| to say, binding by position, which parameter a Java one stands for, so that a rename fails | `@PlsqlParam`, which is checked |
+| a block's parameter that is a collection or a composite | `@PlsqlType` on the parameter |
+| a class that stands for an OBJECT or a RECORD | [`@PlsqlType` on the class](types.md#composite-types) |
+| a block's result that is a collection or a composite | `resultType` of [`@PlsqlBlock`](anonymous-blocks.md) |
+| an overload whose versions differ in their parameters' names | `@PlsqlParam` with `bind = PlsqlBind.BY_NAME` |
+| an overload whose versions differ in a collection or a composite | `@PlsqlType` on the parameter |
+| an overload whose versions differ in scalars only | neither: the Java type, or a [`@PlsqlBlock`](anonymous-blocks.md) |
+
+Bound by position, a `@PlsqlParam` that names another parameter is refused:
+
+<!-- snippet: param-not-at-its-position -->
+```text
+countOrders(long): parameter customerId declares @PlsqlParam("P_CUSTOMER"), but the parameter at its position in SHOP.ORDERS_PKG.COUNT_ORDERS is P_CUSTOMER_ID NUMBER. Bound by position, @PlsqlParam binds nothing and must name that parameter: fix the name, or bind by name, with bind = PlsqlBind.BY_NAME on its @PlsqlPackage or @PlsqlSchema.
+```
 
 ## Routines outside a package
 

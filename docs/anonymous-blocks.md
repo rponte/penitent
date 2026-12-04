@@ -84,6 +84,8 @@ public interface AddressBlocks {
   resolved as PL/SQL resolves it: in the session's schema, then through a private synonym and a public one, or in the
   schema it names, as `OTHER.TYPE_T`, `OTHER.PKG.RECORD_T` or `OTHER.TABLE%ROWTYPE`. In `A.B`, a package `A` of the
   session's schema comes before a schema `A`, as in PL/SQL. A `null` goes as a `NULL` of that type.
+- **`@PlsqlParam` or `@PlsqlType`:** the first says which `:name` a parameter is, the second which Oracle type its
+  value has. [Routines](routines.md#plsqlparam-or-plsqltype) has when to use each.
 - **Scalars need nothing:** a `String`, a `long` or a `LocalDate` is bound as it is.
 - **A collection `:result`** becomes a `List<T>`, and a `NULL` one `null`, as for a routine, or an empty
   `Optional` with `Optional<List<T>>`: see [NULL and an empty collection](types.md#null-and-an-empty-collection).
