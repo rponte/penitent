@@ -249,11 +249,11 @@ FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT
     l_penitent_args CLOB;
   BEGIN
     SELECT JSON_ARRAY(P_ORIGIN, P_DESTINATION NULL ON NULL RETURNING CLOB) INTO l_penitent_args FROM DUAL;
-    PENITENT_MOCK.record('PLSQL_TEST.FREIGHTS.CALCULATE(P_ORIGIN,P_DESTINATION)#23f26fd6', l_penitent_args);
+    PENITENT_MOCK.record('SHOP.FREIGHTS.CALCULATE(P_ORIGIN,P_DESTINATION)#23f26fd6', l_penitent_args);
     IF P_ORIGIN = 'SP' AND P_DESTINATION = 'CE' THEN
       RETURN 24.90;
     END IF;
-    RAISE_APPLICATION_ERROR(-20999, 'PLSQL_TEST.FREIGHTS.CALCULATE: no stub matches the arguments ' || DBMS_LOB.SUBSTR(l_penitent_args, 1500, 1) || CASE WHEN DBMS_LOB.GETLENGTH(l_penitent_args) > 1500 THEN '... (' || DBMS_LOB.GETLENGTH(l_penitent_args) || ' characters)' END);
+    RAISE_APPLICATION_ERROR(-20999, 'SHOP.FREIGHTS.CALCULATE: no stub matches the arguments ' || DBMS_LOB.SUBSTR(l_penitent_args, 1500, 1) || CASE WHEN DBMS_LOB.GETLENGTH(l_penitent_args) > 1500 THEN '... (' || DBMS_LOB.GETLENGTH(l_penitent_args) || ' characters)' END);
   END calculate;
 ```
 
@@ -277,7 +277,7 @@ A stub's answer is PL/SQL in the generated body, so a value of an object type or
 its constructor:
 
 ```sql
-RETURN "PLSQL_TEST"."FREIGHT_ITEM_LIST_T"("PLSQL_TEST"."FREIGHT_ITEM_T"(1, 'SP'), "PLSQL_TEST"."FREIGHT_ITEM_T"(2, 'CE'));
+RETURN "SHOP"."FREIGHT_ITEM_LIST_T"("SHOP"."FREIGHT_ITEM_T"(1, 'SP'), "SHOP"."FREIGHT_ITEM_T"(2, 'CE'));
 ```
 
 **How it is written.** The mocks do not map the Java value themselves. The core encodes it as a call would send it to
@@ -375,7 +375,7 @@ After the call, the table holds one row for it:
 
 | `EDITION_NAME` | `ROUTINE` | `ARGS` |
 |---|---|---|
-| `PENITENT_MOCK_5F2A91C3D4E6` | `PLSQL_TEST.FREIGHTS.CALCULATE(P_ORIGIN,P_DESTINATION)` | `["SP","CE"]` |
+| `PENITENT_MOCK_5F2A91C3D4E6` | `SHOP.FREIGHTS.CALCULATE(P_ORIGIN,P_DESTINATION)` | `["SP","CE"]` |
 
 `verify(freights).calculate("SP", "CE")` counts the rows that match, and fails unless the count is the one expected.
 Each value matched is encoded as a call would send it, as in a stub, and bound to the query rather than written in
@@ -417,8 +417,8 @@ same way, and so does python-oracledb's thin mode, which does not use JDBC at al
    the edition, in the schema of the mocks and on a connection of its own, a package holding one subtype:
 
    ```sql
-   CREATE OR REPLACE PACKAGE "PLSQL_TEST".PENITENT_ROW_5F2A91C3D4E6_1 AS
-     SUBTYPE ROW_T IS "PLSQL_TEST".FREIGHT_ITEM%ROWTYPE;
+   CREATE OR REPLACE PACKAGE "SHOP".PENITENT_ROW_5F2A91C3D4E6_1 AS
+     SUBTYPE ROW_T IS "SHOP".FREIGHT_ITEM%ROWTYPE;
    END PENITENT_ROW_5F2A91C3D4E6_1;
    ```
 
@@ -505,9 +505,9 @@ And in the tests of `penitent-test`, in the session of the test user, whose sche
 
 | In the test's edition, by its own name | Result |
 |---|---|
-| `"PLSQL_TEST".FREIGHT_ITEM%ROWTYPE`, a table of a schema with editions | `ORA-17060` |
-| `"PLSQL_REGISTRY".REGION%ROWTYPE`, a table of a schema without editions | resolves |
-| the subtype of either one, in the schema of the mocks | resolves, and nothing is created in `PLSQL_REGISTRY` |
+| `"SHOP".FREIGHT_ITEM%ROWTYPE`, a table of a schema with editions | `ORA-17060` |
+| `"SHOP_REGISTRY".REGION%ROWTYPE`, a table of a schema without editions | resolves |
+| the subtype of either one, in the schema of the mocks | resolves, and nothing is created in `SHOP_REGISTRY` |
 
 Later, the whole module, on the other versions Oracle supports, with drivers 23, 21 and 19:
 

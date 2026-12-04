@@ -164,7 +164,7 @@ public final class TypeBinding {
 		}
 	}
 
-	/** The attribute, as a message names it: {@code N of PLSQL_TEST.ORDER_T}. */
+	/** The attribute, as a message names it: {@code N of SHOP.ORDER_T}. */
 	private String where(Attribute attribute) {
 		return attribute.oracleName() + " of " + oracleTypeName.replace("\"", "");
 	}
