@@ -2,35 +2,40 @@ package io.github.rponte.penitent.spring;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.BeanFactoryAware;
-import org.springframework.beans.factory.BeanFactoryUtils;
-import org.springframework.beans.factory.ListableBeanFactory;
+import org.springframework.beans.factory.HierarchicalBeanFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
+import org.springframework.context.ConfigurableApplicationContext;
 
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.proxy.Views;
 
 /**
  * Validates registered interfaces with {@link PlsqlPackages#validate}, once every singleton exists. A
  * mismatch stops the context, with every interface that does not match in the message.
  *
  * <p>{@link EnablePlsqlPackages#validateOnStartup()} registers one for the interfaces it found; the
- * Spring Boot starter registers {@link #all()}, for every interface registered as a
- * {@link PlsqlPackageFactoryBean}, by the starter's scan or by an {@code @EnablePlsqlPackages}. An interface
- * created by hand as a bean, with {@link SpringPlsqlPackages#create}, is not one: its bean method validates
- * it, with {@link PlsqlPackages#validate} (#231).
+ * Spring Boot starter registers {@link #all()}, for every interface of the context: registered by the starter's
+ * scan or by an {@code @EnablePlsqlPackages}, or created by hand as a bean, with {@link SpringPlsqlPackages#create},
+ * wrapped by Spring's AOP or not (#231). A lazy bean that was not created yet, and a bean of another scope than
+ * singleton, are left out: validating them would create them.
  */
 public final class PlsqlPackagesValidator implements SmartInitializingSingleton, BeanFactoryAware {
 
 	private static final Log LOG = LogFactory.getLog(PlsqlPackagesValidator.class);
 
-	/** {@code null} means every {@link PlsqlPackageFactoryBean} in the context. */
+	/** {@code null} means every interface in the context. */
 	private final List<String> beanNames;
 	private BeanFactory beanFactory;
 
@@ -38,7 +43,7 @@ public final class PlsqlPackagesValidator implements SmartInitializingSingleton,
 		this.beanNames = beanNames == null ? null : List.copyOf(beanNames);
 	}
 
-	/** Validates every interface registered as a {@link PlsqlPackageFactoryBean}, not one created by hand. */
+	/** Validates every interface in the context, registered or created by hand, once its singletons exist. */
 	public static PlsqlPackagesValidator all() {
 		return new PlsqlPackagesValidator(null);
 	}
@@ -51,11 +56,13 @@ public final class PlsqlPackagesValidator implements SmartInitializingSingleton,
 	@Override
 	public void afterSingletonsInstantiated() {
 		long start = System.nanoTime();
-		List<String> names = beanNames != null ? beanNames : registeredInterfaces();
+		Collection<Object> interfaces = beanNames != null
+				? beanNames.stream().map(beanFactory::getBean).toList()
+				: interfacesInContext();
 		List<PlsqlMappingException> errors = new ArrayList<>();
-		for (String name : names) {
+		for (Object proxy : interfaces) {
 			try {
-				PlsqlPackages.validate(beanFactory.getBean(name));
+				PlsqlPackages.validate(proxy);
 			} catch (PlsqlMappingException e) {
 				errors.add(e);
 			}
@@ -70,14 +77,39 @@ public final class PlsqlPackagesValidator implements SmartInitializingSingleton,
 			errors.forEach(all::addSuppressed);
 			throw all;
 		}
-		LOG.info("Validated " + names.size() + " PL/SQL interface(s) against the database in "
+		LOG.info("Validated " + interfaces.size() + " PL/SQL interface(s) against the database in "
 				+ (System.nanoTime() - start) / 1_000_000 + " ms");
 	}
 
-	/** The names come with the {@code &} of a factory; the bean is the interface it creates. */
-	private List<String> registeredInterfaces() {
-		String[] factories = BeanFactoryUtils.beanNamesForTypeIncludingAncestors((ListableBeanFactory) beanFactory,
-				PlsqlPackageFactoryBean.class, false, false);
-		return Arrays.stream(factories).map(BeanFactoryUtils::transformedBeanName).sorted().toList();
+	/**
+	 * The library's proxies among the singletons already created, in this context and its ancestors, each once,
+	 * in the order of their names: a scanned interface's, made by its {@link PlsqlPackageFactoryBean}, and one created
+	 * by hand. A name without a singleton yet, as a lazy bean's, is skipped rather than created, and so is a bean of
+	 * another scope.
+	 */
+	private Collection<Object> interfacesInContext() {
+		Map<Object, Boolean> found = new IdentityHashMap<>();
+		List<Object> interfaces = new ArrayList<>();
+		BeanFactory factory = beanFactory;
+		while (factory != null) {
+			// a parent context is the context, not its bean factory
+			ConfigurableListableBeanFactory listable = factory instanceof ConfigurableApplicationContext context
+					? context.getBeanFactory()
+					: factory instanceof ConfigurableListableBeanFactory own ? own : null;
+			if (listable != null) {
+				String[] names = listable.getBeanNamesForType(Object.class, false, false);
+				Arrays.sort(names);
+				for (String name : names) {
+					if (listable.containsSingleton(name)) {
+						Object bean = listable.getBean(name);
+						if (Views.isProxy(bean) && found.put(bean, Boolean.TRUE) == null) {
+							interfaces.add(bean);
+						}
+					}
+				}
+			}
+			factory = factory instanceof HierarchicalBeanFactory hierarchical ? hierarchical.getParentBeanFactory() : null;
+		}
+		return interfaces;
 	}
 }

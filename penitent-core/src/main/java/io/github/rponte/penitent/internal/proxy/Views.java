@@ -37,6 +37,25 @@ public final class Views {
 		return unwrap(proxy, new ArrayDeque<>());
 	}
 
+	/**
+	 * Whether {@code object} is a proxy created by this library, or one wrapped by a framework, such as Spring for
+	 * {@code @Transactional}: what {@link #handlerOf} takes. For Spring's startup validation, which looks among the
+	 * context's beans for those it validates (#231).
+	 */
+	public static boolean isProxy(Object object) {
+		java.util.Objects.requireNonNull(object, "object");
+		Object current = object;
+		while (!(Proxy.isProxyClass(current.getClass())
+				&& Proxy.getInvocationHandler(current) instanceof RoutineInvocationHandler)) {
+			Layer layer = layerOf(current);
+			if (layer == null) {
+				return false;
+			}
+			current = layer.target();
+		}
+		return true;
+	}
+
 	/** The library's handler inside {@code proxy}, pushing each wrapper met on the way, innermost first. */
 	private static RoutineInvocationHandler unwrap(Object proxy, Deque<Layer> layers) {
 		Object current = proxy;

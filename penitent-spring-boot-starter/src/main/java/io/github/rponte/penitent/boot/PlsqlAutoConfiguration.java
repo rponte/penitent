@@ -41,9 +41,9 @@ import io.github.rponte.penitent.spring.SpringPlsqlTransactions;
  * converters or a translator, declare a {@link PlsqlSettingsCustomizer} instead.
  * <li>A {@link PlsqlTransactions}, from {@link SpringPlsqlTransactions}, for the blocks of an application moving to
  * Spring's transactions; one of the application wins. In a Spring application, Spring owns the transactions.
- * <li>{@code penitent.validation.enabled} checks against the database at startup every interface
- * registered by the starter's scan or by an {@code @EnablePlsqlPackages}; not one created by hand as a
- * bean, with {@code SpringPlsqlPackages.create}, which its bean method validates (#231).
+ * <li>{@code penitent.validation.enabled} checks against the database at startup every interface of the
+ * context: registered by the starter's scan or by an {@code @EnablePlsqlPackages}, or created by hand as a
+ * bean, with {@code SpringPlsqlPackages.create}; not a lazy bean not yet created, nor one of another scope (#231).
  * </ul>
  */
 // names the DataSource autoconfiguration instead of its class: in Spring Boot 4 it lives in its own

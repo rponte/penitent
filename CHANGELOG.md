@@ -36,6 +36,14 @@ All notable changes to this project are listed here. The format follows
   `validate`, naming both. An interface with a wrong or stale name there, which worked, is now refused; fix the name,
   or bind by name. `routines.md` says when to use `@PlsqlParam` and when `@PlsqlType`: an annotation is never
   ignored, it decides or it is checked ([#292](https://github.com/rponte/penitent/issues/292)).
+- The starter's `penitent.validation.enabled` validates every interface of the context at startup, as its name says:
+  besides those the starter's scan or an `@EnablePlsqlPackages` registered, one created by hand as a bean, with
+  `SpringPlsqlPackages.create`, wrapped by `@Transactional` or `@Validated` or not, each once. A lazy bean not yet
+  created, and a bean of another scope than singleton, are left out, since validating them would create them.
+  `@EnablePlsqlPackages(validateOnStartup = true)` still validates the interfaces it found only. **Upgrading:** an
+  application with that property on, whose interface created by hand does not match the database, started and failed
+  on its first call; now it does not start, naming the interface and method
+  ([#231](https://github.com/rponte/penitent/issues/231)).
 
 ### Fixed
 
