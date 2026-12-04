@@ -100,7 +100,7 @@ class PlsqlParamCheckedByPositionTest extends OracleIntegrationTest {
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("parameter value declares @PlsqlParam(\"P_VALEU\")")
 				.hasMessageContaining("P_VALUE NUMBER")
-				.hasMessageContaining("PLSQL_TEST.FIXTURE_PARAM_CHECK.TWICE")
+				.hasMessageContaining("PENITENT_IT_CORE.FIXTURE_PARAM_CHECK.TWICE")
 				.hasMessageContaining("PlsqlBind.BY_NAME");
 	}
 
