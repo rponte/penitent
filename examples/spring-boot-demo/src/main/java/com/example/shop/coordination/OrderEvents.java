@@ -24,8 +24,8 @@ import io.github.rponte.penitent.PlsqlPackage;
  *      "https://docs.oracle.com/en/database/oracle/oracle-database/23/adque/index.html">
  *      Oracle's Transactional Event Queues and Advanced Queuing User's Guide</a>
  */
-@PlsqlPackage("ORDER_EVENTS_PKG")
 @Transactional
+@PlsqlPackage("ORDER_EVENTS_PKG")
 public interface OrderEvents {
 
 	/** Enqueues the event, which the package writes as a JSON document; the message's id, a {@code RAW(16)}. */

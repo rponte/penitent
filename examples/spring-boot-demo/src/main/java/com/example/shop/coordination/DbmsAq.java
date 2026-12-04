@@ -24,8 +24,8 @@ import io.github.rponte.penitent.exception.PlsqlExecutionException;
  *      "https://docs.oracle.com/en/database/oracle/oracle-database/23/arpls/DBMS_AQ.html">
  *      DBMS_AQ, in Oracle's PL/SQL Packages and Types Reference</a>
  */
-@PlsqlPackage("DBMS_AQ")
 @Transactional
+@PlsqlPackage("DBMS_AQ")
 public interface DbmsAq {
 
 	/** {@code DBMS_AQ.IMMEDIATE}: the operation is a transaction of its own. */
