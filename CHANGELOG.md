@@ -26,6 +26,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- A `Map` in a `@PlsqlBlock`, as a parameter or as `:result`, is refused in `validate` and before the first call,
+  unless a converter says what it is: it could be JSON text, Oracle's `JSON` type or something else, and a block has
+  no dictionary to say which. The message points at a `String` with the JSON text, converted in the block. Before, a
+  parameter failed in the driver with `ORA-17004`, and a `:result` failed to convert after the block had run
+  ([#286](https://github.com/rponte/penitent/issues/286)).
 - A block's composite `:result` without `resultType` takes its Oracle type from `@PlsqlType` on its class, as a
   parameter does; with `resultType` too, the two must agree. One that nothing types is refused in `validate` and before
   the first call, saying what to declare. Before, the class's annotation was ignored, and either way the block reached
