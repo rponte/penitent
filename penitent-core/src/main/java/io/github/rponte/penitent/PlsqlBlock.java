@@ -59,6 +59,10 @@ public @interface PlsqlBlock {
 	 * {@code TABLE%ROWTYPE}, resolved in the session's schema, and the dictionary says whether it is a
 	 * collection, which becomes a {@code List<T>}.
 	 *
+	 * <p>Without it, a composite {@code :result} takes its type from {@link PlsqlType} on its class, as a parameter
+	 * does; with both, they must name the same type. A composite with neither is a {@link PlsqlMappingException},
+	 * before the call.
+	 *
 	 * <p>{@code SYS_REFCURSOR} makes {@code :result} a cursor, read as for a routine. A block that
 	 * opens it, with {@code OPEN :result FOR}, does not need to say so. A {@code List} without either
 	 * is a {@link PlsqlMappingException}: nothing would tell which collection it is.

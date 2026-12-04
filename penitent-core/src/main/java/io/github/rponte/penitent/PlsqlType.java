@@ -41,8 +41,9 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  *
  * <p>A composite whose class also has one is the type both name: they must agree.
  *
- * <p>A composite parameter may take it from its class instead. Without either, a composite or
- * collection parameter of a block is a {@link PlsqlMappingException}, before the call.
+ * <p>A composite parameter may take it from its class instead, and so may a block's composite {@code :result} that
+ * declares no {@link PlsqlBlock#resultType()}. Without either, a composite or collection parameter of a block, or its
+ * composite {@code :result}, is a {@link PlsqlMappingException}, before the call.
  */
 @Retention(RUNTIME)
 @Target({ TYPE, PARAMETER })
