@@ -33,7 +33,6 @@ class OrderEventsTest {
 
 	@Autowired OrderEvents events;
 	@Autowired DbmsAq aq;
-	@Autowired TransactionTemplate transaction;
 
 	@AfterEach
 	void an_empty_queue() {
@@ -58,7 +57,7 @@ class OrderEventsTest {
 
 	@Test
 	@DisplayName("an event published in a transaction rolled back is never seen")
-	void published_and_rolled_back() {
+	void published_and_rolled_back(@Autowired TransactionTemplate transaction) {
 		// arrange
 		transaction.executeWithoutResult(status -> {
 			events.publish(PAID);
@@ -74,7 +73,7 @@ class OrderEventsTest {
 
 	@Test
 	@DisplayName("an event dequeued in a transaction rolled back goes back to the queue, and comes again, one attempt on")
-	void consumed_and_rolled_back() {
+	void consumed_and_rolled_back(@Autowired TransactionTemplate transaction) {
 		// arrange
 		events.publish(PAID);
 		Optional<OrderEvent> first = transaction.execute(status -> {

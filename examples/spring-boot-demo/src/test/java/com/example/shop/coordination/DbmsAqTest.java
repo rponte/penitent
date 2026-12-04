@@ -11,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.exception.PlsqlExecutionException;
@@ -21,7 +22,8 @@ import com.example.shop.DemoTest;
  * Example 8, {@code DBMS_AQ} called directly: {@link DbmsAq} maps {@code ENQUEUE} and {@code DEQUEUE} with Oracle's own
  * option records, on the same {@code ORDER_EVENTS} queue {@link OrderEvents} wraps, the payload a {@code Map} that
  * picks the {@code JSON} version of each; and its {@code default} methods, the common use, which fill the records in.
- * {@link DbmsAq} is {@code @Transactional}, so each call commits by itself. Not {@code @Transactional} itself: the
+ * {@link DbmsAq} is {@code @Transactional}, so each call commits by itself; the tests that roll back open the
+ * transaction the call takes part in, with a {@code TransactionTemplate}. Not {@code @Transactional} itself: the
  * point is the commit. Each test leaves the queue empty.
  */
 @DemoTest
@@ -63,6 +65,43 @@ class DbmsAqTest {
 
 		// assert
 		assertThat(payload).isEmpty();
+	}
+
+	@Test
+	@DisplayName("a payload enqueued in a transaction rolled back is never seen")
+	void enqueued_and_rolled_back(@Autowired TransactionTemplate transaction) {
+		// arrange
+		transaction.executeWithoutResult(status -> {
+			aq.enqueue("ORDER_EVENTS", PAID);
+			status.setRollbackOnly();
+		});
+
+		// act
+		Optional<Map<String, Object>> payload = aq.dequeue("ORDER_EVENTS", 1);
+
+		// assert
+		assertThat(payload).isEmpty();
+	}
+
+	@Test
+	@DisplayName("a payload dequeued and rolled back goes back to the queue, and comes again, one attempt on")
+	void dequeued_and_rolled_back(@Autowired TransactionTemplate transaction) {
+		// arrange
+		aq.enqueue("ORDER_EVENTS", PAID);
+		Optional<Map<String, Object>> first = transaction.execute(status -> {
+			Optional<Map<String, Object>> payload = aq.dequeue("ORDER_EVENTS", 1);
+			status.setRollbackOnly();
+			return payload;
+		});
+		PlsqlOut<MessageProperties> properties = new PlsqlOut<>();
+
+		// act
+		Optional<Map<String, Object>> again = aq.dequeue("ORDER_EVENTS", 1, properties);
+
+		// assert
+		assertThat(first).contains(PAID);
+		assertThat(again).contains(PAID);
+		assertThat(properties.get().attempts()).isEqualTo(1);
 	}
 
 	@Test
