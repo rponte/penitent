@@ -107,7 +107,7 @@ class CallStatementTest {
 				  penitent_3 BOOLEAN;
 				  penitent_r BOOLEAN;
 				BEGIN
-				  penitent_3 := CASE ? WHEN 1 THEN TRUE WHEN 0 THEN FALSE END;
+				  penitent_3 := (? = 1);
 				  penitent_r := SHOP.FLAGS_PKG.MULTI(
 				    W  => ?,
 				    O1 => penitent_2,
@@ -130,7 +130,7 @@ class CallStatementTest {
 				DECLARE
 				  penitent_1 BOOLEAN;
 				BEGIN
-				  penitent_1 := CASE ? WHEN 1 THEN TRUE WHEN 0 THEN FALSE END;
+				  penitent_1 := (? = 1);
 				  SHOP.FLAGS_PKG.INVERT(P_VALUE => penitent_1);
 				  ? := CASE WHEN penitent_1 THEN 1 WHEN NOT penitent_1 THEN 0 END;
 				END;""");

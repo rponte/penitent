@@ -120,6 +120,12 @@ Only a `BOOLEAN` that is itself the return value, an `OUT` or an `IN OUT` is aff
 a collection's element is read right, `null` included, as measured in
 [#138](https://github.com/rponte/penitent/issues/138).
 
+The block sets an `IN OUT`'s value before the call with a comparison, `(? = 1)`, and not with a `CASE`: Oracle 21c
+(21.3) fails with `ORA-00600 [kollAdjustDuration - compile time VBL, run time RBL]` on a block that branches on a
+run-time value, a `CASE` or an `IF`, before a call with a `JSON` `OUT` bind, with drivers 21 and 23. The same applies
+to a `@PlsqlBlock` of yours that calls a routine with a `JSON` `OUT` on 21c
+([#315](https://github.com/rponte/penitent/issues/315)).
+
 **A routine's call reads it right.** With that driver and database, and only then, Penitent calls a routine that
 hands a `BOOLEAN` back inside an anonymous block: a local `BOOLEAN` takes the value, and the block hands it back as
 `1`, `0` or `NULL`, a number the driver reads right; an `IN OUT`'s value goes in the same way. It is documented
@@ -280,6 +286,7 @@ Oracle manages, with `SYS` and the usual network access. Nothing in it is specif
 | `JSON`, from Oracle 21c on, with driver 21 or later: as `IN`, `OUT`, `IN OUT` and return value, `null` included, above 32 KB, a scalar at the top, bound by name; the text is the database's, and a number keeps its value, not its written form; a record through a converter of the application's own, with Jackson | `String`, the JSON text | ✅ Validated, on 23ai and 21c |
 | `JSON` with driver 19, which does not know the type: an `IN`, as `JSON(?)`, and a return value, through `JSON_SERIALIZE(... RETURNING CLOB)`, converted in the database; `null` included, above 32 KB, by position and by name, on 23ai | `String`, the JSON text | ✅ Validated |
 | `JSON` with driver 19: an `OUT` and an `IN OUT`, through an anonymous block with a `JSON` variable that `JSON(?)` sets and `JSON_SERIALIZE(... RETURNING CLOB)` hands back ([#238](https://github.com/rponte/penitent/issues/238)): an object, an array, a scalar at the top, `null` both ways, above 32 KB both ways, an `IN OUT` left alone and changed, next to a `JSON` return value and `IN` and other types in the same call, a parameter left to its `DEFAULT`, a routine that raises, a `Map`, bound by name, and `validate`; on 23ai and 21c. Before #238, refused before the call | `String`, the JSON text; a `Map` | ✅ Validated |
+| `JSON` and `BOOLEAN` in the same routine, as return value, `IN`, `OUT` and `IN OUT`, `true`, `false` and `null` in each: with driver 19, the `JSON`'s block, each `BOOLEAN` a bind of the call inside it; with driver 23 before 23ai, the `BOOLEAN`'s block, each `JSON` a bind inside it; the direct call elsewhere. Above 32 KB, a `Map`, bound by name, and `validate`; on 26ai, 23ai and 21c, with drivers 19, 21 and 23 ([#315](https://github.com/rponte/penitent/issues/315)). Before #315, a `BOOLEAN` `IN OUT` next to a `JSON` `OUT` failed with `ORA-00600` on 21c with driver 23 | `String`, a `Map`; `Boolean` | ✅ Validated |
 | `JSON` column of a cursor with driver 19: the driver fails while the call runs (`ud.udsoac.oacdty: 0`), before any column is seen; the connection is discarded, and the message, for a driver before 21 and a database of 21c or later, names the likely type and the way around it; on 23ai. On 21c, measured in plain JDBC, the connection hung instead | `JSON_SERIALIZE(doc RETURNING CLOB)` in the query | ❌ Not supported by the driver, with a clear error |
 | `JSON` through a `@PlsqlBlock` that converts in the database, with `JSON(...)` and `JSON_SERIALIZE`: `IN`, return value and `OUT`, with drivers 23, 21 and 19, on 23ai and 21c; a document of any size going in; one above 32,767 bytes coming back fails with `ORA-06502`, since a block's `:result` is a `VARCHAR2` | `String` | ✅ Validated |
 | A collection of `JSON`, a RECORD with a `JSON` field, a `%ROWTYPE` of a table with a `JSON` column, which no driver can describe (`ORA-17074`, `ORA-17060`) | Refused, naming the field or the column | ❌ Not supported, with a clear error |
