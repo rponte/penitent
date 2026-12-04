@@ -172,7 +172,9 @@ abstract class OracleUnderTest {
 					return image.contains("oracle-xe") ? "XEPDB1" : super.getDatabaseName();
 				}
 			}
-					.withUsername(USER)
+					// the image's own user, the same in every module: a different one would make each module's container
+					// a different one, not reused (#294); prepare() creates the module's own user, USER
+					.withUsername("penitent_it")
 					.withPassword(PASSWORD)
 					.withReuse(true);
 		}
