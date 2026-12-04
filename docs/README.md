@@ -318,7 +318,7 @@ Java 17 and 21, and these combinations of Oracle JDBC driver and database, teste
 | **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
 | **18.x** and older | ❔ | ❔ | ❔ | ❔ |
 
-✅ every build runs the whole suite with it · ❔ not measured yet, on the [roadmap](roadmap.md)
+✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ❔ not measured yet, on the [roadmap](roadmap.md)
 
 <div class="admonition note" markdown>
 <p class="admonition-title">Two differences, both about BOOLEAN</p>

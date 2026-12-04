@@ -1,8 +1,8 @@
 # Compatibility
 
 Status of version `0.35.0`, measured on Java 17 and 21, with Oracle AI Database 26ai
-(`gvenzl/oracle-free:23.26.4`) and `ojdbc17`; the whole suite also runs with `ojdbc11` and `ojdbc8`, version
-23.26.3, and with drivers 21.24.0.0 and 19.33.0.0, as [Driver versions](#driver-versions) details, and against
+(`gvenzl/oracle-free:23.26.4`) and `ojdbc17`, version 23.26.3; the whole suite also runs with drivers 21.24.0.0
+and 19.33.0.0, as [Driver versions](#driver-versions) details, and against
 Oracle Database 23ai (23.9), Oracle 21c (21.3) and Oracle 19c (19.33) with every one of those drivers, as
 [Database versions](#database-versions) details. Versions up to `0.22.0` need Java 21.
 
@@ -23,13 +23,15 @@ For what each feature does, see the [documentation](README.md).
 The Oracle JDBC driver has a version of its own, apart from the database's: drivers 21 and 19 connect to Oracle 23ai
 too. The number in the artifact, `ojdbc17`, `ojdbc11`, `ojdbc10` or `ojdbc8`, is the Java version the jar is built
 for, not the driver version, and each driver version comes in its own set: `ojdbc17` only from 23 on, `ojdbc10` only
-in 19.
+in 19. The artifacts of a version are the same code, so the build tests each version with its newest artifact, the
+first one in the table; no difference between the artifacts of a version has ever shown up
+([#304](https://github.com/rponte/penitent/issues/304)).
 
 | Driver | Artifacts | Status |
 |---|---|---|
-| 23.26.3 | `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ Validated: the whole suite |
-| 21.24.0.0 | `ojdbc11`, `ojdbc8` | ✅ Validated: the whole suite, with the differences below |
-| 19.33.0.0 | `ojdbc10`, `ojdbc8` | ✅ Validated: the whole suite, with the differences below |
+| 23.26.3 | `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ Validated: the whole suite, with `ojdbc17` |
+| 21.24.0.0 | `ojdbc11`, `ojdbc8` | ✅ Validated: the whole suite, with `ojdbc11` and the differences below |
+| 19.33.0.0 | `ojdbc10`, `ojdbc8` | ✅ Validated: the whole suite, with `ojdbc10` and the differences below |
 | 18.x and older | | ⚠️ Not measured |
 
 Before driver 23, the driver does some things differently. The library works around them, so that the same code
@@ -83,7 +85,7 @@ Which driver works with which database, as every build tests them:
 | **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
 | **18.x** and older | ❔ | ❔ | ❔ | ❔ |
 
-✅ every build runs the whole suite with it · ❔ not measured yet, on the [roadmap](roadmap.md)<br>
+✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ❔ not measured yet, on the [roadmap](roadmap.md)<br>
 ¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose
 `false` they send as `TRUE`, refused: see [Driver versions](#driver-versions).<br>
 ² except a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result`, which driver 23 reads as `true` or `false`

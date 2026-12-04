@@ -285,7 +285,7 @@ Which Oracle JDBC driver works with which Oracle Database, as the build tests th
 | **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
 | **18.x** and older | ❔ | ❔ | ❔ | ❔ |
 
-✅ every build runs the whole suite with it · ❔ not measured yet, on the [roadmap](docs/roadmap.md)<br>
+✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ❔ not measured yet, on the [roadmap](docs/roadmap.md)<br>
 ¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose `false` they send as `TRUE`, refused: see [Driver versions](docs/compatibility.md#driver-versions).<br>
 ² except a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result`, which driver 23 reads as `true` or
 `false` before 23ai: Penitent warns, and [Database versions](docs/compatibility.md#database-versions) shows the ways
