@@ -1,4 +1,4 @@
-package com.example.shop.coordination;
+package com.example.shop.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -17,6 +17,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.github.rponte.penitent.PlsqlOut;
 
 import com.example.shop.DemoTest;
+import com.example.shop.oracle.messaging.DbmsAq;
+import com.example.shop.oracle.messaging.MessageOptions;
+import com.example.shop.oracle.messaging.MessageProperties;
 
 /**
  * Example 8, Transactional Event Queues: {@link OrderEvents} publishes and reads {@link OrderEvent}s on

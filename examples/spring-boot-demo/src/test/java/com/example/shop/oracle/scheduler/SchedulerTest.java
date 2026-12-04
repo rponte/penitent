@@ -1,4 +1,4 @@
-package com.example.shop.coordination;
+package com.example.shop.oracle.scheduler;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

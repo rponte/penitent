@@ -4,7 +4,7 @@
 -- message is enqueued or dequeued in the caller's transaction: seen by a consumer once it commits, and put back when
 -- a dequeue rolls back. Each routine has a version that takes or hands back DBMS_AQ.MESSAGE_PROPERTIES_T, a record
 -- of Oracle's own package, which Java maps as MessageOptions and MessageProperties, named as PL/SQL names it,
--- through the public synonym. Mapped by com.example.shop.coordination.OrderEvents. Calling DBMS_AQ from here takes
+-- through the public synonym. Mapped by com.example.shop.messaging.OrderEvents. Calling DBMS_AQ from here takes
 -- EXECUTE on it granted to SHOP itself: a package's privileges cannot come from a role.
 
 CREATE OR REPLACE PACKAGE order_events_pkg AS

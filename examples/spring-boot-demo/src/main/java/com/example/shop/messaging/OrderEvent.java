@@ -1,4 +1,4 @@
-package com.example.shop.coordination;
+package com.example.shop.messaging;
 
 /**
  * An event of the shop's, {@code ORDER_EVENTS_PKG.ORDER_EVENT_T}: the package writes it to {@code ORDER_EVENTS} as a

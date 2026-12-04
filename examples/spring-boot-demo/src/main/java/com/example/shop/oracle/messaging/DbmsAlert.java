@@ -1,4 +1,4 @@
-package com.example.shop.coordination;
+package com.example.shop.oracle.messaging;
 
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
