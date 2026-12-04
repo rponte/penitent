@@ -140,11 +140,11 @@ class CallLoggingTest extends OracleIntegrationTest {
 		pkg(Scalars.class).echoText("secret");
 
 		assertThat(lineStartingWith("DEBUG Read dictionary"))
-				.contains("PLSQL_TEST.FIXTURE_SCALARS.ECHO_TEXT in").endsWith(" ms");
+				.contains("PENITENT_IT_CORE.FIXTURE_SCALARS.ECHO_TEXT in").endsWith(" ms");
 		assertThat(lineStartingWith("DEBUG Calling routine"))
-				.isEqualTo("DEBUG Calling routine     : PLSQL_TEST.FIXTURE_SCALARS.ECHO_TEXT <- Scalars.echoText");
+				.isEqualTo("DEBUG Calling routine     : PENITENT_IT_CORE.FIXTURE_SCALARS.ECHO_TEXT <- Scalars.echoText");
 		assertThat(lineStartingWith("DEBUG -> SQL"))
-				.isEqualTo("DEBUG -> SQL              : {? = call PLSQL_TEST.FIXTURE_SCALARS.ECHO_TEXT(P_VALUE => ?)}");
+				.isEqualTo("DEBUG -> SQL              : {? = call PENITENT_IT_CORE.FIXTURE_SCALARS.ECHO_TEXT(P_VALUE => ?)}");
 		assertThat(lineStartingWith("DEBUG <- completed")).matches("DEBUG <- completed        : \\d+ ms");
 		assertThat(lines()).noneMatch(l -> l.contains("secret"));
 	}
@@ -183,8 +183,8 @@ class CallLoggingTest extends OracleIntegrationTest {
 		composites.echoAddress(new Address("Street A", null));
 		composites.echoNames(List.of("a", "b", "c", "d", "e", "f", "g"));
 
-		assertThat(lines().get(0)).isEqualTo("TRACE -> with bind values : P_VALUE=PLSQL_TEST.ADDRESS_T('Street A', NULL)");
-		assertThat(lines().get(1)).isEqualTo("TRACE <- result           : PLSQL_TEST.ADDRESS_T('Street A', NULL)");
+		assertThat(lines().get(0)).isEqualTo("TRACE -> with bind values : P_VALUE=PENITENT_IT_CORE.ADDRESS_T('Street A', NULL)");
+		assertThat(lines().get(1)).isEqualTo("TRACE <- result           : PENITENT_IT_CORE.ADDRESS_T('Street A', NULL)");
 		assertThat(lines().subList(2, 10)).containsExactly(
 				"TRACE -> with bind values : P_VALUE=[",
 				"TRACE                         'a',",
@@ -205,9 +205,9 @@ class CallLoggingTest extends OracleIntegrationTest {
 				List.of(new Address("Street A", 1), new Address("Street B", 2))));
 
 		assertThat(lines().subList(0, 4)).containsExactly(
-				"TRACE -> with bind values : P_VALUE=PLSQL_TEST.CUSTOMER_T(7, 'Ann', NULL, NULL, NULL, NULL, NULL, ['nests'], [",
-				"TRACE                         PLSQL_TEST.ADDRESS_T('Street A', 1),",
-				"TRACE                         PLSQL_TEST.ADDRESS_T('Street B', 2)",
+				"TRACE -> with bind values : P_VALUE=PENITENT_IT_CORE.CUSTOMER_T(7, 'Ann', NULL, NULL, NULL, NULL, NULL, ['nests'], [",
+				"TRACE                         PENITENT_IT_CORE.ADDRESS_T('Street A', 1),",
+				"TRACE                         PENITENT_IT_CORE.ADDRESS_T('Street B', 2)",
 				"TRACE                       ])");
 	}
 
@@ -247,8 +247,8 @@ class CallLoggingTest extends OracleIntegrationTest {
 		composites.echoAddresses(null);
 
 		assertThat(lines()).containsExactly(
-				"TRACE -> with bind values : P_VALUE=[PLSQL_TEST.ADDRESS_T('Street A', 1)]",
-				"TRACE <- result           : [PLSQL_TEST.ADDRESS_T('Street A', 1)]",
+				"TRACE -> with bind values : P_VALUE=[PENITENT_IT_CORE.ADDRESS_T('Street A', 1)]",
+				"TRACE <- result           : [PENITENT_IT_CORE.ADDRESS_T('Street A', 1)]",
 				"TRACE -> with bind values : P_VALUE=NULL",
 				"TRACE <- result           : NULL");
 	}

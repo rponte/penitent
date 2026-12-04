@@ -205,8 +205,8 @@ right after it starts applies both:
 
 <!-- snippet: testing/prepare -->
 ```java
-// admin: a DBA's DataSource; pool: the DataSource of the schema that owns the packages
-PlsqlMocks.prepare(admin, pool, "PLSQL_TEST");
+// admin: a DBA's DataSource; pool: the DataSource of the schema that owns the packages; schema: its name
+PlsqlMocks.prepare(admin, pool, schema);
 ```
 
 On a database shared by your team or your CI, apply the scripts as your migrations, as

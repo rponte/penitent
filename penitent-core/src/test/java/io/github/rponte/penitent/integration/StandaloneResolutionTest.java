@@ -140,13 +140,13 @@ class StandaloneResolutionTest extends OracleIntegrationTest {
 		BigDecimal throughSynonym(BigDecimal pA);
 	}
 
-	@PlsqlSchema("plsql_owner")
+	@PlsqlSchema("penitent_it_core_owner")
 	interface NoExecuteInItsSchema {
 		@PlsqlRoutine("NOEXEC_T")
 		BigDecimal direct(BigDecimal pA);
 	}
 
-	@PlsqlSchema("plsql_test")
+	@PlsqlSchema("penitent_it_core")
 	interface PrecedenceInSchema {
 		/** With a schema declared, a public synonym does not count. */
 		BigDecimal precPublicOnly(BigDecimal pA);
@@ -206,7 +206,7 @@ class StandaloneResolutionTest extends OracleIntegrationTest {
 				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("NOEXEC")
 				.hasMessageContaining("does not exist");
 		assertThatThrownBy(() -> PlsqlPackages.create(NoExecuteInItsSchema.class, DATA_SOURCE).direct(BigDecimal.ONE))
-				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("PLSQL_OWNER.NOEXEC_T does not exist");
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("PENITENT_IT_CORE_OWNER.NOEXEC_T does not exist");
 	}
 
 	@Test

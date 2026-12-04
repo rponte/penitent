@@ -1,10 +1,10 @@
 -- Routines whose types are named through synonyms, as PL/SQL code usually names another schema's types (#287): the
 -- dictionary records the synonym's owner and name, PUBLIC's or this schema's, not the type's.
 
-CREATE SYNONYM PRIV_SYN_ADDRESS FOR plsql_owner.SYN_ADDRESS_T;
-CREATE SYNONYM PRIV_SYN_NAMES FOR plsql_owner.SYN_NAMES_T;
-CREATE SYNONYM PRIV_SYN_TYPES FOR plsql_owner.SYN_TYPES_PKG;
-CREATE SYNONYM PRIV_SYN_ITEM FOR plsql_owner.SYN_ITEM_T;
+CREATE SYNONYM PRIV_SYN_ADDRESS FOR penitent_it_core_owner.SYN_ADDRESS_T;
+CREATE SYNONYM PRIV_SYN_NAMES FOR penitent_it_core_owner.SYN_NAMES_T;
+CREATE SYNONYM PRIV_SYN_TYPES FOR penitent_it_core_owner.SYN_TYPES_PKG;
+CREATE SYNONYM PRIV_SYN_ITEM FOR penitent_it_core_owner.SYN_ITEM_T;
 -- a synonym of a synonym
 CREATE SYNONYM PRIV_SYN_TYPES_AGAIN FOR PRIV_SYN_TYPES;
 

@@ -125,8 +125,8 @@ class StubDottedNamesTest {
 	@DisplayName("an object type the driver names as it names a type of a package, refused naming both")
 	void twin_names() {
 		assertThatThrownBy(() -> when(mocks.mock(Dots.class).twinOf(BigDecimal.ONE)).thenReturn(CRATE))
-				.hasMessageContaining("the driver names both \"PLSQL_TEST\".\"Twin.Box_T\" and"
-						+ " \"PLSQL_TEST\".\"Twin\".\"Box_T\" PLSQL_TEST.Twin.Box_T")
+				.hasMessageContaining("the driver names both \"PENITENT_IT_MOCKS\".\"Twin.Box_T\" and"
+						+ " \"PENITENT_IT_MOCKS\".\"Twin\".\"Box_T\" PENITENT_IT_MOCKS.Twin.Box_T")
 				.hasMessageContaining("rename one of them");
 	}
 

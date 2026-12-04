@@ -49,7 +49,7 @@ class StandaloneRoutinesTest {
 		BigDecimal wrappedRate();
 	}
 
-	@PlsqlSchema("PLSQL_REGISTRY")
+	@PlsqlSchema("PENITENT_IT_MOCKS_REGISTRY")
 	interface Registry {
 		BigDecimal regionRate();
 	}
@@ -169,7 +169,7 @@ class StandaloneRoutinesTest {
 
 		assertThatThrownBy(() -> when(mock.regionRate()).thenReturn(BigDecimal.TEN))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("PLSQL_REGISTRY.REGION_RATE")
+				.hasMessageContaining("PENITENT_IT_MOCKS_REGISTRY.REGION_RATE")
 				.hasMessageContaining("schema of the mocks");
 	}
 

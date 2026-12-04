@@ -242,7 +242,7 @@ class PrepareEditionsTest {
 
 		static Schema create() {
 			TestDatabase.pool();
-			String name = "PLSQL_PREP_" + SCHEMAS.incrementAndGet() + "_" + System.nanoTime() % 100_000;
+			String name = "PENITENT_IT_MOCKS_PREP_" + SCHEMAS.incrementAndGet() + "_" + System.nanoTime() % 100_000;
 			OracleUnderTest oracle = TestDatabase.oracle();
 			oracle.executeAsAdmin(
 					"CREATE USER " + name + " IDENTIFIED BY \"" + OracleUnderTest.PASSWORD + "\" QUOTA UNLIMITED ON "

@@ -72,7 +72,7 @@ CREATE OR REPLACE PACKAGE freights AS
   FUNCTION find(p_id NUMBER) RETURN freight_item%ROWTYPE;
   FUNCTION count_rows(p_rows freight_rows_t) RETURN NUMBER;
   FUNCTION rows_of(p_count NUMBER) RETURN freight_rows_t;
-  FUNCTION describe_region(p_region plsql_registry.region%ROWTYPE) RETURN VARCHAR2;
+  FUNCTION describe_region(p_region penitent_it_mocks_registry.region%ROWTYPE) RETURN VARCHAR2;
   FUNCTION item_of(p_id NUMBER) RETURN freight_item_t;
   FUNCTION items_of(p_uf VARCHAR2) RETURN freight_item_list_t;
   FUNCTION shipment_of(p_code VARCHAR2) RETURN freight_shipment_t;
@@ -180,7 +180,7 @@ CREATE OR REPLACE PACKAGE BODY freights AS
   END rows_of;
 
   -- takes a row of a table of another schema, which has no editions
-  FUNCTION describe_region(p_region plsql_registry.region%ROWTYPE) RETURN VARCHAR2 IS
+  FUNCTION describe_region(p_region penitent_it_mocks_registry.region%ROWTYPE) RETURN VARCHAR2 IS
   BEGIN
     RETURN p_region.id || '/' || p_region.uf;
   END describe_region;
@@ -804,7 +804,7 @@ CREATE OR REPLACE TYPE "Dot.Crate_T" AS OBJECT (ID NUMBER, NAME VARCHAR2(20))
 CREATE OR REPLACE TYPE "Dot.Crates" AS TABLE OF "Dot.Crate_T"
 /
 
--- an object type and a type of a package that the driver gives the same name, PLSQL_TEST.Twin.Box_T
+-- an object type and a type of a package that the driver gives the same name, PENITENT_IT_MOCKS.Twin.Box_T
 CREATE OR REPLACE TYPE "Twin.Box_T" AS OBJECT (ID NUMBER, NAME VARCHAR2(20))
 /
 

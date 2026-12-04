@@ -99,7 +99,7 @@ class ScalarsTest extends OracleIntegrationTest {
 	}
 
 	/** The explicit schema, instead of the session's. */
-	@PlsqlPackage(value = "FIXTURE_SCALARS", schema = "plsql_test")
+	@PlsqlPackage(value = "FIXTURE_SCALARS", schema = "penitent_it_core")
 	interface ScalarsWithSchema {
 		int constant();
 	}

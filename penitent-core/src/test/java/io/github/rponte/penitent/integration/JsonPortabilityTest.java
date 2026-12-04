@@ -32,7 +32,7 @@ class JsonPortabilityTest extends OracleIntegrationTest {
 
 	private static final int DRIVER_MAJOR_VERSION = new oracle.jdbc.OracleDriver().getMajorVersion();
 
-	private static final String WHERE = "P_DOC of PLSQL_TEST.FIXTURE_JSON.ECHO: ";
+	private static final String WHERE = "P_DOC of PENITENT_IT_CORE.FIXTURE_JSON.ECHO: ";
 
 	@PlsqlPackage("FIXTURE_JSON")
 	interface Json {

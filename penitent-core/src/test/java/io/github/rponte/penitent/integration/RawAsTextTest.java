@@ -169,29 +169,29 @@ class RawAsTextTest extends OracleIntegrationTest {
 	@DisplayName("a return value of a RAW and a LONG RAW into a String: refused before the call and by validate")
 	void return_values() {
 		RawReturn raw = pkg(RawReturn.class);
-		refused(raw, raw::rawOf, "the return value of PLSQL_TEST.RAT_PKG.RAW_OF is a RAW" + READ);
+		refused(raw, raw::rawOf, "the return value of PENITENT_IT_CORE.RAT_PKG.RAW_OF is a RAW" + READ);
 		LongRawReturn longRaw = pkg(LongRawReturn.class);
-		refused(longRaw, longRaw::longRawOf, "the return value of PLSQL_TEST.RAT_PKG.LONG_RAW_OF is a LONG RAW" + READ);
+		refused(longRaw, longRaw::longRawOf, "the return value of PENITENT_IT_CORE.RAT_PKG.LONG_RAW_OF is a LONG RAW" + READ);
 	}
 
 	@Test
 	@DisplayName("an OUT of a RAW and a LONG RAW into a String: refused before the call and by validate")
 	void outs() {
 		RawOut raw = pkg(RawOut.class);
-		refused(raw, () -> raw.rawOut(new PlsqlOut<>()), "P_BYTES of PLSQL_TEST.RAT_PKG.RAW_OUT is a RAW" + READ);
+		refused(raw, () -> raw.rawOut(new PlsqlOut<>()), "P_BYTES of PENITENT_IT_CORE.RAT_PKG.RAW_OUT is a RAW" + READ);
 		LongRawOut longRaw = pkg(LongRawOut.class);
 		refused(longRaw, () -> longRaw.longRawOut(new PlsqlOut<>()),
-				"P_BYTES of PLSQL_TEST.RAT_PKG.LONG_RAW_OUT is a LONG RAW" + READ);
+				"P_BYTES of PENITENT_IT_CORE.RAT_PKG.LONG_RAW_OUT is a LONG RAW" + READ);
 	}
 
 	@Test
 	@DisplayName("an IN OUT and an IN, as refused already, the sending side's message")
 	void in_out_and_in() {
 		RawInOut raw = pkg(RawInOut.class);
-		refused(raw, () -> raw.rawInOut(PlsqlOut.of("CAFE")), "P_BYTES of PLSQL_TEST.RAT_PKG.RAW_INOUT is a RAW" + SENT);
+		refused(raw, () -> raw.rawInOut(PlsqlOut.of("CAFE")), "P_BYTES of PENITENT_IT_CORE.RAT_PKG.RAW_INOUT is a RAW" + SENT);
 		LongRawIn longRaw = pkg(LongRawIn.class);
 		refused(longRaw, () -> longRaw.longRawLength("CAFE"),
-				"P_BYTES of PLSQL_TEST.RAT_PKG.LONG_RAW_LENGTH is a LONG RAW" + SENT);
+				"P_BYTES of PENITENT_IT_CORE.RAT_PKG.LONG_RAW_LENGTH is a LONG RAW" + SENT);
 	}
 
 	@Test

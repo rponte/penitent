@@ -278,13 +278,13 @@ class LongTypeTest extends OracleIntegrationTest {
 		BytesAsText asText = pkg(BytesAsText.class);
 		org.assertj.core.api.Assertions.assertThatThrownBy(() -> asText.bytesOf(new byte[] { 1, 2, (byte) 255 }))
 				.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
-				.hasMessage("bytesOf(byte[]): the return value of PLSQL_TEST.LNG_PKG.BYTES_OF is a LONG RAW, and a"
+				.hasMessage("bytesOf(byte[]): the return value of PENITENT_IT_CORE.LNG_PKG.BYTES_OF is a LONG RAW, and a"
 						+ " String would be read from it as hexadecimal, \"1A\" for one byte: declare a byte[], and read"
 						+ " it as new String(bytes, StandardCharsets.UTF_8), or HexFormat.of().formatHex(bytes) for"
 						+ " hexadecimal");
 		org.assertj.core.api.Assertions.assertThatThrownBy(() -> asText.bytesLength("01FF"))
 				.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
-				.hasMessageStartingWith("bytesLength(String): P_BYTES of PLSQL_TEST.LNG_PKG.BYTES_LENGTH is a LONG RAW,"
+				.hasMessageStartingWith("bytesLength(String): P_BYTES of PENITENT_IT_CORE.LNG_PKG.BYTES_LENGTH is a LONG RAW,"
 						+ " and Oracle would read a String as hexadecimal");
 	}
 
@@ -294,7 +294,7 @@ class LongTypeTest extends OracleIntegrationTest {
 		NoteAsDate asDate = pkg(NoteAsDate.class);
 		org.assertj.core.api.Assertions.assertThatThrownBy(() -> asDate.noteOf("2026-11-30"))
 				.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
-				.hasMessageContaining("TEXT of PLSQL_TEST.LNG_PKG.NOTE, which DatedNote.text maps, is a LONG, and"
+				.hasMessageContaining("TEXT of PENITENT_IT_CORE.LNG_PKG.NOTE, which DatedNote.text maps, is a LONG, and"
 						+ " a LocalDate would be written into its text and read from it by a format the text does not"
 						+ " state");
 	}

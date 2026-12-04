@@ -23,7 +23,7 @@ class InOutMatchingTest {
 		void stampBoth(String pCode, PlsqlOut<String> pText, PlsqlOut<String> pLabel);
 	}
 
-	private static final RoutineMetadata ROUTINE = new RoutineMetadata("PLSQL_TEST", "FREIGHT_STAMPS", "STAMP_BOTH",
+	private static final RoutineMetadata ROUTINE = new RoutineMetadata("PENITENT_IT_MOCKS", "FREIGHT_STAMPS", "STAMP_BOTH",
 			List.of(new Argument(1, "P_CODE", "VARCHAR2", "IN", null, null, null, false),
 					new Argument(2, "P_TEXT", "VARCHAR2", "IN/OUT", null, null, null, false),
 					new Argument(3, "P_LABEL", "VARCHAR2", "OUT", null, null, null, false)),
@@ -55,7 +55,7 @@ class InOutMatchingTest {
 	void value_on_a_pure_out() {
 		assertThatThrownBy(() -> resolved(true, new Matcher.Any(), new Matcher.Any(), new Matcher.CameIn("label")))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessage("PLSQL_TEST.FREIGHT_STAMPS.STAMP_BOTH: P_LABEL is an OUT parameter, which nothing comes in"
+				.hasMessage("PENITENT_IT_MOCKS.FREIGHT_STAMPS.STAMP_BOTH: P_LABEL is an OUT parameter, which nothing comes in"
 						+ " through, so it matches no value: give it new PlsqlOut<>() or any(), and set it in a stub with"
 						+ " out(value)");
 	}
@@ -64,13 +64,13 @@ class InOutMatchingTest {
 	@DisplayName("inOut is refused on a pure OUT, on an IN, and in verify")
 	void in_out_refused() {
 		assertThatThrownBy(() -> resolved(false, new Matcher.Any(), new Matcher.Any(), new Matcher.InOut("a", "b")))
-				.hasMessage("PLSQL_TEST.FREIGHT_STAMPS.STAMP_BOTH: P_LABEL is an OUT parameter, which nothing comes in"
+				.hasMessage("PENITENT_IT_MOCKS.FREIGHT_STAMPS.STAMP_BOTH: P_LABEL is an OUT parameter, which nothing comes in"
 						+ " through, so inOut(cameIn, goesOut) does not fit it: set it with out(value)");
 		assertThatThrownBy(() -> resolved(false, new Matcher.InOut("a", "b"), new Matcher.Any(), new Matcher.Any()))
-				.hasMessage("PLSQL_TEST.FREIGHT_STAMPS.STAMP_BOTH: P_CODE is an IN parameter, which nothing goes out"
+				.hasMessage("PENITENT_IT_MOCKS.FREIGHT_STAMPS.STAMP_BOTH: P_CODE is an IN parameter, which nothing goes out"
 						+ " through, so inOut(cameIn, goesOut) does not fit it: match it by its value");
 		assertThatThrownBy(() -> resolved(true, new Matcher.Any(), new Matcher.InOut("a", "b"), new Matcher.Any()))
-				.hasMessage("PLSQL_TEST.FREIGHT_STAMPS.STAMP_BOTH: verify matches the value that came in through P_TEXT,"
+				.hasMessage("PENITENT_IT_MOCKS.FREIGHT_STAMPS.STAMP_BOTH: verify matches the value that came in through P_TEXT,"
 						+ " not the one that went out, which the stub set: give it PlsqlOut.of(value), isNull()"
 						+ " or any(), not inOut(cameIn, goesOut)");
 	}

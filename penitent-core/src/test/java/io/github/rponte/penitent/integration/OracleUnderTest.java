@@ -42,7 +42,7 @@ import com.github.dockerjava.api.model.Device;
  */
 abstract class OracleUnderTest {
 
-	static final String USER = "plsql_test";
+	static final String USER = "penitent_it_core";
 
 	/** Long, mixed and without a user's name, as the Autonomous Database requires of every password. */
 	static final String PASSWORD = "Penitent_Test_2026";
@@ -62,12 +62,12 @@ abstract class OracleUnderTest {
 
 	/**
 	 * Leaves the database with {@value #USER}, with the grants of gvenzl's Oracle XE, and nothing else of the tests,
-	 * which a reused container has from a previous module. The users the tests create are named {@code PLSQL_...}, as
-	 * {@value #USER} is, but the dictionary report's, {@code ERP_APP}, {@code ERP_OTHER} and {@code APP_USER}; an
-	 * image's own users are not, and the Autonomous Database creates some of them after it is healthy, such as ORDS's,
-	 * still connected. Those users are dropped, with their public synonyms, and the editions under {@code ORA$BASE},
-	 * which the mocks' tests create; then {@value #USER} is created again, also on a new gvenzl container, whose image
-	 * created it with the same grants.
+	 * which a reused container has from a previous module. The users the tests create are named
+	 * {@code PENITENT_IT_<MODULE>[_<ROLE>]}, as {@value #USER} is (#299), but the dictionary report's, {@code ERP_APP},
+	 * {@code ERP_OTHER} and {@code APP_USER}; an image's own users are not, and the Autonomous Database creates some of
+	 * them after it is healthy, such as ORDS's, still connected. Those users are dropped, with their public synonyms,
+	 * and the editions under {@code ORA$BASE}, which the mocks' tests create; then {@value #USER} is created again, also
+	 * on a new gvenzl container, whose image created it with the same grants.
 	 */
 	private void prepare() {
 		for (String edition : queryAsAdmin("SELECT edition_name FROM dba_editions WHERE edition_name <> 'ORA$BASE'"
@@ -76,7 +76,7 @@ abstract class OracleUnderTest {
 			executeAsAdmin("DROP EDITION \"" + edition + "\" CASCADE");
 		}
 		for (String user : queryAsAdmin("SELECT username FROM dba_users WHERE oracle_maintained = 'N'"
-				+ " AND (username LIKE 'PLSQL\\_%' ESCAPE '\\' OR username IN ('ERP_APP', 'ERP_OTHER', 'APP_USER'))")) {
+				+ " AND (username LIKE 'PENITENT\\_IT\\_%' ESCAPE '\\' OR username IN ('ERP_APP', 'ERP_OTHER', 'APP_USER'))")) {
 			for (String synonym : queryAsAdmin("SELECT synonym_name FROM dba_synonyms WHERE owner = 'PUBLIC'"
 					+ " AND table_owner = '" + user + "'")) {
 				executeAsAdmin("DROP PUBLIC SYNONYM \"" + synonym + "\"");

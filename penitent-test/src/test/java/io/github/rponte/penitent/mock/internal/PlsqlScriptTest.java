@@ -191,7 +191,7 @@ class PlsqlScriptTest {
 		void objects() {
 			assertThat(read("""
 					CREATE OR REPLACE VIEW freight_items_v AS SELECT 1 AS id FROM dual;
-					CREATE OR REPLACE EDITIONABLE VIEW plsql_test.labels_v AS SELECT 1 AS id FROM dual;
+					CREATE OR REPLACE EDITIONABLE VIEW penitent_it_mocks.labels_v AS SELECT 1 AS id FROM dual;
 					CREATE OR REPLACE FORCE VIEW "Mixed_v" AS SELECT 1 AS id FROM dual;
 					CREATE OR REPLACE SYNONYM items FOR freight_item;
 					CREATE OR REPLACE PACKAGE checkout AS FUNCTION total RETURN NUMBER; END checkout;
@@ -205,7 +205,7 @@ class PlsqlScriptTest {
 					""")).extracting(PlsqlScript.Statement::type, PlsqlScript.Statement::owner, PlsqlScript.Statement::name)
 					.containsExactly(
 							org.assertj.core.groups.Tuple.tuple("VIEW", null, "FREIGHT_ITEMS_V"),
-							org.assertj.core.groups.Tuple.tuple("VIEW", "PLSQL_TEST", "LABELS_V"),
+							org.assertj.core.groups.Tuple.tuple("VIEW", "PENITENT_IT_MOCKS", "LABELS_V"),
 							org.assertj.core.groups.Tuple.tuple("VIEW", null, "Mixed_v"),
 							org.assertj.core.groups.Tuple.tuple("SYNONYM", null, "ITEMS"),
 							org.assertj.core.groups.Tuple.tuple("PACKAGE", null, "CHECKOUT"),

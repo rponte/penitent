@@ -209,7 +209,7 @@ class JsonTypeTest extends OracleIntegrationTest {
 	void not_json() {
 		assertThatThrownBy(() -> pkg(Json.class).echo("not json"))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("P_DOC of PLSQL_TEST.FIXTURE_JSON.ECHO: the text is not JSON: Unexpected character");
+				.hasMessageContaining("P_DOC of PENITENT_IT_CORE.FIXTURE_JSON.ECHO: the text is not JSON: Unexpected character");
 	}
 
 	@Test
@@ -240,7 +240,7 @@ class JsonTypeTest extends OracleIntegrationTest {
 		Json json = json();
 		assertThatThrownBy(() -> json.kind("{}"))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("more than one version of PLSQL_TEST.FIXTURE_JSON.KIND matches the method");
+				.hasMessageContaining("more than one version of PENITENT_IT_CORE.FIXTURE_JSON.KIND matches the method");
 	}
 
 	@Test

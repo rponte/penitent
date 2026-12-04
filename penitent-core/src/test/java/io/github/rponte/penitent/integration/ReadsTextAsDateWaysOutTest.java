@@ -221,7 +221,7 @@ class ReadsTextAsDateWaysOutTest extends OracleIntegrationTest {
 		WrongConverter wrong = PlsqlPackages.create(WrongConverter.class, DATA_SOURCE);
 
 		assertThatThrownBy(wrong::untouched).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("the return value of PLSQL_TEST.RTW_PKG.TXT is a VARCHAR2, and a LocalDate would be"
+				.hasMessageContaining("the return value of PENITENT_IT_CORE.RTW_PKG.TXT is a VARCHAR2, and a LocalDate would be"
 						+ " read from its text");
 	}
 

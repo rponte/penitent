@@ -167,7 +167,7 @@ class MatchScalarArgumentsTest {
 		org.assertj.core.api.Assertions.assertThatThrownBy(
 				() -> PlsqlMocks.when(mock.takesMonths(java.time.Period.of(1, 2, 3))).thenReturn(BigDecimal.ONE))
 				.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
-				.hasMessageContaining("P_VALUE of PLSQL_TEST.FREIGHT_ARGS.TAKES_MONTHS is an INTERVAL YEAR(2) TO MONTH,"
+				.hasMessageContaining("P_VALUE of PENITENT_IT_MOCKS.FREIGHT_ARGS.TAKES_MONTHS is an INTERVAL YEAR(2) TO MONTH,"
 						+ " and the Period P1Y2M3D has days, which an INTERVAL YEAR TO MONTH does not hold");
 	}
 }

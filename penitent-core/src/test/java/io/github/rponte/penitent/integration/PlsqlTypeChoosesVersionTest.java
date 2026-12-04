@@ -47,7 +47,7 @@ class PlsqlTypeChoosesVersionTest extends OracleIntegrationTest {
 		String whichBySimpleName(@PlsqlType("name_list_t") List<String> names);
 
 		@PlsqlRoutine("WHICH")
-		String whichWithSchema(@PlsqlType("PLSQL_TEST.CHOICE_NAMES_T") List<String> names);
+		String whichWithSchema(@PlsqlType("PENITENT_IT_CORE.CHOICE_NAMES_T") List<String> names);
 
 		@PlsqlRoutine("WHICH")
 		String whichQuoted(@PlsqlType("\"CHOICE_NAMES_T\"") List<String> names);
@@ -215,7 +215,7 @@ class PlsqlTypeChoosesVersionTest extends OracleIntegrationTest {
 	void ambiguous_composites_suggest_the_annotation() {
 		assertThatThrownBy(() -> choice.whichWithout(List.of("a")))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("more than one version of PLSQL_TEST.FIXTURE_TYPE_CHOICE.WHICH")
+				.hasMessageContaining("more than one version of PENITENT_IT_CORE.FIXTURE_TYPE_CHOICE.WHICH")
 				.hasMessageContaining("@PlsqlType on the parameter")
 				.hasMessageContaining("@PlsqlBlock");
 		assertThatThrownBy(() -> choice.whereWithout(new Address("A", 1)))

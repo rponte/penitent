@@ -111,9 +111,9 @@ class BooleanNumericLiteralsTest extends OracleIntegrationTest {
 	void wrong_parameter() {
 		WrongParameter wrong = pkg(WrongParameter.class);
 		assertThatThrownBy(() -> PlsqlPackages.validate(wrong)).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("FLAG of PLSQL_TEST.BNL_PKG.REPORT is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
+				.hasMessageContaining("FLAG of PENITENT_IT_CORE.BNL_PKG.REPORT is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
 		assertThatThrownBy(() -> wrong.report(null)).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("FLAG of PLSQL_TEST.BNL_PKG.REPORT is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
+				.hasMessageContaining("FLAG of PENITENT_IT_CORE.BNL_PKG.REPORT is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
 	}
 
 	@Test
@@ -121,9 +121,9 @@ class BooleanNumericLiteralsTest extends OracleIntegrationTest {
 	void wrong_return() {
 		WrongReturn wrong = pkg(WrongReturn.class);
 		assertThatThrownBy(() -> PlsqlPackages.validate(wrong)).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("the return value of PLSQL_TEST.BNL_PKG.ECHO is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
+				.hasMessageContaining("the return value of PENITENT_IT_CORE.BNL_PKG.ECHO is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
 		assertThatThrownBy(() -> wrong.echo(1L)).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("the return value of PLSQL_TEST.BNL_PKG.ECHO is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
+				.hasMessageContaining("the return value of PENITENT_IT_CORE.BNL_PKG.ECHO is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
 	}
 
 	@Test
@@ -131,7 +131,7 @@ class BooleanNumericLiteralsTest extends OracleIntegrationTest {
 	void wrong_attribute() {
 		WrongAttribute wrong = pkg(WrongAttribute.class);
 		assertThatThrownBy(() -> PlsqlPackages.validate(wrong)).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("FLAG of PLSQL_TEST.BNL_OBJ_T is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
+				.hasMessageContaining("FLAG of PENITENT_IT_CORE.BNL_OBJ_T is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
 	}
 
 	@Test
@@ -139,6 +139,6 @@ class BooleanNumericLiteralsTest extends OracleIntegrationTest {
 	void wrong_element() {
 		WrongElement wrong = pkg(WrongElement.class);
 		assertThatThrownBy(() -> PlsqlPackages.validate(wrong)).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("an element of PLSQL_TEST.BNL_NUMS_T is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
+				.hasMessageContaining("an element of PENITENT_IT_CORE.BNL_NUMS_T is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
 	}
 }

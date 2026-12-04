@@ -192,7 +192,7 @@ class BooleanOutputsTest extends OracleIntegrationTest {
 					debug + "  penitent_r BOOLEAN;",
 					debug + "BEGIN",
 					debug + "  penitent_4 := CASE ? WHEN 1 THEN TRUE WHEN 0 THEN FALSE END;",
-					debug + "  penitent_r := PLSQL_TEST.BOT_PKG.MULTI(",
+					debug + "  penitent_r := PENITENT_IT_CORE.BOT_PKG.MULTI(",
 					debug + "    W  => ?,",
 					debug + "    A  => ?,",
 					debug + "    O1 => penitent_3,",
@@ -205,7 +205,7 @@ class BooleanOutputsTest extends OracleIntegrationTest {
 					debug + "END;");
 		} else {
 			assertThat(sql).containsExactly(
-					"DEBUG -> SQL              : {? = call PLSQL_TEST.BOT_PKG.MULTI(",
+					"DEBUG -> SQL              : {? = call PENITENT_IT_CORE.BOT_PKG.MULTI(",
 					debug + "  W  => ?,",
 					debug + "  A  => ?,",
 					debug + "  O1 => ?,",

@@ -349,7 +349,7 @@ class SpringPlsqlPackagesTest {
 
 		assertThatThrownBy(() -> changing.f(java.math.BigDecimal.ONE))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("PLSQL_TEST.CHG_SPRING.F changed since this proxy described it");
+				.hasMessageContaining("PENITENT_IT_SPRING.CHG_SPRING.F changed since this proxy described it");
 	}
 
 	@Test

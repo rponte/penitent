@@ -16,7 +16,7 @@ final class Docs {
 	 */
 	static String asDocumented(String message, Class<?> holder) {
 		return message
-				.replace("PLSQL_TEST.", "SHOP.")
+				.replace("PENITENT_IT_CORE.", "SHOP.")
 				.replace(holder.getName() + "$", "com.example.shop.");
 	}
 

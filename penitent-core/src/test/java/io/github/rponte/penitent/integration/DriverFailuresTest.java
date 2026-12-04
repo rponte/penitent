@@ -100,7 +100,7 @@ class DriverFailuresTest extends OracleIntegrationTest {
 
 		assertThatThrownBy(() -> scalars.echoNumber(BigDecimal.ONE))
 				.isExactlyInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("P_VALUE of PLSQL_TEST.FIXTURE_SCALARS.ECHO_NUMBER: the driver refused it while"
+				.hasMessageContaining("P_VALUE of PENITENT_IT_CORE.FIXTURE_SCALARS.ECHO_NUMBER: the driver refused it while"
 						+ " binding it, in CallableStatement.set")
 				.hasMessageEndingWith(", at a limit of its own: IllegalArgumentException: Overflow")
 				.hasCause(overflow);
@@ -117,7 +117,7 @@ class DriverFailuresTest extends OracleIntegrationTest {
 
 		assertThatThrownBy(() -> scalars.withOut(BigDecimal.ONE, new PlsqlOut<>()))
 				.isExactlyInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("P_B of PLSQL_TEST.FIXTURE_SCALARS.WITH_OUT: the driver refused it while binding"
+				.hasMessageContaining("P_B of PENITENT_IT_CORE.FIXTURE_SCALARS.WITH_OUT: the driver refused it while binding"
 						+ " it, in CallableStatement.registerOutParameter, at a limit of its own: AssertionError: an"
 						+ " internal check")
 				.hasCause(failed);
@@ -134,7 +134,7 @@ class DriverFailuresTest extends OracleIntegrationTest {
 
 		assertThatThrownBy(() -> scalars.echoNumber(BigDecimal.ONE))
 				.isExactlyInstanceOf(PlsqlExecutionException.class)
-				.hasMessageContaining("PLSQL_TEST.FIXTURE_SCALARS.ECHO_NUMBER: the Oracle driver failed itself in"
+				.hasMessageContaining("PENITENT_IT_CORE.FIXTURE_SCALARS.ECHO_NUMBER: the Oracle driver failed itself in"
 						+ " CallableStatement.get")
 				.hasMessageContaining("(ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3). The"
 						+ " connection was discarded")
@@ -165,7 +165,7 @@ class DriverFailuresTest extends OracleIntegrationTest {
 
 		assertThatThrownBy(() -> composites.items(2))
 				.isExactlyInstanceOf(PlsqlExecutionException.class)
-				.hasMessageContaining("PLSQL_TEST.FIXTURE_COMPOSITES.ITEMS: the Oracle driver failed itself in"
+				.hasMessageContaining("PENITENT_IT_CORE.FIXTURE_COMPOSITES.ITEMS: the Oracle driver failed itself in"
 						+ " ResultSet.next")
 				.hasRootCauseInstanceOf(ArrayIndexOutOfBoundsException.class);
 		thenHealthy(1);
@@ -214,7 +214,7 @@ class DriverFailuresTest extends OracleIntegrationTest {
 
 		assertThatThrownBy(() -> composites.echoAddress(address))
 				.isExactlyInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("a value does not fit in PLSQL_TEST.ADDRESS_T: Index 9. Attributes: [STREET=String,"
+				.hasMessageContaining("a value does not fit in PENITENT_IT_CORE.ADDRESS_T: Index 9. Attributes: [STREET=String,"
 						+ " NUM=Integer]")
 				.hasCause(broken);
 		thenHealthy(0);
@@ -230,7 +230,7 @@ class DriverFailuresTest extends OracleIntegrationTest {
 
 		assertThatThrownBy(() -> composites.echoNames(List.of("a")))
 				.isExactlyInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("an element does not fit in PLSQL_TEST.NAME_LIST_T: check")
+				.hasMessageContaining("an element does not fit in PENITENT_IT_CORE.NAME_LIST_T: check")
 				.hasRootCauseInstanceOf(AssertionError.class);
 		thenHealthy(0);
 	}
@@ -245,7 +245,7 @@ class DriverFailuresTest extends OracleIntegrationTest {
 
 		assertThatThrownBy(() -> lobs.clobLength(large))
 				.isExactlyInstanceOf(PlsqlExecutionException.class)
-				.hasMessageContaining("P_VALUE of PLSQL_TEST.FIXTURE_LOBS.CLOB_LENGTH: the Oracle driver failed itself in"
+				.hasMessageContaining("P_VALUE of PENITENT_IT_CORE.FIXTURE_LOBS.CLOB_LENGTH: the Oracle driver failed itself in"
 						+ " Clob.setString");
 		thenHealthy(1);
 	}
@@ -271,7 +271,7 @@ class DriverFailuresTest extends OracleIntegrationTest {
 
 		assertThatThrownBy(() -> scalars.echoNumber(BigDecimal.ONE))
 				.isExactlyInstanceOf(PlsqlExecutionException.class)
-				.hasMessageContaining("PLSQL_TEST.FIXTURE_SCALARS.ECHO_NUMBER: the Oracle driver failed itself in"
+				.hasMessageContaining("PENITENT_IT_CORE.FIXTURE_SCALARS.ECHO_NUMBER: the Oracle driver failed itself in"
 						+ " Connection.prepareCall");
 		thenHealthy(1);
 	}
@@ -299,7 +299,7 @@ class DriverFailuresTest extends OracleIntegrationTest {
 
 		assertThatThrownBy(() -> scalars.echoNumber(BigDecimal.ONE))
 				.isExactlyInstanceOf(PlsqlExecutionException.class)
-				.hasMessageContaining("PLSQL_TEST.FIXTURE_SCALARS.ECHO_NUMBER: the Oracle driver failed an internal check"
+				.hasMessageContaining("PENITENT_IT_CORE.FIXTURE_SCALARS.ECHO_NUMBER: the Oracle driver failed an internal check"
 						+ " (oacdty: 0)")
 				.hasRootCause(failed);
 		thenHealthy(1);
@@ -356,7 +356,7 @@ class DriverFailuresTest extends OracleIntegrationTest {
 		Scalars scalars = over(Scalars.class);
 		assertThatThrownBy(() -> scalars.broken("a"))
 				.isExactlyInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("P_VALUE of PLSQL_TEST.FIXTURE_SCALARS.ECHO_TEXT")
+				.hasMessageContaining("P_VALUE of PENITENT_IT_CORE.FIXTURE_SCALARS.ECHO_TEXT")
 				.hasMessageNotContaining("driver")
 				.hasRootCauseMessage("the application's own bug");
 		assertThat(driver.aborted()).isZero();

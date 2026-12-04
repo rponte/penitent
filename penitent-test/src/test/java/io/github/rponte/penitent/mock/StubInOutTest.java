@@ -93,7 +93,7 @@ class StubInOutTest {
 		assertThat(stamped(null)).isEqualTo("was null");
 		assertThatThrownBy(() -> stamped("other"))
 				.isInstanceOf(PlsqlRoutineRaisedException.class)
-				.hasMessageContaining("PLSQL_TEST.FREIGHT_STAMPS.STAMP: no stub matches the arguments [\"other\"]");
+				.hasMessageContaining("PENITENT_IT_MOCKS.FREIGHT_STAMPS.STAMP: no stub matches the arguments [\"other\"]");
 	}
 
 	@Test
@@ -141,8 +141,8 @@ class StubInOutTest {
 		verify(mock, times(3)).stamp(any());
 		assertThatThrownBy(() -> verify(mock).stamp(PlsqlOut.of("other")))
 				.isInstanceOf(AssertionError.class)
-				.hasMessageStartingWith("PLSQL_TEST.FREIGHT_STAMPS.STAMP('other') was expected 1 time in this test, and was"
-						+ " called 0 times. The calls of PLSQL_TEST.FREIGHT_STAMPS.STAMP in this test, in order:\n"
+				.hasMessageStartingWith("PENITENT_IT_MOCKS.FREIGHT_STAMPS.STAMP('other') was expected 1 time in this test, and was"
+						+ " called 0 times. The calls of PENITENT_IT_MOCKS.FREIGHT_STAMPS.STAMP in this test, in order:\n"
 						+ "  1. ('raw')");
 	}
 
@@ -186,12 +186,12 @@ class StubInOutTest {
 		Stamps mock = mocks.mock(Stamps.class);
 		assertThatThrownBy(() -> verify(mock).stampBoth("CE", PlsqlOut.of("raw"), PlsqlOut.of("label")))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessage("PLSQL_TEST.FREIGHT_STAMPS.STAMP_BOTH: P_LABEL is an OUT parameter, which nothing comes in"
+				.hasMessage("PENITENT_IT_MOCKS.FREIGHT_STAMPS.STAMP_BOTH: P_LABEL is an OUT parameter, which nothing comes in"
 						+ " through, so it matches no value: give it new PlsqlOut<>() or any(), and set it in a stub with"
 						+ " out(value)");
 		assertThatThrownBy(() -> doNothing().when(mock).stampBoth(eq("CE"), out("x"), inOut("a", "b")))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessage("PLSQL_TEST.FREIGHT_STAMPS.STAMP_BOTH: P_LABEL is an OUT parameter, which nothing comes in"
+				.hasMessage("PENITENT_IT_MOCKS.FREIGHT_STAMPS.STAMP_BOTH: P_LABEL is an OUT parameter, which nothing comes in"
 						+ " through, so inOut(cameIn, goesOut) does not fit it: set it with out(value)");
 	}
 
@@ -202,7 +202,7 @@ class StubInOutTest {
 		doNothing().when(mock).stamp(out("stamped"));
 		assertThatThrownBy(() -> verify(mock).stamp(inOut("raw", "stamped")))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessage("PLSQL_TEST.FREIGHT_STAMPS.STAMP: verify matches the value that came in through P_TEXT,"
+				.hasMessage("PENITENT_IT_MOCKS.FREIGHT_STAMPS.STAMP: verify matches the value that came in through P_TEXT,"
 						+ " not the one that went out, which the stub set: give it PlsqlOut.of(value), isNull()"
 						+ " or any(), not inOut(cameIn, goesOut)");
 	}
@@ -287,12 +287,12 @@ class StubInOutTest {
 		doNothing().when(mock).stamp(out("stamped"));
 		assertThatThrownBy(() -> verify(mock).stamp(out("stamped")))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessage("PLSQL_TEST.FREIGHT_STAMPS.STAMP: verify matches the value that came in through P_TEXT,"
+				.hasMessage("PENITENT_IT_MOCKS.FREIGHT_STAMPS.STAMP: verify matches the value that came in through P_TEXT,"
 						+ " not the one that went out, which the stub set: give it PlsqlOut.of(value), isNull() or any(),"
 						+ " not out(value)");
 		assertThatThrownBy(() -> verify(mock).stampBoth(eq("CE"), any(), out("label")))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessage("PLSQL_TEST.FREIGHT_STAMPS.STAMP_BOTH: verify matches the values that came in, and P_LABEL"
+				.hasMessage("PENITENT_IT_MOCKS.FREIGHT_STAMPS.STAMP_BOTH: verify matches the values that came in, and P_LABEL"
 						+ " is an OUT parameter, which nothing comes in through: give it new PlsqlOut<>() or any(), not"
 						+ " out(value)");
 		// on an IN parameter, out(value) does not compile: it is a PlsqlOut, and the parameter is not

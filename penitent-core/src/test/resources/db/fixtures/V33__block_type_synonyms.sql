@@ -3,4 +3,4 @@
 -- administrator: BLOCK_PUB_ADDRESS, to an object type, and BLOCK_PUB_ITEM, to a table.
 CREATE SYNONYM BLOCK_CHAIN_ADDRESS FOR OWNER_ADDRESS_SYN;
 
-CREATE VIEW OWNER_ITEM_V AS SELECT id, description FROM plsql_owner.OWNER_ITEM;
+CREATE VIEW OWNER_ITEM_V AS SELECT id, description FROM penitent_it_core_owner.OWNER_ITEM;

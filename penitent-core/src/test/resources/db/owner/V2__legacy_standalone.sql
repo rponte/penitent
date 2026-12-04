@@ -1,4 +1,4 @@
--- Standalone functions of another owner, reached from plsql_test through synonyms (#169): private synonyms in
+-- Standalone functions of another owner, reached from penitent_it_core through synonyms (#169): private synonyms in
 -- V30__legacy_standalone.sql, public ones in OracleIntegrationTest, which creates them as the administrator.
 -- The PREC_ ones show which of two candidates Oracle's name resolution picks: each returns a different value.
 
@@ -35,14 +35,14 @@ CREATE FUNCTION PREC_BOTH_PUB_T(p_a NUMBER) RETURN NUMBER IS BEGIN RETURN 2; END
 CREATE FUNCTION PREC_PUBLIC_ONLY_T(p_a NUMBER) RETURN NUMBER IS BEGIN RETURN 3; END;
 /
 
-GRANT EXECUTE ON LEG_PRIV_01_T TO plsql_test;
-GRANT EXECUTE ON LEG_PRIV_02_T TO plsql_test;
-GRANT EXECUTE ON LEG_PRIV_03_T TO plsql_test;
-GRANT EXECUTE ON LEG_PRIV_04_T TO plsql_test;
-GRANT EXECUTE ON LEG_PRIV_05_T TO plsql_test;
-GRANT EXECUTE ON LEG_PUB_01_T TO plsql_test;
-GRANT EXECUTE ON LEG_PUB_02_T TO plsql_test;
-GRANT EXECUTE ON LEG_PUB_03_T TO plsql_test;
-GRANT EXECUTE ON PREC_SHADOWED_T TO plsql_test;
-GRANT EXECUTE ON PREC_BOTH_PUB_T TO plsql_test;
-GRANT EXECUTE ON PREC_PUBLIC_ONLY_T TO plsql_test;
+GRANT EXECUTE ON LEG_PRIV_01_T TO penitent_it_core;
+GRANT EXECUTE ON LEG_PRIV_02_T TO penitent_it_core;
+GRANT EXECUTE ON LEG_PRIV_03_T TO penitent_it_core;
+GRANT EXECUTE ON LEG_PRIV_04_T TO penitent_it_core;
+GRANT EXECUTE ON LEG_PRIV_05_T TO penitent_it_core;
+GRANT EXECUTE ON LEG_PUB_01_T TO penitent_it_core;
+GRANT EXECUTE ON LEG_PUB_02_T TO penitent_it_core;
+GRANT EXECUTE ON LEG_PUB_03_T TO penitent_it_core;
+GRANT EXECUTE ON PREC_SHADOWED_T TO penitent_it_core;
+GRANT EXECUTE ON PREC_BOTH_PUB_T TO penitent_it_core;
+GRANT EXECUTE ON PREC_PUBLIC_ONLY_T TO penitent_it_core;

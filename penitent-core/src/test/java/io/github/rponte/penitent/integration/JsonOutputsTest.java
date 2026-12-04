@@ -269,7 +269,7 @@ class JsonOutputsTest extends OracleIntegrationTest {
 					debug + "  penitent_4 JSON;",
 					debug + "BEGIN",
 					debug + "  penitent_4 := JSON(?);",
-					debug + "  ? := JSON_SERIALIZE(PLSQL_TEST.JOT_PKG.MULTI(",
+					debug + "  ? := JSON_SERIALIZE(PENITENT_IT_CORE.JOT_PKG.MULTI(",
 					debug + "    P_IN   => JSON(?),",
 					debug + "    N      => ?,",
 					debug + "    P_OUT  => penitent_3,",
@@ -281,7 +281,7 @@ class JsonOutputsTest extends OracleIntegrationTest {
 					debug + "END;");
 		} else {
 			assertThat(sql).containsExactly(
-					"DEBUG -> SQL              : {? = call PLSQL_TEST.JOT_PKG.MULTI(",
+					"DEBUG -> SQL              : {? = call PENITENT_IT_CORE.JOT_PKG.MULTI(",
 					debug + "  P_IN   => ?,",
 					debug + "  N      => ?,",
 					debug + "  P_OUT  => ?,",

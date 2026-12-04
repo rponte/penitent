@@ -206,7 +206,7 @@ class IntervalTextTest extends OracleIntegrationTest {
 			Intervals p = PlsqlPackages.create(Intervals.class, ds);
 			for (String text : texts) {
 				softly.assertThat(outcome(method(p, function), text)).as("'%s' for %s", text, function)
-						.startsWith("refused: " + function + "(String): P of PLSQL_TEST.ITX_PKG."
+						.startsWith("refused: " + function + "(String): P of PENITENT_IT_CORE.ITX_PKG."
 								+ function.toUpperCase(java.util.Locale.ROOT)
 								+ " is " + type + ", and '" + text + "'")
 						.contains(why);
@@ -314,14 +314,14 @@ class IntervalTextTest extends OracleIntegrationTest {
 			assertThat(p.obj(new Itx("P1DT2H", "99999 00:00:00.123456789", "P1Y2M", "9999-11")))
 					.isEqualTo("+01 02:00:00.000000|+99999 00:00:00.123456789|+01-02|+9999-11");
 			assertThat(outcome(t -> p.obj(new Itx(t, null, null, null)), "P100D"))
-					.startsWith("refused: obj(Itx): A of PLSQL_TEST.ITX_T is an INTERVAL DAY(2) TO SECOND(6), and 'P100D'")
+					.startsWith("refused: obj(Itx): A of PENITENT_IT_CORE.ITX_T is an INTERVAL DAY(2) TO SECOND(6), and 'P100D'")
 					.contains("up to 99 days");
 			assertThat(outcome(t -> p.obj(new Itx(null, t, null, null)), "1 00:00:00.1234567891"))
-					.startsWith("refused: obj(Itx): B of PLSQL_TEST.ITX_T is an INTERVAL DAY(5) TO SECOND(9)");
+					.startsWith("refused: obj(Itx): B of PENITENT_IT_CORE.ITX_T is an INTERVAL DAY(5) TO SECOND(9)");
 			assertThat(outcome(t -> p.obj(new Itx(null, null, t, null)), "P1Y2M3D"))
-					.startsWith("refused: obj(Itx): C of PLSQL_TEST.ITX_T is an INTERVAL YEAR(2) TO MONTH, and 'P1Y2M3D'");
+					.startsWith("refused: obj(Itx): C of PENITENT_IT_CORE.ITX_T is an INTERVAL YEAR(2) TO MONTH, and 'P1Y2M3D'");
 			assertThat(outcome(t -> p.obj(new Itx(null, null, null, t)), "10000-00"))
-					.startsWith("refused: obj(Itx): D of PLSQL_TEST.ITX_T is an INTERVAL YEAR(4) TO MONTH")
+					.startsWith("refused: obj(Itx): D of PENITENT_IT_CORE.ITX_T is an INTERVAL YEAR(4) TO MONTH")
 					.contains("up to 9999 years");
 		});
 	}
@@ -333,9 +333,9 @@ class IntervalTextTest extends OracleIntegrationTest {
 			Composites p = PlsqlPackages.create(Composites.class, ds);
 			assertThat(p.recOf(new Rec("-PT0.5S", "-01-02"))).isEqualTo("-00 00:00:00.500000|-01-02");
 			assertThat(outcome(t -> p.recOf(new Rec(t, null)), "1 day"))
-					.startsWith("refused: recOf(Rec): A of PLSQL_TEST.ITX_PKG.REC is an INTERVAL DAY(2) TO SECOND(6), and '1 day'");
+					.startsWith("refused: recOf(Rec): A of PENITENT_IT_CORE.ITX_PKG.REC is an INTERVAL DAY(2) TO SECOND(6), and '1 day'");
 			assertThat(outcome(t -> p.recOf(new Rec(null, t)), "PT1H"))
-					.startsWith("refused: recOf(Rec): C of PLSQL_TEST.ITX_PKG.REC is an INTERVAL YEAR(2) TO MONTH, and 'PT1H'");
+					.startsWith("refused: recOf(Rec): C of PENITENT_IT_CORE.ITX_PKG.REC is an INTERVAL YEAR(2) TO MONTH, and 'PT1H'");
 		});
 	}
 
@@ -347,7 +347,7 @@ class IntervalTextTest extends OracleIntegrationTest {
 			assertThat(p.dsList(List.of("999 00:00:00.12"))).isEqualTo("+999 00:00:00.12");
 			assertThat(p.ymList(List.of("P14M"))).isEqualTo("+01-02");
 			assertThat(outcome(t -> p.dsList(List.of(t)), "1 00:00:00.123"))
-					.startsWith("refused: dsList(List): an element of PLSQL_TEST.ITX_DS_LIST")
+					.startsWith("refused: dsList(List): an element of PENITENT_IT_CORE.ITX_DS_LIST")
 					.contains("is an INTERVAL DAY(3) TO SECOND(2), and '1 00:00:00.123' has 3 digits");
 			assertThat(outcome(t -> p.dsList(List.of(t)), "1000 00:00:00")).contains("up to 999 days");
 			assertThat(outcome(t -> p.ymList(List.of(t)), "P1D")).contains("does not hold");

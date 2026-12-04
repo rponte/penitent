@@ -103,7 +103,7 @@ class PositionAfterChangeTest extends OracleIntegrationTest {
 		Sig sig = PlsqlPackages.create(Sig.class, recording(DATA_SOURCE, sql));
 
 		assertThat(sig.f(TEN, THREE)).isEqualByComparingTo("7");
-		assertThat(sql).contains("{? = call PLSQL_TEST.CHG_POS.F(P_A => ?, P_B => ?)}");
+		assertThat(sql).contains("{? = call PENITENT_IT_CORE.CHG_POS.F(P_A => ?, P_B => ?)}");
 	}
 
 	@Test

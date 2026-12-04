@@ -270,13 +270,13 @@ class PlsqlMocksLifecycleTest {
 	@DisplayName("a schema without the prerequisites is refused at begin, naming what is missing and the scripts")
 	void missing_prerequisites() {
 		TestDatabase.execute(TestDatabase.newPool(TestDatabase.oracle().adminUser()),
-				"CREATE USER PLSQL_UNPREPARED IDENTIFIED BY \"" + OracleUnderTest.PASSWORD + "\"",
-				"GRANT CREATE SESSION TO PLSQL_UNPREPARED");
-		DataSource unprepared = PlsqlMocks.wrap(TestDatabase.newPool("PLSQL_UNPREPARED"));
+				"CREATE USER PENITENT_IT_MOCKS_UNPREPARED IDENTIFIED BY \"" + OracleUnderTest.PASSWORD + "\"",
+				"GRANT CREATE SESSION TO PENITENT_IT_MOCKS_UNPREPARED");
+		DataSource unprepared = PlsqlMocks.wrap(TestDatabase.newPool("PENITENT_IT_MOCKS_UNPREPARED"));
 
 		assertThatThrownBy(() -> PlsqlMocks.on(unprepared).begin())
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("editions are not enabled for PLSQL_UNPREPARED")
+				.hasMessageContaining("editions are not enabled for PENITENT_IT_MOCKS_UNPREPARED")
 				.hasMessageContaining("CREATE ANY EDITION")
 				.hasMessageContaining("PENITENT_MOCK")
 				.hasMessageContaining("penitent-mock-admin.sql")
