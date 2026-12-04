@@ -422,6 +422,8 @@ the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 | Scalar parameters matched by name, including repeated ones | ✅ Validated |
 | `@PlsqlParam` | ✅ Validated |
 | Scalar or `BOOLEAN` `:result`, or composite with `resultType` | ✅ Validated |
+| Composite `:result` without `resultType`, typed by `@PlsqlType` on its class, as a parameter is: a record, a JavaBean, `Optional`, `NULL`, an OBJECT, a package RECORD and a `%ROWTYPE`, its nested types checked on the first call; with `resultType` too, the two must agree. Before, the class's annotation was ignored and the block failed with `PLS-00382` ([#312](https://github.com/rponte/penitent/issues/312)) | ✅ Validated |
+| Composite `:result` that nothing types, neither `resultType` nor `@PlsqlType` on its class: refused in `validate` and before the first call, saying what to declare. Before, it reached the database and failed with `PLS-00382` ([#312](https://github.com/rponte/penitent/issues/312)) | ❌ Not supported, with a clear error |
 | Collection `:result`, with `resultType` naming the collection: scalars, OBJECT or collections; `NULL` is `null`, as for a routine ([#213](https://github.com/rponte/penitent/issues/213)) | ✅ Validated |
 | Cursor `:result`, opened with `OPEN :result FOR` or declared with `resultType = "SYS_REFCURSOR"`, of `record`, JavaBean or scalar | ✅ Validated |
 | `List` `:result` without `resultType` and without `OPEN :result FOR` (in a comment or literal it does not count) | ❌ Not supported, with a clear error |

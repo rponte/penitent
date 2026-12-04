@@ -61,8 +61,36 @@ final class BlockCall {
 	 * be checked before the call is the block itself, its placeholders against the method's parameters.
 	 */
 	void validate(Method method, PlsqlBlock block) {
-		blocks.computeIfAbsent(method, m -> BlockMetadata.of(m, block));
+		metadataOf(method, block);
 		requireCarried(method);
+	}
+
+	private BlockMetadata metadataOf(Method method, PlsqlBlock block) {
+		return blocks.computeIfAbsent(method, m -> withResultTypeOfClass(m, BlockMetadata.of(m, block)));
+	}
+
+	/**
+	 * A composite {@code :result} without {@code resultType} takes its type from {@code @PlsqlType} on its class, as a
+	 * parameter does, and one that nothing types is refused, as a parameter is (#312): sent as text, it failed in the
+	 * database with {@code PLS-00382}. A cursor and a collection are left as they were: a cursor needs no type, and an
+	 * element's class does not name its collection.
+	 */
+	private BlockMetadata withResultTypeOfClass(Method method, BlockMetadata metadata) {
+		if (metadata.resultPosition() < 0 || metadata.cursorResult() || !metadata.resultType().isBlank()) {
+			return metadata;
+		}
+		AppliedConverter applied = RoutineMetadata.converterOfReturn(method, types.converters());
+		Class<?> received = applied == null || applied.elementWise() ? ReturnType.of(method) : applied.databaseType();
+		if (!JavaProperties.isComposite(received)) {
+			return metadata;
+		}
+		PlsqlType onClass = received.getAnnotation(PlsqlType.class);
+		if (onClass == null) {
+			throw new PlsqlMappingException(":result is " + received.getSimpleName() + ", a composite; in a block,"
+					+ " declare its Oracle type with resultType, as in resultType = \"ADDRESS_T\", or with @PlsqlType"
+					+ " on " + received.getSimpleName());
+		}
+		return metadata.withResultType(onClass.value());
 	}
 
 	/**
@@ -108,7 +136,7 @@ final class BlockCall {
 	}
 
 	Object call(Method method, PlsqlBlock block, Object[] args, Connection connection) {
-		BlockMetadata metadata = blocks.computeIfAbsent(method, m -> BlockMetadata.of(m, block));
+		BlockMetadata metadata = metadataOf(method, block);
 		requireCarried(method);
 
 		Map<String, Object> byName = new java.util.LinkedHashMap<>();

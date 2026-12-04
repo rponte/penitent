@@ -87,6 +87,8 @@ public interface AddressBlocks {
 - **`@PlsqlParam` or `@PlsqlType`:** the first says which `:name` a parameter is, the second which Oracle type its
   value has. [Routines](routines.md#plsqlparam-or-plsqltype) has when to use each.
 - **Scalars need nothing:** a `String`, a `long` or a `LocalDate` is bound as it is.
+- **A composite `:result`** takes its type from `resultType` or, without it, from `@PlsqlType` on its class, as a
+  parameter does; with both, they must name the same type. With neither, the method is refused before the call.
 - **A collection `:result`** becomes a `List<T>`, and a `NULL` one `null`, as for a routine, or an empty
   `Optional` with `Optional<List<T>>`: see [NULL and an empty collection](types.md#null-and-an-empty-collection).
 - **A cursor `:result`** is read into a `List<T>` as for a routine. When the block assigns a cursor variable to
@@ -101,8 +103,9 @@ driver's `ORA-17004`:
 countTags(List): parameter tags is a List; in a block, declare its Oracle type with @PlsqlType, as in @PlsqlType("NAME_LIST_T")
 ```
 
-The same goes for a `List`, array, `record` or JavaBean parameter without `@PlsqlType`, and for a `List` `:result`
-without `resultType` and without `OPEN :result FOR`.
+The same goes for a `List`, array, `record` or JavaBean parameter without `@PlsqlType`, for a `List` `:result`
+without `resultType` and without `OPEN :result FOR`, and for a `record` or JavaBean `:result` with neither
+`resultType` nor `@PlsqlType` on its class.
 
 ### Binds have no type of their own
 

@@ -26,6 +26,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- A block's composite `:result` without `resultType` takes its Oracle type from `@PlsqlType` on its class, as a
+  parameter does; with `resultType` too, the two must agree. One that nothing types is refused in `validate` and before
+  the first call, saying what to declare. Before, the class's annotation was ignored, and either way the block reached
+  the database and failed with `PLS-00382` ([#312](https://github.com/rponte/penitent/issues/312)).
 - The message for an overload more than one version fits says what tells its versions apart: `@PlsqlType` on the
   parameter only when they differ in collections or composites, naming one of their types; binding by name, with
   `PlsqlBind.BY_NAME` and `@PlsqlParam`, when the routine is bound by position and the versions name their parameters

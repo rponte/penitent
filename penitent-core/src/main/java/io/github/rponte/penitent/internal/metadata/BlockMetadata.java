@@ -89,6 +89,11 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 				cursorResult);
 	}
 
+	/** The same block, with {@code :result} of the type named elsewhere, as on its class. */
+	public BlockMetadata withResultType(String type) {
+		return new BlockMetadata(sql, placeholders, type, resultPosition, cursorResult);
+	}
+
 	/**
 	 * Without {@code resultType}, the type of {@code :result} comes from Java, and a {@code List} says
 	 * neither which collection nor whether it is one: Oracle would answer {@code PLS-00382}. A cursor
