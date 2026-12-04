@@ -73,35 +73,38 @@ abstract class OracleUnderTest {
 	 * on a new gvenzl container, whose image created it with the same grants.
 	 */
 	private void prepare() {
-		for (String edition : queryAsAdmin("SELECT edition_name FROM dba_editions WHERE edition_name <> 'ORA$BASE'"
-				+ " START WITH edition_name = 'ORA$BASE' CONNECT BY PRIOR edition_name = parent_edition_name"
-				+ " ORDER BY LEVEL DESC")) {
-			executeAsAdmin("DROP EDITION \"" + edition + "\" CASCADE");
-		}
-		for (String user : queryAsAdmin("SELECT username FROM dba_users WHERE oracle_maintained = 'N'"
-				+ " AND (username LIKE 'PENITENT\\_IT\\_%' ESCAPE '\\' OR username IN ('ERP_APP', 'ERP_OTHER', 'APP_USER'))")) {
-			for (String synonym : queryAsAdmin("SELECT synonym_name FROM dba_synonyms WHERE owner = 'PUBLIC'"
-					+ " AND table_owner = '" + user + "'")) {
-				executeAsAdmin("DROP PUBLIC SYNONYM \"" + synonym + "\"");
+		// one connection for all of it: one per statement made a burst the listener refused, with ORA-12516
+		try (Connection connection = admin(); Statement statement = connection.createStatement()) {
+			for (String edition : query(statement, "SELECT edition_name FROM dba_editions"
+					+ " WHERE edition_name <> 'ORA$BASE' START WITH edition_name = 'ORA$BASE'"
+					+ " CONNECT BY PRIOR edition_name = parent_edition_name ORDER BY LEVEL DESC")) {
+				statement.execute("DROP EDITION \"" + edition + "\" CASCADE");
 			}
-			executeAsAdmin("DROP USER \"" + user + "\" CASCADE");
+			for (String user : query(statement, "SELECT username FROM dba_users WHERE oracle_maintained = 'N'"
+					+ " AND (username LIKE 'PENITENT\\_IT\\_%' ESCAPE '\\'"
+					+ " OR username IN ('ERP_APP', 'ERP_OTHER', 'APP_USER'))")) {
+				for (String synonym : query(statement, "SELECT synonym_name FROM dba_synonyms WHERE owner = 'PUBLIC'"
+						+ " AND table_owner = '" + user + "'")) {
+					statement.execute("DROP PUBLIC SYNONYM \"" + synonym + "\"");
+				}
+				statement.execute("DROP USER \"" + user + "\" CASCADE");
+			}
+			String tablespace = query(statement, "SELECT property_value FROM database_properties"
+					+ " WHERE property_name = 'DEFAULT_PERMANENT_TABLESPACE'").get(0);
+			statement.execute("CREATE USER " + USER + " IDENTIFIED BY \"" + PASSWORD + "\" QUOTA UNLIMITED ON " + tablespace);
+			statement.execute("GRANT CONNECT, RESOURCE, CREATE VIEW, CREATE MATERIALIZED VIEW, CREATE SYNONYM TO " + USER);
+		} catch (SQLException e) {
+			throw new IllegalStateException("failed to prepare the test database", e);
 		}
-		executeAsAdmin(
-				"CREATE USER " + USER + " IDENTIFIED BY \"" + PASSWORD + "\" QUOTA UNLIMITED ON " + defaultTablespace(),
-				"GRANT CONNECT, RESOURCE, CREATE VIEW, CREATE MATERIALIZED VIEW, CREATE SYNONYM TO " + USER);
 	}
 
-	private List<String> queryAsAdmin(String query) {
-		try (Connection connection = admin();
-				Statement statement = connection.createStatement();
-				var result = statement.executeQuery(query)) {
+	private static List<String> query(Statement statement, String query) throws SQLException {
+		try (var result = statement.executeQuery(query)) {
 			List<String> values = new ArrayList<>();
 			while (result.next()) {
 				values.add(result.getString(1));
 			}
 			return values;
-		} catch (SQLException e) {
-			throw new IllegalStateException("failed to read the test database: " + query, e);
 		}
 	}
 
@@ -128,8 +131,28 @@ abstract class OracleUnderTest {
 		}
 	}
 
+	/**
+	 * A connection as the administrator. For a few seconds after a burst of connections, such as a previous module's,
+	 * the listener refuses new ones with ORA-12516, until the database tells it again how many it can take: it is
+	 * tried again meanwhile.
+	 */
 	private Connection admin() throws SQLException {
-		return DriverManager.getConnection(jdbcUrl(), adminUser(), PASSWORD);
+		long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+		while (true) {
+			try {
+				return DriverManager.getConnection(jdbcUrl(), adminUser(), PASSWORD);
+			} catch (SQLException e) {
+				if (e.getErrorCode() != 12516 || System.nanoTime() > deadline) {
+					throw e;
+				}
+			}
+			try {
+				Thread.sleep(1000);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new SQLException("interrupted while waiting for the test database", e);
+			}
+		}
 	}
 
 	private static final class Gvenzl extends OracleUnderTest {
