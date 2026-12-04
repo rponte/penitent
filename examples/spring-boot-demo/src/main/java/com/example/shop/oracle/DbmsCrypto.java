@@ -9,7 +9,7 @@ import io.github.rponte.penitent.PlsqlRoutine;
  * them. {@code PUBLIC} may not execute it: the schema is granted {@code EXECUTE} on it.
  *
  * <p>{@code HASH} and {@code MAC} take a {@code RAW}, a {@code BLOB} or a {@code CLOB}, and a {@code byte[]} fits the
- * first two alike, which Penitent refuses as ambiguous (#285): a {@code String} fits only the {@code CLOB}.
+ * first two alike, which Penitent refuses as ambiguous: a {@code String} fits only the {@code CLOB}.
  *
  * @see <a href=
  *      "https://docs.oracle.com/en/database/oracle/oracle-database/23/arpls/DBMS_CRYPTO.html">

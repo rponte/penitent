@@ -5,13 +5,15 @@ import java.util.List;
 import io.github.rponte.penitent.PlsqlBlock;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
+import io.github.rponte.penitent.PlsqlRoutine;
 import io.github.rponte.penitent.PlsqlType;
 
 /**
  * {@code DBMS_OUTPUT}: what a routine writes with {@code PUT_LINE} waits in a buffer that is the session's, so it is
- * read back on the same connection, inside one transaction. {@code ENABLE}, {@code PUT_LINE} and {@code GET_LINE} are
- * mapped as any package's routines, a call per line; {@link #putLines} and {@link #getLines}, blocks in the same
- * interface, take or bring back all the lines in one call.
+ * read back on the same connection, inside one transaction. {@code ENABLE}, {@code PUT_LINE}, {@code GET_LINE} and
+ * {@code GET_LINES} are mapped as any package's routines; {@link #getLines()}, a {@code default} method, reads the
+ * whole buffer through {@code GET_LINES}, and {@link #putLines}, a block, writes many lines in one call, as the
+ * package has no routine for it.
  *
  * @see <a href=
  *      "https://docs.oracle.com/en/database/oracle/oracle-database/23/arpls/DBMS_OUTPUT.html">
@@ -30,6 +32,14 @@ public interface DbmsOutput {
 	void getLine(PlsqlOut<String> line, PlsqlOut<Integer> status);
 
 	/**
+	 * Up to {@code numlines} lines in one call, and in {@code numlines} how many came. {@code GET_LINES} has two
+	 * versions, for a PL/SQL table and for {@code DBMSOUTPUT_LINESARRAY}, which a {@code List<String>} fits alike:
+	 * {@code @PlsqlType} names the second.
+	 */
+	@PlsqlRoutine("GET_LINES")
+	void getLines(@PlsqlType("DBMSOUTPUT_LINESARRAY") PlsqlOut<List<String>> lines, PlsqlOut<Integer> numlines);
+
+	/**
 	 * Enables the buffer and writes each line, in one call. A block, since {@code DBMS_OUTPUT} has no routine that
 	 * takes many lines: they come as {@code DBMSOUTPUT_LINESARRAY}, the collection {@code GET_LINES} uses, which
 	 * {@code @PlsqlType} names, as a block's parameter has no type in the dictionary.
@@ -45,20 +55,11 @@ public interface DbmsOutput {
 			end;""")
 	void putLines(@PlsqlType("DBMSOUTPUT_LINESARRAY") List<String> lines);
 
-	/**
-	 * The buffer's lines, all of them, emptying it; an empty list when it has none. A block, since {@code GET_LINES} has
-	 * two versions that differ only in the collection, a PL/SQL table or {@code DBMSOUTPUT_LINESARRAY}, which a
-	 * {@code List<String>} does not tell apart: the block calls the second. The array comes back longer than what it
-	 * holds, so it is trimmed to the count {@code GET_LINES} answers.
-	 */
-	@PlsqlBlock(value = """
-			declare
-			  l_lines dbmsoutput_linesarray;
-			  l_count integer := 2147483647;
-			begin
-			  dbms_output.get_lines(l_lines, l_count);
-			  l_lines.trim(l_lines.count - l_count);
-			  :result := l_lines;
-			end;""", resultType = "DBMSOUTPUT_LINESARRAY")
-	List<String> getLines();
+	/** All the lines in the buffer, emptying it: {@link #getLines(PlsqlOut, PlsqlOut)} asked for as many as there are. */
+	default List<String> getLines() {
+		PlsqlOut<List<String>> lines = new PlsqlOut<>();
+		PlsqlOut<Integer> count = PlsqlOut.of(Integer.MAX_VALUE);
+		getLines(lines, count);
+		return lines.get().subList(0, count.get());
+	}
 }
