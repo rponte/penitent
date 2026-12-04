@@ -70,9 +70,10 @@ How the starter finds the interfaces and the `DataSource`:
   time: on the interfaces' `DataSource` and settings, with Spring's exceptions, as
   [Keeping the blocks while you move](transactions.md#keeping-the-blocks-while-you-move) shows. One of the
   application replaces it. New code uses `@Transactional`.
-- **`penitent.validation.enabled`** validates every interface the starter's scan or an `@EnablePlsqlPackages`
-  registered. Not one created by hand as a bean, with `SpringPlsqlPackages.create`: validate it in its bean method,
-  as [Converters and translator in code](#converters-and-translator-in-code) shows
+- **`penitent.validation.enabled`** validates every interface of the context at startup, once its singletons exist:
+  those the starter's scan or an `@EnablePlsqlPackages` registered, and one created by hand as a bean, with
+  `SpringPlsqlPackages.create`, wrapped by `@Transactional` or `@Validated` or not. A lazy bean not yet created, or
+  one of another scope than singleton, is left out, since validating it would create it
   ([#231](https://github.com/rponte/penitent/issues/231)).
 
 ### Converters and translator in code
@@ -181,9 +182,9 @@ above. It is a singleton, with a single dictionary cache.
 - **Converters for a single interface** cannot be given to a registered bean. Use `@PlsqlConvert` on the parameter,
   or create that interface by hand outside the scanned packages: if it is also scanned, there are two beans of the
   same type, and injecting it is ambiguous.
-- **An interface created by hand is not validated at startup,** by `penitent.validation.enabled` or by
-  `validateOnStartup`, which cover the interfaces registered for you. Validate it in its bean method, so that a
-  mismatch stops the context as theirs does:
+- **An interface created by hand is validated at startup by `penitent.validation.enabled`,** with Spring Boot.
+  `@EnablePlsqlPackages(validateOnStartup = true)` validates only the interfaces it found, so without Boot, or for a
+  lazy bean, validate it in its bean method, so that a mismatch stops the context as theirs does:
 
   <!-- snippet: untested -->
   ```java

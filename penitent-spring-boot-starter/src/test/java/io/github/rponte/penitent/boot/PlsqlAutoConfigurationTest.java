@@ -10,6 +10,10 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.aopalliance.intercept.MethodInterceptor;
+import org.aopalliance.intercept.MethodInvocation;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -18,7 +22,9 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.transaction.autoconfigure.TransactionManagerCustomizationAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.Primary;
+import org.springframework.context.annotation.Scope;
 import org.springframework.core.annotation.Order;
 import org.springframework.transaction.ConfigurableTransactionManager;
 
@@ -29,6 +35,8 @@ import io.github.rponte.penitent.PlsqlTransactions;
 import io.github.rponte.penitent.boot.app.Application;
 import io.github.rponte.penitent.boot.app.Arithmetic;
 import io.github.rponte.penitent.boot.app.Orders;
+import io.github.rponte.penitent.boot.broken.BrokenHandMade;
+import io.github.rponte.penitent.boot.broken.BrokenScanned;
 import io.github.rponte.penitent.boot.other.Invoices;
 import io.github.rponte.penitent.convert.PlsqlConverter;
 import io.github.rponte.penitent.convert.PlsqlConverters;
@@ -236,16 +244,6 @@ class PlsqlAutoConfigurationTest {
 				.run(context -> assertThat(context).hasFailed());
 	}
 
-	/** An interface created by hand as a bean, as spring.md shows for converters of a single interface (#231). */
-	@Configuration
-	static class HandMade {
-
-		@Bean
-		Orders.Nested handMade(DataSource dataSource) {
-			return SpringPlsqlPackages.create(Orders.Nested.class, dataSource);
-		}
-	}
-
 	/** The same interface, validated in its own bean method, as spring.md shows for a bean created by hand (#231). */
 	@Configuration
 	static class HandMadeValidated {
@@ -270,19 +268,111 @@ class PlsqlAutoConfigurationTest {
 						.hasMessage("database is down"));
 	}
 
-	@Test
-	@DisplayName("penitent.validation.enabled does not check an interface created by hand as a bean: with the database"
-			+ " down, the context starts; the same interface registered by @EnablePlsqlPackages stops it (#231)")
-	void validation_skips_hand_made_beans() {
-		ApplicationContextRunner withoutScan = new ApplicationContextRunner()
-				.withConfiguration(AutoConfigurations.of(PlsqlAutoConfiguration.class))
-				.withBean(DataSource.class, PlsqlAutoConfigurationTest::unavailable)
-				.withPropertyValues("penitent.validation.enabled=true");
+	/** An interface created by hand whose block validate refuses without a database, and an interface scanned the same. */
+	@Configuration
+	static class BrokenHandMadeBean {
 
-		withoutScan.withUserConfiguration(HandMade.class).run(context -> assertThat(context).hasNotFailed()
-				.hasSingleBean(Orders.Nested.class).hasSingleBean(PlsqlPackagesValidator.class));
-		withoutScan.withUserConfiguration(ExplicitPackages.class).run(context -> assertThat(context).hasFailed()
-				.getFailure().rootCause().hasMessage("database is down"));
+		@Bean
+		BrokenHandMade.Reports brokenHandMade(DataSource dataSource) {
+			return SpringPlsqlPackages.create(BrokenHandMade.Reports.class, dataSource);
+		}
+	}
+
+	/** The same, wrapped by Spring's AOP, as @Transactional or @Validated wrap a bean. */
+	@Configuration
+	static class BrokenHandMadeWrapped {
+
+		@Bean
+		BrokenHandMade.Reports brokenHandMade(DataSource dataSource) {
+			ProxyFactory factory = new ProxyFactory(SpringPlsqlPackages.create(BrokenHandMade.Reports.class, dataSource));
+			factory.addAdvice((MethodInterceptor) MethodInvocation::proceed);
+			return (BrokenHandMade.Reports) factory.getProxy();
+		}
+	}
+
+	@Configuration
+	static class BrokenHandMadeLazy {
+
+		@Bean
+		@Lazy
+		BrokenHandMade.Reports brokenHandMade(DataSource dataSource) {
+			return SpringPlsqlPackages.create(BrokenHandMade.Reports.class, dataSource);
+		}
+	}
+
+	@Configuration
+	static class BrokenHandMadePrototype {
+
+		@Bean
+		@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
+		BrokenHandMade.Reports brokenHandMade(DataSource dataSource) {
+			return SpringPlsqlPackages.create(BrokenHandMade.Reports.class, dataSource);
+		}
+	}
+
+	@Configuration
+	@EnablePlsqlPackages(basePackageClasses = BrokenScanned.class)
+	static class BrokenScan {
+	}
+
+	@Configuration
+	@EnablePlsqlPackages(basePackageClasses = BrokenScanned.class, validateOnStartup = true)
+	static class BrokenScanValidated {
+	}
+
+	private final ApplicationContextRunner withoutScan = new ApplicationContextRunner()
+			.withConfiguration(AutoConfigurations.of(PlsqlAutoConfiguration.class))
+			.withBean(DataSource.class, PlsqlAutoConfigurationTest::unavailable);
+
+	@Test
+	@DisplayName("penitent.validation.enabled checks an interface created by hand as a bean too (#231)")
+	void validation_covers_hand_made_beans() {
+		withoutScan.withUserConfiguration(BrokenHandMadeBean.class).withPropertyValues("penitent.validation.enabled=true")
+				.run(context -> assertThat(context).hasFailed().getFailure().rootCause()
+						.hasMessageContaining("handMade(int)").hasMessageContaining("[absent]"));
+		withoutScan.withUserConfiguration(BrokenHandMadeBean.class)
+				.run(context -> assertThat(context).hasNotFailed());
+	}
+
+	@Test
+	@DisplayName("and one wrapped by Spring's AOP, as @Transactional or @Validated wrap it")
+	void validation_covers_wrapped_hand_made_beans() {
+		withoutScan.withUserConfiguration(BrokenHandMadeWrapped.class)
+				.withPropertyValues("penitent.validation.enabled=true")
+				.run(context -> assertThat(context).hasFailed().getFailure().rootCause()
+						.hasMessageContaining("handMade(int)"));
+	}
+
+	@Test
+	@DisplayName("but not a lazy one, which it would have to create, nor a prototype")
+	void validation_skips_lazy_and_prototype_beans() {
+		withoutScan.withUserConfiguration(BrokenHandMadeLazy.class).withPropertyValues("penitent.validation.enabled=true")
+				.run(context -> {
+					assertThat(context).hasNotFailed();
+					assertThat(context.getBeanFactory().containsSingleton("brokenHandMade")).isFalse();
+				});
+		withoutScan.withUserConfiguration(BrokenHandMadePrototype.class)
+				.withPropertyValues("penitent.validation.enabled=true")
+				.run(context -> assertThat(context).hasNotFailed());
+	}
+
+	@Test
+	@DisplayName("a scanned interface and one created by hand, each validated once")
+	void validation_covers_each_interface_once() {
+		withoutScan.withUserConfiguration(BrokenScan.class, BrokenHandMadeBean.class)
+				.withPropertyValues("penitent.validation.enabled=true")
+				.run(context -> assertThat(context).hasFailed().getFailure()
+						.hasMessageStartingWith("2 interfaces do not match the database:")
+						.hasMessageContaining("scanned(int)").hasMessageContaining("handMade(int)"));
+	}
+
+	@Test
+	@DisplayName("@EnablePlsqlPackages(validateOnStartup = true) checks only the interfaces it found, not one created by"
+			+ " hand")
+	void validate_on_startup_skips_hand_made_beans() {
+		withoutScan.withUserConfiguration(BrokenScanValidated.class, BrokenHandMadeBean.class)
+				.run(context -> assertThat(context).hasFailed().getFailure().rootCause()
+						.hasMessageContaining("scanned(int)").hasMessageNotContaining("handMade(int)"));
 	}
 
 	private static DataSource unavailable() {
