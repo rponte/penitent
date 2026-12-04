@@ -74,7 +74,9 @@ How the starter finds the interfaces and the `DataSource`:
   those the starter's scan or an `@EnablePlsqlPackages` registered, and one created by hand as a bean, with
   `SpringPlsqlPackages.create`, wrapped by `@Transactional` or `@Validated` or not. A lazy bean not yet created, or
   one of another scope than singleton, is left out, since validating it would create it
-  ([#231](https://github.com/rponte/penitent/issues/231)).
+  ([#231](https://github.com/rponte/penitent/issues/231)). It logs at `INFO` how many interfaces it validated and in
+  how long; at `DEBUG`, on `io.github.rponte.penitent.spring.PlsqlPackagesValidator`, how many it found among how
+  many beans and how long looking for them took.
 
 ### Converters and translator in code
 

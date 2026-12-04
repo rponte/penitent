@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -88,6 +89,8 @@ public final class PlsqlPackagesValidator implements SmartInitializingSingleton,
 	 * another scope and another library's {@code FactoryBean}.
 	 */
 	private Collection<Object> interfacesInContext() {
+		long start = System.nanoTime();
+		int beans = 0;
 		Map<Object, Boolean> found = new IdentityHashMap<>();
 		List<Object> interfaces = new ArrayList<>();
 		BeanFactory factory = beanFactory;
@@ -99,6 +102,7 @@ public final class PlsqlPackagesValidator implements SmartInitializingSingleton,
 			if (listable != null) {
 				String[] names = listable.getBeanNamesForType(Object.class, false, false);
 				Arrays.sort(names);
+				beans += names.length;
 				for (String name : names) {
 					if (listable.containsSingleton(name) && ownsObject(listable, name)) {
 						Object bean = listable.getBean(name);
@@ -109,6 +113,10 @@ public final class PlsqlPackagesValidator implements SmartInitializingSingleton,
 				}
 			}
 			factory = factory instanceof HierarchicalBeanFactory hierarchical ? hierarchical.getParentBeanFactory() : null;
+		}
+		if (LOG.isDebugEnabled()) {
+			LOG.debug(String.format(Locale.ROOT, "Found %d PL/SQL interface(s) among %d beans in %.2f ms",
+					interfaces.size(), beans, (System.nanoTime() - start) / 1e6));
 		}
 		return interfaces;
 	}
