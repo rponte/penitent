@@ -84,6 +84,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # the database's image, pulled in the background while Java, the cache and the compilation run, instead of when
+      # the first test needs it: 19c's is 3 GB, more than a minute. A pull that Testcontainers starts meanwhile shares
+      # the layers still downloading. The default image is the one the tests name
+      - env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          image=${IMAGE:-$(grep -oE 'gvenzl/oracle-free:[^"]+' penitent-core/src/test/java/io/github/rponte/penitent/integration/OracleIntegrationTest.java)}
+          echo "pulling $image"
+          nohup docker pull -q "$image" > /dev/null 2>&1 &
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
