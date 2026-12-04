@@ -81,14 +81,16 @@ class OrderEventsTest {
 			status.setRollbackOnly();
 			return event;
 		});
+		PlsqlOut<OrderEvent> again = new PlsqlOut<>();
 		PlsqlOut<MessageProperties> properties = new PlsqlOut<>();
 
 		// act
-		Optional<OrderEvent> again = transaction.execute(status -> events.nextEvent(1, properties));
+		boolean came = transaction.execute(status -> events.nextEvent(1, again, properties));
 
 		// assert
 		assertThat(first).contains(PAID);
-		assertThat(again).contains(PAID);
+		assertThat(came).isTrue();
+		assertThat(again.get()).isEqualTo(PAID);
 		assertThat(properties.get().attempts()).isEqualTo(1);
 	}
 
@@ -97,13 +99,14 @@ class OrderEventsTest {
 	void options_and_properties() {
 		// arrange
 		transaction.executeWithoutResult(status -> events.publish(PAID, MessageOptions.correlated("order-81")));
+		PlsqlOut<OrderEvent> consumed = new PlsqlOut<>();
 		PlsqlOut<MessageProperties> properties = new PlsqlOut<>();
 
 		// act
-		Optional<OrderEvent> consumed = transaction.execute(status -> events.nextEvent(1, properties));
+		transaction.executeWithoutResult(status -> events.nextEvent(1, consumed, properties));
 
 		// assert
-		assertThat(consumed).contains(PAID);
+		assertThat(consumed.get()).isEqualTo(PAID);
 		assertThat(properties.get().correlation()).isEqualTo("order-81");
 		assertThat(properties.get().attempts()).isZero();
 		assertThat(properties.get().enqueueTime()).as("the queue's, in UTC").isNotNull();
@@ -129,13 +132,14 @@ class OrderEventsTest {
 	@DisplayName("no event: the properties come back with every field null, as a PL/SQL RECORD is never NULL")
 	void no_event_no_properties() {
 		// arrange
+		PlsqlOut<OrderEvent> event = new PlsqlOut<>();
 		PlsqlOut<MessageProperties> properties = new PlsqlOut<>();
 
 		// act
-		Optional<OrderEvent> consumed = transaction.execute(status -> events.nextEvent(0, properties));
+		boolean came = transaction.execute(status -> events.nextEvent(0, event, properties));
 
 		// assert
-		assertThat(consumed).isEmpty();
+		assertThat(came).isFalse();
 		assertThat(properties.get()).isEqualTo(new MessageProperties(null, null, null));
 	}
 

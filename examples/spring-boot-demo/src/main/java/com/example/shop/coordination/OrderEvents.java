@@ -4,12 +4,12 @@ import java.util.Optional;
 
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
-import io.github.rponte.penitent.convert.PlsqlConvert;
 
 /**
  * {@code ORDER_EVENTS_PKG}, of {@code R__order_events_pkg.sql}: the shop's events on a Transactional Event Queue,
- * through {@code DBMS_AQ}. The application publishes and reads an {@link OrderEvent}; {@link OrderEventJson}, a
- * converter, writes it as the {@code JSON} document the queue holds, which any other consumer reads as plain JSON.
+ * through {@code DBMS_AQ}. The application publishes and reads an {@link OrderEvent}, the package's
+ * {@code ORDER_EVENT_T} record, and the package writes and reads it as the {@code JSON} document the queue holds,
+ * which any other consumer reads as plain JSON: the format stays in the database, and Java needs no JSON library.
  * Each call takes part in the caller's transaction, as any other routine's: an event published is seen once the
  * transaction commits, and one consumed goes back to the queue when it rolls back.
  *
@@ -24,17 +24,24 @@ import io.github.rponte.penitent.convert.PlsqlConvert;
 @PlsqlPackage("ORDER_EVENTS_PKG")
 public interface OrderEvents {
 
-	/** Enqueues the event; the message's id, a {@code RAW(16)}. */
-	byte[] publish(@PlsqlConvert(OrderEventJson.class) OrderEvent event);
+	/** Enqueues the event, which the package writes as a JSON document; the message's id, a {@code RAW(16)}. */
+	byte[] publish(OrderEvent event);
 
 	/** Enqueues the event with the options given, an overload of the routine's. */
-	byte[] publish(@PlsqlConvert(OrderEventJson.class) OrderEvent event, MessageOptions options);
+	byte[] publish(OrderEvent event, MessageOptions options);
 
-	/** Dequeues the next event, waiting up to {@code waitSeconds} for one; empty when none came. */
-	@PlsqlConvert(OrderEventJson.class)
-	Optional<OrderEvent> nextEvent(int waitSeconds);
+	/**
+	 * Dequeues the next event into {@code event}, waiting up to {@code waitSeconds} for one; {@code false} when none
+	 * came, as a PL/SQL {@code RECORD} is never {@code NULL} and cannot say so itself.
+	 */
+	boolean nextEvent(int waitSeconds, PlsqlOut<OrderEvent> event);
 
 	/** The same, with the message's properties read into an {@code OUT}, every field {@code null} when none came. */
-	@PlsqlConvert(OrderEventJson.class)
-	Optional<OrderEvent> nextEvent(int waitSeconds, PlsqlOut<MessageProperties> properties);
+	boolean nextEvent(int waitSeconds, PlsqlOut<OrderEvent> event, PlsqlOut<MessageProperties> properties);
+
+	/** The next event, waiting up to {@code waitSeconds} for one; empty when none came. */
+	default Optional<OrderEvent> nextEvent(int waitSeconds) {
+		PlsqlOut<OrderEvent> event = new PlsqlOut<>();
+		return nextEvent(waitSeconds, event) ? Optional.of(event.get()) : Optional.empty();
+	}
 }
