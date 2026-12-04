@@ -8,7 +8,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.sql.DataSource;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+
 import org.junit.jupiter.api.DisplayName;
+import org.slf4j.LoggerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.aopalliance.intercept.MethodInterceptor;
@@ -403,6 +407,22 @@ class PlsqlAutoConfigurationTest {
 				.run(context -> assertThat(context).hasFailed().getFailure()
 						.hasMessageStartingWith("2 interfaces do not match the database:")
 						.hasMessageContaining("scanned(int)").hasMessageContaining("handMade(int)"));
+	}
+
+	@Test
+	@DisplayName("at DEBUG, the log says how many interfaces it found among how many beans, and how long looking took")
+	void validation_logs_the_search(CapturedOutput output) {
+		Logger logger = (Logger) LoggerFactory.getLogger(PlsqlPackagesValidator.class);
+		Level before = logger.getLevel();
+		logger.setLevel(Level.DEBUG);
+		try {
+			withoutScan.withUserConfiguration(BrokenScan.class, BrokenHandMadeBean.class)
+					.withPropertyValues("penitent.validation.enabled=true")
+					.run(context -> assertThat(context).hasFailed());
+		} finally {
+			logger.setLevel(before);
+		}
+		assertThat(output).containsPattern("Found 2 PL/SQL interface\\(s\\) among \\d+ beans in \\d+\\.\\d{2} ms");
 	}
 
 	@Test
