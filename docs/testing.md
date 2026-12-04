@@ -213,7 +213,8 @@ On a database shared by your team or your CI, apply the scripts as your migratio
 [Preparing a shared test database](#preparing-a-shared-test-database) shows. If anything is missing when a test
 begins, it fails with a message that says what, and how to fix it.
 
-> **Measured on Oracle 23ai, 21c and 19c,** with drivers 23, 21 and 19.
+> **Measured on Oracle 23ai, 21c and 19c,** with drivers 23, 21 and 19, and on Oracle's Autonomous Database Free,
+> 19c and 26ai: see [Cloud](compatibility.md#cloud).
 
 ### Stubbing a routine
 

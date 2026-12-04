@@ -45,6 +45,13 @@ All notable changes to this project are listed here. The format follows
   on its first call; now it does not start, naming the interface and method
   ([#231](https://github.com/rponte/penitent/issues/231)).
 
+- Measured on Oracle AI Database 26ai on the Autonomous Database, `ghcr.io/oracle/adb-free:26.11.3.1-26ai`: the
+  whole suite and the mocks, with every driver, over TLS, in one job of the CI with `ojdbc17`; the Autonomous
+  Database's 19c over TLS too. The compatibility page has a Cloud section, with what is measured, what the Autonomous
+  Database Free stands for, the jars a wallet needs, and what is only expected, the Base Database Service.
+  `SESSION_EXIT_ON_PACKAGE_STATE_ERROR`, which the Autonomous Database refuses with `ORA-01031`, has a test
+  ([#265](https://github.com/rponte/penitent/issues/265)).
+
 ### Fixed
 
 - A routine overloaded with a version for a type Penitent does not send, such as a `BFILE` or an `XMLTYPE`, is no
