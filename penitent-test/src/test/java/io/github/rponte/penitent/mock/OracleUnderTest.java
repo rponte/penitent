@@ -19,6 +19,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import com.github.dockerjava.api.model.Capability;
 import com.github.dockerjava.api.model.Device;
+import com.github.dockerjava.api.model.HealthCheck;
 
 /**
  * The Oracle the tests run against, in a container, with the user {@value #USER}: Oracle 23ai by default,
@@ -229,7 +230,12 @@ abstract class OracleUnderTest {
 					.withEnv("ADMIN_PASSWORD", PASSWORD)
 					.withEnv("WALLET_PASSWORD", PASSWORD)
 					.withEnv("ENABLE_ARCHIVE_LOG", "False")
-					.withCreateContainerCmdModifier(command -> command.getHostConfig()
+					// the image checks its health every 60 s, so a database ready in between waited for the next
+					// check; every 5 s instead, with the image's own test and timeout, which Docker keeps for the
+					// fields left out (#310)
+					.withCreateContainerCmdModifier(command -> command
+							.withHealthcheck(new HealthCheck().withInterval(Duration.ofSeconds(5).toNanos()))
+							.getHostConfig()
 							.withCapAdd(Capability.SYS_ADMIN)
 							.withDevices(Device.parse("/dev/fuse")))
 					.withExposedPorts(PORT)
