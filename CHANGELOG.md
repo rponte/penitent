@@ -14,6 +14,17 @@ All notable changes to this project are listed here. The format follows
   read back is checked as JSON; given versions for `JSON` and `VARCHAR2`, it picks `JSON`. In a `@PlsqlBlock`, it is
   always Oracle's `JSON` type, refused before the call on 19c and with driver 19
   ([#136](https://github.com/rponte/penitent/issues/136)).
+- In `penitent-test`, an argument of an object type, a record of a package, a `%ROWTYPE`, or a nested table or a
+  `VARRAY` of the schema or of a package is matched by value, with `eq` and `isNull()`, in a stub and in `verify`, from
+  the application's own classes, as a scalar is: every attribute, nested ones included, `NULL` matching `NULL`, a
+  collection element by element and in order, an empty one apart from a `NULL` one. The mocks write each type as JSON,
+  by a function they compile in the test's edition, the same for the argument and the value given, so two values the
+  database holds as equal match, `5.5` and `5.50`, an instant at two offsets. A failed `verify` shows each recorded
+  value by its attributes, where it showed `(not recorded)`. `isNull()` for a record, never `NULL` in PL/SQL, is
+  refused. A class with `@PlsqlIgnoreAttributes` is compared with `NULL` in the attributes it ignores
+  ([#322](https://github.com/rponte/penitent/issues/322)); an `IN OUT` of a composite, an object type that is not
+  `FINAL` and a type with an attribute the mocks do not write are still matched with `any()` only
+  ([#259](https://github.com/rponte/penitent/issues/259)).
 - `SpringPlsqlTransactions.of(dataSource[, settings])` in `penitent-spring`, and a `PlsqlTransactions` bean in the
   starter, for the blocks of an application that moves to Spring's transactions a piece at a time: the core's block,
   with every refusal, whose failed commit or unobtainable connection arrives as Spring's `DataAccessException`, as from

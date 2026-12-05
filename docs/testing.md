@@ -323,6 +323,12 @@ public interface FreightItems {
 
     // FUNCTION items_of(p_uf VARCHAR2) RETURN freight_item_list_t
     List<FreightItem> itemsOf(String pUf);
+
+    // FUNCTION weigh(p_items freight_item_list_t, p_origin VARCHAR2) RETURN NUMBER
+    BigDecimal weigh(List<FreightItem> pItems, String pOrigin);
+
+    // PROCEDURE register(p_item freight_item_t)
+    void register(FreightItem pItem);
 }
 
 // FREIGHT_ITEM_T: id NUMBER, uf VARCHAR2(2)
@@ -356,6 +362,53 @@ public interface FreightRows {
 ```java
 when(freightRows.find(BigDecimal.ONE)).thenReturn(new FreightItem(1L, "SP"));
 ```
+
+**Match an object type, a record or a collection by value.** An argument of one is matched as a scalar is: by value,
+with `eq`, `any()` or `isNull()`, in a stub and in `verify`, given as the application's own class, mapped as a call
+maps it:
+
+<!-- snippet: testing/composite-match -->
+```java
+when(freightItems.weigh(List.of(new FreightItem(1L, "SP")), "SP")).thenReturn(new BigDecimal("12.5"));
+doNothing().when(freightItems).register(any());
+```
+
+<!-- snippet: testing/composite-verify -->
+```java
+verify(freightItems).register(new FreightItem(1L, "SP"));
+verify(freightItems, never()).register(new FreightItem(1L, "CE"));
+```
+
+- **Every attribute counts,** of an object type, a `RECORD`'s fields and a `%ROWTYPE`'s columns, nested ones
+  included, a `NULL` one matching `NULL` only. A collection matches element by element, **in order**, a nested table
+  and a `VARRAY` alike; an empty one is not a `NULL` one, nor is a `NULL` element a missing one. A nested table with a
+  gap, built in PL/SQL, matches its elements without the gap, as Java reads it.
+- **An object or a collection that is `NULL`** matches `isNull()`, and is not one whose attributes or elements are.
+  A `RECORD` and a `%ROWTYPE` are never `NULL` in PL/SQL, so `isNull()` for one is refused.
+- **Two values the database holds as equal match:** a number by its value, `5.5` as `5.50`; a `CHAR` whatever its
+  padding; a time zone by the instant, `10:20Z` as `07:20-03:00`; a `DATE` to the second and a `TIMESTAMP` to the
+  fraction its type keeps.
+- **How:** the mocks write each type as JSON, attribute by attribute, by a function they compile in the test's edition
+  the first time a test needs it, one package per type. The same function writes the argument the routine receives,
+  which the call records, and the value the stub or `verify` is given, so they are equal when their JSON is: Oracle's
+  `=` is not used, which an object type without a `MAP` or `ORDER` method, a `RECORD` and a `VARRAY` do not have.
+  Bytes are written as hexadecimal, and a national text as that of its `AL16UTF16` bytes, so that no character is
+  lost whatever the database's character set ([#215](https://github.com/rponte/penitent/issues/215)).
+- **A failed `verify`** shows each recorded value by its attributes, a national text as text:
+
+<!-- snippet: testing/composite-verify-failure -->
+```text
+SHOP.FREIGHTS.REGISTER(FreightItem[id=1, uf=SP]) was expected 1 time in this test, and was called 0 times. The calls of SHOP.FREIGHTS.REGISTER in this test, in order:
+  1. ({"ID":1,"UF":"CE"})
+```
+
+- **Matched with `any()` only, so far:** an `IN OUT` of a composite; an object type that is not `FINAL`, whose value
+  may be of a subtype the JSON would not show; and a type with an attribute, a field or an element the mocks do not
+  write, as an `XMLTYPE`, a `REF`, a `JSON` or a `ROWID`. Such an argument is recorded as `(not recorded)`. A routine
+  taking an `INDEX BY` cannot be stubbed through an interface, as the core does not send one
+  ([#227](https://github.com/rponte/penitent/issues/227)).
+- **A class with `@PlsqlIgnoreAttributes`** is matched as it would be sent, with `NULL` in the attributes it ignores:
+  see [Good to know about stubs](#good-to-know-about-stubs).
 
 **Stub a standalone routine.** A function or procedure outside any package is stubbed the same way, from the
 interface with `@PlsqlSchema` the application calls it through:
@@ -465,8 +518,12 @@ For an `IN OUT`, in a stub and in `verify`:
   attributes it ignores go `NULL` in the stub's value: what a stub answers with is the routine's output, which the
   caller reads, as Java reads it, skipping those attributes; a PL/SQL caller of the stub sees `NULL` there. It is not
   refused for lacking `writesNull`, which speaks of values written from: a stub's value is the test's own. An `IN` of
-  it is matched with `any()`, as any composite is. And the application's own call that sends it is refused all the
-  same, stubbed or not, as in production: see
+  it matched by value, in a stub or in `verify`, is compared with `NULL` in the attributes it ignores, `writesNull`
+  or not, since a matcher sends nothing: a call from Java of a class with `writesNull` sends `NULL` there, and
+  matches; **a call from PL/SQL that fills them does not**, and the test cannot say otherwise, since the class has no
+  property for them. A failed `verify` shows what was sent, and `any()` matches it. Leaving them out of the comparison
+  is [#322](https://github.com/rponte/penitent/issues/322). And the application's own call that sends a class without
+  `writesNull` is refused all the same, stubbed or not, as in production: see
   [Attributes the class does not map](types.md#attributes-the-class-does-not-map).
 - **A `RECORD`, a `%ROWTYPE` and an `INDEX BY`:** PL/SQL has no constructor for these, so the stub writes a qualified
   expression: a `RECORD` as `"SHOP"."FREIGHTS"."QUOTE_T"('CE', 24.9)`, in the order of its fields, whatever the
@@ -485,8 +542,8 @@ For an `IN OUT`, in a stub and in `verify`:
 - **`IN OUT`:** `out` and `inOut` are refused in `verify`, which matches what came in only, and `inOut` on an `IN`
   parameter, where `out` does not compile. A pure `OUT` has nothing coming in: there, `out(value)` sets it, `new
   PlsqlOut<>()` or `any()` match it, and a `PlsqlOut` with a value or `inOut` is refused, since no value could match.
-  An `IN OUT` of an object type, a collection or a record is set with `out(value)` and matched with `any()` only, as
-  an `IN` one is.
+  An `IN OUT` of an object type, a collection or a record is set with `out(value)` and matched with `any()` only, so
+  far, where an `IN` one is matched by value.
 
 ### Verifying calls
 
@@ -511,7 +568,8 @@ SHOP.FREIGHTS.CALCULATE('SP', 'CE') was expected 1 time in this test, and was ca
 
 It shows the first 10 calls and how many more, and cuts a value beyond 100 characters, with its length. A `JSON`
 argument shows its document as text, a date the ISO text the database recorded, a pure `OUT` `(OUT)`, and an object
-type, a collection or a record `(not recorded)`, since the mocks do not record them.
+type, a collection or a record its attributes and elements, as JSON, or `(not recorded)` for one the mocks do not
+write ([Match an object type, a record or a collection by value](#stubbing-a-routine)).
 
 ### Replacing a view or a package
 
@@ -666,7 +724,8 @@ try (PlsqlMocks mocks = PlsqlMocks.on(dataSource)) {
 - **What can be stubbed, so far:** routines declared in a package spec, and standalone functions and procedures, in
   the test user's schema, answering with
   scalars, object types, collections, records of a package, `%ROWTYPE` records and `INDEX BY` collections. A
-  parameter of an object type, a collection or a record is matched with `any()` only, and a stub cannot return a
+  parameter of an object type, a collection or a record is matched by value, except those listed under
+  [Match an object type, a record or a collection by value](#stubbing-a-routine), and a stub cannot return a
   cursor yet ([#63](https://github.com/rponte/penitent/issues/63)). A private routine has no
   method to stub it through, and a wrapped body cannot be read. A routine is stubbed through one interface in a
   test: two that bind it differently, by position and by name, are refused

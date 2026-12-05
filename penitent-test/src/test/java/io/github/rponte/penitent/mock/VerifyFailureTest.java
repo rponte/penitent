@@ -110,6 +110,19 @@ class VerifyFailureTest {
 						.isEqualTo(page("testing.md#testing/verify-failure")));
 	}
 
+	@Test
+	@DisplayName("an object type is shown by its attributes, as the testing page shows it")
+	void an_object_type() {
+		Freights mock = mocks.mock(Freights.class);
+		doNothing().when(mock).register(any());
+		freights.register(new FreightItem(1L, "CE"));
+
+		assertThatThrownBy(() -> verify(mock).register(new FreightItem(1L, "SP")))
+				.isInstanceOf(AssertionError.class)
+				.satisfies(e -> assertThat(e.getMessage().replace("PENITENT_IT_MOCKS", "SHOP"))
+						.isEqualTo(page("testing.md#testing/composite-verify-failure")));
+	}
+
 	/** A block of the docs, by its {@code page#name}, as the page shows it. */
 	private static String page(String ref) {
 		String page = ref.substring(0, ref.indexOf('#'));
