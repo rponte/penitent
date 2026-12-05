@@ -50,10 +50,10 @@ public final class MockSession implements RowTypes {
 	private final Map<String, List<Stub>> stubsByPackage = new LinkedHashMap<>();
 	private final Map<String, String> rowTypes = new HashMap<>();
 	/**
-	 * The function that writes a composite type as JSON, by the type's name, {@code ""} for one the mocks do not write
-	 * so far: see {@link #serializerOf}.
+	 * The function that writes a composite type as JSON, by the type as PL/SQL names it, with an empty function for one
+	 * the mocks do not write so far: see {@link #serializerOf}.
 	 */
-	private final Map<String, String> serializers = new HashMap<>();
+	private final Map<String, Serializer> serializers = new HashMap<>();
 	private final Map<String, List<String>> partsByDriverName = new HashMap<>();
 	/** The packages a script replaced in this test, which a stub would undo, as {@code SCHEMA.NAME}. */
 	private final java.util.Set<String> scriptedPackages = new java.util.HashSet<>();
@@ -883,6 +883,12 @@ public final class MockSession implements RowTypes {
 					|| !BodyRewriter.composite(parameter)) {
 				continue;
 			}
+			boolean isNull = matcher instanceof Matcher.IsNull
+					|| matcher instanceof Matcher.Equal equal && equal.value() == null;
+			if (isNull && !nullable(parameter) && serializers.containsKey(parameter.name())) {
+				throw new IllegalStateException(routine.qualifiedName() + ": " + parameter.name() + " is a record,"
+						+ " which is never NULL in PL/SQL: give it a value, or any()");
+			}
 			if (serializers.containsKey(parameter.name()) && "IN".equals(parameter.inOut())
 					&& (matcher instanceof Matcher.Equal || matcher instanceof Matcher.IsNull)) {
 				continue;
@@ -910,166 +916,298 @@ public final class MockSession implements RowTypes {
 	}
 
 	/**
-	 * The function that writes a value of {@code parameter}'s type as JSON, or {@code null} for a type the mocks do
-	 * not write so far. So far: an object type or a collection of the schema (see {@link #serializerOf(Connection,
-	 * String, String)}).
+	 * A type as PL/SQL names it: an object type or a collection of the schema, a record or a collection of a package,
+	 * or the {@code %ROWTYPE} of a table or a view.
 	 */
-	private String serializerOf(RoutineMetadata.Argument parameter) {
-		boolean schemaType = parameter.typeOwner() != null && parameter.typeSubname() == null;
-		boolean kind = "OBJECT".equals(parameter.dataType()) || "TABLE".equals(parameter.dataType())
-				|| "VARRAY".equals(parameter.dataType());
-		if (!schemaType || !kind) {
-			return null;
+	private record TypeRef(String owner, String pkg, String name, boolean rowtype) {
+
+		String plsql() {
+			if (rowtype) {
+				return PlsqlLiterals.quoted(List.of(owner, name)) + "%ROWTYPE";
+			}
+			return PlsqlLiterals.quoted(pkg == null ? List.of(owner, name) : List.of(owner, pkg, name));
 		}
-		synchronized (serializers) {
-			String known = serializers.get(PlsqlLiterals.quoted(List.of(parameter.typeOwner(), parameter.typeName())));
-			if (known != null) {
-				return known.isEmpty() ? null : known;
+
+		/**
+		 * The type of an attribute, a field, a column or an element, as the dictionary gives it; {@code null} for a
+		 * scalar, which has no owner. A {@code %ROWTYPE} element is named {@code TABLE%ROWTYPE}.
+		 */
+		static TypeRef of(String owner, String pkg, String name) {
+			if (owner == null) {
+				return null;
 			}
-			try (Connection connection = connection()) {
-				return serializerOf(connection, parameter.typeOwner(), parameter.typeName());
-			} catch (SQLException e) {
-				throw new IllegalStateException("failed to compile the JSON writer of " + parameter.typeOwner() + "."
-						+ parameter.typeName() + " for the test's edition: " + e.getMessage(), e);
+			if (pkg == null && name.endsWith("%ROWTYPE")) {
+				return new TypeRef(owner, null, name.substring(0, name.length() - "%ROWTYPE".length()), true);
 			}
+			return new TypeRef(owner, pkg, name, false);
 		}
 	}
 
 	/**
-	 * The function that writes a value of the type {@code owner.name} as JSON, compiled in the test's edition the
-	 * first time a test needs it, with those of the types it holds, or {@code null} for a type the mocks do not write
-	 * so far. An object type, final, holds each attribute by its name, in their order, a {@code NULL} one as
-	 * {@code null}; a nested table or a VARRAY, each element in order, a {@code NULL} one as {@code null}, and a gap
-	 * of a nested table skipped, as Java reads it; an attribute or an element is a scalar (see {@link #written}), or
-	 * an object type or a collection of the schema, written by its own function. A {@code NULL} value is SQL
-	 * {@code NULL}. The same function writes a stub's value and the argument it is compared with, and a recorded
-	 * call's, so that two values are equal when their JSON is the same text.
+	 * The function that writes a type as JSON, empty for a type the mocks do not write; and whether a value of the type
+	 * can be {@code NULL} as a whole, which a record cannot be in PL/SQL.
 	 */
-	private String serializerOf(Connection connection, String owner, String name) throws SQLException {
-		String type = PlsqlLiterals.quoted(List.of(owner, name));
-		String known = serializers.get(type);
-		if (known != null) {
-			return known.isEmpty() ? null : known;
+	private record Serializer(String function, boolean nullable) {
+	}
+
+	/**
+	 * The function that writes a value of {@code parameter}'s type as JSON, or {@code null} for a type the mocks do
+	 * not write so far (see {@link #serializerOf(Connection, TypeRef)}).
+	 */
+	private String serializerOf(RoutineMetadata.Argument parameter) {
+		TypeRef type = typeOf(parameter);
+		if (type == null) {
+			return null;
 		}
-		String code = serializerCode(connection, owner, name);
+		synchronized (serializers) {
+			try (Connection connection = connection()) {
+				Serializer serializer = serializerOf(connection, type);
+				return serializer == null ? null : serializer.function();
+			} catch (SQLException e) {
+				throw new IllegalStateException("failed to compile the JSON writer of " + type.plsql() + " for the test's"
+						+ " edition: " + e.getMessage(), e);
+			}
+		}
+	}
+
+	/** The type of a composite parameter, or {@code null} for one the mocks do not write, as a cursor. */
+	private static TypeRef typeOf(RoutineMetadata.Argument parameter) {
+		if (parameter.typeOwner() == null || parameter.isCursor()) {
+			return null;
+		}
+		if (parameter.typeSubname() != null) {
+			return new TypeRef(parameter.typeOwner(), parameter.typeName(), parameter.typeSubname(), false);
+		}
+		if ("PL/SQL RECORD".equals(parameter.dataType())) {
+			return "ROWTYPE".equals(parameter.plsType())
+					? new TypeRef(parameter.typeOwner(), null, parameter.typeName(), true) : null;
+		}
+		return new TypeRef(parameter.typeOwner(), null, parameter.typeName(), false);
+	}
+
+	/** Whether a value of {@code parameter}'s type can be {@code NULL} as a whole: a record cannot. */
+	private static boolean nullable(RoutineMetadata.Argument parameter) {
+		return !"PL/SQL RECORD".equals(parameter.dataType());
+	}
+
+	/**
+	 * The function that writes a value of {@code type} as JSON, compiled in the test's edition the first time a test
+	 * needs it, with those of the types it holds, or {@code null} for a type the mocks do not write so far. An object
+	 * type, final, a record and a {@code %ROWTYPE} hold each attribute, field or column by its name, in their order, a
+	 * {@code NULL} one as {@code null}; a nested table or a VARRAY, each element in order, a {@code NULL} one as
+	 * {@code null}, and a gap of a nested table skipped, as Java reads it. An {@code INDEX BY} is not written so far.
+	 * An attribute or an element is a scalar (see {@link #written}), or a type the mocks write, by its own function. A
+	 * {@code NULL} value is SQL {@code NULL}. The same function writes a stub's value and the argument it is compared
+	 * with, and a recorded call's, so that two values are equal when their JSON is the same text.
+	 */
+	private Serializer serializerOf(Connection connection, TypeRef type) throws SQLException {
+		String key = type.plsql();
+		Serializer known = serializers.get(key);
+		if (known != null) {
+			return known.function().isEmpty() ? null : known;
+		}
+		Generated code = serializerCode(connection, type);
 		if (code == null) {
-			serializers.put(type, "");
+			serializers.put(key, new Serializer("", false));
 			return null;
 		}
 		// numbered as the types come, those a type holds first: no two types of a test share a package, and none is
 		// compiled twice
 		String pkg = "PENITENT_JSON_" + edition.substring(PREFIX.length()) + "_" + (serializers.size() + 1);
 		String spec = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n  FUNCTION SERIALIZED(p_value "
-				+ type + ") RETURN CLOB;\nEND " + pkg + ";";
+				+ key + ") RETURN CLOB;\nEND " + pkg + ";";
 		String body = "CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + pkg + " AS\n" + HEX_FUNCTIONS
-				+ "\n  FUNCTION SERIALIZED(p_value " + type + ") RETURN CLOB IS\n" + code + "  END SERIALIZED;\nEND " + pkg
-				+ ";";
+				+ "\n  FUNCTION SERIALIZED(p_value " + key + ") RETURN CLOB IS\n" + code.code() + "  END SERIALIZED;\nEND "
+				+ pkg + ";";
 		for (String[] unit : new String[][] { { spec, "PACKAGE" }, { body, "PACKAGE BODY" } }) {
 			List<String> errors = compileInEdition(connection, unit[0], schema, pkg, unit[1]);
 			if (!errors.isEmpty()) {
-				throw new IllegalStateException("the JSON writer of " + type + " for the test's edition does not"
+				throw new IllegalStateException("the JSON writer of " + key + " for the test's edition does not"
 						+ " compile:\n  " + String.join("\n  ", errors) + "\n" + unit[0]);
 			}
 		}
-		String serializer = "\"" + schema + "\"." + pkg + ".SERIALIZED";
-		serializers.put(type, serializer);
+		Serializer serializer = new Serializer("\"" + schema + "\"." + pkg + ".SERIALIZED", code.nullable());
+		serializers.put(key, serializer);
 		MockLog.generated(spec + "\n" + body);
 		return serializer;
 	}
 
-	/**
-	 * The declarations and the body of the function that writes {@code owner.name} as JSON, from {@code IS} on; or
-	 * {@code null} when the mocks do not write it so far: an object type that is not final, whose value may be of a
-	 * subtype, or one with no attributes; a REF; or an attribute or an element of a type {@link #written} does not
-	 * write, and that is not an object type or a collection the mocks write.
-	 */
-	private String serializerCode(Connection connection, String owner, String name) throws SQLException {
-		String typecode;
-		String isFinal;
-		try (PreparedStatement select = connection.prepareStatement("SELECT TYPECODE, FINAL FROM ALL_TYPES WHERE"
-				+ " OWNER = ? AND TYPE_NAME = ?")) {
-			select.setString(1, owner);
-			select.setString(2, name);
-			try (ResultSet rows = select.executeQuery()) {
-				if (!rows.next()) {
-					return null;
-				}
-				typecode = rows.getString(1);
-				isFinal = rows.getString(2);
-			}
-		}
-		StringBuilder code = new StringBuilder();
-		if ("COLLECTION".equals(typecode)) {
-			String element;
-			try (PreparedStatement select = connection.prepareStatement("SELECT ELEM_TYPE_NAME, ELEM_TYPE_OWNER,"
-					+ " ELEM_TYPE_MOD FROM ALL_COLL_TYPES WHERE OWNER = ? AND TYPE_NAME = ?")) {
-				select.setString(1, owner);
-				select.setString(2, name);
-				try (ResultSet rows = select.executeQuery()) {
-					if (!rows.next() || rows.getString(3) != null) {
-						return null;
-					}
-					element = putting(connection, rows.getString(1), rows.getString(2), "p_value(l_index)",
-							"l_json.append(");
-				}
-			}
-			if (element == null) {
-				return null;
-			}
-			return code.append("    l_json JSON_ARRAY_T;\n    l_index PLS_INTEGER;\n  BEGIN\n")
-					.append("    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n")
-					.append("    l_json := JSON_ARRAY_T();\n    l_index := p_value.FIRST;\n")
-					.append("    WHILE l_index IS NOT NULL LOOP\n      IF p_value(l_index) IS NULL THEN\n")
-					.append("        l_json.append_null;\n      ELSE\n        ").append(element)
-					.append("\n      END IF;\n      l_index := p_value.NEXT(l_index);\n    END LOOP;\n")
-					.append("    RETURN l_json.to_clob;\n").toString();
-		}
-		if (!"OBJECT".equals(typecode) || !"YES".equals(isFinal)) {
-			return null;
-		}
-		code.append("    l_json JSON_OBJECT_T;\n  BEGIN\n    IF p_value IS NULL THEN\n      RETURN NULL;\n")
-				.append("    END IF;\n    l_json := JSON_OBJECT_T();\n");
-		int attributes = 0;
-		try (PreparedStatement select = connection.prepareStatement("SELECT ATTR_NAME, ATTR_TYPE_NAME, ATTR_TYPE_OWNER,"
-				+ " ATTR_TYPE_MOD FROM ALL_TYPE_ATTRS WHERE OWNER = ? AND TYPE_NAME = ? ORDER BY ATTR_NO")) {
-			select.setString(1, owner);
-			select.setString(2, name);
-			List<String[]> rows = new ArrayList<>();
-			try (ResultSet found = select.executeQuery()) {
-				while (found.next()) {
-					rows.add(new String[] { found.getString(1), found.getString(2), found.getString(3),
-							found.getString(4) });
-				}
-			}
-			for (String[] attribute : rows) {
-				String value = "p_value." + PlsqlLiterals.quoted(List.of(attribute[0]));
-				String put = attribute[3] != null ? null
-						: putting(connection, attribute[1], attribute[2], value,
-								"l_json.put(" + PlsqlLiterals.of(attribute[0]) + ", ");
-				if (put == null) {
-					return null;
-				}
-				code.append("    IF ").append(value).append(" IS NULL THEN\n      l_json.put_null(")
-						.append(PlsqlLiterals.of(attribute[0])).append(");\n    ELSE\n      ").append(put)
-						.append("\n    END IF;\n");
-				attributes++;
-			}
-		}
-		return attributes == 0 ? null : code.append("    RETURN l_json.to_clob;\n").toString();
+	/** The declarations and the body of a serializer, from {@code IS} on, and whether its type can be NULL. */
+	private record Generated(String code, boolean nullable) {
+	}
+
+	/** An attribute, a field or a column: its name, and its type, a scalar's name or a {@link TypeRef}. */
+	private record Member(String name, String scalar, TypeRef type) {
 	}
 
 	/**
-	 * How a serializer puts {@code value}, not {@code NULL}, of the type {@code typeOwner.typeName}, or the scalar
-	 * type {@code typeName} when {@code typeOwner} is {@code null}, through {@code put}, an open call of
+	 * The code of the serializer of {@code type}, or {@code null} when the mocks do not write it so far: an object type
+	 * that is not final, whose value may be of a subtype, or one with no attributes; a REF; or an attribute, a field, a
+	 * column or an element of a type {@link #written} does not write, and that is not a type the mocks write.
+	 */
+	private Generated serializerCode(Connection connection, TypeRef type) throws SQLException {
+		if (type.rowtype()) {
+			List<Member> columns = new ArrayList<>();
+			for (String[] row : rows(connection, "SELECT COLUMN_NAME, DATA_TYPE, DATA_TYPE_OWNER, NULL FROM"
+					+ " ALL_TAB_COLUMNS WHERE OWNER = ? AND TABLE_NAME = ? AND COLUMN_ID IS NOT NULL ORDER BY COLUMN_ID",
+					type.owner(), type.name())) {
+				columns.add(new Member(row[0], row[1], TypeRef.of(row[2], null, row[1])));
+			}
+			return members(connection, columns, false);
+		}
+		if (type.pkg() != null) {
+			List<String[]> found = rows(connection, "SELECT TYPECODE, NULL, NULL, NULL FROM ALL_PLSQL_TYPES WHERE"
+					+ " OWNER = ? AND PACKAGE_NAME = ? AND TYPE_NAME = ?", type.owner(), type.pkg(), type.name());
+			if (found.isEmpty()) {
+				return null;
+			}
+			if ("PL/SQL RECORD".equals(found.get(0)[0])) {
+				List<Member> fields = new ArrayList<>();
+				for (String[] row : rows(connection, "SELECT ATTR_NAME, ATTR_TYPE_NAME, ATTR_TYPE_OWNER,"
+						+ " ATTR_TYPE_PACKAGE, ATTR_TYPE_MOD FROM ALL_PLSQL_TYPE_ATTRS WHERE OWNER = ? AND PACKAGE_NAME = ?"
+						+ " AND TYPE_NAME = ? ORDER BY ATTR_NO", type.owner(), type.pkg(), type.name())) {
+					if (row[4] != null) {
+						return null;
+					}
+					fields.add(new Member(row[0], row[1], TypeRef.of(row[2], row[3], row[1])));
+				}
+				return members(connection, fields, false);
+			}
+			List<String[]> collection = rows(connection, "SELECT ELEM_TYPE_NAME, ELEM_TYPE_OWNER, ELEM_TYPE_PACKAGE,"
+					+ " ELEM_TYPE_MOD, INDEX_BY FROM ALL_PLSQL_COLL_TYPES WHERE OWNER = ? AND PACKAGE_NAME = ? AND"
+					+ " TYPE_NAME = ?", type.owner(), type.pkg(), type.name());
+			if (collection.isEmpty() || collection.get(0)[3] != null) {
+				return null;
+			}
+			String[] row = collection.get(0);
+			// an INDEX BY is left out: the core does not send one so far, nor reads it with its keys (#227)
+			if (row[4] != null) {
+				return null;
+			}
+			return elements(connection, new Member(null, row[0], TypeRef.of(row[1], row[2], row[0])));
+		}
+		List<String[]> found = rows(connection, "SELECT TYPECODE, FINAL, NULL, NULL FROM ALL_TYPES WHERE OWNER = ? AND"
+				+ " TYPE_NAME = ?", type.owner(), type.name());
+		if (found.isEmpty()) {
+			return null;
+		}
+		if ("COLLECTION".equals(found.get(0)[0])) {
+			List<String[]> collection = rows(connection, "SELECT ELEM_TYPE_NAME, ELEM_TYPE_OWNER, ELEM_TYPE_MOD, NULL"
+					+ " FROM ALL_COLL_TYPES WHERE OWNER = ? AND TYPE_NAME = ?", type.owner(), type.name());
+			if (collection.isEmpty() || collection.get(0)[2] != null) {
+				return null;
+			}
+			String[] row = collection.get(0);
+			return elements(connection, new Member(null, row[0], TypeRef.of(row[1], null, row[0])));
+		}
+		if (!"OBJECT".equals(found.get(0)[0]) || !"YES".equals(found.get(0)[1])) {
+			return null;
+		}
+		List<Member> attributes = new ArrayList<>();
+		for (String[] row : rows(connection, "SELECT ATTR_NAME, ATTR_TYPE_NAME, ATTR_TYPE_OWNER, ATTR_TYPE_MOD FROM"
+				+ " ALL_TYPE_ATTRS WHERE OWNER = ? AND TYPE_NAME = ? ORDER BY ATTR_NO", type.owner(), type.name())) {
+			if (row[3] != null) {
+				return null;
+			}
+			attributes.add(new Member(row[0], row[1], TypeRef.of(row[2], null, row[1])));
+		}
+		return members(connection, attributes, true);
+	}
+
+	/**
+	 * The code that writes an object type, {@code nullable}, or a record or a {@code %ROWTYPE}, which cannot be
+	 * {@code NULL}, as a JSON object of {@code members}.
+	 */
+	private Generated members(Connection connection, List<Member> members, boolean nullable) throws SQLException {
+		if (members.isEmpty()) {
+			return null;
+		}
+		StringBuilder code = new StringBuilder("    l_json JSON_OBJECT_T;\n  BEGIN\n");
+		if (nullable) {
+			code.append("    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n");
+		}
+		code.append("    l_json := JSON_OBJECT_T();\n");
+		for (Member member : members) {
+			String value = "p_value." + PlsqlLiterals.quoted(List.of(member.name()));
+			String key = PlsqlLiterals.of(member.name());
+			Put put = putting(connection, member, value, "l_json.put(" + key + ", ");
+			if (put == null) {
+				return null;
+			}
+			code.append(put.nullable() ? "    IF " + value + " IS NULL THEN\n      l_json.put_null(" + key
+					+ ");\n    ELSE\n      " + put.statement() + "\n    END IF;\n" : "    " + put.statement() + "\n");
+		}
+		return new Generated(code.append("    RETURN l_json.to_clob;\n").toString(), nullable);
+	}
+
+	/** The code that writes a nested table or a VARRAY of {@code element} as a JSON array, in order of the index. */
+	private Generated elements(Connection connection, Member element) throws SQLException {
+		Put put = putting(connection, element, "p_value(l_index)", "l_json.append(");
+		if (put == null) {
+			return null;
+		}
+		StringBuilder code = new StringBuilder("    l_json JSON_ARRAY_T;\n    l_index PLS_INTEGER;\n  BEGIN\n")
+				.append("    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n")
+				.append("    l_json := JSON_ARRAY_T();\n    l_index := p_value.FIRST;\n")
+				.append("    WHILE l_index IS NOT NULL LOOP\n")
+				.append(put.nullable() ? "      IF p_value(l_index) IS NULL THEN\n        l_json.append_null;\n"
+						+ "      ELSE\n        " + put.statement() + "\n      END IF;\n" : "      " + put.statement() + "\n")
+				.append("      l_index := p_value.NEXT(l_index);\n    END LOOP;\n    RETURN l_json.to_clob;\n");
+		return new Generated(code.toString(), true);
+	}
+
+	/** How a member is put into the JSON, and whether it can be {@code NULL}, so that it is put as {@code null}. */
+	private record Put(String statement, boolean nullable) {
+	}
+
+	/**
+	 * How a serializer puts {@code value}, of {@code member}'s type, through {@code put}, an open call of
 	 * {@code JSON_OBJECT_T.put} or {@code JSON_ARRAY_T.append}; {@code null} for a type the mocks do not write.
 	 */
-	private String putting(Connection connection, String typeName, String typeOwner, String value, String put)
-			throws SQLException {
-		if (typeOwner == null) {
-			return written(typeName, value, put);
+	private Put putting(Connection connection, Member member, String value, String put) throws SQLException {
+		if (member.type() == null) {
+			String statement = written(scalar(member.scalar()), value, put);
+			return statement == null ? null : new Put(statement, true);
 		}
-		String nested = serializerOf(connection, typeOwner, typeName);
-		return nested == null ? null : put + "JSON_ELEMENT_T.parse(" + nested + "(" + value + ")));";
+		Serializer nested = serializerOf(connection, member.type());
+		return nested == null ? null
+				: new Put(put + "JSON_ELEMENT_T.parse(" + nested.function() + "(" + value + ")));", nested.nullable());
+	}
+
+	/**
+	 * A scalar type as {@link #written} names it: a column's type has its precisions, {@code TIMESTAMP(6) WITH TIME
+	 * ZONE}, which an attribute's does not, {@code TIMESTAMP WITH TZ}.
+	 */
+	private static String scalar(String type) {
+		String bare = type.replaceAll("\\(\\d+\\)", "");
+		return switch (bare) {
+			case "TIMESTAMP WITH TIME ZONE" -> "TIMESTAMP WITH TZ";
+			case "TIMESTAMP WITH LOCAL TIME ZONE" -> "TIMESTAMP WITH LOCAL TZ";
+			case "PLS_INTEGER", "BINARY_INTEGER", "SIMPLE_INTEGER", "NATURAL", "NATURALN", "POSITIVE", "POSITIVEN",
+					"SIGNTYPE" -> "INTEGER";
+			default -> bare;
+		};
+	}
+
+	/** The rows of {@code sql}, of four columns at least, with {@code binds} bound in order. */
+	private static List<String[]> rows(Connection connection, String sql, String... binds) throws SQLException {
+		List<String[]> rows = new ArrayList<>();
+		try (PreparedStatement select = connection.prepareStatement(sql)) {
+			for (int i = 0; i < binds.length; i++) {
+				select.setString(i + 1, binds[i]);
+			}
+			try (ResultSet found = select.executeQuery()) {
+				int columns = found.getMetaData().getColumnCount();
+				while (found.next()) {
+					String[] row = new String[columns];
+					for (int i = 0; i < columns; i++) {
+						row[i] = found.getString(i + 1);
+					}
+					rows.add(row);
+				}
+			}
+		}
+		return rows;
 	}
 
 	/** The characters, or bytes, of a LOB, a RAW or a national text written as hexadecimal at once. */

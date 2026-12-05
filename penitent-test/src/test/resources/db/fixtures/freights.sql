@@ -914,6 +914,10 @@ END freight_stamps;
 
 -- routines that take an object type, which a stub matches by value and verify counts by value (#259); the real
 -- routines fail. freight_composite_calls calls them from PL/SQL
+-- an object type that is not final, whose value may be of a subtype, which the mocks do not write so far
+CREATE OR REPLACE TYPE freight_base_t AS OBJECT (id NUMBER) NOT FINAL
+/
+
 -- an object type with an attribute of each other scalar type an object type takes, beside those above
 CREATE OR REPLACE TYPE freight_measure_t AS OBJECT (
   id     NUMBER,
@@ -941,6 +945,7 @@ CREATE OR REPLACE PACKAGE freight_composite_args AS
   FUNCTION takes_codes(p_codes freight_codes_v) RETURN NUMBER;
   FUNCTION takes_matrix(p_matrix freight_matrix_t) RETURN NUMBER;
   FUNCTION takes_stamps(p_stamps freight_stamps_t) RETURN NUMBER;
+  FUNCTION takes_base(p_base freight_base_t) RETURN NUMBER;
 END freight_composite_args;
 /
 
@@ -969,6 +974,7 @@ CREATE OR REPLACE PACKAGE BODY freight_composite_args AS
   FUNCTION takes_codes(p_codes freight_codes_v) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
   FUNCTION takes_matrix(p_matrix freight_matrix_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
   FUNCTION takes_stamps(p_stamps freight_stamps_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION takes_base(p_base freight_base_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
 END freight_composite_args;
 /
 
@@ -1011,4 +1017,72 @@ CREATE OR REPLACE PACKAGE BODY freight_composite_calls AS
     RETURN freight_composite_args.takes_items(l_items);
   END sparse_items_from_plsql;
 END freight_composite_calls;
+/
+
+-- routines that take a record, a %ROWTYPE and collections of a package, which a stub matches by value and verify
+-- counts by value (#259), and an INDEX BY, which Java does not send; the real routines fail. freight_record_calls
+-- calls them from PL/SQL
+CREATE OR REPLACE PACKAGE freight_record_args AS
+  FUNCTION takes_quote(p_quote freight_records.quote_t) RETURN NUMBER;
+  FUNCTION takes_leg(p_leg freight_records.leg_t) RETURN NUMBER;
+  FUNCTION takes_row(p_row freight_item%ROWTYPE) RETURN NUMBER;
+  FUNCTION takes_parcel(p_parcel freight_parcel%ROWTYPE) RETURN NUMBER;
+  FUNCTION takes_quotes(p_quotes freight_records.quotes_t) RETURN NUMBER;
+  FUNCTION takes_quotes_by_index(p_quotes freight_records.quotes_by_index_t) RETURN NUMBER;
+  FUNCTION takes_ufs(p_ufs freight_records.ufs_t) RETURN NUMBER;
+  FUNCTION takes_rows(p_rows freights.freight_rows_t) RETURN NUMBER;
+  FUNCTION takes_items(p_items freight_composites.items_t) RETURN NUMBER;
+  FUNCTION takes_codes(p_codes freight_composites.codes_t) RETURN NUMBER;
+END freight_record_args;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_record_args AS
+  FUNCTION takes_quote(p_quote freight_records.quote_t) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+  FUNCTION takes_leg(p_leg freight_records.leg_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+  FUNCTION takes_row(p_row freight_item%ROWTYPE) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+  FUNCTION takes_parcel(p_parcel freight_parcel%ROWTYPE) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+  FUNCTION takes_quotes(p_quotes freight_records.quotes_t) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+  FUNCTION takes_quotes_by_index(p_quotes freight_records.quotes_by_index_t) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+  FUNCTION takes_ufs(p_ufs freight_records.ufs_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+  FUNCTION takes_rows(p_rows freights.freight_rows_t) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+  FUNCTION takes_items(p_items freight_composites.items_t) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+  FUNCTION takes_codes(p_codes freight_composites.codes_t) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+END freight_record_args;
+/
+
+CREATE OR REPLACE PACKAGE freight_record_calls AS
+  FUNCTION quote_from_plsql(p_uf VARCHAR2, p_value NUMBER) RETURN NUMBER;
+END freight_record_calls;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_record_calls AS
+  FUNCTION quote_from_plsql(p_uf VARCHAR2, p_value NUMBER) RETURN NUMBER IS
+    l_quote freight_records.quote_t;
+  BEGIN
+    l_quote.uf := p_uf;
+    l_quote.value := p_value;
+    RETURN freight_record_args.takes_quote(l_quote);
+  END quote_from_plsql;
+END freight_record_calls;
 /
