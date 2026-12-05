@@ -999,6 +999,8 @@ CREATE OR REPLACE PACKAGE freight_composite_calls AS
   FUNCTION item_from_plsql(p_id NUMBER, p_uf VARCHAR2) RETURN NUMBER;
   FUNCTION null_item_from_plsql RETURN NUMBER;
   FUNCTION sparse_items_from_plsql RETURN NUMBER;
+  FUNCTION event_from_plsql(p_id NUMBER) RETURN NUMBER;
+  FUNCTION shipment_from_plsql(p_code VARCHAR2) RETURN NUMBER;
 END freight_composite_calls;
 /
 
@@ -1022,6 +1024,21 @@ CREATE OR REPLACE PACKAGE BODY freight_composite_calls AS
     l_items.DELETE(2);
     RETURN freight_composite_args.takes_items(l_items);
   END sparse_items_from_plsql;
+
+  -- what a test cannot predict, filled in PL/SQL: the moment of the call (#322)
+  FUNCTION event_from_plsql(p_id NUMBER) RETURN NUMBER IS
+  BEGIN
+    RETURN freight_composite_args.takes_event(freight_event_t(p_id, SYSDATE, SYSTIMESTAMP));
+  END event_from_plsql;
+
+  -- a shipment whose item, items and tags PL/SQL fills, the UF of each item from the moment of the call (#322)
+  FUNCTION shipment_from_plsql(p_code VARCHAR2) RETURN NUMBER IS
+    l_uf VARCHAR2(2) := TO_CHAR(SYSTIMESTAMP, 'FF2');
+  BEGIN
+    RETURN freight_composite_args.takes_shipment(freight_shipment_t(p_code, freight_item_t(1, l_uf),
+      freight_item_list_t(freight_item_t(1, l_uf), freight_item_t(2, l_uf)), freight_tags_t(l_uf),
+      freight_codes_v(1, 2)));
+  END shipment_from_plsql;
 END freight_composite_calls;
 /
 

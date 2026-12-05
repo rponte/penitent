@@ -29,12 +29,14 @@ final class BodyRewriter {
 	/**
 	 * A stubbed subprogram: the routine it is, and its stubs, the last one winning, as in Mockito; and, for each IN
 	 * parameter of a composite type that the mocks write as JSON, the function that does, by the parameter's name
-	 * (see {@link #recordedComposite}).
+	 * (see {@link #recordedComposite}); and the function that removes paths from that JSON, for a value compared but
+	 * for some of its attributes (see {@link Matcher.EqualIgnoring}), or {@code null} when no stub needs it.
 	 */
-	record Subprogram(RoutineMetadata routine, List<StubbedCall> stubs, Map<String, String> serializers) {
+	record Subprogram(RoutineMetadata routine, List<StubbedCall> stubs, Map<String, String> serializers,
+			String stripper) {
 
 		Subprogram(RoutineMetadata routine, List<StubbedCall> stubs) {
-			this(routine, stubs, Map.of());
+			this(routine, stubs, Map.of(), null);
 		}
 	}
 
@@ -190,10 +192,14 @@ final class BodyRewriter {
 					String serializer = subprogram.serializers().get(parameter.name());
 					// a LOB has no =: DBMS_LOB.COMPARE, which gives NULL when either side is, as = would. Nor has JSON:
 					// JSON_EQUAL, which gives NULL for a NULL argument too. Nor has a composite, in general: both sides
-					// written as JSON by the same function, attribute by attribute, are compared as text
-					String check = byValue && serializer != null
-							? "DBMS_LOB.COMPARE(l_penitent_json_" + (recorded.indexOf(parameter) + 1) + ", " + serializer
-									+ "(" + PlsqlLiterals.of(((Matcher.Equal) matcher).value()) + ")) = 0"
+					// written as JSON by the same function, attribute by attribute, are compared as text, what the
+					// matcher leaves out removed from both
+					String check = matcher instanceof Matcher.EqualIgnoring ignoring
+							? compared("l_penitent_json_" + (recorded.indexOf(parameter) + 1), serializer + "("
+									+ PlsqlLiterals.of(ignoring.value()) + ")", ignoring.leftOut(), subprogram.stripper())
+							: byValue && serializer != null
+							? compared("l_penitent_json_" + (recorded.indexOf(parameter) + 1), serializer
+									+ "(" + PlsqlLiterals.of(((Matcher.Equal) matcher).value()) + ")", null, null)
 							: byValue && parameter.isJson()
 							? "JSON_EQUAL(" + parameter.name() + ", " + written(parameter, ((Matcher.Equal) matcher).value())
 									+ ")"
@@ -215,6 +221,19 @@ final class BodyRewriter {
 				.append(" || CASE WHEN DBMS_LOB.GETLENGTH(l_penitent_args) > 1500 THEN '... (' ||")
 				.append(" DBMS_LOB.GETLENGTH(l_penitent_args) || ' characters)' END);\n  END ").append(name);
 		return code.toString();
+	}
+
+	/**
+	 * Two composites written as JSON compared as text, each with the paths {@code leftOut} names removed by
+	 * {@code stripper}, when there are.
+	 */
+	private static String compared(String argument, String value, String leftOut, String stripper) {
+		if (leftOut == null) {
+			return "DBMS_LOB.COMPARE(" + argument + ", " + value + ") = 0";
+		}
+		String paths = PlsqlLiterals.of(leftOut);
+		return "DBMS_LOB.COMPARE(" + stripper + "(" + argument + ", " + paths + "), " + stripper + "(" + value + ", "
+				+ paths + ")) = 0";
 	}
 
 	private static String action(Stub.Action action, RoutineMetadata routine) {

@@ -128,6 +128,68 @@ public final class TypeBinding {
 	}
 
 	/**
+	 * What a comparison by value of this class leaves out, for a tool that compares values as the database has them,
+	 * such as the mocks of {@code penitent-test} (#322): each path, of Oracle attribute names and {@code "*"} for each
+	 * element of a collection, from this type down. They are the attributes this class ignores, with
+	 * {@link PlsqlIgnoreAttributes}, and those the classes it holds ignore, at any depth, which it says nothing of; and
+	 * the attributes {@code fields} map, each a Java field, nested with a dot and through a collection to each of its
+	 * elements, as AssertJ's recursive comparison names them.
+	 *
+	 * @throws IllegalArgumentException for a field this class or the one it holds there does not have, or a path that
+	 *         goes on from a field that holds none
+	 */
+	public List<List<String>> leftOut(List<String> fields) {
+		List<List<String>> paths = new ArrayList<>();
+		ignoredPaths(List.of(), paths);
+		for (String field : fields) {
+			paths.add(pathOf(field, field.split("\\.", -1), 0));
+		}
+		return paths;
+	}
+
+	private void ignoredPaths(List<String> prefix, List<List<String>> into) {
+		for (String name : ignored) {
+			into.add(appended(prefix, name));
+		}
+		for (Attribute attribute : attributes) {
+			if (attribute.nested() != null) {
+				List<String> below = appended(prefix, attribute.oracleName());
+				attribute.nested().ignoredPaths(attribute.isCollection() ? appended(below, "*") : below, into);
+			}
+		}
+	}
+
+	private List<String> pathOf(String field, String[] names, int from) {
+		String name = names[from];
+		Attribute attribute = attributes.stream().filter(a -> a.javaName().equals(name)).findFirst().orElse(null);
+		if (attribute == null) {
+			throw new IllegalArgumentException(javaType.getSimpleName() + " has no field " + name + ": its fields are "
+					+ String.join(", ", attributes.stream().map(Attribute::javaName).toList())
+					+ (ignored.isEmpty() ? "" : ", and it ignores " + String.join(", ", ignored)
+							+ " with @PlsqlIgnoreAttributes, which is never compared"));
+		}
+		List<String> path = new ArrayList<>(List.of(attribute.oracleName()));
+		if (from == names.length - 1) {
+			return path;
+		}
+		if (attribute.nested() == null) {
+			throw new IllegalArgumentException(javaType.getSimpleName() + "." + name + " holds no fields, so \"" + field
+					+ "\" goes nowhere: it is " + attribute.oracleType());
+		}
+		if (attribute.isCollection()) {
+			path.add("*");
+		}
+		path.addAll(attribute.nested().pathOf(field, names, from + 1));
+		return path;
+	}
+
+	private static List<String> appended(List<String> path, String name) {
+		List<String> appended = new ArrayList<>(path);
+		appended.add(name);
+		return List.copyOf(appended);
+	}
+
+	/**
 	 * Fails if this class, or one it holds at any depth, may not be written: as a value an {@code IN} or an
 	 * {@code IN OUT} sends, for {@code validate} and a method's first call, which check it whatever the values.
 	 */
