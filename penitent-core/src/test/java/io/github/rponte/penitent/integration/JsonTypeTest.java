@@ -55,7 +55,6 @@ class JsonTypeTest extends OracleIntegrationTest {
 	public record Order(String id, BigDecimal total, List<String> items) {
 	}
 
-	// snippet: types/json-converter
 	public static class OrderJson implements PlsqlConverter<Order, String> {
 
 		private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -70,15 +69,12 @@ class JsonTypeTest extends OracleIntegrationTest {
 			return json == null ? null : JSON.readValue(json, Order.class);
 		}
 	}
-	// end-snippet
 
 	@PlsqlPackage("FIXTURE_JSON")
 	interface Orders {
-		// snippet: types/json-converter-use
 		@PlsqlRoutine("ECHO")
 		@PlsqlConvert(OrderJson.class)
 		Order echo(@PlsqlConvert(OrderJson.class) Order pDoc);
-		// end-snippet
 	}
 
 	// snippet: types/json-block

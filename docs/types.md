@@ -414,26 +414,67 @@ A few more details:
 
 ## JSON
 
-From Oracle 21c on, a `JSON` parameter, return value or cursor column maps to a `String`, holding the document's
-text, or to the document itself, as a `Map` or a `List`. No JSON library is needed:
+A JSON document lives in Oracle in one of two places: in the `JSON` type, from 21c on, or as text in a `VARCHAR2` or
+a `CLOB`, as on 19c, which has no `JSON` type. Either way it reaches Java with no JSON library, as one of these:
+
+| Java type | A `JSON` argument, from 21c on | A `VARCHAR2` or a `CLOB` | A `@PlsqlBlock` |
+|---|---|---|---|
+| [`PlsqlJson`](#as-a-plsqljson) | the document | the document, its text checked as JSON | Oracle's `JSON` type, from 21c on with driver 21 or later |
+| [`String`](#as-text) | the document's text, checked before the call | a plain text, which nothing checks as JSON | a text the block converts itself |
+| [`Map`, `List`](#as-a-map-or-a-list) | an object, an array | refused before the call: the text does not say it is JSON | refused before the call |
+| a number, `Boolean` | a scalar at the top | not JSON: see [Scalars](#scalars) | a `NUMBER`, a `BOOLEAN` |
+| [your class](#with-your-own-classes) | through a converter | through a converter | through a converter |
+
+Which one to declare:
+
+- **`PlsqlJson`, when the content is JSON and the code should say so.** It works wherever the document lives, reads it
+  in any form, `text()`, `map()`, `list()` or `value(type)`, and compares by the document, so the same code runs on
+  19c and on 21c.
+- **`String`, to pass the text along,** or to parse it with your own library.
+- **`Map` or `List`, for a `JSON` argument,** when the method's signature should say the document's shape.
+- **Your own class,** through a converter, to `PlsqlJson` or to `String`.
+
+<div class="admonition tip" markdown>
+<p class="admonition-title">On Oracle 19c</p>
+
+Keep the document in a `VARCHAR2` or a `CLOB`, checked with `IS JSON` in a table, and declare `PlsqlJson`: it goes as
+its text, and the text that comes back is checked as JSON. A `Map` does not fit a text, which does not say it is
+JSON, and is refused before the call, pointing at `PlsqlJson`.
+
+</div>
+
+The examples use these routines:
 
 <!-- snippet: fixture -->
 ```sql
 FUNCTION echo(p_doc JSON) RETURN JSON;
 ```
 
-### As text
-
-<!-- snippet: untested -->
-```java
-String echo(String doc);
-
-json.echo("{ \"b\" : 2 }");   // {"b":2}
+<!-- snippet: fixture -->
+```sql
+FUNCTION echo_clob(p_doc CLOB) RETURN CLOB;
 ```
 
-The text is checked before the call, as the JSON specification says, so a typo such as `{'a':1}` fails in Java with
-a message that says where, never in the database. What comes back is written by Oracle from the document it stored:
-without your spacing, and with each number by its value, so `24.90` comes back as `24.9`.
+### As text
+
+<!-- snippet: types/json-text -->
+```java
+@PlsqlPackage("FIXTURE_JSON")
+interface Texts {
+    String echo(String pDoc);             // FUNCTION echo(p_doc JSON) RETURN JSON
+}
+```
+
+<!-- snippet: types/json-text-use -->
+```java
+String back = json.echo("{ \"b\" : 2.50 }");   // {"b":2.5}: Oracle's text, not yours
+```
+
+For a `JSON` argument, the text is checked before the call, as the JSON specification says, so a typo such as
+`{'a':1}` fails in Java with a message that says where, never in the database. What comes back is written by Oracle
+from the document it stored: without your spacing, and with each number by its value, so `24.90` comes back as
+`24.9`. For a `VARCHAR2` or a `CLOB`, a `String` is a plain text, which Penitent does not check, and which comes back
+as it was written: declare `PlsqlJson` for it to be checked.
 
 ### As a Map or a List
 
@@ -476,6 +517,10 @@ Object items = back.get("items");   // List ["pen", "ink"]
 Inside the document, an object is a `Map<String, Object>`, an array a `List<Object>`, a string a `String`, and
 **every number a `BigDecimal`**, since Oracle stores JSON numbers as `NUMBER`s: read one with
 `((BigDecimal) map.get("id")).intValueExact()`.
+
+A `Map` and a `List` are for a `JSON` argument only. A `VARCHAR2` or a `CLOB` holds text, which does not say that it
+is JSON, and Penitent does not guess it: a `Map` there is refused before the call, pointing at
+[`PlsqlJson`](#as-a-plsqljson), whose `map()` gives the same `Map`.
 
 ### As a PlsqlJson
 
@@ -526,43 +571,66 @@ boolean same = back.equals(order);         // true: equal by the document
 - **`value(type)` gives the document as a type you name,** a scalar at the top above all, with the rules of a
   routine's return value: `value(Integer.class)` converts a number exactly and refuses `42.5` rather than rounding it,
   `value(Boolean.class)` takes `true` and `false`, and `value(String.class)` is a JSON string's value, without its
-  quotes; the document's text is `text()`. A document of another form says what it is and which method reads it.
+  quotes; the document's text is `text()`. A document of another form says what it is and which method reads it:
+
+  <!-- snippet: types/plsql-json-value -->
+  ```java
+  int count = PlsqlJson.of("42").value(Integer.class);            // 42, converted exactly
+  String sku = PlsqlJson.of("\"MOUSE-81\"").value(String.class);  // MOUSE-81, without the quotes
+  Object any = PlsqlJson.of("[1, 2]").value();                    // a List of BigDecimal
+  ```
+
 - **SQL `NULL` is a Java `null`,** never a `PlsqlJson`. The JSON `null` is a document, `PlsqlJson.of("null")`, whose
   `value()` is `null`.
 - **`Optional<PlsqlJson>`** is for a return value and a block's `:result` only, empty on `NULL`, as for any type. As a
   parameter it is refused: a parameter that may be absent is `null`.
 
-A converter whose database type is `PlsqlJson`, as `PlsqlConverter<Order, PlsqlJson>`, works with any of those
-Oracle types.
+A cursor reads JSON kept as text into a `PlsqlJson` too, as a table of 19c holds it:
+
+<!-- snippet: types/plsql-json-rows -->
+```java
+record Label(BigDecimal id, PlsqlJson doc, PlsqlJson big) {   // VARCHAR2 and CLOB columns
+}
+
+@PlsqlPackage("FIXTURE_JSON_TEXT")
+interface Labels {
+    List<Label> rows();
+}
+```
 
 ### With your own classes
 
-Convert the text with your application's JSON library, in a [converter](converters.md). With Jackson:
+Convert the document with your application's JSON library, in a [converter](converters.md). To `PlsqlJson`, the same
+converter serves a `JSON` argument, a `VARCHAR2` and a `CLOB`, whose text Penitent checks as JSON. With Jackson:
 
-<!-- snippet: types/json-converter -->
+<!-- snippet: types/plsql-json-converter -->
 ```java
-public static class OrderJson implements PlsqlConverter<Order, String> {
+public static class OrderJson implements PlsqlConverter<Order, PlsqlJson> {
 
-    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final tools.jackson.databind.json.JsonMapper JSON =
+            tools.jackson.databind.json.JsonMapper.builder().build();
 
     @Override
-    public String toDatabase(Order order) {
-        return order == null ? null : JSON.writeValueAsString(order);
+    public PlsqlJson toDatabase(Order order) {
+        return order == null ? null : PlsqlJson.of(JSON.writeValueAsString(order));
     }
 
     @Override
-    public Order fromDatabase(String json) {
-        return json == null ? null : JSON.readValue(json, Order.class);
+    public Order fromDatabase(PlsqlJson json) {
+        return json == null ? null : JSON.readValue(json.text(), Order.class);
     }
 }
 ```
 
-<!-- snippet: types/json-converter-use -->
+<!-- snippet: types/plsql-json-converter-use -->
 ```java
-@PlsqlRoutine("ECHO")
+@PlsqlRoutine("ECHO_CLOB")                          // a CLOB, as on 19c; a JSON argument works the same
 @PlsqlConvert(OrderJson.class)
 Order echo(@PlsqlConvert(OrderJson.class) Order pDoc);
 ```
+
+A converter to `String`, as `PlsqlConverter<Order, String>`, works too: for a `JSON` argument the text is checked
+before the call, and for a `VARCHAR2` or a `CLOB` it is a plain text.
 
 <div class="admonition warning" markdown>
 <p class="admonition-title">With driver 19</p>
@@ -601,8 +669,9 @@ JSON has no date type, so a `Map` takes no `LocalDate`: write the date as text, 
 - **Not supported, refused before the call:** a collection of `JSON` and a RECORD with a `JSON` field, which no
   driver can describe, and a `%ROWTYPE` of a table with a `JSON` column: read such rows through a cursor. An OBJECT
   cannot have a `JSON` attribute: Oracle itself refuses it. Two versions of a routine, one taking `JSON` and one
-  `VARCHAR2`, both fit a `String`, so a method that calls them is refused as ambiguous: call the one you want through
-  an [anonymous block](anonymous-blocks.md).
+  `VARCHAR2`, both fit a `String`, so a method that calls them is refused as ambiguous: declare
+  [`PlsqlJson`](#as-a-plsqljson), which picks `JSON`, or call the one you want through an
+  [anonymous block](anonymous-blocks.md).
 
 ### Dates inside a document
 

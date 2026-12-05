@@ -136,6 +136,12 @@ public final class TextConversions {
 		StringBuilder why = new StringBuilder(target.withArticle()).append(", and ").append(name)
 				.append(" is not a type Penitent carries: declare a converter, as PlsqlConverter<").append(name)
 				.append(", ").append(target.javaTypeFor()).append(">, with @PlsqlConvert or in a registry");
+		if (target.isText() && (java.util.Map.class.isAssignableFrom(javaType)
+				|| java.util.List.class.isAssignableFrom(javaType))) {
+			// a text does not say that it is JSON, and the library does not guess it (#136)
+			why.append("; for a JSON document kept as text, declare PlsqlJson, which says that the text is JSON, and"
+					+ " read it with map() or list()");
+		}
 		for (Class<?> converted : registered) {
 			if (converted != javaType && (converted.isAssignableFrom(javaType) || javaType.isAssignableFrom(converted))) {
 				why.append("; a converter applies to its exact type: the registry's for ")
