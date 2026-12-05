@@ -95,6 +95,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- In `penitent-test`, a stub refused because its body does not compile, as one raising an exception the package does
+  not declare, left that body in the test's edition, so every later call of the package failed with `ORA-04063`, the
+  earlier stubs and the real routines alike, until another stub; and a refused stub that replaced another removed it.
+  The package is now left as it was before the refused stub ([#330](https://github.com/rponte/penitent/issues/330)).
 - `@PlsqlType` on a class naming its type through a synonym, private or public, or with its schema, as
   `OTHER.ADDRESS_T`, `OTHER.PKG.RECORD_T` or `OTHER.TABLE%ROWTYPE`, is resolved as on a block's parameter, and agrees
   with the type it names, in a routine and in a block alike. Before, it was compared as text with the type's bare

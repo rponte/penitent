@@ -537,6 +537,10 @@ For an `IN OUT`, in a stub and in `verify`:
 - **A stub is checked as a call is.** Its values are encoded as the application's call would send them, and a value a
   call would refuse, such as a date beyond Oracle's range or a JSON text that is not JSON, is refused when the stub is
   made, with the same message.
+- **A stub the database refuses,** whose body does not compile, as one raising an exception the package does not
+  declare, leaves the package as it was: the stubs before it, the one it replaced included, and the real routines still
+  answer. Like any stub made after the package was used, it discards the package's state, so a session that used the
+  package fails its next call once with `ORA-04068` ([#330](https://github.com/rponte/penitent/issues/330)).
 - **A stub's value of another kind than the routine's type** follows the rules of a call
   ([Types](types.md#a-value-of-another-kind-than-its-oracle-type)): `thenReturn("1.5")` for a function returning a
   `NUMBER` is written as the number 1.5, the same on every session; `thenReturn("1,5")`, a decimal for a `VARCHAR2`, a
