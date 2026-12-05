@@ -226,7 +226,19 @@ public final class MockSession implements RowTypes {
 		try {
 			generated = compile(pkg, routine);
 		} catch (RuntimeException e) {
-			stubs.remove(stub);
+			// refused: the stubs as they were, the one it replaced back, and the body compiled from them again, so
+			// that the package answers as before rather than failing with ORA-04063 until the next stub (#330)
+			if (index >= 0) {
+				stubs.set(index, replaced);
+			} else {
+				stubs.remove(stub);
+			}
+			shownStubs.remove(stub);
+			try {
+				compile(pkg, routine);
+			} catch (RuntimeException restoring) {
+				e.addSuppressed(restoring);
+			}
 			throw e;
 		}
 		MockLog.stubbed(MockLog.call(routine.qualifiedName(), stub.invocation().matchers()), stub.action(), start);
