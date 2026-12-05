@@ -1,7 +1,5 @@
 package com.example.shop.mocks;
 
-import java.math.BigDecimal;
-
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 
@@ -14,5 +12,5 @@ import io.github.rponte.penitent.PlsqlPackage;
 public interface PaymentGateway {
 
 	/** The gateway's authorization code in {@code authCode}; {@code -20300} for a card declined. */
-	void charge(long orderId, BigDecimal amount, PlsqlOut<String> authCode);
+	void charge(PaymentRequest request, PlsqlOut<String> authCode);
 }

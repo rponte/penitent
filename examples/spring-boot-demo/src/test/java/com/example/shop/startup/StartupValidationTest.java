@@ -8,12 +8,16 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
+
+import javax.sql.DataSource;
 
 import com.example.newerrelease.CouponsOfANewerRelease;
 import com.example.shop.ShopApplication;
 import com.example.shop.TestShopConfiguration;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.spring.SpringPlsqlPackages;
 
 /**
  * Example 15, startup: {@code penitent.validation.enabled}, on in the application's {@code application.yaml}, checks
@@ -22,7 +26,8 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  *
  * <p>{@link CouponsOfANewerRelease} stands for an application ahead of its schema: it maps {@code COUPONS_PKG} with a
  * routine the package does not have yet. {@link WithANewerRelease} adds its package to the application's, which the
- * starter scans.
+ * starter scans; {@link WithABeanCreatedByHand} declares it as a bean instead, created with
+ * {@link SpringPlsqlPackages}, which the validation covers as well.
  */
 @DisplayName("Startup: the application refuses to start against a schema that does not match its interfaces")
 class StartupValidationTest {
@@ -46,6 +51,16 @@ class StartupValidationTest {
 	void refuses_a_schema_that_does_not_match() {
 		// act, assert
 		assertThatThrownBy(() -> start(WithANewerRelease.class).close())
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessage("com.example.newerrelease.CouponsOfANewerRelease.expire(String): routine"
+						+ " SHOP.COUPONS_PKG.EXPIRE does not exist. Available: CREATE_COUPON, REDEEM");
+	}
+
+	@Test
+	@DisplayName("an interface created by hand as a bean is checked too: the application does not start either")
+	void refuses_an_interface_created_by_hand() {
+		// act, assert
+		assertThatThrownBy(() -> start(WithABeanCreatedByHand.class).close())
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessage("com.example.newerrelease.CouponsOfANewerRelease.expire(String): routine"
 						+ " SHOP.COUPONS_PKG.EXPIRE does not exist. Available: CREATE_COUPON, REDEEM");
@@ -87,5 +102,17 @@ class StartupValidationTest {
 	 */
 	@AutoConfigurationPackage(basePackageClasses = CouponsOfANewerRelease.class)
 	static class WithANewerRelease {
+	}
+
+	/**
+	 * {@link CouponsOfANewerRelease} as a bean created by hand, as an interface with converters of its own is, in
+	 * example 4: the starter does not register it, and validates it all the same.
+	 */
+	static class WithABeanCreatedByHand {
+
+		@Bean
+		CouponsOfANewerRelease coupons(DataSource dataSource) {
+			return SpringPlsqlPackages.create(CouponsOfANewerRelease.class, dataSource);
+		}
 	}
 }

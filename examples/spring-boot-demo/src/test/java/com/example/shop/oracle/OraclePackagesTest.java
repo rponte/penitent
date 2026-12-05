@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.shop.DemoTest;
 
 import io.github.rponte.penitent.PlsqlOut;
+import io.github.rponte.penitent.json.PlsqlJson;
 import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
 
 /**
@@ -307,18 +308,18 @@ class OraclePackagesTest {
 	@DisplayName("JSON_OBJECT_T through a block: a key set on a document")
 	void json_object_t() {
 		// act
-		String document = jsonObjects.withKey("{\"sku\":\"MOUSE-81\"}", "stock", "5");
+		PlsqlJson document = jsonObjects.withKey(PlsqlJson.of("{\"sku\":\"MOUSE-81\"}"), "stock", "5");
 
 		// assert
-		assertThat(document).isEqualTo("{\"sku\":\"MOUSE-81\",\"stock\":\"5\"}");
+		assertThat(document).isEqualTo(PlsqlJson.of("{\"sku\":\"MOUSE-81\",\"stock\":\"5\"}"));
 	}
 
 	@Test
-	@DisplayName("JSON_OBJECT_T through a block: a text that is not JSON is the block's error")
-	void json_object_t_not_json() {
+	@DisplayName("JSON_OBJECT_T through a block: a document that is not an object is the block's error")
+	void json_object_t_not_an_object() {
 		// act, assert
-		assertThatThrownBy(() -> jsonObjects.withKey("{sku:", "stock", "5"))
-				.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(40441));
+		assertThatThrownBy(() -> jsonObjects.withKey(PlsqlJson.of("[1, 2]"), "stock", "5"))
+				.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(40587));
 	}
 
 	@Test
