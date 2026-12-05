@@ -1139,3 +1139,35 @@ CREATE OR REPLACE PACKAGE BODY freight_json_text AS
   END wrap_text;
 END freight_json_text;
 /
+
+-- a package with state, for a stub made after the test used it (#57): open_batch keeps a batch that add_item reads,
+-- and quote is the routine a test stubs
+CREATE OR REPLACE PACKAGE freight_batch AS
+  PROCEDURE open_batch(p_id NUMBER);
+  FUNCTION add_item(p_uf VARCHAR2) RETURN NUMBER;
+  FUNCTION quote(p_uf VARCHAR2) RETURN NUMBER;
+END freight_batch;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_batch AS
+  g_batch NUMBER;
+
+  PROCEDURE open_batch(p_id NUMBER) IS
+  BEGIN
+    g_batch := p_id;
+  END open_batch;
+
+  FUNCTION add_item(p_uf VARCHAR2) RETURN NUMBER IS
+  BEGIN
+    IF g_batch IS NULL THEN
+      RAISE_APPLICATION_ERROR(-20057, 'no batch open');
+    END IF;
+    RETURN g_batch;
+  END add_item;
+
+  FUNCTION quote(p_uf VARCHAR2) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20058, 'the real quote');
+  END quote;
+END freight_batch;
+/

@@ -708,6 +708,7 @@ that text, on every version.
 | A wrapped body refused; prerequisites missing reported all at once, naming the scripts; `prepare` twice harmless | ✅ Validated |
 | An edition per test, dropped after it, also after a test that fails or a run that died; a second mocks on the same database refused | ✅ Validated |
 | A stub made after the package was used fails the next call once with `ORA-04068`, and the one after sees it | ✅ Validated |
+| That `ORA-04068`, for a package the mocks recompiled in the test, says by which stub or script and what to do, its code and the original kept, through Penitent, plain JDBC and a call from PL/SQL through another package; a package without state not affected; stubs made first never meeting it; any other `ORA-04068` as it was ([#57](https://github.com/rponte/penitent/issues/57)) | ✅ Validated, on 23ai, 21c and 19c |
 | A pool with no connection to spare: a clear message | ✅ Validated |
 | JUnit 5: `PlsqlMockExtension`, stubs in `@BeforeEach`, `PlsqlMocks` as a parameter of `@Test`, `@BeforeEach` and `@AfterEach`; refused in `@BeforeAll` | ✅ Validated |
 | Spring: `PlsqlMocks` as a parameter with `@Autowired`; without it, not resolved | ✅ Validated |

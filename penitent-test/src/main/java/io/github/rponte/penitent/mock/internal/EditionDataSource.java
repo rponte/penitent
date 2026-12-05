@@ -7,7 +7,10 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Statement;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
 import javax.sql.DataSource;
 
@@ -15,6 +18,9 @@ import javax.sql.DataSource;
  * The application's {@code DataSource} in tests: while a test runs, each connection it hands out enters the test's
  * edition, and goes back to the database's default edition when it is closed, so the pool never keeps a session in
  * an edition that is about to be dropped. With no test running, it hands out the connections as they are.
+ *
+ * <p>The statements of those connections say why a call failed with {@code ORA-04068} when the mocks recompiled the
+ * package in this test (#57): see {@link #explained}.
  */
 public final class EditionDataSource implements DataSource {
 
@@ -22,6 +28,8 @@ public final class EditionDataSource implements DataSource {
 	private volatile String edition;
 	private volatile String defaultEdition;
 	private volatile RowTypes rowTypes;
+	/** The packages the mocks recompiled in this test, as {@code SCHEMA.NAME}, and what recompiled each, the last. */
+	private final Map<String, String> recompiled = new ConcurrentHashMap<>();
 
 	public EditionDataSource(DataSource target) {
 		this.target = target;
@@ -37,9 +45,18 @@ public final class EditionDataSource implements DataSource {
 	 * records there, which each such connection answers to {@code unwrap(RowTypes.class)}.
 	 */
 	public void enter(String edition, String defaultEdition, RowTypes rowTypes) {
+		recompiled.clear();
 		this.defaultEdition = defaultEdition;
 		this.rowTypes = rowTypes;
 		this.edition = edition;
+	}
+
+	/**
+	 * Says that the mocks recompiled {@code pkg}, {@code SCHEMA.NAME}, in this test, for {@code reason}, such as "the
+	 * stub of SHOP.BATCH.QUOTE": a session that used it before fails its next call there once (see {@link #explained}).
+	 */
+	public void recompiled(String pkg, String reason) {
+		recompiled.put(pkg, reason);
 	}
 
 	@Override
@@ -81,12 +98,69 @@ public final class EditionDataSource implements DataSource {
 						}
 						execute(connection, "ALTER SESSION SET EDITION = " + back);
 					}
+					Object result;
 					try {
-						return method.invoke(connection, args);
+						result = method.invoke(connection, args);
 					} catch (InvocationTargetException e) {
 						throw e.getCause();
 					}
+					// a statement of the connection: so that its failures can be explained
+					return result instanceof Statement statement && method.getReturnType().isInterface()
+							&& Statement.class.isAssignableFrom(method.getReturnType())
+									? explaining(statement, method.getReturnType(), (Connection) proxy)
+									: result;
 				});
+	}
+
+	/**
+	 * {@code statement}, as {@code type}, whose failures {@link #explained} says why, and whose connection is
+	 * {@code connection}, the one in the edition that made it.
+	 */
+	private Object explaining(Statement statement, Class<?> type, Connection connection) {
+		return Proxy.newProxyInstance(EditionDataSource.class.getClassLoader(), new Class<?>[] { type },
+				(proxy, method, args) -> {
+					if (method.getName().equals("getConnection") && method.getParameterCount() == 0) {
+						return connection;
+					}
+					try {
+						return method.invoke(statement, args);
+					} catch (InvocationTargetException e) {
+						throw e.getCause() instanceof SQLException failure ? explained(failure, recompiled) : e.getCause();
+					}
+				});
+	}
+
+	/** The package body or spec whose state {@code ORA-04068} discarded, which {@code ORA-04061} names. */
+	private static final Pattern DISCARDED = Pattern.compile("ORA-0406[15]: [^\"\n]*\"([^\"]+)\"");
+
+	/** {@code ORA-04068: existing state of packages has been discarded}. */
+	private static final int DISCARDED_STATE = 4068;
+
+	/**
+	 * {@code failure}, saying why, if it is {@code ORA-04068} for a package the mocks recompiled in this test: a stub
+	 * made, or a script applied, after the session used the package, which has state, and Oracle discards that state in
+	 * every session that used it, so the next call there fails once (#57). The mocks do not run the call again, which
+	 * would hide the state lost from a test that relies on it. The code, the SQL state and the original, as the cause,
+	 * are kept; anything else goes through as it was.
+	 */
+	static SQLException explained(SQLException failure, Map<String, String> recompiled) {
+		if (failure.getErrorCode() != DISCARDED_STATE || recompiled.isEmpty() || failure.getMessage() == null) {
+			return failure;
+		}
+		java.util.regex.Matcher named = DISCARDED.matcher(failure.getMessage());
+		while (named.find()) {
+			String reason = recompiled.get(named.group(1));
+			if (reason != null) {
+				return new SQLException("ORA-04068: existing state of packages has been discarded, because the mocks"
+						+ " recompiled " + named.group(1) + " in this test, for " + reason + ", after this session had"
+						+ " used it. Oracle discards the state of a package whose body is recompiled in every session that"
+						+ " used it, so the call fails once, and the package starts over in this session. Make the stubs,"
+						+ " and apply the scripts, before the test acts (see \"Good to know about stubs\" in Testing)."
+						+ " Oracle's error:\n" + failure.getMessage(), failure.getSQLState(), failure.getErrorCode(),
+						failure);
+			}
+		}
+		return failure;
 	}
 
 	static void execute(Connection connection, String sql) throws SQLException {

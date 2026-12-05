@@ -213,7 +213,8 @@ the old types in each connection, or the session had state in a package that was
 
 - **`ORA-04068: existing state of packages has been discarded`:** a package with state was compiled again. Each
   connection fails once, and the next call works. Penitent does not repeat the call, since the package's state was
-  lost.
+  lost. In a test with mocks, the message says which stub or script recompiled it, after the session had used it:
+  make the stubs before the test acts ([Testing](testing.md#good-to-know-about-stubs)).
 - **`... changed since this proxy described it: ...`:** the routine, or a type it takes, changed. Penitent read it
   again, and the rest of the message says what no longer fits the method, as a new proxy would. Update the method or
   the Java type.

@@ -175,7 +175,18 @@ And what it cannot do, in the first version:
   discards the package's state in every session that had already run it: the next call there fails once with
   `ORA-04068: existing state of packages has been discarded`, and the call after it sees the new stub (measured). A
   test that makes its stubs first and then acts, the usual arrange, act and assert, never meets it. A stub made after
-  the package was used, such as a second stub in the middle of a test, does. Two ways around it are open, below.
+  the package was used, such as a second stub in the middle of a test, does, and so does a script applied then.
+- **Say why, do not retry (#57).** Measured on 23ai, 21c and 19c: only a package with state, in its spec or its body,
+  is affected; a stateless one answers the next call. The call that fails did nothing, as `ORA-04068` is raised when
+  the package is instantiated, and a transaction's earlier work stays. The statements of the wrapped `DataSource`'s
+  connections turn an `ORA-04068` for a package the mocks recompiled in the test, which the `ORA-04061` that comes with
+  it names, into one that says so: by which stub or script, and to make the stubs before the test acts, keeping the
+  code, the SQL state and the original as the cause; any other goes through as it was. Running the call again was set
+  aside: the package's state is lost either way, and a retry would hide it from a test whose package keeps state
+  across calls, such as a batch opened by one routine and read by another, which would then run on an empty state and
+  fail far from its cause, or pass with a wrong result. Resetting the sessions' packages first was set aside too:
+  `DBMS_SESSION.RESET_PACKAGE` and `MODIFY_PACKAGE_STATE` reset every package of the session, untouched ones included
+  (measured). A data-driven body, where a stub never recompiles, remains below.
 
 ## How the pieces fit together
 
@@ -598,14 +609,10 @@ Later, the whole module, on the other versions Oracle supports, with drivers 23,
   another user of that database would need `GRANT USE ON EDITION`, since the edition belongs to the user who created
   it. Pools of different databases need no sharing: each database has mocks and an edition of its own.
 
-- **A stub after the package was used,** which now fails the next call once with `ORA-04068`, as recorded above. Two
-  options, either of which may be adopted, documented with it:
+- **A stub after the package was used,** which fails the next call once with `ORA-04068`, now saying why, as recorded
+  above (#57). Retrying the call once, in tests only, may come back as an option a suite turns on, off by default,
+  for packages that keep no state a test relies on. What would remove the failure itself:
 
-  - **B. Retry the call once, in tests only.** The wrapped `DataSource` wraps the statements of its connections too,
-    and runs a call again once when it fails with `ORA-04068`: Oracle has already reset the package's state, so the
-    second run works. It covers Penitent, a `JdbcTemplate` and any other JDBC, without the test doing anything. The
-    cost is that it hides what happened: the package's state was reset, and a test that relies on that state, such as
-    a counter in a package variable, sees it start over without a word. It would need to say so, at least in a log.
   - **C. A data-driven body.** The first time a package is mocked in a test, every routine of its spec is rewritten at
     once to look up its stubs in a table, and, with no stub that matches, to run its real code, kept as a nested
     block. Every later stub is a row in that table, not a compilation: no `ORA-04068`, no connection of its own for
