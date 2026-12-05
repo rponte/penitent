@@ -1109,3 +1109,33 @@ CREATE OR REPLACE PACKAGE BODY freight_record_calls AS
   END quote_from_plsql;
 END freight_record_calls;
 /
+
+-- JSON kept as text, as on 19c, which a method declares as PlsqlJson (#325): a function of VARCHAR2, one of CLOB, one
+-- of NVARCHAR2 and a procedure with an IN OUT VARCHAR2; the real routines fail
+CREATE OR REPLACE PACKAGE freight_json_text AS
+  FUNCTION quote_text(p_order VARCHAR2) RETURN VARCHAR2;
+  FUNCTION quote_clob(p_order CLOB) RETURN CLOB;
+  FUNCTION quote_national(p_order NVARCHAR2) RETURN NVARCHAR2;
+  PROCEDURE wrap_text(p_doc IN OUT VARCHAR2);
+END freight_json_text;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_json_text AS
+  FUNCTION quote_text(p_order VARCHAR2) RETURN VARCHAR2 IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20490, 'the real quote_text');
+  END quote_text;
+  FUNCTION quote_clob(p_order CLOB) RETURN CLOB IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20490, 'the real quote_clob');
+  END quote_clob;
+  FUNCTION quote_national(p_order NVARCHAR2) RETURN NVARCHAR2 IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20490, 'the real quote_national');
+  END quote_national;
+  PROCEDURE wrap_text(p_doc IN OUT VARCHAR2) IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20490, 'the real wrap_text');
+  END wrap_text;
+END freight_json_text;
+/

@@ -126,6 +126,9 @@ final class BodyRewriter {
 				code.append("    l_penitent_text_").append(i + 1).append(" CLOB;\n");
 			}
 		}
+		if (comparesDocuments(subprogram)) {
+			code.append(SAME_DOCUMENT);
+		}
 		code.append("  BEGIN\n");
 		// a national text, recorded as the hexadecimal of its AL16UTF16 bytes, in pieces UTL_I18N converts (#215): as
 		// text, it went through the database's character set, which, if not Unicode, turns what it cannot hold into
@@ -200,6 +203,8 @@ final class BodyRewriter {
 							: byValue && serializer != null
 							? compared("l_penitent_json_" + (recorded.indexOf(parameter) + 1), serializer
 									+ "(" + PlsqlLiterals.of(((Matcher.Equal) matcher).value()) + ")", null, null)
+							: byValue && ((Matcher.Equal) matcher).value() instanceof PlsqlLiterals.Document document
+							? "l_penitent_same_document(" + parameter.name() + ", " + document.sql() + ")"
 							: byValue && parameter.isJson()
 							? "JSON_EQUAL(" + parameter.name() + ", " + written(parameter, ((Matcher.Equal) matcher).value())
 									+ ")"
@@ -234,6 +239,47 @@ final class BodyRewriter {
 		String paths = PlsqlLiterals.of(leftOut);
 		return "DBMS_LOB.COMPARE(" + stripper + "(" + argument + ", " + paths + "), " + stripper + "(" + value + ", "
 				+ paths + ")) = 0";
+	}
+
+	/**
+	 * Whether a stub of {@code subprogram} matches a text argument by document, given a {@code PlsqlJson} (#325), for
+	 * which the body declares {@link #SAME_DOCUMENT}.
+	 */
+	private static boolean comparesDocuments(Subprogram subprogram) {
+		return subprogram.stubs().stream().flatMap(stub -> stub.byParameter().values().stream())
+				.anyMatch(matcher -> matcher instanceof Matcher.Equal equal
+						&& equal.value() instanceof PlsqlLiterals.Document
+						|| matcher instanceof Matcher.InOut inOut && inOut.cameIn() instanceof PlsqlLiterals.Document);
+	}
+
+	/**
+	 * Whether a text that came in is the document a stub expects, for a {@code VARCHAR2} or a {@code CLOB} given a
+	 * {@code PlsqlJson} (#325): by {@code JSON_EQUAL}, as Oracle's {@code JSON} is, both sides in an object, as a
+	 * recorded JSON argument is (see {@link #recordedJson}), so that a scalar at the top compares on 19c as on 23ai. SQL
+	 * {@code NULL} is no document, and a text that is not JSON matches none, rather than failing the call.
+	 */
+	static final String SAME_DOCUMENT = """
+			    FUNCTION l_penitent_same_document(p_came_in CLOB, p_expected CLOB) RETURN BOOLEAN IS
+			      l_same PLS_INTEGER;
+			    BEGIN
+			      IF p_came_in IS NULL THEN
+			        RETURN FALSE;
+			      END IF;
+			      SELECT COUNT(*) INTO l_same FROM DUAL WHERE %s;
+			      RETURN l_same = 1;
+			    EXCEPTION
+			      WHEN OTHERS THEN
+			        RETURN FALSE;
+			    END l_penitent_same_document;
+			""".formatted(sameDocument("p_came_in", "p_expected"));
+
+	/**
+	 * The SQL condition that {@code cameIn}, a JSON text, is the document {@code expected} is, wrapped in an object each,
+	 * as {@link #SAME_DOCUMENT} says; {@code verify} counts the recorded calls with it.
+	 */
+	static String sameDocument(String cameIn, String expected) {
+		return "JSON_EQUAL(JSON_OBJECT('v' VALUE " + cameIn + " FORMAT JSON RETURNING CLOB), JSON_OBJECT('v' VALUE "
+				+ expected + " FORMAT JSON RETURNING CLOB))";
 	}
 
 	private static String action(Stub.Action action, RoutineMetadata routine) {
