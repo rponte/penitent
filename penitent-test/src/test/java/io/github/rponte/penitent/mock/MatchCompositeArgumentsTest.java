@@ -37,6 +37,8 @@ class MatchCompositeArgumentsTest {
 		BigDecimal takesItem(FreightItem pItem);
 
 		BigDecimal takesItemAndUf(FreightItem pItem, String pUf);
+
+		BigDecimal takesBase(Base pBase);
 	}
 
 	@PlsqlPackage("FREIGHT_COMPOSITE_CALLS")
@@ -48,6 +50,10 @@ class MatchCompositeArgumentsTest {
 
 	/** FREIGHT_ITEM_T. */
 	record FreightItem(Long id, String uf) {
+	}
+
+	/** FREIGHT_BASE_T, an object type that is not final. */
+	record Base(Long id) {
 	}
 
 	private static DataSource dataSource;
@@ -199,6 +205,21 @@ class MatchCompositeArgumentsTest {
 		assertThatThrownBy(() -> args.takesItem(new FreightItem(1L, "CE")))
 				.isInstanceOf(PlsqlRoutineRaisedException.class)
 				.hasMessageContaining("no stub matches the arguments [{\"v\":{\"ID\":1,\"UF\":\"CE\"}}]");
+	}
+
+	@Test
+	@DisplayName("an object type that is not final, whose value may be of a subtype, is matched with any() only, so far,"
+			+ " and not recorded")
+	void not_final() {
+		Args mock = mocks.mock(Args.class);
+
+		assertThatThrownBy(() -> when(mock.takesBase(new Base(1L))).thenReturn(BigDecimal.ONE))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("P_BASE is of OBJECT, which the mocks match with any() only, so far");
+		when(mock.takesBase(any())).thenReturn(BigDecimal.ONE);
+		args.takesBase(new Base(1L));
+		assertThatThrownBy(() -> verify(mock, times(2)).takesBase(any()))
+				.hasMessageEndingWith("in order:\n  1. ((not recorded))");
 	}
 
 	private static void assertNoStub(Runnable call) {

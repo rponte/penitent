@@ -442,19 +442,17 @@ class PlsqlMocksTest {
 	}
 
 	@Test
-	@DisplayName("a value, or isNull(), for a parameter of a record is refused, with any() as the way; an object"
-			+ " type's and a collection's are matched, as MatchCompositeArgumentsTest shows")
+	@DisplayName("an object type, a collection and a %ROWTYPE are matched by value, as the MatchComposite tests show;"
+			+ " isNull() for a %ROWTYPE, never NULL in PL/SQL, is refused")
 	void composite_parameter_matched_by_value() {
 		Freights mock = mocks.mock(Freights.class);
 
-		assertThatThrownBy(() -> when(mock.describe(new FreightItem(1L, "SP"))).thenReturn("1/SP"))
-				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("P_ROW")
-				.hasMessageContaining("any()");
+		when(mock.describe(new FreightItem(1L, "SP"))).thenReturn("1/SP");
+		when(mock.weigh(isNull(), eq("SP"))).thenReturn(BigDecimal.ONE);
+		doNothing().when(mock).register(new FreightItem(1L, "SP"));
 		assertThatThrownBy(() -> when(mock.describe(isNull())).thenReturn("1/SP"))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("P_ROW");
-		when(mock.weigh(isNull(), eq("SP"))).thenReturn(BigDecimal.ONE);
+				.hasMessageContaining("P_ROW is a record, which is never NULL in PL/SQL");
 	}
 
 	@Test
