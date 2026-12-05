@@ -523,6 +523,10 @@ boolean same = back.equals(order);         // true: equal by the document
 - **`map()`, `list()` and `value()` give a new copy on each call,** which you may change: an object is a
   `LinkedHashMap`, an array an `ArrayList`, and every number a `BigDecimal`. `map()` on an array, or `list()` on an
   object, says which one reads it.
+- **`value(type)` gives the document as a type you name,** a scalar at the top above all, with the rules of a
+  routine's return value: `value(Integer.class)` converts a number exactly and refuses `42.5` rather than rounding it,
+  `value(Boolean.class)` takes `true` and `false`, and `value(String.class)` is a JSON string's value, without its
+  quotes; the document's text is `text()`. A document of another form says what it is and which method reads it.
 - **SQL `NULL` is a Java `null`,** never a `PlsqlJson`. The JSON `null` is a document, `PlsqlJson.of("null")`, whose
   `value()` is `null`.
 - **`Optional<PlsqlJson>`** is for a return value and a block's `:result` only, empty on `NULL`, as for any type. As a

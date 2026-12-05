@@ -119,6 +119,95 @@ class PlsqlJsonTest {
 	}
 
 	@Test
+	@DisplayName("value(type) gives a scalar at the top as the type asked, a number converted exactly")
+	void typed_scalar() {
+		assertThat(PlsqlJson.of("42").value(Integer.class)).isEqualTo(42);
+		assertThat(PlsqlJson.of("42").value(int.class)).isEqualTo(42);
+		assertThat(PlsqlJson.of("42").value(Long.class)).isEqualTo(42L);
+		// the driver's parser keeps a number's value, as Oracle's NUMBER does, not its written form
+		assertThat(PlsqlJson.of("24.90").value(BigDecimal.class)).isEqualTo(new BigDecimal("24.9"));
+		assertThat(PlsqlJson.of("0.5").value(Double.class)).isEqualTo(0.5);
+		assertThat(PlsqlJson.of("12345678901234567890").value(java.math.BigInteger.class))
+				.isEqualTo(new java.math.BigInteger("12345678901234567890"));
+		assertThat(PlsqlJson.of("true").value(Boolean.class)).isTrue();
+		assertThat(PlsqlJson.of("false").value(boolean.class)).isFalse();
+		assertThat(PlsqlJson.of("\"abc\"").value(String.class)).isEqualTo("abc");
+	}
+
+	@Test
+	@DisplayName("value(type) gives an object or an array too, and anything as Object")
+	void typed_object_and_array() {
+		assertThat(PlsqlJson.of("{\"a\":1}").value(Map.class)).isEqualTo(Map.of("a", new BigDecimal("1")));
+		assertThat(PlsqlJson.of("[1]").value(List.class)).isEqualTo(List.of(new BigDecimal("1")));
+		assertThat(PlsqlJson.of("[1]").value(Object.class)).isEqualTo(List.of(new BigDecimal("1")));
+	}
+
+	@Test
+	@DisplayName("value(String.class) is a JSON string's value, not the document's text")
+	void string_is_the_value_not_the_text() {
+		assertThat(PlsqlJson.of("\"a\\\"b\"").value(String.class)).isEqualTo("a\"b");
+		assertThatThrownBy(() -> PlsqlJson.of("42").value(String.class))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("a JSON number")
+				.hasMessageContaining("text()");
+	}
+
+	@Test
+	@DisplayName("value(type) refuses a number the type does not hold exactly, rather than rounding it")
+	void typed_number_not_rounded() {
+		assertThatThrownBy(() -> PlsqlJson.of("42.5").value(Integer.class))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("42.5")
+				.hasMessageContaining("Integer");
+		assertThatThrownBy(() -> PlsqlJson.of("1e20").value(Long.class))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("Long");
+	}
+
+	@Test
+	@DisplayName("value(type) of another form says what the document is and which method reads it")
+	void typed_wrong_form() {
+		assertThatThrownBy(() -> PlsqlJson.of("{\"a\":1}").value(Integer.class))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("a JSON object")
+				.hasMessageContaining("map()");
+		assertThatThrownBy(() -> PlsqlJson.of("\"42\"").value(Integer.class))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("a JSON string")
+				.hasMessageContaining("value(String.class)");
+		assertThatThrownBy(() -> PlsqlJson.of("1").value(Boolean.class))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("a JSON number");
+		assertThatThrownBy(() -> PlsqlJson.of("[1]").value(Map.class))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("list()");
+	}
+
+	@Test
+	@DisplayName("value(type) of the JSON null is null, but not for a primitive")
+	void typed_json_null() {
+		assertThat(PlsqlJson.of("null").value(Integer.class)).isNull();
+		assertThat(PlsqlJson.of("null").value(String.class)).isNull();
+		assertThatThrownBy(() -> PlsqlJson.of("null").value(int.class))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("the JSON null")
+				.hasMessageContaining("Integer");
+	}
+
+	@Test
+	@DisplayName("value(type) of a type JSON has no form for is refused, naming the ones it reads")
+	void typed_unsupported() {
+		assertThatThrownBy(() -> PlsqlJson.of("\"2026-12-04\"").value(java.time.LocalDate.class))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("LocalDate")
+				.hasMessageContaining("value(String.class)");
+		assertThatThrownBy(() -> PlsqlJson.of("{}").value(LinkedHashMap.class))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("Map");
+		assertThatThrownBy(() -> PlsqlJson.of("{}").value(null)).isInstanceOf(NullPointerException.class);
+	}
+
+	@Test
 	@DisplayName("the JSON null is a document, whose value() is null, apart from SQL NULL")
 	void json_null_is_a_document() {
 		PlsqlJson json = PlsqlJson.of("null");

@@ -144,6 +144,80 @@ public final class PlsqlJson {
 		return JsonCodec.document(text);
 	}
 
+	/**
+	 * The document as {@code type}, for a caller that knows its form, a scalar at the top above all, with the rules a
+	 * routine's return value follows:
+	 * <ul>
+	 * <li>a number as {@code BigDecimal}, {@code BigInteger}, {@code Long}, {@code Integer}, {@code Short},
+	 * {@code Byte}, {@code Double} or {@code Float}, or their primitives, converted exactly: {@code 42.5} as an
+	 * {@code Integer} is refused, never rounded;</li>
+	 * <li>{@code true} and {@code false} as {@code Boolean} or {@code boolean};</li>
+	 * <li>a JSON string as {@code String}, its value, without the quotes. The document's text is {@link #text()};</li>
+	 * <li>an object as {@code Map}, an array as {@code List}, as {@link #map()} and {@link #list()} give them;</li>
+	 * <li>anything as {@code Object}, as {@link #value()} gives it.</li>
+	 * </ul>
+	 * The JSON {@code null} is {@code null}, but for a primitive, which cannot hold it.
+	 *
+	 * @throws IllegalArgumentException for a type a JSON document holds nothing of, such as a {@code LocalDate}, whose
+	 *         text JSON keeps as a string
+	 * @throws IllegalStateException if the document is not of that form, or a number the type does not hold exactly,
+	 *         saying what the document is and what reads it
+	 */
+	@SuppressWarnings("unchecked")
+	public <T> T value(Class<T> type) {
+		Objects.requireNonNull(type, "type");
+		Class<?> wrapped = type.isPrimitive() ? java.lang.invoke.MethodType.methodType(type).wrap().returnType() : type;
+		if (!READABLE.contains(wrapped)) {
+			throw new IllegalArgumentException("value(Class) reads Map, List, String, Boolean, a number type or Object,"
+					+ " not " + type.getName() + ", of which a JSON document holds nothing: a date, or anything else JSON"
+					+ " keeps as text, is a JSON string, which value(String.class) reads");
+		}
+		Object document = value();
+		if (wrapped == Object.class) {
+			return (T) document;
+		}
+		if (document == null) {
+			if (type.isPrimitive()) {
+				throw new IllegalStateException("the document is the JSON null, which " + type.getName()
+						+ " does not hold: ask for " + wrapped.getSimpleName());
+			}
+			return null;
+		}
+		Class<?> form = document instanceof Map ? Map.class : document instanceof List ? List.class
+				: document instanceof BigDecimal ? Number.class : document.getClass();
+		boolean fits = form == Number.class ? Number.class.isAssignableFrom(wrapped) : form == wrapped;
+		if (!fits) {
+			throw new IllegalStateException("the document is " + kindOf(document) + ", which " + wrapped.getSimpleName()
+					+ " does not hold: read it with " + typedReaderOf(document)
+					+ (wrapped == String.class ? ", or its text with text()" : ""));
+		}
+		if (form != Number.class || wrapped == BigDecimal.class) {
+			return (T) document;
+		}
+		try {
+			return (T) ScalarCodec.decode(document, wrapped, null, null);
+		} catch (ScalarCodec.ConversionException e) {
+			throw new IllegalStateException("the document is the JSON number " + ((BigDecimal) document).toPlainString()
+					+ ", which " + wrapped.getSimpleName() + " does not hold exactly: read it with value(BigDecimal.class),"
+					+ " or as a type that holds it", e);
+		}
+	}
+
+	/** The types {@link #value(Class)} reads, a primitive as its wrapper. */
+	private static final java.util.Set<Class<?>> READABLE = java.util.Set.of(Object.class, Map.class, List.class,
+			String.class, Boolean.class, BigDecimal.class, java.math.BigInteger.class, Long.class, Integer.class,
+			Short.class, Byte.class, Double.class, Float.class);
+
+	private static String typedReaderOf(Object document) {
+		if (document instanceof Map || document instanceof List) {
+			return readerOf(document);
+		}
+		if (document instanceof BigDecimal) {
+			return "value(BigDecimal.class), or another number type";
+		}
+		return "value(" + document.getClass().getSimpleName() + ".class)";
+	}
+
 	private static String notOf(String expected, String method, Object document) {
 		return "the document is " + kindOf(document) + ", not " + expected + ", which " + method + " reads: read it with "
 				+ readerOf(document);

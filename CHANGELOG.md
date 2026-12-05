@@ -8,11 +8,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
-- `PlsqlJson`, in `io.github.rponte.penitent.json`, a JSON document as a value, read as `text()`, `map()`, `list()` or
-  `value()`, and equal by the document, not by its text. In a routine, it binds to Oracle's `JSON`, with every driver,
-  and to a `VARCHAR2` or a `CLOB`, as JSON lives on 19c, whose text read back is checked as JSON; given versions for
-  `JSON` and `VARCHAR2`, it picks `JSON`. In a `@PlsqlBlock`, it is always Oracle's `JSON` type, refused before the
-  call on 19c and with driver 19 ([#136](https://github.com/rponte/penitent/issues/136)).
+- `PlsqlJson`, in `io.github.rponte.penitent.json`, a JSON document as a value, read as `text()`, `map()`, `list()`,
+  `value()` or `value(type)`, a number converted exactly, and equal by the document, not by its text. In a routine,
+  it binds to Oracle's `JSON`, with every driver, and to a `VARCHAR2` or a `CLOB`, as JSON lives on 19c, whose text
+  read back is checked as JSON; given versions for `JSON` and `VARCHAR2`, it picks `JSON`. In a `@PlsqlBlock`, it is
+  always Oracle's `JSON` type, refused before the call on 19c and with driver 19
+  ([#136](https://github.com/rponte/penitent/issues/136)).
 - `SpringPlsqlTransactions.of(dataSource[, settings])` in `penitent-spring`, and a `PlsqlTransactions` bean in the
   starter, for the blocks of an application that moves to Spring's transactions a piece at a time: the core's block,
   with every refusal, whose failed commit or unobtainable connection arrives as Spring's `DataAccessException`, as from
