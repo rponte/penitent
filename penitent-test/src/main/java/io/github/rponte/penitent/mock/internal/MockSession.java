@@ -54,6 +54,8 @@ public final class MockSession implements RowTypes {
 	 * the mocks do not write so far: see {@link #serializerOf}.
 	 */
 	private final Map<String, Serializer> serializers = new HashMap<>();
+	/** The function that removes paths from a composite written as JSON, compiled once a test needs it (#322). */
+	private String stripper;
 	private final Map<String, List<String>> partsByDriverName = new HashMap<>();
 	/** The packages a script replaced in this test, which a stub would undo, as {@code SCHEMA.NAME}. */
 	private final java.util.Set<String> scriptedPackages = new java.util.HashSet<>();
@@ -106,6 +108,7 @@ public final class MockSession implements RowTypes {
 		}
 		synchronized (serializers) {
 			serializers.clear();
+			stripper = null;
 		}
 		// ended either way: an edition that cannot be dropped now is a leftover, for the next begin to drop
 		ACTIVE.remove(ending);
@@ -203,9 +206,10 @@ public final class MockSession implements RowTypes {
 		long start = System.nanoTime();
 		RoutineMetadata routine = routineOf(stub.invocation());
 		stub = new Stub(resolved(routine, stub.invocation(), false), stub.action());
-		requireMatchable(routine, byParameter(routine, stub.invocation()), serializers(routine));
+		Map<String, String> serializers = serializers(routine);
+		requireMatchable(routine, byParameter(routine, stub.invocation()), serializers);
 		requireNotScripted(routine);
-		stub = written(stub, routine);
+		stub = written(stub, routine, serializers);
 		String pkg = packageOf(routine);
 		List<Stub> stubs = stubsByPackage.computeIfAbsent(pkg, k -> new ArrayList<>());
 		int index = replaced == null ? -1 : stubs.indexOf(replaced);
@@ -234,7 +238,7 @@ public final class MockSession implements RowTypes {
 	 * written from what it encoded. A RECORD, a {@code %ROWTYPE} and an {@code INDEX BY} have no constructor, and are
 	 * written as qualified expressions, as {@link PlsqlLiterals#constructor} says.
 	 */
-	private Stub written(Stub stub, RoutineMetadata routine) {
+	private Stub written(Stub stub, RoutineMetadata routine, Map<String, String> serializers) {
 		Invocation invocation = stub.invocation();
 		Stub.Action action = stub.action();
 		boolean returns = action instanceof Stub.Return returned && returned.function() && returned.value() != null;
@@ -242,9 +246,12 @@ public final class MockSession implements RowTypes {
 		List<Integer> outs = new ArrayList<>();
 		List<Integer> equals = new ArrayList<>();
 		List<Integer> inOuts = new ArrayList<>();
+		List<Integer> ignorings = new ArrayList<>();
 		for (int i = 0; i < matchers.size(); i++) {
 			if (matchers.get(i) instanceof Matcher.Out out && out.value() != null) {
 				outs.add(i);
+			} else if (matchers.get(i) instanceof Matcher.EqualIgnoring) {
+				ignorings.add(i);
 			} else if (matchers.get(i) instanceof Matcher.Equal equal && equal.value() != null) {
 				equals.add(i);
 			} else if (matchers.get(i) instanceof Matcher.InOut inOut
@@ -252,7 +259,7 @@ public final class MockSession implements RowTypes {
 				inOuts.add(i);
 			}
 		}
-		if (!returns && outs.isEmpty() && equals.isEmpty() && inOuts.isEmpty()) {
+		if (!returns && outs.isEmpty() && equals.isEmpty() && inOuts.isEmpty() && ignorings.isEmpty()) {
 			return stub;
 		}
 		RoutineInvocationHandler handler = Views.handlerOf(describerOf(invocation.mock().type()));
@@ -266,9 +273,22 @@ public final class MockSession implements RowTypes {
 				matchers.set(i, new Matcher.Out(literal(handler.encodeParameter(method, i,
 						((Matcher.Out) matchers.get(i)).value(), connection), routine.parameters().get(i), connection)));
 			}
+			Parameter[] javaParameters = method.getParameters();
 			for (int i : equals) {
-				matchers.set(i, new Matcher.Equal(literal(handler.encodeParameter(method, i,
-						((Matcher.Equal) matchers.get(i)).value(), connection), routine.parameters().get(i), connection)));
+				Object value = ((Matcher.Equal) matchers.get(i)).value();
+				PlsqlLiterals.Written literal = literal(handler.encodeParameter(method, i, value, connection),
+						routine.parameters().get(i), connection);
+				// a composite compared by value leaves out what its classes ignore (#322)
+				String leftOut = serializers.containsKey(argumentOf(routine, method, javaParameters, i).name())
+						? leftOut(routine, handler, method, i, List.of(), value, connection) : null;
+				matchers.set(i, leftOut == null ? new Matcher.Equal(literal)
+						: new Matcher.EqualIgnoring(literal, List.of(), leftOut));
+			}
+			for (int i : ignorings) {
+				Matcher.EqualIgnoring ignoring = (Matcher.EqualIgnoring) matchers.get(i);
+				matchers.set(i, new Matcher.EqualIgnoring(literal(handler.encodeParameter(method, i, ignoring.value(),
+						connection), routine.parameters().get(i), connection), ignoring.fields(), leftOut(routine, handler,
+								method, i, ignoring.fields(), ignoring.value(), connection)));
 			}
 			for (int i : inOuts) {
 				Matcher.InOut inOut = (Matcher.InOut) matchers.get(i);
@@ -410,7 +430,7 @@ public final class MockSession implements RowTypes {
 		for (Stub stub : stubsByPackage.get(pkg)) {
 			RoutineMetadata routine = routineOf(stub.invocation());
 			subprograms.computeIfAbsent(BodyRewriter.callKey(routine),
-					k -> new BodyRewriter.Subprogram(routine, new ArrayList<>(), serializers(routine)))
+					k -> new BodyRewriter.Subprogram(routine, new ArrayList<>(), serializers(routine), stripper))
 					.stubs().add(new BodyRewriter.StubbedCall(byParameter(routine, stub.invocation()), stub.action()));
 		}
 		Map<String, String> generated = new LinkedHashMap<>();
@@ -678,6 +698,7 @@ public final class MockSession implements RowTypes {
 		List<Expected> binds = new ArrayList<>();
 		int calls;
 		String actual;
+		boolean inEdition = false;
 		try (Connection connection = connection()) {
 			int index = 0;
 			for (RoutineMetadata.Argument parameter : routine.parameters()) {
@@ -690,14 +711,25 @@ public final class MockSession implements RowTypes {
 				if (serializer != null) {
 					// recorded as {"v": json}, or {} for SQL NULL (see BodyRewriter.recordedComposite): the value
 					// expected written as JSON by the same function, and compared as a document
-					boolean byValue = matcher instanceof Matcher.Equal equal && equal.value() != null;
-					if (byValue) {
-						sql.append(" AND JSON_EQUAL(JSON_QUERY(ARGS, '$[").append(index)
-								.append("].v' RETURNING CLOB), ?)");
-						Object encoded = handler.encodeParameter(invocation.method(), javaIndexes.get(parameter.name()),
-								((Matcher.Equal) matcher).value(), connection);
+					Object value = matcher instanceof Matcher.EqualIgnoring ignoring ? ignoring.value()
+							: matcher instanceof Matcher.Equal equal ? equal.value() : null;
+					if (value != null) {
+						// what the matcher and the classes leave out removed from both sides (#322): the recorded
+						// call is whole, as it cannot know the matcher a later verify uses
+						int javaIndex = javaIndexes.get(parameter.name());
+						String leftOut = leftOut(routine, handler, invocation.method(), javaIndex,
+								matcher instanceof Matcher.EqualIgnoring ignoring ? ignoring.fields() : List.of(), value,
+								connection);
+						String recordedJson = "JSON_QUERY(ARGS, '$[" + index + "].v' RETURNING CLOB)";
+						if (leftOut != null) {
+							inEdition = true;
+							recordedJson = stripper + "(" + recordedJson + ", ?)";
+							binds.add(new Expected(leftOut, true, "CLOB"));
+						}
+						sql.append(" AND JSON_EQUAL(").append(recordedJson).append(", ?)");
+						Object encoded = handler.encodeParameter(invocation.method(), javaIndex, value, connection);
 						binds.add(new Expected(serialized(connection, serializer, literal(encoded, parameter,
-								connection)), true, "CLOB"));
+								connection), leftOut), true, "CLOB"));
 					} else if (matcher instanceof Matcher.IsNull || matcher instanceof Matcher.Equal) {
 						sql.append(" AND NOT JSON_EXISTS(ARGS, '$[").append(index).append("].v')");
 					}
@@ -734,6 +766,10 @@ public final class MockSession implements RowTypes {
 				}
 				index++;
 			}
+			// the function that removes paths is the test edition's, as the writers are
+			if (inEdition) {
+				EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
+			}
 			try (PreparedStatement count = connection.prepareStatement(sql.toString())) {
 				count.setString(1, edition);
 				count.setString(2, BodyRewriter.callKey(routine));
@@ -743,6 +779,10 @@ public final class MockSession implements RowTypes {
 				try (ResultSet rows = count.executeQuery()) {
 					rows.next();
 					calls = rows.getInt(1);
+				}
+			} finally {
+				if (inEdition) {
+					EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + defaultEdition);
 				}
 			}
 			actual = calls == times ? null : callsOf(connection, routine, invocation);
@@ -900,6 +940,11 @@ public final class MockSession implements RowTypes {
 			Map<String, String> serializers) {
 		for (RoutineMetadata.Argument parameter : routine.parameters()) {
 			Matcher matcher = byParameter.get(parameter.name());
+			if (matcher instanceof Matcher.EqualIgnoring && !BodyRewriter.composite(parameter)) {
+				throw new IllegalStateException(routine.qualifiedName() + ": " + parameter.name() + " is of "
+						+ parameter.dataType() + ", which has no fields to ignore: eqIgnoringFields() matches an object"
+						+ " type, a record or a collection of them; give it eq() or a plain value");
+			}
 			if (matcher == null || matcher instanceof Matcher.Any || matcher instanceof Matcher.Out
 					|| !BodyRewriter.composite(parameter)) {
 				continue;
@@ -911,7 +956,8 @@ public final class MockSession implements RowTypes {
 						+ " which is never NULL in PL/SQL: give it a value, or any()");
 			}
 			if (serializers.containsKey(parameter.name()) && "IN".equals(parameter.inOut())
-					&& (matcher instanceof Matcher.Equal || matcher instanceof Matcher.IsNull)) {
+					&& (matcher instanceof Matcher.Equal || matcher instanceof Matcher.IsNull
+							|| matcher instanceof Matcher.EqualIgnoring)) {
 				continue;
 			}
 			throw new IllegalStateException(routine.qualifiedName() + ": " + parameter.name() + " is of "
@@ -1330,13 +1376,110 @@ public final class MockSession implements RowTypes {
 		};
 	}
 
-	/** {@code literal}, a value written as PL/SQL, written as JSON by {@code serializer}, in the test's edition. */
-	private String serialized(Connection connection, String serializer, PlsqlLiterals.Written literal)
+	/**
+	 * What a comparison by value of the {@code index}-th Java parameter leaves out, as {@link Matcher.EqualIgnoring}
+	 * holds it, with the function that removes it compiled: the attributes the classes of {@code value} ignore, and
+	 * those {@code fields} map; or {@code null} when there is nothing to leave out. A field there is not is refused.
+	 */
+	private String leftOut(RoutineMetadata routine, RoutineInvocationHandler handler, Method method, int index,
+			List<String> fields, Object value, Connection connection) throws SQLException {
+		List<List<String>> paths;
+		try {
+			paths = handler.leftOut(method, index, fields, connection);
+		} catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException(routine.qualifiedName() + ": "
+					+ new Matcher.EqualIgnoring(value, fields) + " for "
+					+ argumentOf(routine, method, method.getParameters(), index).name() + ": " + e.getMessage(), e);
+		}
+		if (paths.isEmpty()) {
+			return null;
+		}
+		synchronized (serializers) {
+			if (stripper == null) {
+				stripper = compiledStripper(connection);
+			}
+		}
+		return JsonCodec.text(paths);
+	}
+
+	/**
+	 * Compiles, in the test's edition, the function that removes paths from a composite written as JSON: each path a
+	 * JSON array of attribute names, {@code "*"} for each element of an array, given in a JSON array. A path that
+	 * reaches no member, through a {@code null} or a missing one, removes nothing. Generic, as it works on the JSON,
+	 * not on the type; with {@code JSON_OBJECT_T} and {@code JSON_ARRAY_T}, from 12.2 on, as {@code JSON_TRANSFORM}
+	 * is from 21c only, and {@code JSON_MERGEPATCH} does not reach into arrays.
+	 */
+	private String compiledStripper(Connection connection) throws SQLException {
+		String pkg = "PENITENT_JSON_" + edition.substring(PREFIX.length()) + "_STRIP";
+		String spec = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n"
+				+ "  FUNCTION STRIPPED(p_json CLOB, p_paths VARCHAR2) RETURN CLOB;\nEND " + pkg + ";";
+		String body = "CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + pkg + " AS\n" + STRIPPER + "END " + pkg
+				+ ";";
+		for (String[] unit : new String[][] { { spec, "PACKAGE" }, { body, "PACKAGE BODY" } }) {
+			List<String> errors = compileInEdition(connection, unit[0], schema, pkg, unit[1]);
+			if (!errors.isEmpty()) {
+				throw new IllegalStateException("the function that removes paths from JSON does not compile in the"
+						+ " test's edition:\n  " + String.join("\n  ", errors) + "\n" + unit[0]);
+			}
+		}
+		MockLog.generated(spec + "\n" + body);
+		return "\"" + schema + "\"." + pkg + ".STRIPPED";
+	}
+
+	/** The body of {@link #compiledStripper}'s function. */
+	private static final String STRIPPER = """
+			  PROCEDURE strip(p_element JSON_ELEMENT_T, p_path JSON_ARRAY_T, p_from PLS_INTEGER) IS
+			    l_object JSON_OBJECT_T;
+			    l_array  JSON_ARRAY_T;
+			    l_key    VARCHAR2(32767);
+			  BEGIN
+			    IF p_element IS NULL OR p_from >= p_path.get_size THEN
+			      RETURN;
+			    END IF;
+			    l_key := p_path.get_string(p_from);
+			    IF l_key = '*' THEN
+			      IF p_element.is_array THEN
+			        l_array := TREAT(p_element AS JSON_ARRAY_T);
+			        FOR l_index IN 0 .. l_array.get_size - 1 LOOP
+			          strip(l_array.get(l_index), p_path, p_from + 1);
+			        END LOOP;
+			      END IF;
+			    ELSIF p_element.is_object THEN
+			      l_object := TREAT(p_element AS JSON_OBJECT_T);
+			      IF p_from = p_path.get_size - 1 THEN
+			        l_object.remove(l_key);
+			      ELSE
+			        strip(l_object.get(l_key), p_path, p_from + 1);
+			      END IF;
+			    END IF;
+			  END strip;
+
+			  FUNCTION STRIPPED(p_json CLOB, p_paths VARCHAR2) RETURN CLOB IS
+			    l_json  JSON_ELEMENT_T;
+			    l_paths JSON_ARRAY_T := JSON_ARRAY_T.parse(p_paths);
+			  BEGIN
+			    IF p_json IS NULL THEN
+			      RETURN NULL;
+			    END IF;
+			    l_json := JSON_ELEMENT_T.parse(p_json);
+			    FOR l_index IN 0 .. l_paths.get_size - 1 LOOP
+			      strip(l_json, TREAT(l_paths.get(l_index) AS JSON_ARRAY_T), 0);
+			    END LOOP;
+			    RETURN l_json.to_clob;
+			  END STRIPPED;
+			""";
+
+	/**
+	 * {@code literal}, a value written as PL/SQL, written as JSON by {@code serializer}, in the test's edition, the
+	 * paths {@code leftOut} names removed, when there are.
+	 */
+	private String serialized(Connection connection, String serializer, PlsqlLiterals.Written literal, String leftOut)
 			throws SQLException {
+		String written = serializer + "(" + literal + ")";
 		try {
 			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
-			try (java.sql.CallableStatement call = connection.prepareCall("BEGIN ? := " + serializer + "(" + literal
-					+ "); END;")) {
+			try (java.sql.CallableStatement call = connection.prepareCall("BEGIN ? := " + (leftOut == null ? written
+					: stripper + "(" + written + ", " + PlsqlLiterals.of(leftOut) + ")") + "; END;")) {
 				call.registerOutParameter(1, java.sql.Types.CLOB);
 				call.execute();
 				return call.getString(1);

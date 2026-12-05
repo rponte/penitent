@@ -190,6 +190,22 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 	}
 
 	/**
+	 * What a comparison by value of the {@code index}-th Java parameter of {@code method} leaves out, as paths of
+	 * Oracle attribute names, {@code "*"} for each element of a collection: the attributes its classes ignore, at any
+	 * depth, and those {@code fields} map, Java fields nested with a dot. For a tool that compares values as the
+	 * database has them, such as the mocks of {@code penitent-test} (#322).
+	 *
+	 * @throws IllegalArgumentException for a field there is not
+	 */
+	public List<List<String>> leftOut(Method method, int index, List<String> fields, Connection connection) {
+		try {
+			return routines.leftOut(method, index, fields, connection);
+		} catch (PlsqlMappingException e) {
+			throw MappingMessages.of(method, e);
+		}
+	}
+
+	/**
 	 * A failure of the driver that no phase of the call turned into the library's exception, such as one while the
 	 * routine is described outside the dictionary's queries: a mapping failure while binding, and otherwise the
 	 * driver's own, with the connection discarded.

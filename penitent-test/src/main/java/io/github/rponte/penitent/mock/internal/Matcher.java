@@ -1,5 +1,7 @@
 package io.github.rponte.penitent.mock.internal;
 
+import java.util.List;
+
 import io.github.rponte.penitent.PlsqlOut;
 
 /**
@@ -21,6 +23,40 @@ public sealed interface Matcher {
 		@Override
 		public String toString() {
 			return value == null ? "null" : shown(value);
+		}
+	}
+
+	/**
+	 * {@code eqIgnoringFields(value, fields...)}: {@code value}, an object type, a record or a collection of them,
+	 * compared but for {@code fields}, the Java fields named (#322). {@code leftOut} is what the session resolves them
+	 * to, with the attributes the classes ignore, as a JSON array of paths of attribute names, {@code "*"} for each
+	 * element of a collection; {@code null} before, or when there is nothing to leave out. Its condition is the
+	 * session's, which compares both sides as JSON, those paths removed from both.
+	 */
+	record EqualIgnoring(Object value, List<String> fields, String leftOut) implements Matcher {
+
+		/** As given in a test, before the session resolves what it leaves out. */
+		public EqualIgnoring(Object value, List<String> fields) {
+			this(value, fields, null);
+		}
+
+		@Override
+		public String condition(String expression) {
+			throw new IllegalStateException("eqIgnoringFields() is compared as JSON, by the session");
+		}
+
+		/**
+		 * As {@code eqIgnoringFields(value, "field", ...)}, or as the value alone for {@code eq}, which the session
+		 * turns into one of these to leave out the attributes the class ignores.
+		 */
+		@Override
+		public String toString() {
+			if (fields.isEmpty()) {
+				return shown(value);
+			}
+			StringBuilder shown = new StringBuilder("eqIgnoringFields(").append(shown(value));
+			fields.forEach(field -> shown.append(", \"").append(field).append('"'));
+			return shown.append(')').toString();
 		}
 	}
 

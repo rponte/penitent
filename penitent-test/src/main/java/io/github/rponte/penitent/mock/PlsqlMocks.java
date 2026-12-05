@@ -4,6 +4,7 @@ import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
@@ -302,6 +303,32 @@ public final class PlsqlMocks implements AutoCloseable {
 	/** Matches {@code value}; needed beside other matchers, since a call uses matchers for all of its arguments or none. */
 	public static <T> T eq(T value) {
 		Recording.matcher(new Matcher.Equal(value));
+		return value;
+	}
+
+	/**
+	 * Matches {@code value}, an object type, a record, a {@code %ROWTYPE} or a collection of them, but for the
+	 * {@code fields} named, in a stub and in {@code verify}: what the code under test fills and a test cannot predict,
+	 * such as an ID from a sequence or the moment of the call. A field is the Java one, as AssertJ's recursive
+	 * comparison names it: {@code "createdAt"}, nested with a dot, {@code "period.start"}, and through a collection to
+	 * each of its elements, {@code "items.uf"}, or {@code "uf"} for a collection argument. A field that does not exist
+	 * is refused, not ignored: a typo would loosen the test. Everything else is compared as {@link #eq} compares it, a
+	 * collection's elements in order.
+	 */
+	public static <T> T eqIgnoringFields(T value, String... fields) {
+		if (value == null) {
+			throw new IllegalArgumentException("eqIgnoringFields() takes a value to compare: for NULL, use isNull()");
+		}
+		if (fields == null || fields.length == 0) {
+			throw new IllegalArgumentException("eqIgnoringFields() takes the fields to ignore: with none, use eq()");
+		}
+		for (String field : fields) {
+			if (field == null || field.isBlank() || java.util.Arrays.asList(field.split("\\.", -1)).contains("")) {
+				throw new IllegalArgumentException("eqIgnoringFields(): \"" + field + "\" is not a field, nor a path of"
+						+ " fields separated by dots");
+			}
+		}
+		Recording.matcher(new Matcher.EqualIgnoring(value, List.of(fields)));
 		return value;
 	}
 

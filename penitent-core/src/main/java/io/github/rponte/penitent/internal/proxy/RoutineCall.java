@@ -264,6 +264,54 @@ final class RoutineCall {
 				javaParameter.getAnnotation(PlsqlBoolean.class), routine.schema(), connection);
 	}
 
+	/**
+	 * What a comparison by value of the {@code index}-th Java parameter of {@code method} leaves out (see
+	 * {@link TypeBinding#leftOut}): of an object type or a record, from it down; of a collection, from each of its
+	 * elements down, a {@code "*"} for each level. Nothing for a scalar, or a value a converter writes, which have no
+	 * fields; and {@code fields} named for one are refused.
+	 */
+	List<List<String>> leftOut(Method method, int index, List<String> fields, Connection connection) {
+		RoutineMetadata routine = describeOnce(method, connection);
+		Argument parameter = routine.parameters().get(index);
+		java.lang.reflect.Parameter javaParameter = method.getParameters()[index];
+		if (RoutineMetadata.converterOf(method, javaParameter, types.converters()) == null) {
+			if (parameter.isStruct()) {
+				return types.binding(javaParameter.getType(), parameter.compositeType(routine.schema()), connection)
+						.leftOut(fields);
+			}
+			if (parameter.isCollection()) {
+				return elementsLeftOut(types.collectionType(parameter, routine.schema(), connection),
+						RoutineMetadata.elementTypeOf(javaParameter.getParameterizedType()), fields, parameter.name(),
+						connection);
+			}
+		}
+		if (!fields.isEmpty()) {
+			throw new IllegalArgumentException(parameter.name() + " holds no fields: it is " + parameter.dataType());
+		}
+		return List.of();
+	}
+
+	private List<List<String>> elementsLeftOut(CollectionType collection, java.lang.reflect.Type element,
+			List<String> fields, String name, Connection connection) {
+		List<List<String>> paths = List.of();
+		if (collection.compositeElement() != null && element instanceof Class<?> elementClass) {
+			paths = types.binding(elementClass, collection.compositeElement(), connection).leftOut(fields);
+		} else if (collection.collectionElement() != null && element != null) {
+			paths = elementsLeftOut(collection.collectionElement(), RoutineMetadata.elementTypeOf(element), fields, name,
+					connection);
+		} else if (!fields.isEmpty()) {
+			throw new IllegalArgumentException("the elements of " + name + " hold no fields: they are "
+					+ collection.innermost().scalarElement());
+		}
+		List<List<String>> prefixed = new java.util.ArrayList<>();
+		for (List<String> path : paths) {
+			List<String> withElement = new java.util.ArrayList<>(List.of("*"));
+			withElement.addAll(path);
+			prefixed.add(List.copyOf(withElement));
+		}
+		return prefixed;
+	}
+
 	/** What a call of {@code method} would run: the routine, its owner and the version that fits the method. */
 	RoutineMetadata describeOnce(Method method, Connection connection) {
 		RoutineMetadata routine = Caches.get(routines, method, m -> describe(m, connection, false));

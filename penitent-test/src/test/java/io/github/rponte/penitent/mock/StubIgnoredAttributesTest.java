@@ -3,8 +3,10 @@ package io.github.rponte.penitent.mock;
 import static io.github.rponte.penitent.mock.PlsqlMocks.any;
 import static io.github.rponte.penitent.mock.PlsqlMocks.doNothing;
 import static io.github.rponte.penitent.mock.PlsqlMocks.eq;
+import static io.github.rponte.penitent.mock.PlsqlMocks.eqIgnoringFields;
 import static io.github.rponte.penitent.mock.PlsqlMocks.never;
 import static io.github.rponte.penitent.mock.PlsqlMocks.out;
+import static io.github.rponte.penitent.mock.PlsqlMocks.times;
 import static io.github.rponte.penitent.mock.PlsqlMocks.verify;
 import static io.github.rponte.penitent.mock.PlsqlMocks.when;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,10 +38,9 @@ import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
  * {@code NULL}. A call that sends the class, from the application, is refused all the same, stubbed or not: the mocks
  * do not hide what production would do.
  *
- * <p>An {@code IN} matched by value (#259) is compared with {@code NULL} in the attributes the class ignores,
- * {@code writesNull} or not, since a matcher sends nothing: a call from Java of a class that declares
- * {@code writesNull} sends {@code NULL} there, and matches; a call from PL/SQL that fills them does not, which is the
- * limitation, and a failed verify shows what it sent. Leaving those attributes out of the comparison is #322.
+ * <p>An {@code IN} matched by value (#259) is compared but for the attributes the class ignores, at any depth,
+ * {@code writesNull} or not (#322): the class says nothing of them, so neither does the test. A call from Java sends
+ * {@code NULL} there, and one from PL/SQL may fill them; both match, and a failed verify shows what each sent.
  */
 class StubIgnoredAttributesTest {
 
@@ -63,11 +64,17 @@ class StubIgnoredAttributesTest {
 	@PlsqlPackage("FREIGHT_COMPOSITE_ARGS")
 	interface ReadOnlyArgs {
 		BigDecimal takesItem(OnlyId pItem);
+
+		BigDecimal takesShipment(Shipment pShipment);
 	}
 
 	@PlsqlPackage("FREIGHT_COMPOSITE_CALLS")
 	interface Calls {
 		BigDecimal itemFromPlsql(BigDecimal pId, String pUf);
+
+		BigDecimal sparseItemsFromPlsql();
+
+		BigDecimal shipmentFromPlsql(String pCode);
 	}
 
 	/** FREIGHT_SHIPMENT_T, its items read without their UF. */
@@ -178,39 +185,45 @@ class StubIgnoredAttributesTest {
 	}
 
 	@Test
-	@DisplayName("a limitation: a call from PL/SQL that fills what the class ignores does not match the value, which"
-			+ " has NULL there, and a failed verify shows what it sent; any() matches it")
+	@DisplayName("a call from PL/SQL that fills what the class ignores matches the value, alone or in a collection, and"
+			+ " a failed verify shows what it sent")
 	void in_by_value_from_plsql_filling_what_is_ignored() {
 		Args mock = mocks.mock(Args.class);
 		Calls calls = PlsqlPackages.create(Calls.class, dataSource);
 		when(mock.takesItem(new SentWithoutUf(1L))).thenReturn(BigDecimal.ONE);
+		when(mock.takesItems(List.of(new SentWithoutUf(1L), new SentWithoutUf(3L)))).thenReturn(BigDecimal.TEN);
 
-		assertThatThrownBy(() -> calls.itemFromPlsql(BigDecimal.ONE, "SP"))
+		assertThat(calls.itemFromPlsql(BigDecimal.ONE, "SP")).isEqualByComparingTo("1");
+		assertThat(calls.itemFromPlsql(BigDecimal.ONE, null)).isEqualByComparingTo("1");
+		assertThatThrownBy(() -> calls.itemFromPlsql(new BigDecimal("2"), "SP"))
 				.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(20999));
-		verify(mock, never()).takesItem(new SentWithoutUf(1L));
-		assertThatThrownBy(() -> verify(mock).takesItem(new SentWithoutUf(1L)))
-				.hasMessageEndingWith("in order:\n  1. ({\"ID\":1,\"UF\":\"SP\"})");
-		verify(mock).takesItem(any());
-
-		when(mock.takesItem(any())).thenReturn(BigDecimal.TEN);
-		assertThat(calls.itemFromPlsql(BigDecimal.ONE, "SP")).isEqualByComparingTo("10");
+		assertThat(calls.sparseItemsFromPlsql()).isEqualByComparingTo("10");
+		verify(mock, times(2)).takesItem(new SentWithoutUf(1L));
+		verify(mock).takesItems(List.of(new SentWithoutUf(1L), new SentWithoutUf(3L)));
+		assertThatThrownBy(() -> verify(mock).takesItem(new SentWithoutUf(3L)))
+				.hasMessageEndingWith("in order:\n  1. ({\"ID\":1,\"UF\":\"SP\"})\n  2. ({\"ID\":1,\"UF\":null})\n"
+						+ "  3. ({\"ID\":2,\"UF\":\"SP\"})");
 	}
 
 	@Test
-	@DisplayName("an IN of a class that does not declare writesNull is matched by value all the same, with NULL in what"
-			+ " it ignores, as a matcher sends nothing: a call from PL/SQL leaving it NULL matches, and the"
-			+ " application's own call is still refused")
+	@DisplayName("an IN of a class that does not declare writesNull is matched by value all the same, but for what it"
+			+ " ignores, nested and in a collection, and with eqIgnoringFields; the application's own call is still"
+			+ " refused")
 	void in_by_value_not_sendable() {
 		ReadOnlyArgs mock = mocks.mock(ReadOnlyArgs.class);
 		Calls calls = PlsqlPackages.create(Calls.class, dataSource);
 
 		when(mock.takesItem(new OnlyId(1L))).thenReturn(BigDecimal.ONE);
+		when(mock.takesShipment(eqIgnoringFields(new Shipment("S1", new OnlyId(1L), List.of(new OnlyId(1L),
+				new OnlyId(2L)), null, List.of(BigDecimal.ONE, new BigDecimal("2"))), "tags"))).thenReturn(BigDecimal.TEN);
 
 		assertThat(calls.itemFromPlsql(BigDecimal.ONE, null)).isEqualByComparingTo("1");
-		assertThatThrownBy(() -> calls.itemFromPlsql(BigDecimal.ONE, "SP"))
-				.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(20999));
-		verify(mock).takesItem(new OnlyId(1L));
+		assertThat(calls.itemFromPlsql(BigDecimal.ONE, "SP")).isEqualByComparingTo("1");
+		assertThat(calls.shipmentFromPlsql("S1")).isEqualByComparingTo("10");
+		verify(mock, times(2)).takesItem(new OnlyId(1L));
 		verify(mock, never()).takesItem(new OnlyId(2L));
+		verify(mock).takesShipment(eqIgnoringFields(new Shipment("S1", new OnlyId(1L), List.of(new OnlyId(1L),
+				new OnlyId(2L)), null, List.of(BigDecimal.ONE, new BigDecimal("2"))), "tags"));
 		assertThatThrownBy(() -> PlsqlPackages.create(ReadOnlyArgs.class, dataSource).takesItem(new OnlyId(1L)))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("OnlyId ignores UF of");
