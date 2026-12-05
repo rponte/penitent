@@ -738,8 +738,9 @@ that text, on every version.
   which Oracle lets depend on editioned objects.
 - What a stub with a large value costs, measured once by hand, not by a test that runs: a collection of 1,000 object
   types compiled in under 1 s and one of 5,000 in about 3 s on 23ai Free; one of 20,000 did not compile, with
-  `ORA-04036`, the instance's PGA limit, reported as a body that does not compile
-  ([#130](https://github.com/rponte/penitent/issues/130)).
+  `ORA-04036`, the instance's PGA limit, on 23ai Free and on 26ai, after about 23 s. The stub is then refused saying
+  that it is too large and what to do, without the body, as a test of that message checks; where the limit lies
+  depends on the instance, so no test reaches it ([#130](https://github.com/rponte/penitent/issues/130)).
 - Drivers 18.x and older ([on demand](roadmap.md#on-demand)).
 - Resilience4j's `@Retry` on a `@Transactional` method, `@Bulkhead` and `@RateLimiter`
   ([#72](https://github.com/rponte/penitent/issues/72)).
