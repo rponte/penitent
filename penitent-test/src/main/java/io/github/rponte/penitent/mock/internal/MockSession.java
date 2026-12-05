@@ -454,11 +454,36 @@ public final class MockSession implements RowTypes {
 		} catch (SQLException e) {
 			throw new IllegalStateException("failed to compile the mocked body of " + pkg + ": " + e.getMessage(), e);
 		}
+		String tooLarge = tooLarge(pkg, errors);
+		if (tooLarge != null) {
+			throw new IllegalStateException(tooLarge);
+		}
 		if (!errors.isEmpty()) {
 			throw new IllegalStateException(undeclaredRaise(pkg, errors) + "the mocked body of " + pkg
 					+ " does not compile:\n  " + String.join("\n  ", errors) + "\n" + mocked);
 		}
 		return generated.get(BodyRewriter.callKey(any));
+	}
+
+	/**
+	 * What to do when the stubs of {@code pkg} are too large for Oracle to compile, or {@code null} when {@code errors}
+	 * are not about size (#130). Oracle writes a stub's value into the body, so a large one, as a collection of 20,000
+	 * object types, goes beyond the instance's PGA_AGGREGATE_LIMIT while compiling it, which {@code ALL_ERRORS} gives as
+	 * {@code ORA-04036}, on 23ai (#69) as on 26ai. The body is left out of the message: it holds the values written out,
+	 * megabytes of them.
+	 */
+	static String tooLarge(String pkg, List<String> errors) {
+		for (String error : errors) {
+			int code = error.indexOf("ORA-04036");
+			if (code >= 0) {
+				return "the stubs of " + pkg + ", with the one just made, are too large for Oracle to compile: compiling"
+						+ " the mocked body went beyond the memory the instance allows, " + error.substring(code).strip()
+						+ " Stub a smaller value, as a collection of fewer elements, or replace the routine with a script,"
+						+ " @PlsqlMockScript, whose PL/SQL builds the value. The body is not shown: it holds the values"
+						+ " written out";
+			}
+		}
+		return null;
 	}
 
 	/**

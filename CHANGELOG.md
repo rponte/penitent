@@ -52,6 +52,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- In `penitent-test`, a stub whose value is too large for Oracle to compile, as a collection of 20,000 object types,
+  which goes beyond the instance's `PGA_AGGREGATE_LIMIT` (`ORA-04036`), is refused saying so, and pointing to a smaller
+  value or to a script, `@PlsqlMockScript`. Before, it said only that the mocked body does not compile, followed by the
+  body, megabytes of the values written out ([#130](https://github.com/rponte/penitent/issues/130)).
 - A `Map` in a `@PlsqlBlock`, as a parameter or as `:result`, is refused in `validate` and before the first call,
   unless a converter says what it is: it could be JSON text, Oracle's `JSON` type or something else, and a block has
   no dictionary to say which. The message points at a `String` with the JSON text, converted in the block. Before, a
