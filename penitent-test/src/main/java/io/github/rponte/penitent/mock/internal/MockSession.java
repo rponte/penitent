@@ -49,6 +49,11 @@ public final class MockSession implements RowTypes {
 	private final Map<String, String> bodies = new HashMap<>();
 	private final Map<String, List<Stub>> stubsByPackage = new LinkedHashMap<>();
 	private final Map<String, String> rowTypes = new HashMap<>();
+	/**
+	 * The function that writes a composite type as JSON, by the type's name, {@code ""} for one the mocks do not write
+	 * so far: see {@link #serializerOf}.
+	 */
+	private final Map<String, String> serializers = new HashMap<>();
 	private final Map<String, List<String>> partsByDriverName = new HashMap<>();
 	/** The packages a script replaced in this test, which a stub would undo, as {@code SCHEMA.NAME}. */
 	private final java.util.Set<String> scriptedPackages = new java.util.HashSet<>();
@@ -98,6 +103,9 @@ public final class MockSession implements RowTypes {
 		scriptedPackages.clear();
 		synchronized (rowTypes) {
 			rowTypes.clear();
+		}
+		synchronized (serializers) {
+			serializers.clear();
 		}
 		// ended either way: an edition that cannot be dropped now is a leftover, for the next begin to drop
 		ACTIVE.remove(ending);
@@ -195,7 +203,7 @@ public final class MockSession implements RowTypes {
 		long start = System.nanoTime();
 		RoutineMetadata routine = routineOf(stub.invocation());
 		stub = new Stub(resolved(routine, stub.invocation(), false), stub.action());
-		requireMatchable(routine, byParameter(routine, stub.invocation()));
+		requireMatchable(routine, byParameter(routine, stub.invocation()), serializers(routine));
 		requireNotScripted(routine);
 		stub = written(stub, routine);
 		String pkg = packageOf(routine);
@@ -402,7 +410,7 @@ public final class MockSession implements RowTypes {
 		for (Stub stub : stubsByPackage.get(pkg)) {
 			RoutineMetadata routine = routineOf(stub.invocation());
 			subprograms.computeIfAbsent(BodyRewriter.callKey(routine),
-					k -> new BodyRewriter.Subprogram(routine, new ArrayList<>()))
+					k -> new BodyRewriter.Subprogram(routine, new ArrayList<>(), serializers(routine)))
 					.stubs().add(new BodyRewriter.StubbedCall(byParameter(routine, stub.invocation()), stub.action()));
 		}
 		Map<String, String> generated = new LinkedHashMap<>();
@@ -661,7 +669,8 @@ public final class MockSession implements RowTypes {
 		invocation = resolved(routine, invocation, true);
 		requireStubbed(routine);
 		Map<String, Matcher> byParameter = byParameter(routine, invocation);
-		requireMatchable(routine, byParameter);
+		Map<String, String> serializers = serializers(routine);
+		requireMatchable(routine, byParameter, serializers);
 		Map<String, Integer> javaIndexes = javaIndexes(routine, invocation);
 		RoutineInvocationHandler handler = Views.handlerOf(describerOf(invocation.mock().type()));
 		StringBuilder sql = new StringBuilder(
@@ -677,6 +686,24 @@ public final class MockSession implements RowTypes {
 				}
 				Matcher matcher = byParameter.get(parameter.name());
 				String recorded = "JSON_VALUE(ARGS, '$[" + index + "]' RETURNING " + jsonType(parameter) + ")";
+				String serializer = serializers.get(parameter.name());
+				if (serializer != null) {
+					// recorded as {"v": json}, or {} for SQL NULL (see BodyRewriter.recordedComposite): the value
+					// expected written as JSON by the same function, and compared as a document
+					boolean byValue = matcher instanceof Matcher.Equal equal && equal.value() != null;
+					if (byValue) {
+						sql.append(" AND JSON_EQUAL(JSON_QUERY(ARGS, '$[").append(index)
+								.append("].v' RETURNING CLOB), ?)");
+						Object encoded = handler.encodeParameter(invocation.method(), javaIndexes.get(parameter.name()),
+								((Matcher.Equal) matcher).value(), connection);
+						binds.add(new Expected(serialized(connection, serializer, literal(encoded, parameter,
+								connection)), true, "CLOB"));
+					} else if (matcher instanceof Matcher.IsNull || matcher instanceof Matcher.Equal) {
+						sql.append(" AND NOT JSON_EXISTS(ARGS, '$[").append(index).append("].v')");
+					}
+					index++;
+					continue;
+				}
 				if (parameter.isJson()) {
 					// recorded as {"v": document}, or {} for SQL NULL (see BodyRewriter.recordedJson): compared as
 					// documents, object with object, and NULL by the member's absence, apart from the JSON null
@@ -803,6 +830,10 @@ public final class MockSession implements RowTypes {
 	 */
 	private static String recordedValue(RoutineMetadata.Argument parameter, Object value) {
 		if (BodyRewriter.composite(parameter)) {
+			// recorded as {"v": json}, or {} for SQL NULL, when the mocks write it as JSON (see BodyRewriter)
+			if (value instanceof Map<?, ?> member) {
+				return member.containsKey("v") ? jsonOf(member.get("v")) : "null";
+			}
 			return BodyRewriter.NOT_RECORDED;
 		}
 		if (parameter.isJson()) {
@@ -839,20 +870,156 @@ public final class MockSession implements RowTypes {
 	}
 
 	/**
-	 * An argument of an object type, a collection or a record is matched with {@code any()} only, so far: no PL/SQL
-	 * literal stands for its value, and a recorded call does not hold it. Anything else is refused now, rather than
-	 * failing to compile, or counting calls wrong. An OUT value of one is set, not matched: see {@link #written}.
+	 * An IN argument of a composite type the mocks write as JSON (see {@link #serializerOf}) is matched by value, or
+	 * with {@code isNull()}; any other argument of an object type, a collection or a record with {@code any()} only,
+	 * so far: a recorded call does not hold its value. Anything else is refused now, rather than failing to compile, or
+	 * counting calls wrong. An OUT value of one is set, not matched: see {@link #written}.
 	 */
-	private static void requireMatchable(RoutineMetadata routine, Map<String, Matcher> byParameter) {
+	private static void requireMatchable(RoutineMetadata routine, Map<String, Matcher> byParameter,
+			Map<String, String> serializers) {
 		for (RoutineMetadata.Argument parameter : routine.parameters()) {
 			Matcher matcher = byParameter.get(parameter.name());
 			if (matcher == null || matcher instanceof Matcher.Any || matcher instanceof Matcher.Out
 					|| !BodyRewriter.composite(parameter)) {
 				continue;
 			}
+			if (serializers.containsKey(parameter.name()) && "IN".equals(parameter.inOut())
+					&& (matcher instanceof Matcher.Equal || matcher instanceof Matcher.IsNull)) {
+				continue;
+			}
 			throw new IllegalStateException(routine.qualifiedName() + ": " + parameter.name() + " is of "
 					+ parameter.dataType() + ", which the mocks match with any() only, so far: write any() for it,"
 					+ " and match the other arguments by value");
+		}
+	}
+
+	// ---------------------------------------------------------------- composites as JSON
+
+	/** The attribute types a composite's serializer writes so far, each with {@code JSON_OBJECT_T.put}. */
+	private static final java.util.Set<String> SERIALIZED_ATTRIBUTES = java.util.Set.of("NUMBER", "INTEGER", "FLOAT",
+			"VARCHAR2", "CHAR");
+
+	/** For each IN parameter of {@code routine} of a composite type the mocks write as JSON, the function that does. */
+	private Map<String, String> serializers(RoutineMetadata routine) {
+		Map<String, String> found = new HashMap<>();
+		for (RoutineMetadata.Argument parameter : routine.parameters()) {
+			if (parameter.isIn() && BodyRewriter.composite(parameter)) {
+				String serializer = serializerOf(parameter);
+				if (serializer != null) {
+					found.put(parameter.name(), serializer);
+				}
+			}
+		}
+		return found;
+	}
+
+	/**
+	 * The function that writes a value of {@code parameter}'s type as JSON, compiled in the test's edition the first
+	 * time a test needs it, or {@code null} for a type the mocks do not write so far. So far: a final object type of
+	 * the schema whose attributes are numbers and text. The JSON holds each attribute by its name, in their order, a
+	 * {@code NULL} attribute as {@code null}; an object that is {@code NULL} is SQL {@code NULL}. The same function
+	 * writes a stub's value and the argument it is compared with, and a recorded call's, so that two values are equal
+	 * when their JSON is the same text.
+	 */
+	private String serializerOf(RoutineMetadata.Argument parameter) {
+		if (!"OBJECT".equals(parameter.dataType()) || parameter.typeOwner() == null) {
+			return null;
+		}
+		String type = PlsqlLiterals.quoted(List.of(parameter.typeOwner(), parameter.typeName()));
+		synchronized (serializers) {
+			String known = serializers.get(type);
+			if (known != null) {
+				return known.isEmpty() ? null : known;
+			}
+			long start = System.nanoTime();
+			try (Connection connection = connection()) {
+				List<String[]> attributes = serializableAttributes(connection, parameter.typeOwner(),
+						parameter.typeName());
+				if (attributes == null) {
+					serializers.put(type, "");
+					return null;
+				}
+				// numbered as the types come: no two types of a test share a package, and none is compiled twice
+				String pkg = "PENITENT_JSON_" + edition.substring(PREFIX.length()) + "_" + (serializers.size() + 1);
+				String spec = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n  FUNCTION SERIALIZED(p_value "
+						+ type + ") RETURN CLOB;\nEND " + pkg + ";";
+				StringBuilder body = new StringBuilder("CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + pkg
+						+ " AS\n  FUNCTION SERIALIZED(p_value " + type + ") RETURN CLOB IS\n    l_json JSON_OBJECT_T;\n"
+						+ "  BEGIN\n    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n"
+						+ "    l_json := JSON_OBJECT_T();\n");
+				for (String[] attribute : attributes) {
+					String value = "p_value." + PlsqlLiterals.quoted(List.of(attribute[0]));
+					String key = PlsqlLiterals.of(attribute[0]);
+					body.append("    IF ").append(value).append(" IS NULL THEN\n      l_json.put_null(").append(key)
+							.append(");\n    ELSE\n      l_json.put(").append(key).append(", ").append(value)
+							.append(");\n    END IF;\n");
+				}
+				body.append("    RETURN l_json.to_clob;\n  END SERIALIZED;\nEND ").append(pkg).append(";");
+				for (String[] unit : new String[][] { { spec, "PACKAGE" }, { body.toString(), "PACKAGE BODY" } }) {
+					List<String> errors = compileInEdition(connection, unit[0], schema, pkg, unit[1]);
+					if (!errors.isEmpty()) {
+						throw new IllegalStateException("the JSON writer of " + type + " for the test's edition does"
+								+ " not compile:\n  " + String.join("\n  ", errors) + "\n" + unit[0]);
+					}
+				}
+				String serializer = "\"" + schema + "\"." + pkg + ".SERIALIZED";
+				serializers.put(type, serializer);
+				MockLog.generated(spec + "\n" + body);
+				return serializer;
+			} catch (SQLException e) {
+				throw new IllegalStateException("failed to compile the JSON writer of " + type + " for the test's"
+						+ " edition: " + e.getMessage(), e);
+			}
+		}
+	}
+
+	/**
+	 * The attributes of the object type {@code owner.name}, each as its name and its type, in their order; or
+	 * {@code null} when the mocks do not write it so far: a type that is not final, whose value may be of a subtype,
+	 * or one with an attribute of another type than those in {@link #SERIALIZED_ATTRIBUTES}.
+	 */
+	private static List<String[]> serializableAttributes(Connection connection, String owner, String name)
+			throws SQLException {
+		try (PreparedStatement select = connection.prepareStatement("SELECT FINAL FROM ALL_TYPES WHERE OWNER = ? AND"
+				+ " TYPE_NAME = ?")) {
+			select.setString(1, owner);
+			select.setString(2, name);
+			try (ResultSet rows = select.executeQuery()) {
+				if (!rows.next() || !"YES".equals(rows.getString(1))) {
+					return null;
+				}
+			}
+		}
+		List<String[]> attributes = new ArrayList<>();
+		try (PreparedStatement select = connection.prepareStatement("SELECT ATTR_NAME, ATTR_TYPE_NAME, ATTR_TYPE_OWNER"
+				+ " FROM ALL_TYPE_ATTRS WHERE OWNER = ? AND TYPE_NAME = ? ORDER BY ATTR_NO")) {
+			select.setString(1, owner);
+			select.setString(2, name);
+			try (ResultSet rows = select.executeQuery()) {
+				while (rows.next()) {
+					if (rows.getString(3) != null || !SERIALIZED_ATTRIBUTES.contains(rows.getString(2))) {
+						return null;
+					}
+					attributes.add(new String[] { rows.getString(1), rows.getString(2) });
+				}
+			}
+		}
+		return attributes.isEmpty() ? null : attributes;
+	}
+
+	/** {@code literal}, a value written as PL/SQL, written as JSON by {@code serializer}, in the test's edition. */
+	private String serialized(Connection connection, String serializer, PlsqlLiterals.Written literal)
+			throws SQLException {
+		try {
+			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
+			try (java.sql.CallableStatement call = connection.prepareCall("BEGIN ? := " + serializer + "(" + literal
+					+ "); END;")) {
+				call.registerOutParameter(1, java.sql.Types.CLOB);
+				call.execute();
+				return call.getString(1);
+			}
+		} finally {
+			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + defaultEdition);
 		}
 	}
 
