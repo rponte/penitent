@@ -52,6 +52,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- In `penitent-test`, the `ORA-04068` of a call after a stub was made, or a script applied, in a session that had
+  already used the package says so: which stub or script recompiled it, that Oracle discarded the package's state in
+  that session, and to make the stubs before the test acts. Its code, SQL state and original, as the cause, are kept,
+  through Penitent, plain JDBC and `JdbcTemplate`, and any other `ORA-04068` goes through as it was. The call is not
+  run again, which would hide the state lost; only a package with state is affected
+  ([#57](https://github.com/rponte/penitent/issues/57)).
 - In `penitent-test`, a call no stub matches shows, in its `ORA-20999`, the stubs it was compared with, the last
   first, as Mockito's strict stubs do: a value as an argument is shown, beside `any()`, `isNull()` and
   `eqIgnoringFields(...)`. The arguments are shown as written, an object type or a JSON document as itself rather than

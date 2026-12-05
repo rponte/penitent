@@ -241,6 +241,7 @@ public final class MockSession implements RowTypes {
 			}
 			throw e;
 		}
+		dataSource.recompiled(pkg, "the stub of " + routine.qualifiedName());
 		MockLog.stubbed(MockLog.call(routine.qualifiedName(), stub.invocation().matchers()), stub.action(), start);
 		MockLog.generated(generated);
 		return stub;
@@ -648,6 +649,9 @@ public final class MockSession implements RowTypes {
 				}
 				if (rewritable(statement)) {
 					scriptedPackages.add(schema + "." + statement.name());
+				}
+				if (statement.type().startsWith("PACKAGE")) {
+					dataSource.recompiled(schema + "." + statement.name(), "the script " + source);
 				}
 				MockLog.applied(statement, start);
 			}

@@ -756,8 +756,14 @@ try (PlsqlMocks mocks = PlsqlMocks.on(dataSource)) {
   A call on the mock that is neither stubbed nor verified, such as `freights.calculate("SP", "CE")` on its own, fails
   the test, saying so, at the next call on a mock or when the test ends.
 - **Stub and apply scripts first, then act.** Make the stubs of a package, and apply the scripts that replace one,
-  before the test calls it. A package recompiled after it was used fails the next call there once, with `ORA-04068`;
-  see [How it works](#how-it-works).
+  before the test calls it. Each recompiles the package body, and Oracle discards the state of a package whose body
+  is recompiled in every session that used it: in a session that already called a package **with state**, a variable
+  of its spec or its body, the next call fails once with `ORA-04068`, saying which stub or script recompiled it, and
+  the package starts over there. A package without state is not affected. The mocks do not run the call again, which
+  would hide the state lost: a test whose package keeps state across calls, such as a batch one routine opens and
+  another reads, would run on an empty one. A stub in the middle of a test, to change an answer, can be made first,
+  for its own arguments; a `@BeforeEach` that calls the package can come after the stubs, or make them
+  ([#57](https://github.com/rponte/penitent/issues/57); see [How it works](#how-it-works)).
 - **A call no stub matches fails,** with `ORA-20999`, so a missing stub never passes unnoticed, as Mockito's strict
   stubs. The message names the routine, shows the arguments, and the stubs they were compared with, the last first, as
   they are tried ([#320](https://github.com/rponte/penitent/issues/320)):
