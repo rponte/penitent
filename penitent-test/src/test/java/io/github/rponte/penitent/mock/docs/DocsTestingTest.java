@@ -4,6 +4,7 @@ import static io.github.rponte.penitent.mock.PlsqlMocks.any;
 import static io.github.rponte.penitent.mock.PlsqlMocks.doNothing;
 import static io.github.rponte.penitent.mock.PlsqlMocks.doThrow;
 import static io.github.rponte.penitent.mock.PlsqlMocks.eq;
+import static io.github.rponte.penitent.mock.PlsqlMocks.eqIgnoringFields;
 import static io.github.rponte.penitent.mock.PlsqlMocks.isNull;
 import static io.github.rponte.penitent.mock.PlsqlMocks.never;
 import static io.github.rponte.penitent.mock.PlsqlMocks.out;
@@ -233,6 +234,11 @@ class DocsTestingTest {
 			// snippet: testing/composite-verify
 			verify(freightItems).register(new FreightItem(1L, "SP"));
 			verify(freightItems, never()).register(new FreightItem(1L, "CE"));
+			// end-snippet
+
+			// snippet: testing/composite-ignoring-fields
+			// the UF does not count: only the id is compared
+			verify(freightItems).register(eqIgnoringFields(new FreightItem(1L, null), "uf"));
 			// end-snippet
 		}
 

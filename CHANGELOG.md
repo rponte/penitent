@@ -21,10 +21,15 @@ All notable changes to this project are listed here. The format follows
   by a function they compile in the test's edition, the same for the argument and the value given, so two values the
   database holds as equal match, `5.5` and `5.50`, an instant at two offsets. A failed `verify` shows each recorded
   value by its attributes, where it showed `(not recorded)`. `isNull()` for a record, never `NULL` in PL/SQL, is
-  refused. A class with `@PlsqlIgnoreAttributes` is compared with `NULL` in the attributes it ignores
-  ([#322](https://github.com/rponte/penitent/issues/322)); an `IN OUT` of a composite, an object type that is not
+  refused. A class with `@PlsqlIgnoreAttributes` is compared but for the attributes it ignores, at any depth; an
+  `IN OUT` of a composite, an object type that is not
   `FINAL` and a type with an attribute the mocks do not write are still matched with `any()` only
-  ([#259](https://github.com/rponte/penitent/issues/259)).
+  ([#259](https://github.com/rponte/penitent/issues/259), [#322](https://github.com/rponte/penitent/issues/322)).
+- In `penitent-test`, `eqIgnoringFields(value, fields...)` matches an object type, a record, a `%ROWTYPE` or a
+  collection of them by value but for the Java fields named, in a stub and in `verify`: what the PL/SQL under test
+  fills and a test cannot predict, as an ID from a sequence or the moment of the call. Fields are named as AssertJ's
+  recursive comparison names them, nested with a dot and through a collection to each element; one that does not
+  exist is refused, not ignored as Mockito's `refEq` does ([#322](https://github.com/rponte/penitent/issues/322)).
 - `SpringPlsqlTransactions.of(dataSource[, settings])` in `penitent-spring`, and a `PlsqlTransactions` bean in the
   starter, for the blocks of an application that moves to Spring's transactions a piece at a time: the core's block,
   with every refusal, whose failed commit or unobtainable connection arrives as Spring's `DataAccessException`, as from
