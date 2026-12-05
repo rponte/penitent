@@ -312,6 +312,24 @@ final class RoutineCall {
 		return prefixed;
 	}
 
+	/**
+	 * Whether the {@code index}-th Java parameter of {@code method} goes to the database as a JSON document: a
+	 * {@code PlsqlJson}, or a {@code PlsqlOut} of one, or a value whose converter's database type is {@code PlsqlJson}
+	 * (#325). Its Java side only: in a {@code VARCHAR2} or a {@code CLOB}, the document goes as its text, which a tool
+	 * such as the mocks then compares as a document, not as text.
+	 */
+	boolean sendsJsonDocument(Method method, int index) {
+		java.lang.reflect.Parameter javaParameter = method.getParameters()[index];
+		java.lang.reflect.Type declared = OutParameters.isDeclaredBy(javaParameter)
+				? OutParameters.valueTypeOf(javaParameter) : javaParameter.getType();
+		if (declared == io.github.rponte.penitent.json.PlsqlJson.class) {
+			return true;
+		}
+		AppliedConverter applied = RoutineMetadata.converterOf(method, javaParameter, types.converters());
+		return applied != null && !applied.elementWise()
+				&& applied.databaseType() == io.github.rponte.penitent.json.PlsqlJson.class;
+	}
+
 	/** What a call of {@code method} would run: the routine, its owner and the version that fits the method. */
 	RoutineMetadata describeOnce(Method method, Connection connection) {
 		RoutineMetadata routine = Caches.get(routines, method, m -> describe(m, connection, false));
