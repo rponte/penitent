@@ -40,9 +40,22 @@ final class BodyRewriter {
 		}
 	}
 
-	/** A stub, with each parameter of the routine matched to the Java argument that binds to it. */
-	record StubbedCall(Map<String, Matcher> byParameter, Stub.Action action) {
+	/**
+	 * A stub, with each parameter of the routine matched to the Java argument that binds to it; and how a call no stub
+	 * matches shows it (#320): its IN arguments as the test wrote them, a value in the form an argument is shown in.
+	 */
+	record StubbedCall(Map<String, Matcher> byParameter, Stub.Action action, String shown) {
+
+		StubbedCall(Map<String, Matcher> byParameter, Stub.Action action) {
+			this(byParameter, action, null);
+		}
 	}
+
+	/** The arguments a call no stub matches shows at most, in bytes: a message holds 2,048. */
+	static final int ARGUMENTS_SHOWN = 1_000;
+
+	/** The stubs a call no stub matches shows at most, in bytes, beside the arguments and the routine's name. */
+	static final int STUBS_SHOWN = 700;
 
 	/** What a recorded call holds for an argument of an object type, a collection or a record. */
 	static final String NOT_RECORDED = "(not recorded)";
@@ -110,7 +123,11 @@ final class BodyRewriter {
 		List<RoutineMetadata.Argument> recorded = routine.parameters().stream()
 				.filter(RoutineMetadata.Argument::isIn).toList();
 		// a CLOB, which no argument overflows: a long text or a LOB is recorded whole
-		StringBuilder code = new StringBuilder("\n    l_penitent_args CLOB;\n");
+		// the arguments as a call no stub matches shows them, when not as recorded (see shownArguments)
+		String shownArguments = shownArguments(subprogram, recorded);
+		String shown = shownArguments == null ? "l_penitent_args" : "l_penitent_shown";
+		StringBuilder code = new StringBuilder("\n    l_penitent_args CLOB;\n"
+				+ (shownArguments == null ? "" : "    l_penitent_shown CLOB;\n") + "    l_penitent_cut VARCHAR2(4000);\n");
 		// a BOOLEAN goes into SQL only from Oracle 23ai on: before JSON_ARRAY, PL/SQL writes it as 'true' or 'false'.
 		// A composite the mocks write as JSON is written once, for the recording and for the stubs to compare
 		for (int i = 0; i < recorded.size(); i++) {
@@ -220,12 +237,87 @@ final class BodyRewriter {
 			code.append("    IF ").append(condition.length() == 0 ? "TRUE" : condition).append(" THEN\n      ")
 					.append(outs).append(action(stub.action(), routine)).append("\n    END IF;\n");
 		}
-		// the start of the arguments, and their length when there is more: a message holds 2,048 bytes
-		code.append("    RAISE_APPLICATION_ERROR(-20999, '").append(qualified)
-				.append(": no stub matches the arguments ' || DBMS_LOB.SUBSTR(l_penitent_args, 1500, 1)")
-				.append(" || CASE WHEN DBMS_LOB.GETLENGTH(l_penitent_args) > 1500 THEN '... (' ||")
-				.append(" DBMS_LOB.GETLENGTH(l_penitent_args) || ' characters)' END);\n  END ").append(name);
+		// no stub matched (#320): the arguments as written, not as recorded, their start and their length when there is
+		// more; and the stubs, as the test wrote them, the last first, as they were tried. A message holds 2,048 bytes
+		code.append(shownArguments == null ? "" : shownArguments)
+				.append("    l_penitent_cut := SUBSTRB(DBMS_LOB.SUBSTR(").append(shown).append(", ").append(ARGUMENTS_SHOWN)
+				.append(", 1), 1, ").append(ARGUMENTS_SHOWN).append(");\n")
+				.append("    RAISE_APPLICATION_ERROR(-20999, '").append(qualified)
+				.append(": no stub matches the arguments ' || l_penitent_cut")
+				.append(" || CASE WHEN DBMS_LOB.GETLENGTH(").append(shown).append(") > NVL(LENGTH(l_penitent_cut), 0) THEN")
+				.append(" '... (' || DBMS_LOB.GETLENGTH(").append(shown).append(") || ' characters)' END || ")
+				.append(PlsqlLiterals.of(shownStubs(stubs))).append(");\n  END ").append(name);
 		return code.toString();
+	}
+
+	/**
+	 * The code that writes the arguments as a call no stub matches shows them, into {@code l_penitent_shown}: as the
+	 * recording, but a composite as its JSON and a JSON argument as its document, SQL {@code NULL} as {@code null} for
+	 * both, rather than in {@code {"v": ...}}, which {@code verify} needs; a {@code BOOLEAN} as {@code true} or
+	 * {@code false}; and national text as text, which a character the database's character set cannot hold may lose,
+	 * where the recording keeps its bytes. {@code null} when every argument is shown as recorded, so that the message
+	 * takes the recording itself.
+	 */
+	private static String shownArguments(Subprogram subprogram, List<RoutineMetadata.Argument> recorded) {
+		boolean asRecorded = recorded.stream().noneMatch(argument -> composite(argument) || argument.isBoolean()
+				|| national(argument) || argument.isJson());
+		if (asRecorded) {
+			return null;
+		}
+		StringJoiner arguments = new StringJoiner(", ", "    SELECT JSON_ARRAY(", " NULL ON NULL RETURNING CLOB) INTO"
+				+ " l_penitent_shown FROM DUAL;\n");
+		for (int i = 0; i < recorded.size(); i++) {
+			RoutineMetadata.Argument argument = recorded.get(i);
+			arguments.add(subprogram.serializers().containsKey(argument.name()) ? "l_penitent_json_" + (i + 1)
+					+ " FORMAT JSON"
+					: composite(argument) ? "'" + NOT_RECORDED + "'"
+					: argument.isBoolean() ? "l_penitent_flag_" + (i + 1) + " FORMAT JSON"
+					: national(argument) ? "TO_CLOB(" + argument.name() + ")"
+					: argument.name());
+		}
+		return arguments.toString();
+	}
+
+	/**
+	 * The stubs, the last first, as a call no stub matches shows them: those that fit in {@link #STUBS_SHOWN} bytes,
+	 * and how many more there are.
+	 */
+	private static String shownStubs(List<StubbedCall> lastFirst) {
+		StringBuilder shown = new StringBuilder("; the stubs, the last first: ");
+		int budget = STUBS_SHOWN - shown.length();
+		int count = 0;
+		for (StubbedCall stub : lastFirst) {
+			String one = (count == 0 ? "" : ", ") + cut(stub.shown() == null ? "[?]" : stub.shown(), budget);
+			int more = lastFirst.size() - count - 1;
+			String tail = more == 0 ? "" : ", ... and " + more + " more";
+			if (bytes(one) + bytes(tail) > budget && count > 0) {
+				return shown.append(", ... and ").append(lastFirst.size() - count).append(" more").toString();
+			}
+			shown.append(one);
+			budget -= bytes(one);
+			count++;
+		}
+		return shown.toString();
+	}
+
+	/** {@code text}, cut so that it takes {@code bytes} at most, with an ellipsis when it is. */
+	private static String cut(String text, int bytes) {
+		if (bytes(text) <= bytes) {
+			return text;
+		}
+		StringBuilder cut = new StringBuilder();
+		for (int i = 0; i < text.length(); i = text.offsetByCodePoints(i, 1)) {
+			String next = new String(Character.toChars(text.codePointAt(i)));
+			if (bytes(cut + next) + 3 > bytes) {
+				break;
+			}
+			cut.append(next);
+		}
+		return cut.append("...").toString();
+	}
+
+	private static int bytes(String text) {
+		return text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
 	}
 
 	/**

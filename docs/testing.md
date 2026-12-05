@@ -751,8 +751,21 @@ try (PlsqlMocks mocks = PlsqlMocks.on(dataSource)) {
 - **Stub and apply scripts first, then act.** Make the stubs of a package, and apply the scripts that replace one,
   before the test calls it. A package recompiled after it was used fails the next call there once, with `ORA-04068`;
   see [How it works](#how-it-works).
-- **A call no stub matches fails,** with `ORA-20999`, naming the routine and showing the arguments, so a missing stub
-  never passes unnoticed. Use `any()` for a stub that should answer every call.
+- **A call no stub matches fails,** with `ORA-20999`, so a missing stub never passes unnoticed, as Mockito's strict
+  stubs. The message names the routine, shows the arguments, and the stubs they were compared with, the last first, as
+  they are tried ([#320](https://github.com/rponte/penitent/issues/320)):
+
+<!-- snippet: testing/no-stub-matches -->
+```text
+SHOP.FREIGHTS.CALCULATE: no stub matches the arguments ["SP","XX"]; the stubs, the last first: [any(),"AM"], ["SP","CE"]
+```
+
+An argument is shown as JSON: an object type, a record or a collection by its attributes, SQL `NULL` as `null`, and
+national text as text, which a character the database's character set lacks may lose there, not in `verify`. A stub's
+value is shown in the same form, beside `any()`, `isNull()` and `eqIgnoringFields(...)`. The message is built in the
+mocked body, as the call may come from PL/SQL, and holds 2,048 bytes: a long argument is cut with its length, and the
+stubs that do not fit are counted. Use `any()` for a stub that should answer every call.
+
 - **A stubbed routine runs none of its real code.** What that code would have called, it no longer calls.
 - **`verify` counts stubbed routines only.** A routine with no stub in the test records nothing, so verifying it is
   refused.

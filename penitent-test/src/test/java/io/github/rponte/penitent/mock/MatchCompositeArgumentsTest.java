@@ -204,7 +204,8 @@ class MatchCompositeArgumentsTest {
 
 		assertThatThrownBy(() -> args.takesItem(new FreightItem(1L, "CE")))
 				.isInstanceOf(PlsqlRoutineRaisedException.class)
-				.hasMessageContaining("no stub matches the arguments [{\"v\":{\"ID\":1,\"UF\":\"CE\"}}]");
+				.hasMessageContaining("no stub matches the arguments [{\"ID\":1,\"UF\":\"CE\"}]; the stubs, the last first:"
+						+ " [{\"ID\":1,\"UF\":\"SP\"}]");
 	}
 
 	@Test

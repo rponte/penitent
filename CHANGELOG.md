@@ -52,6 +52,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- In `penitent-test`, a call no stub matches shows, in its `ORA-20999`, the stubs it was compared with, the last
+  first, as Mockito's strict stubs do: a value as an argument is shown, beside `any()`, `isNull()` and
+  `eqIgnoringFields(...)`. The arguments are shown as written, an object type or a JSON document as itself rather than
+  as `{"v": ...}`, the form `verify` records, and national text as text rather than as the hexadecimal of its bytes; a
+  long argument is cut at 1,000 bytes, where it was cut at 1,500 characters
+  ([#320](https://github.com/rponte/penitent/issues/320)).
 - A `Map` in a `@PlsqlBlock`, as a parameter or as `:result`, is refused in `validate` and before the first call,
   unless a converter says what it is: it could be JSON text, Oracle's `JSON` type or something else, and a block has
   no dictionary to say which. The message points at a `String` with the JSON text, converted in the block. Before, a

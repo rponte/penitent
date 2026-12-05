@@ -247,27 +247,31 @@ becomes this, compiled in the test's edition (shown as generated; a test of the 
 ```sql
 FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT 'SP') RETURN money IS
     l_penitent_args CLOB;
+    l_penitent_cut VARCHAR2(4000);
   BEGIN
     SELECT JSON_ARRAY(P_ORIGIN, P_DESTINATION NULL ON NULL RETURNING CLOB) INTO l_penitent_args FROM DUAL;
     PENITENT_MOCK.record('SHOP.FREIGHTS.CALCULATE(P_ORIGIN,P_DESTINATION)#23f26fd6', l_penitent_args);
     IF P_ORIGIN = 'SP' AND P_DESTINATION = 'CE' THEN
       RETURN 24.90;
     END IF;
-    RAISE_APPLICATION_ERROR(-20999, 'SHOP.FREIGHTS.CALCULATE: no stub matches the arguments ' || DBMS_LOB.SUBSTR(l_penitent_args, 1500, 1) || CASE WHEN DBMS_LOB.GETLENGTH(l_penitent_args) > 1500 THEN '... (' || DBMS_LOB.GETLENGTH(l_penitent_args) || ' characters)' END);
+    l_penitent_cut := SUBSTRB(DBMS_LOB.SUBSTR(l_penitent_args, 1000, 1), 1, 1000);
+    RAISE_APPLICATION_ERROR(-20999, 'SHOP.FREIGHTS.CALCULATE: no stub matches the arguments ' || l_penitent_cut || CASE WHEN DBMS_LOB.GETLENGTH(l_penitent_args) > NVL(LENGTH(l_penitent_cut), 0) THEN '... (' || DBMS_LOB.GETLENGTH(l_penitent_args) || ' characters)' END || '; the stubs, the last first: ["SP","CE"]');
   END calculate;
 ```
 
 - **The heading is the body's own,** as written, so `%TYPE`, the `SUBTYPE` `money` and the `DEFAULT` are kept.
 - **The arguments are recorded first,** as a JSON array of the `IN` parameters, in a `CLOB`, which no long text nor
   LOB overflows, with the routine, its parameter names and a hash of their types, which tell overloads apart, even
-  those with the same parameter names (#288). The message of a call that no
-  stub matches shows the first 1,500 characters of the arguments, and their length when there is more.
+  those with the same parameter names (#288).
 - **Each stub is an `IF`,** the last stub made first, so that the last one that matches wins. A matcher such as
   `any()` adds no condition; `isNull()` adds `IS NULL`. A second stub of the routine, for the same arguments or for
   others, adds an `IF` before this one and recompiles the body: stubs of different arguments answer each their own,
   and a later stub of the same arguments wins over an earlier one, since it is checked first (measured). A second
   answer given on the same stub, such as `thenThrow` after `thenReturn`, replaces the first one's `IF`.
-- **No stub that matches** raises `ORA-20999`, with the arguments, so a missing stub never passes unnoticed.
+- **No stub that matches** raises `ORA-20999`, so a missing stub never passes unnoticed, with the first 1,000 bytes of
+  the arguments, and their length when there is more, and the stubs, as the test wrote them, the last first, written
+  into the body when it is generated (#320). The message holds 2,048 bytes; a composite, a JSON document, national text
+  and a `BOOLEAN` are shown as written, by a second `JSON_ARRAY`, rather than as recorded for `verify`.
 - **The routine's real code is gone,** in this edition: what it called, it no longer calls. Every other routine of
   the body stays as written.
 

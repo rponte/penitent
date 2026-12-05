@@ -124,7 +124,7 @@ class VerifyFailureTest {
 	}
 
 	/** A block of the docs, by its {@code page#name}, as the page shows it. */
-	private static String page(String ref) {
+	static String page(String ref) {
 		String page = ref.substring(0, ref.indexOf('#'));
 		String marker = "<!-- snippet: " + ref.substring(ref.indexOf('#') + 1) + " -->";
 		try {

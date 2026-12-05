@@ -48,6 +48,8 @@ public final class MockSession implements RowTypes {
 	private final Map<Class<?>, Object> describers = new HashMap<>();
 	private final Map<String, String> bodies = new HashMap<>();
 	private final Map<String, List<Stub>> stubsByPackage = new LinkedHashMap<>();
+	/** How a call no stub matches shows each stub, as the test wrote it (#320). */
+	private final Map<Stub, String> shownStubs = new HashMap<>();
 	private final Map<String, String> rowTypes = new HashMap<>();
 	/**
 	 * The function that writes a composite type as JSON, by the type as PL/SQL names it, with an empty function for one
@@ -101,6 +103,7 @@ public final class MockSession implements RowTypes {
 		dataSource.enter(null, defaultEdition, null);
 		edition = null;
 		stubsByPackage.clear();
+		shownStubs.clear();
 		bodies.clear();
 		scriptedPackages.clear();
 		synchronized (rowTypes) {
@@ -210,6 +213,7 @@ public final class MockSession implements RowTypes {
 		requireMatchable(routine, byParameter(routine, stub.invocation()), serializers);
 		requireNotScripted(routine);
 		stub = written(stub, routine, serializers);
+		shownStubs.put(stub, shown(stub, routine, serializers));
 		String pkg = packageOf(routine);
 		List<Stub> stubs = stubsByPackage.computeIfAbsent(pkg, k -> new ArrayList<>());
 		int index = replaced == null ? -1 : stubs.indexOf(replaced);
@@ -317,6 +321,92 @@ public final class MockSession implements RowTypes {
 	 */
 	private static Object matched(boolean document, PlsqlLiterals.Written literal, RoutineMetadata.Argument parameter) {
 		return document && !parameter.isJson() ? new PlsqlLiterals.Document(literal.sql()) : literal;
+	}
+
+	/** A stub's shown value is cut beyond this many characters, so that a message shows the others too. */
+	private static final int STUB_VALUE_SHOWN = 200;
+
+	/**
+	 * How a call no stub matches shows {@code stub}, written (see {@link #written}): its IN arguments in the routine's
+	 * order, as the arguments are shown, {@code any()} and {@code isNull()} by name, a value in the form an argument
+	 * is shown in, as the database writes it into JSON, and {@code eqIgnoringFields} with its value and the fields it
+	 * names, its value without what it leaves out (#320).
+	 */
+	private String shown(Stub stub, RoutineMetadata routine, Map<String, String> serializers) {
+		Map<String, Matcher> byParameter = byParameter(routine, stub.invocation());
+		StringJoiner shown = new StringJoiner(",", "[", "]");
+		try (Connection connection = connection()) {
+			for (RoutineMetadata.Argument parameter : routine.parameters()) {
+				if (!parameter.isIn()) {
+					continue;
+				}
+				Matcher matcher = byParameter.get(parameter.name());
+				Object value = matcher instanceof Matcher.Equal equal ? equal.value()
+						: matcher instanceof Matcher.EqualIgnoring ignoring ? ignoring.value()
+						: matcher instanceof Matcher.InOut inOut ? inOut.cameIn() : null;
+				boolean any = matcher == null || matcher instanceof Matcher.Any || matcher instanceof Matcher.Out;
+				if (any || value == null) {
+					shown.add(any ? "any()" : "isNull()");
+					continue;
+				}
+				String leftOut = matcher instanceof Matcher.EqualIgnoring ignoring ? ignoring.leftOut() : null;
+				String json = cut(shownValue(parameter, value, serializers.get(parameter.name()), leftOut, connection));
+				if (matcher instanceof Matcher.EqualIgnoring ignoring && !ignoring.fields().isEmpty()) {
+					StringBuilder ignoringFields = new StringBuilder("eqIgnoringFields(").append(json);
+					ignoring.fields().forEach(field -> ignoringFields.append(", \"").append(field).append('"'));
+					json = ignoringFields.append(')').toString();
+				}
+				shown.add(json);
+			}
+		} catch (SQLException | RuntimeException e) {
+			// a message is not worth failing a stub the routine took: the stub is shown as written
+			return cut(String.valueOf(stub.invocation().matchers()));
+		}
+		return shown.toString();
+	}
+
+	/**
+	 * A stub's value, written, as the database writes it into JSON, as an argument is shown: a composite by its
+	 * writer, without what {@code leftOut} names; a {@code BOOLEAN} as {@code true} or {@code false}; anything else
+	 * through {@code JSON_ARRAY}, so a date, a number or a text is written as the argument's is.
+	 */
+	private String shownValue(RoutineMetadata.Argument parameter, Object value, String serializer, String leftOut,
+			Connection connection) throws SQLException {
+		if (serializer != null) {
+			return serialized(connection, serializer, (PlsqlLiterals.Written) value, leftOut);
+		}
+		if (parameter.isBoolean()) {
+			return PlsqlLiterals.of(value).equalsIgnoreCase("TRUE") ? "true" : "false";
+		}
+		// into a variable of the parameter's type first: the literal, of 32 KB pieces as the stub's, is PL/SQL's, and
+		// SQL takes 4,000 bytes
+		try (java.sql.CallableStatement call = connection.prepareCall("DECLARE\n  l_value " + variableType(parameter)
+				+ " := " + BodyRewriter.written(parameter, value) + ";\nBEGIN\n  SELECT JSON_ARRAY(l_value NULL ON NULL"
+				+ " RETURNING CLOB) INTO ? FROM DUAL;\nEND;")) {
+			call.registerOutParameter(1, java.sql.Types.CLOB);
+			call.execute();
+			String array = call.getString(1);
+			return array.substring(1, array.length() - 1);
+		}
+	}
+
+	/**
+	 * A PL/SQL variable's type for a value of a scalar {@code parameter}: text as a {@code CLOB}, which no stub's value
+	 * overflows, and which {@code JSON_ARRAY} writes as it writes a {@code VARCHAR2}; national text taken into the
+	 * database's character set, as the message shows it; bytes at their PL/SQL maximum.
+	 */
+	private static String variableType(RoutineMetadata.Argument parameter) {
+		return switch (parameter.dataType()) {
+			case "VARCHAR2", "CHAR", "VARCHAR", "LONG", "NVARCHAR2", "NCHAR", "NCLOB" -> "CLOB";
+			case "RAW", "LONG RAW" -> "RAW(32767)";
+			case "FLOAT", "PLS_INTEGER", "BINARY_INTEGER" -> "NUMBER";
+			default -> parameter.dataType();
+		};
+	}
+
+	private static String cut(String value) {
+		return value.length() <= STUB_VALUE_SHOWN ? value
+				: value.substring(0, STUB_VALUE_SHOWN) + "... (" + value.length() + " characters)";
 	}
 
 	/** A value the core encoded, written as PL/SQL. */
@@ -443,7 +533,8 @@ public final class MockSession implements RowTypes {
 			RoutineMetadata routine = routineOf(stub.invocation());
 			subprograms.computeIfAbsent(BodyRewriter.callKey(routine),
 					k -> new BodyRewriter.Subprogram(routine, new ArrayList<>(), serializers(routine), stripper))
-					.stubs().add(new BodyRewriter.StubbedCall(byParameter(routine, stub.invocation()), stub.action()));
+					.stubs().add(new BodyRewriter.StubbedCall(byParameter(routine, stub.invocation()), stub.action(),
+							shownStubs.get(stub)));
 		}
 		Map<String, String> generated = new LinkedHashMap<>();
 		String mocked = BodyRewriter.rewrite(pkg, body, List.copyOf(subprograms.values()), generated);
