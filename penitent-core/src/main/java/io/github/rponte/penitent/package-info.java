@@ -21,6 +21,7 @@
  * {@link io.github.rponte.penitent.PlsqlBoolean} cover what the naming conventions and the dictionary do
  * not say.
  * <li>{@link io.github.rponte.penitent.PlsqlOut} holds an {@code OUT} or {@code IN OUT} parameter.
+ * <li>{@link io.github.rponte.penitent.json.PlsqlJson} is a JSON document, whose type says that the content is JSON.
  * <li>{@link io.github.rponte.penitent.PlsqlSettings} gathers what applies to every interface: the
  * converters of {@link io.github.rponte.penitent.convert}, the default {@link io.github.rponte.penitent.PlsqlBind}
  * and the translator of {@link io.github.rponte.penitent.exception}.

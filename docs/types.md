@@ -13,8 +13,8 @@ section. The [compatibility table](compatibility.md) lists every pair of types t
 |---|---|
 | `NUMBER`, `BINARY_INTEGER`, `PLS_INTEGER` | `BigDecimal`, `Integer`, `Long`, `Double`, and their primitives |
 | `BINARY_DOUBLE`, `BINARY_FLOAT`, `FLOAT` | `Double`, `Float`, `BigDecimal` |
-| `VARCHAR2`, `CHAR`, `NVARCHAR2`, `ROWID` | `String`, an enum by its `name()`, `UUID` |
-| `CLOB` | `String`, `java.sql.Clob` |
+| `VARCHAR2`, `CHAR`, `NVARCHAR2`, `ROWID` | `String`, an enum by its `name()`, `UUID`; `PlsqlJson`, for JSON kept as text |
+| `CLOB` | `String`, `java.sql.Clob`; `PlsqlJson`, for JSON kept as text |
 | `BLOB`, `RAW` | `byte[]`, and `java.sql.Blob` for a `BLOB` |
 | `LONG`, `LONG RAW`, Oracle's legacy types | `String`, `byte[]`: see [Limits](#limits-of-oracles-types) |
 | `DATE` | `LocalDate`, `LocalDateTime`, `java.sql.Date` |
@@ -22,7 +22,7 @@ section. The [compatibility table](compatibility.md) lists every pair of types t
 | `TIMESTAMP WITH TIME ZONE`, `TIMESTAMP WITH LOCAL TIME ZONE` | `OffsetDateTime`, `ZonedDateTime`, `Instant` |
 | `INTERVAL DAY TO SECOND`, `INTERVAL YEAR TO MONTH` | `Duration`, `Period` |
 | `BOOLEAN` | `boolean`, `Boolean` |
-| `JSON`, from Oracle 21c on | `String`, the JSON text, or `Map<String, Object>`, `List<Object>`, a number or `Boolean`: see [JSON](#json) |
+| `JSON`, from Oracle 21c on | `PlsqlJson`, `String`, the JSON text, or `Map<String, Object>`, `List<Object>`, a number or `Boolean`: see [JSON](#json) |
 
 An interval keeps its type's precision, which Penitent reads from the dictionary, a parameter declared without one
 having Oracle's defaults, `DAY(2) TO SECOND(6)` and `YEAR(2)`. A `Duration` with more digits of a second's fraction
@@ -476,6 +476,58 @@ Object items = back.get("items");   // List ["pen", "ink"]
 Inside the document, an object is a `Map<String, Object>`, an array a `List<Object>`, a string a `String`, and
 **every number a `BigDecimal`**, since Oracle stores JSON numbers as `NUMBER`s: read one with
 `((BigDecimal) map.get("id")).intValueExact()`.
+
+### As a PlsqlJson
+
+`PlsqlJson`, of `io.github.rponte.penitent.json`, is a JSON document as a value. Its type says that the content is
+JSON, where a `String` or a `Map` does not. You read it in the form you need: `text()`, `map()` for an object,
+`list()` for an array, or `value()` for any document, a scalar at the top included:
+
+<!-- snippet: types/plsql-json -->
+```java
+@PlsqlPackage("FIXTURE_JSON")
+interface Orders21c {
+    PlsqlJson echo(PlsqlJson pDoc);       // FUNCTION echo(p_doc JSON) RETURN JSON
+}
+
+@PlsqlPackage("FIXTURE_JSON_TEXT")
+interface Orders19c {
+    @PlsqlRoutine("ECHO_CLOB")
+    PlsqlJson echo(PlsqlJson pDoc);       // FUNCTION echo_clob(p_doc CLOB) RETURN CLOB
+}
+```
+
+<!-- snippet: types/plsql-json-use -->
+```java
+PlsqlJson order = PlsqlJson.of("{\"id\": 7, \"total\": 24.90}");
+
+PlsqlJson back = orders.echo(order);
+String text = back.text();                 // {"id":7,"total":24.9}, as the database wrote it
+Object total = back.map().get("total");    // BigDecimal 24.9
+boolean same = back.equals(order);         // true: equal by the document
+```
+
+- **Where it binds:**
+  - a `JSON` argument, with every driver;
+  - a `VARCHAR2` or a `CLOB`, as JSON lives on 19c: the document goes as its text, and the text that comes back is
+    checked as JSON, or refused naming where it came from;
+  - an `OUT` and an `IN OUT`, a cursor's column, an object's attribute and a collection's element of those types;
+  - a [block](anonymous-blocks.md#json-in-a-block)'s parameter and `:result`.
+- **Given two versions of a routine,** one taking `JSON` and one `VARCHAR2`, a `PlsqlJson` picks `JSON`. A `String` is
+  refused as ambiguous.
+- **`PlsqlJson.of(text)` checks the text at once,** as one sent is checked, and throws `IllegalArgumentException`
+  saying where. `of(map)` and `of(list)` write the text from a `Map` or a `List`, with the values a `Map` takes.
+- **Equality is by the document,** not by the text. Key order and whitespace do not count, and numbers compare by
+  value: `24.90` equals `24.9`. A document sent and read back is equal to itself, though Oracle rewrites its text. An
+  array's order counts, as do a value's type and a key's presence.
+- **`map()`, `list()` and `value()` give a new copy on each call,** which you may change: an object is a
+  `LinkedHashMap`, an array an `ArrayList`, and every number a `BigDecimal`. `map()` on an array, or `list()` on an
+  object, says which one reads it.
+- **SQL `NULL` is a Java `null`,** never a `PlsqlJson`. The JSON `null` is a document, `PlsqlJson.of("null")`, whose
+  `value()` is `null`.
+
+A converter whose database type is `PlsqlJson`, as `PlsqlConverter<Order, PlsqlJson>`, works with any of those
+Oracle types.
 
 ### With your own classes
 

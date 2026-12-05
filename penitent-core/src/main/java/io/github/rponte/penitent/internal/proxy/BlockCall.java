@@ -18,6 +18,7 @@ import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.convert.PlsqlConvert;
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.json.PlsqlJson;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.binding.JavaProperties;
@@ -27,6 +28,7 @@ import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
+import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.log.CallLog;
@@ -315,6 +317,12 @@ final class BlockCall {
 		}
 		if (metadata.resultType().isBlank()) {
 			int sqlType = resultSqlType(method);
+			if (sqlType == Jdbc.ORACLE_JSON) {
+				requireJsonType(statement.getConnection(), ":result", "declare a String, and assign the JSON text to"
+						+ " :result, as in :result := o.to_clob");
+				statement.registerOutParameter(position, sqlType);
+				return;
+			}
 			if (sqlType == Jdbc.ORACLE_PLSQL_BOOLEAN) {
 				// some versions read a null BOOLEAN wrong: see NullBooleanOutputs
 				NullBooleanOutputs.warnIfMisread(method, CallLog.javaName(method) + " returns a BOOLEAN",
@@ -369,7 +377,17 @@ final class BlockCall {
 			return;
 		}
 		requireNoDeclaredTypeNeeded(method, name, javaType);
-		if (literals == null && (javaType == boolean.class || javaType == Boolean.class)) {
+		if (javaType == PlsqlJson.class) {
+			requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it in the"
+					+ " block, as in json_object_t(:" + name + ")");
+			log.sent(name, value);
+			if (value == null) {
+				statement.setNull(position, Jdbc.ORACLE_JSON);
+			} else {
+				// checked when it was made; the driver parses it into OSON, Oracle's binary form, before sending it
+				statement.setObject(position, ((PlsqlJson) value).text(), Jdbc.ORACLE_JSON);
+			}
+		} else if (literals == null && (javaType == boolean.class || javaType == Boolean.class)) {
 			log.sent(name, value);
 			statement.setObject(position, value, Jdbc.ORACLE_PLSQL_BOOLEAN);
 		} else {
@@ -396,6 +414,23 @@ final class BlockCall {
 				}
 				statement.setObject(position, ScalarCodec.forDriver(bindable));
 			}
+		}
+	}
+
+	/**
+	 * A {@code PlsqlJson} is Oracle's {@code JSON} type in a block, which has no dictionary to say otherwise (#136): it
+	 * crosses from 21c on, with driver 21 or later. Otherwise it is refused before the call, rather than failing in the
+	 * driver, {@code Invalid column type}, or in the database, {@code ORA-03115}: the block never runs. Binding it as
+	 * text there instead would guess what the block expects, and the library never rewrites a block.
+	 */
+	private static void requireJsonType(Connection connection, String what, String wayOut) {
+		DriverProfile profile = DriverProfile.of(connection);
+		String missing = profile.database() < 21 ? "and Oracle " + profile.database() + " has no such type: "
+				: !profile.knowsJson() ? "and driver " + profile.driver() + " does not send it: use driver 21 or later, or "
+				: null;
+		if (missing != null) {
+			throw new PlsqlMappingException(what + " is a PlsqlJson, which in a block is Oracle's JSON type, " + missing
+					+ wayOut);
 		}
 	}
 
@@ -463,6 +498,9 @@ final class BlockCall {
 		if (returnType == boolean.class || returnType == Boolean.class) {
 			return method.isAnnotationPresent(PlsqlBoolean.class) ? Types.VARCHAR : Jdbc.ORACLE_PLSQL_BOOLEAN;
 		}
+		if (returnType == PlsqlJson.class) {
+			return Jdbc.ORACLE_JSON;
+		}
 		if (returnType == java.time.LocalDate.class || returnType == java.sql.Date.class) {
 			return Types.DATE;
 		}
@@ -500,8 +538,11 @@ final class BlockCall {
 		if (metadata.resultType().isBlank()) {
 			AppliedConverter applied = scalarInBlock(RoutineMetadata.converterOfReturn(method, types.converters()),
 					method);
-			Object raw = ScalarCodec.read(statement, metadata.resultPosition(),
-					applied == null ? ReturnType.of(method) : applied.databaseType());
+			Class<?> read = applied == null ? ReturnType.of(method) : applied.databaseType();
+			// Oracle's JSON type by its text: getObject would need a connection property
+			Object raw = read == PlsqlJson.class
+					? JsonCodec.read(statement.getString(metadata.resultPosition()), PlsqlJson.class)
+					: ScalarCodec.read(statement, metadata.resultPosition(), read);
 			return applied == null
 					? ScalarCodec.decode(raw, ReturnType.of(method), JavaTarget.returnConversion(method), connection)
 					: applied.fromDatabase(ScalarCodec.decode(raw, applied.databaseType(),

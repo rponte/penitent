@@ -78,7 +78,8 @@ public final class ScalarCodec {
 				Map.entry(java.sql.Clob.class, new ClobConverter()),
 				Map.entry(java.sql.Blob.class, new BlobConverter()),
 				Map.entry(java.time.Duration.class, new DurationConverter()),
-				Map.entry(java.time.Period.class, new PeriodConverter()));
+				Map.entry(java.time.Period.class, new PeriodConverter()),
+				Map.entry(io.github.rponte.penitent.json.PlsqlJson.class, new PlsqlJsonConverter()));
 	}
 
 	/**

@@ -42,6 +42,10 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * <p>A composite or collection parameter declares its Oracle type with {@link PlsqlType}, on the
  * parameter or, for a composite, on its class.
  *
+ * <p>A {@link io.github.rponte.penitent.json.PlsqlJson}, as a parameter or in {@code :result}, is Oracle's
+ * {@code JSON} type, from 21c on, with driver 21 or later; elsewhere it is refused before the call. A {@code Map} says
+ * nothing of its Oracle type, and is refused without a converter.
+ *
  * <p>PL/SQL's {@code :=} is not mistaken for a placeholder, because a placeholder requires a letter
  * or {@code _} after the colon. Neither is a {@code :} inside a string literal (including
  * {@code q'[...]'}), a comment or a quoted identifier.
