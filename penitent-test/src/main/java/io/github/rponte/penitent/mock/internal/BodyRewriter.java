@@ -26,8 +26,16 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
  */
 final class BodyRewriter {
 
-	/** A stubbed subprogram: the routine it is, and its stubs, the last one winning, as in Mockito. */
-	record Subprogram(RoutineMetadata routine, List<StubbedCall> stubs) {
+	/**
+	 * A stubbed subprogram: the routine it is, and its stubs, the last one winning, as in Mockito; and, for each IN
+	 * parameter of a composite type that the mocks write as JSON, the function that does, by the parameter's name
+	 * (see {@link #recordedComposite}).
+	 */
+	record Subprogram(RoutineMetadata routine, List<StubbedCall> stubs, Map<String, String> serializers) {
+
+		Subprogram(RoutineMetadata routine, List<StubbedCall> stubs) {
+			this(routine, stubs, Map.of());
+		}
 	}
 
 	/** A stub, with each parameter of the routine matched to the Java argument that binds to it. */
@@ -101,9 +109,14 @@ final class BodyRewriter {
 				.filter(RoutineMetadata.Argument::isIn).toList();
 		// a CLOB, which no argument overflows: a long text or a LOB is recorded whole
 		StringBuilder code = new StringBuilder("\n    l_penitent_args CLOB;\n");
-		// a BOOLEAN goes into SQL only from Oracle 23ai on: before JSON_ARRAY, PL/SQL writes it as 'true' or 'false'
+		// a BOOLEAN goes into SQL only from Oracle 23ai on: before JSON_ARRAY, PL/SQL writes it as 'true' or 'false'.
+		// A composite the mocks write as JSON is written once, for the recording and for the stubs to compare
 		for (int i = 0; i < recorded.size(); i++) {
-			if (recorded.get(i).isBoolean()) {
+			String serializer = subprogram.serializers().get(recorded.get(i).name());
+			if (serializer != null) {
+				code.append("    l_penitent_json_").append(i + 1).append(" CLOB := ").append(serializer).append("(")
+						.append(recorded.get(i).name()).append(");\n");
+			} else if (recorded.get(i).isBoolean()) {
 				code.append("    l_penitent_flag_").append(i + 1).append(" VARCHAR2(5) := CASE WHEN ")
 						.append(recorded.get(i).name()).append(" THEN 'true' WHEN NOT ").append(recorded.get(i).name())
 						.append(" THEN 'false' END;\n");
@@ -139,10 +152,13 @@ final class BodyRewriter {
 		} else {
 			StringJoiner arguments = new StringJoiner(", ", "    SELECT JSON_ARRAY(", " NULL ON NULL RETURNING CLOB) INTO"
 					+ " l_penitent_args FROM DUAL;\n");
-			// JSON_ARRAY takes scalars: an object type, a collection or a record is marked, keeping each one's position
+			// JSON_ARRAY takes scalars: a composite goes as the JSON the mocks wrote it as, and one they do not write is
+			// marked, keeping each one's position
 			for (int i = 0; i < recorded.size(); i++) {
 				RoutineMetadata.Argument argument = recorded.get(i);
-				arguments.add(composite(argument) ? "'" + NOT_RECORDED + "'"
+				arguments.add(subprogram.serializers().containsKey(argument.name())
+						? recordedComposite("l_penitent_json_" + (i + 1))
+						: composite(argument) ? "'" + NOT_RECORDED + "'"
 						: argument.isBoolean() ? "l_penitent_flag_" + (i + 1)
 						: national(argument) ? "l_penitent_text_" + (i + 1)
 						: argument.isJson() ? recordedJson(argument.name()) : argument.name());
@@ -171,9 +187,14 @@ final class BodyRewriter {
 					outs.append(parameter.name()).append(" := ").append(written(parameter, out.value())).append("; ");
 				} else {
 					boolean byValue = matcher instanceof Matcher.Equal equal && equal.value() != null;
+					String serializer = subprogram.serializers().get(parameter.name());
 					// a LOB has no =: DBMS_LOB.COMPARE, which gives NULL when either side is, as = would. Nor has JSON:
-					// JSON_EQUAL, which gives NULL for a NULL argument too
-					String check = byValue && parameter.isJson()
+					// JSON_EQUAL, which gives NULL for a NULL argument too. Nor has a composite, in general: both sides
+					// written as JSON by the same function, attribute by attribute, are compared as text
+					String check = byValue && serializer != null
+							? "DBMS_LOB.COMPARE(l_penitent_json_" + (recorded.indexOf(parameter) + 1) + ", " + serializer
+									+ "(" + PlsqlLiterals.of(((Matcher.Equal) matcher).value()) + ")) = 0"
+							: byValue && parameter.isJson()
 							? "JSON_EQUAL(" + parameter.name() + ", " + written(parameter, ((Matcher.Equal) matcher).value())
 									+ ")"
 							: byValue && lob(parameter)
@@ -225,6 +246,15 @@ final class BodyRewriter {
 	 */
 	static String recordedJson(String name) {
 		return "JSON_OBJECT('v' VALUE " + name + " ABSENT ON NULL)";
+	}
+
+	/**
+	 * A composite argument as a call records it, from {@code json}, the JSON the mocks wrote it as: {@code {"v":
+	 * value}}, and {@code {}} for SQL {@code NULL}, as a JSON argument is (see {@link #recordedJson}), so that
+	 * {@code verify} tells a {@code NULL} object from one whose attributes are.
+	 */
+	static String recordedComposite(String json) {
+		return "JSON_OBJECT('v' VALUE " + json + " FORMAT JSON ABSENT ON NULL RETURNING CLOB)";
 	}
 
 	/** The characters of a national text converted at once: 16,000 bytes in AL16UTF16, under a RAW's 32,767. */

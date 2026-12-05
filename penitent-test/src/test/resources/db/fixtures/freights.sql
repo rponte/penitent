@@ -911,3 +911,40 @@ CREATE OR REPLACE PACKAGE BODY freight_stamps AS
   END;
 END freight_stamps;
 /
+
+-- routines that take an object type, which a stub matches by value and verify counts by value (#259); the real
+-- routines fail. freight_composite_calls calls them from PL/SQL
+CREATE OR REPLACE PACKAGE freight_composite_args AS
+  FUNCTION takes_item(p_item freight_item_t) RETURN NUMBER;
+  FUNCTION takes_item_and_uf(p_item freight_item_t, p_uf VARCHAR2) RETURN NUMBER;
+END freight_composite_args;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_composite_args AS
+  FUNCTION takes_item(p_item freight_item_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION takes_item_and_uf(p_item freight_item_t, p_uf VARCHAR2) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20490, 'real');
+  END;
+END freight_composite_args;
+/
+
+CREATE OR REPLACE PACKAGE freight_composite_calls AS
+  FUNCTION item_from_plsql(p_id NUMBER, p_uf VARCHAR2) RETURN NUMBER;
+  FUNCTION null_item_from_plsql RETURN NUMBER;
+END freight_composite_calls;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_composite_calls AS
+  FUNCTION item_from_plsql(p_id NUMBER, p_uf VARCHAR2) RETURN NUMBER IS
+  BEGIN
+    RETURN freight_composite_args.takes_item(freight_item_t(p_id, p_uf));
+  END item_from_plsql;
+
+  FUNCTION null_item_from_plsql RETURN NUMBER IS
+    l_item freight_item_t;
+  BEGIN
+    RETURN freight_composite_args.takes_item(l_item);
+  END null_item_from_plsql;
+END freight_composite_calls;
+/

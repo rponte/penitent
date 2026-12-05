@@ -180,7 +180,7 @@ class VerifyFailureTest {
 
 	@Test
 	@DisplayName("each type in the form the expected side shows it: a number, a date as the ISO text recorded, a"
-			+ " BOOLEAN, a pure OUT, an object type, which is not recorded")
+			+ " BOOLEAN, a pure OUT, an object type by its attributes")
 	void each_type() {
 		Freights mock = mocks.mock(Freights.class);
 		when(mock.calculateByWeight(any())).thenReturn(BigDecimal.ONE);
@@ -203,7 +203,7 @@ class VerifyFailureTest {
 		assertThatThrownBy(() -> verify(mock).quote("RJ", new PlsqlOut<>()))
 				.hasMessageEndingWith("in order:\n  1. ('SP', (OUT))");
 		assertThatThrownBy(() -> verify(mock, times(2)).register(any()))
-				.hasMessageEndingWith("in order:\n  1. ((not recorded))");
+				.hasMessageEndingWith("in order:\n  1. ({\"ID\":1,\"UF\":\"SP\"})");
 	}
 
 	@Test
