@@ -442,15 +442,19 @@ class PlsqlMocksTest {
 	}
 
 	@Test
-	@DisplayName("a value, or isNull(), for a parameter of a collection is refused, with any() as the way; an object"
-			+ " type's is matched, as MatchCompositeArgumentsTest shows")
+	@DisplayName("a value, or isNull(), for a parameter of a record is refused, with any() as the way; an object"
+			+ " type's and a collection's are matched, as MatchCompositeArgumentsTest shows")
 	void composite_parameter_matched_by_value() {
 		Freights mock = mocks.mock(Freights.class);
 
-		assertThatThrownBy(() -> when(mock.weigh(isNull(), eq("SP"))).thenReturn(BigDecimal.ONE))
+		assertThatThrownBy(() -> when(mock.describe(new FreightItem(1L, "SP"))).thenReturn("1/SP"))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("P_ITEMS")
+				.hasMessageContaining("P_ROW")
 				.hasMessageContaining("any()");
+		assertThatThrownBy(() -> when(mock.describe(isNull())).thenReturn("1/SP"))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("P_ROW");
+		when(mock.weigh(isNull(), eq("SP"))).thenReturn(BigDecimal.ONE);
 	}
 
 	@Test
