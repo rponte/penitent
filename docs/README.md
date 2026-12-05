@@ -289,7 +289,7 @@ Every page uses the same orders package, so the examples build on each other.
 | get a row of a table, an object or a record as a Java `record` (`%ROWTYPE`, OBJECT, RECORD) | [Types](types.md#composite-types) |
 | send or receive a list of values (a nested table or a `VARRAY`) | [Types](types.md#collections) |
 | read the rows of a query (a `SYS_REFCURSOR`) into a list | [Types](types.md#cursors) |
-| send or receive a JSON document, as text or as a `Map` | [Types](types.md#json) |
+| send or receive a JSON document, in a `JSON`, a `VARCHAR2` or a `CLOB`: as a `PlsqlJson`, as text or as a `Map` | [Types](types.md#json) |
 | use booleans stored as `S`/`N` | [Types](types.md#booleans) |
 | handle dates and time zones | [Types](types.md#time-zones) |
 | call an OBJECT member method, or run a block | [Anonymous blocks](anonymous-blocks.md) |

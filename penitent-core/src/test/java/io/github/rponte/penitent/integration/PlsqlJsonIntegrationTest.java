@@ -373,6 +373,115 @@ class PlsqlJsonIntegrationTest extends OracleIntegrationTest {
 		assertThat(pkg(Orders19c.class).echo(order).text()).isEqualTo("{\"id\": 7, \"total\": 24.90}");
 	}
 
+	// snippet: types/json-text
+	@PlsqlPackage("FIXTURE_JSON")
+	interface Texts {
+		String echo(String pDoc);             // FUNCTION echo(p_doc JSON) RETURN JSON
+	}
+	// end-snippet
+
+	@Test
+	@DisplayName("the documentation's example of the text")
+	void documented_text() {
+		assumeJsonType();
+		Texts json = pkg(Texts.class);
+
+		// snippet: types/json-text-use
+		String back = json.echo("{ \"b\" : 2.50 }");   // {"b":2.5}: Oracle's text, not yours
+		// end-snippet
+		assertThat(back).isEqualTo("{\"b\":2.5}");
+	}
+
+	@Test
+	@DisplayName("the documentation's example of value(type)")
+	void documented_value() {
+		// snippet: types/plsql-json-value
+		int count = PlsqlJson.of("42").value(Integer.class);            // 42, converted exactly
+		String sku = PlsqlJson.of("\"MOUSE-81\"").value(String.class);  // MOUSE-81, without the quotes
+		Object any = PlsqlJson.of("[1, 2]").value();                    // a List of BigDecimal
+		// end-snippet
+		assertThat(count).isEqualTo(42);
+		assertThat(sku).isEqualTo("MOUSE-81");
+		assertThat(any).isEqualTo(List.of(new BigDecimal("1"), new BigDecimal("2")));
+		assertThatThrownBy(() -> PlsqlJson.of("42.5").value(Integer.class)).isInstanceOf(IllegalStateException.class);
+	}
+
+	// snippet: types/plsql-json-rows
+	record Label(BigDecimal id, PlsqlJson doc, PlsqlJson big) {   // VARCHAR2 and CLOB columns
+	}
+
+	@PlsqlPackage("FIXTURE_JSON_TEXT")
+	interface Labels {
+		List<Label> rows();
+	}
+	// end-snippet
+
+	@Test
+	@DisplayName("the documentation's example of a cursor of JSON kept as text")
+	void documented_rows() {
+		List<Label> labels = pkg(Labels.class).rows();
+
+		assertThat(labels.get(0).doc().map()).containsEntry("name", "one");
+		assertThat(labels.get(0).big().list()).hasSize(2);
+		assertThat(labels.get(1).doc()).isNull();
+	}
+
+	// snippet: types/plsql-json-converter
+	public static class OrderJson implements PlsqlConverter<Order, PlsqlJson> {
+
+		private static final tools.jackson.databind.json.JsonMapper JSON =
+				tools.jackson.databind.json.JsonMapper.builder().build();
+
+		@Override
+		public PlsqlJson toDatabase(Order order) {
+			return order == null ? null : PlsqlJson.of(JSON.writeValueAsString(order));
+		}
+
+		@Override
+		public Order fromDatabase(PlsqlJson json) {
+			return json == null ? null : JSON.readValue(json.text(), Order.class);
+		}
+	}
+	// end-snippet
+
+	@PlsqlPackage("FIXTURE_JSON_TEXT")
+	interface JacksonOrders {
+		// snippet: types/plsql-json-converter-use
+		@PlsqlRoutine("ECHO_CLOB")                          // a CLOB, as on 19c; a JSON argument works the same
+		@PlsqlConvert(OrderJson.class)
+		Order echo(@PlsqlConvert(OrderJson.class) Order pDoc);
+		// end-snippet
+	}
+
+	@Test
+	@DisplayName("the documentation's converter, with Jackson")
+	void documented_converter() {
+		assertThat(pkg(JacksonOrders.class).echo(new Order("MOUSE-81"))).isEqualTo(new Order("MOUSE-81"));
+		assertThat(pkg(JacksonOrders.class).echo(null)).isNull();
+	}
+
+	@PlsqlPackage("FIXTURE_JSON_TEXT")
+	interface MapInText {
+		@PlsqlRoutine("ECHO_VARCHAR")
+		String echo(Map<String, Object> pDoc);
+
+		@PlsqlRoutine("ECHO_CLOB")
+		String echo(List<Object> pDoc);
+	}
+
+	@Test
+	@DisplayName("a Map or a List does not fit a VARCHAR2 or a CLOB, which does not say it is JSON: refused, pointing at PlsqlJson")
+	void map_does_not_fit_text() {
+		assertThatThrownBy(() -> pkg(MapInText.class).echo(Map.of("a", 1)))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("ECHO_VARCHAR is a VARCHAR2")
+				.hasMessageContaining("declare PlsqlJson");
+		assertThatThrownBy(() -> pkg(MapInText.class).echo(List.of(1)))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("ECHO_CLOB is a CLOB")
+				.hasMessageContaining("declare PlsqlJson");
+	}
+
 	@Test
 	@DisplayName("the documentation's example of a block")
 	void documented_block() {
