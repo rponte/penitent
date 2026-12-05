@@ -577,7 +577,10 @@ For an `IN OUT`, in a stub and in `verify`:
   cover yet.
 - **What a stub costs:** each stub recompiles the package: a small one in ten to twenty milliseconds, while a body of
   about a thousand lines took 270 to 425 ms per stub in a real project, and the first stub of a JVM adds about a
-  second, while the parser warms up.
+  second, while the parser warms up. A stub's value is written into the body, so a very large one, as a collection of
+  20,000 object types, goes beyond the memory the instance allows Oracle to compile it (`ORA-04036`, the
+  `PGA_AGGREGATE_LIMIT`): the stub is refused saying so, without the body, and pointing to a smaller value or to
+  replacing the routine with a script ([#130](https://github.com/rponte/penitent/issues/130)).
 - **JSON:** a document above 32 KB is written in pieces, as a long text is. A stub sets a `JSON` `OUT` and `IN OUT`
   with every driver, driver 19 included, whose call goes through an anonymous block ([With driver
   19](types.md#with-driver-19)). A stub's JSON text is checked as a call's is, so `{'a':1}` or a key twice is refused with the same message ([Moving
