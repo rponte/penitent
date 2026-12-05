@@ -407,8 +407,30 @@ SHOP.FREIGHTS.REGISTER(FreightItem[id=1, uf=SP]) was expected 1 time in this tes
   write, as an `XMLTYPE`, a `REF`, a `JSON` or a `ROWID`. Such an argument is recorded as `(not recorded)`. A routine
   taking an `INDEX BY` cannot be stubbed through an interface, as the core does not send one
   ([#227](https://github.com/rponte/penitent/issues/227)).
-- **A class with `@PlsqlIgnoreAttributes`** is matched as it would be sent, with `NULL` in the attributes it ignores:
-  see [Good to know about stubs](#good-to-know-about-stubs).
+- **A class with `@PlsqlIgnoreAttributes`** is matched but for the attributes it ignores, at any depth, nested or in
+  a collection: the class says nothing of them, so the comparison does not either
+  ([#322](https://github.com/rponte/penitent/issues/322)).
+
+**Leave out what a test cannot predict** with `eqIgnoringFields(value, fields...)`: an ID from a sequence, the moment
+of the call, filled by the PL/SQL under test. It matches as `eq` does, in a stub and in `verify`, but for the fields
+named:
+
+<!-- snippet: testing/composite-ignoring-fields -->
+```java
+// the UF does not count: only the id is compared
+verify(freightItems).register(eqIgnoringFields(new FreightItem(1L, null), "uf"));
+```
+
+- **A field is the Java one**, as AssertJ's `usingRecursiveComparison().ignoringFields(...)` names it, even one mapped
+  to an attribute of another name with `@PlsqlAttr`: `"createdAt"`; nested with a dot, `"period.start"`; and through a
+  collection to each of its elements, `"items.uf"`, or `"uf"` for a collection argument.
+- **A field that does not exist is refused,** naming the fields there are, where Mockito's `refEq` ignores it: a typo
+  would loosen the test. So is `eqIgnoringFields` for an argument with no fields, a scalar or a collection of them.
+- **Everything else is compared as `eq` compares it,** nested objects attribute by attribute and a collection's
+  elements in order, their number included: a field is left out, not an element.
+- **How:** both sides are written as JSON by the same function as for `eq`, and the attributes the fields map are
+  removed from both, by one function the mocks compile in the test's edition, whatever the type. The recorded call
+  stays whole, so a failed `verify` shows what was ignored too.
 
 **Stub a standalone routine.** A function or procedure outside any package is stubbed the same way, from the
 interface with `@PlsqlSchema` the application calls it through:
@@ -518,11 +540,9 @@ For an `IN OUT`, in a stub and in `verify`:
   attributes it ignores go `NULL` in the stub's value: what a stub answers with is the routine's output, which the
   caller reads, as Java reads it, skipping those attributes; a PL/SQL caller of the stub sees `NULL` there. It is not
   refused for lacking `writesNull`, which speaks of values written from: a stub's value is the test's own. An `IN` of
-  it matched by value, in a stub or in `verify`, is compared with `NULL` in the attributes it ignores, `writesNull`
-  or not, since a matcher sends nothing: a call from Java of a class with `writesNull` sends `NULL` there, and
-  matches; **a call from PL/SQL that fills them does not**, and the test cannot say otherwise, since the class has no
-  property for them. A failed `verify` shows what was sent, and `any()` matches it. Leaving them out of the comparison
-  is [#322](https://github.com/rponte/penitent/issues/322). And the application's own call that sends a class without
+  it matched by value, in a stub or in `verify`, is compared but for the attributes it ignores, `writesNull` or not:
+  a call from Java sends `NULL` there, and one from PL/SQL may fill them, and both match
+  ([#322](https://github.com/rponte/penitent/issues/322)). And the application's own call that sends a class without
   `writesNull` is refused all the same, stubbed or not, as in production: see
   [Attributes the class does not map](types.md#attributes-the-class-does-not-map).
 - **A `RECORD`, a `%ROWTYPE` and an `INDEX BY`:** PL/SQL has no constructor for these, so the stub writes a qualified
