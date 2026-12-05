@@ -832,7 +832,7 @@ public final class MockSession implements RowTypes {
 		if (BodyRewriter.composite(parameter)) {
 			// recorded as {"v": json}, or {} for SQL NULL, when the mocks write it as JSON (see BodyRewriter)
 			if (value instanceof Map<?, ?> member) {
-				return member.containsKey("v") ? jsonOf(member.get("v")) : "null";
+				return member.containsKey("v") ? jsonOf(shown(member.get("v"))) : "null";
 			}
 			return BodyRewriter.NOT_RECORDED;
 		}
@@ -856,6 +856,25 @@ public final class MockSession implements RowTypes {
 			return text(new String(java.util.HexFormat.of().parseHex(hex), java.nio.charset.StandardCharsets.UTF_16BE));
 		}
 		return value instanceof String text ? text(text) : text(jsonOf(value));
+	}
+
+	/**
+	 * A composite as the mocks wrote it as JSON, with each national text, written as {@code {"$nchar": hexadecimal}}
+	 * (see {@link #NATIONAL}), as its text.
+	 */
+	private static Object shown(Object json) {
+		if (json instanceof Map<?, ?> map) {
+			if (map.size() == 1 && map.get(NATIONAL) instanceof String hex) {
+				return new String(java.util.HexFormat.of().parseHex(hex), java.nio.charset.StandardCharsets.UTF_16BE);
+			}
+			Map<Object, Object> shown = new LinkedHashMap<>();
+			map.forEach((key, member) -> shown.put(key, shown(member)));
+			return shown;
+		}
+		if (json instanceof List<?> list) {
+			return list.stream().map(MockSession::shown).collect(java.util.stream.Collectors.toList());
+		}
+		return json;
 	}
 
 	/** Text in quotes, as the mocks write it, cut beyond {@link #VALUE_SHOWN} characters with its length. */
@@ -1210,6 +1229,13 @@ public final class MockSession implements RowTypes {
 		return rows;
 	}
 
+	/**
+	 * The key a serializer writes a national text under, as {@code {"$nchar": hexadecimal}}: its hexadecimal is told
+	 * from a text's, and a failed verify shows it as text (see {@link #shown}). An object type with a single attribute
+	 * named {@code "$nchar"}, in quotes, would be shown so too; written as JSON, it would compare as it should.
+	 */
+	static final String NATIONAL = "$nchar";
+
 	/** The characters, or bytes, of a LOB, a RAW or a national text written as hexadecimal at once. */
 	private static final int HEX_PIECE = 8_000;
 
@@ -1252,6 +1278,13 @@ public final class MockSession implements RowTypes {
 			    RETURN l_hex;
 			  END hex_of_nclob;
 
+			  FUNCTION national(p_hex CLOB) RETURN JSON_OBJECT_T IS
+			    l_json JSON_OBJECT_T := JSON_OBJECT_T();
+			  BEGIN
+			    l_json.put('%2$s', p_hex);
+			    RETURN l_json;
+			  END national;
+
 			  FUNCTION hex_of_text(p_value NVARCHAR2) RETURN CLOB IS
 			    l_hex CLOB;
 			  BEGIN
@@ -1262,7 +1295,7 @@ public final class MockSession implements RowTypes {
 			    END LOOP;
 			    RETURN l_hex;
 			  END hex_of_text;
-			""".formatted(HEX_PIECE);
+			""".formatted(HEX_PIECE, NATIONAL);
 
 	/**
 	 * How a serializer puts {@code value}, not {@code NULL}, of the scalar type {@code type}, through {@code put}, an
@@ -1271,7 +1304,8 @@ public final class MockSession implements RowTypes {
 	 * written as the same text: a number as a number, so its scale in Java does not count; a date, a timestamp and an
 	 * interval by fixed formats, to the fraction the type keeps; a time zone as the instant in UTC, as {@code =}
 	 * compares it; a {@code BINARY_DOUBLE} and a {@code BINARY_FLOAT} as a number, or as {@code "NaN"},
-	 * {@code "Infinity"} or {@code "-Infinity"}; bytes and national text as hexadecimal (see {@link #HEX_FUNCTIONS}).
+	 * {@code "Infinity"} or {@code "-Infinity"}; bytes as hexadecimal, and national text as that of its bytes, under
+	 * {@link #NATIONAL} (see {@link #HEX_FUNCTIONS}).
 	 */
 	private static String written(String type, String value, String put) {
 		return switch (type) {
@@ -1288,8 +1322,8 @@ public final class MockSession implements RowTypes {
 					+ " ELSE " + put + "CAST(" + value + " AS NUMBER)); END IF;";
 			case "RAW" -> put + "hex_of_raw(" + value + "));";
 			case "BLOB" -> put + "hex_of_blob(" + value + "));";
-			case "NVARCHAR2", "NCHAR" -> put + "hex_of_text(" + value + "));";
-			case "NCLOB" -> put + "hex_of_nclob(" + value + "));";
+			case "NVARCHAR2", "NCHAR" -> put + "national(hex_of_text(" + value + ")));";
+			case "NCLOB" -> put + "national(hex_of_nclob(" + value + ")));";
 			default -> null;
 		};
 	}

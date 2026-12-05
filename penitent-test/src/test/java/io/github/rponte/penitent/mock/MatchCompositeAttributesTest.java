@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.function.BiFunction;
 
 import javax.sql.DataSource;
@@ -48,6 +49,8 @@ class MatchCompositeAttributesTest {
 		BigDecimal takesPayload(Payload pPayload);
 
 		BigDecimal takesMeasure(Measure pMeasure);
+
+		BigDecimal takesNames(List<String> pNames);
 	}
 
 	@PlsqlPackage("FREIGHT_FLAG_ARGS")
@@ -243,6 +246,30 @@ class MatchCompositeAttributesTest {
 		assertThatThrownBy(() -> verify(mock).takesEvent(new Event(2L, HAPPENED, STAMPED_AT)))
 				.hasMessageEndingWith("in order:\n  1. ({\"ID\":1,\"HAPPENED\":\"2017-04-05T10:20:30\","
 						+ "\"STAMPED_AT\":\"2017-04-05T10:20:30.123456000\"})");
+	}
+
+	@Test
+	@DisplayName("national text in a nested table, by its characters, an emoji included")
+	void national_elements() {
+		matches(Args.class, args, Args::takesNames, List.of("ação", "日本😀"), List.of("ação", "日本😁"),
+				List.of("acao", "日本😀"));
+	}
+
+	@Test
+	@DisplayName("a failed verify shows national text as text, an attribute and an element, written as the hexadecimal"
+			+ " of its AL16UTF16 bytes under $nchar for the comparison")
+	void failure_shows_national_text() {
+		Args mock = mocks.mock(Args.class);
+		when(mock.takesMeasure(PlsqlMocks.any())).thenReturn(BigDecimal.ONE);
+		when(mock.takesNames(PlsqlMocks.any())).thenReturn(BigDecimal.ONE);
+		args.takesMeasure(new Measure(1L, null, null, null, null, null, null, "ação 日本😀", "nota"));
+		args.takesNames(List.of("ação", "日本"));
+
+		assertThatThrownBy(() -> verify(mock).takesMeasure(measure(BigDecimal.ONE, null)))
+				.hasMessageEndingWith("in order:\n  1. ({\"ID\":1,\"AMOUNT\":null,\"DAYS\":null,\"MONTHS\":null,"
+						+ "\"WEIGHT\":null,\"RATIO\":null,\"CODE\":null,\"NAME\":\"ação 日本😀\",\"NOTE\":\"nota\"})");
+		assertThatThrownBy(() -> verify(mock).takesNames(List.of()))
+				.hasMessageEndingWith("in order:\n  1. ([\"ação\",\"日本\"])");
 	}
 
 	private static Measure measure(BigDecimal amount, String code) {
