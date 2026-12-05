@@ -914,9 +914,33 @@ END freight_stamps;
 
 -- routines that take an object type, which a stub matches by value and verify counts by value (#259); the real
 -- routines fail. freight_composite_calls calls them from PL/SQL
+-- an object type with an attribute of each other scalar type an object type takes, beside those above
+CREATE OR REPLACE TYPE freight_measure_t AS OBJECT (
+  id     NUMBER,
+  amount NUMBER(10,2),
+  days   INTERVAL DAY(3) TO SECOND(6),
+  months INTERVAL YEAR(3) TO MONTH,
+  weight BINARY_DOUBLE,
+  ratio  BINARY_FLOAT,
+  code   CHAR(3),
+  name   NVARCHAR2(20),
+  note   NCLOB
+)
+/
+
 CREATE OR REPLACE PACKAGE freight_composite_args AS
   FUNCTION takes_item(p_item freight_item_t) RETURN NUMBER;
   FUNCTION takes_item_and_uf(p_item freight_item_t, p_uf VARCHAR2) RETURN NUMBER;
+  FUNCTION takes_event(p_event freight_event_t) RETURN NUMBER;
+  FUNCTION takes_stamp(p_stamp freight_stamp_t) RETURN NUMBER;
+  FUNCTION takes_payload(p_payload freight_payload_t) RETURN NUMBER;
+  FUNCTION takes_measure(p_measure freight_measure_t) RETURN NUMBER;
+  FUNCTION takes_shipment(p_shipment freight_shipment_t) RETURN NUMBER;
+  FUNCTION takes_items(p_items freight_item_list_t) RETURN NUMBER;
+  FUNCTION takes_tags(p_tags freight_tags_t) RETURN NUMBER;
+  FUNCTION takes_codes(p_codes freight_codes_v) RETURN NUMBER;
+  FUNCTION takes_matrix(p_matrix freight_matrix_t) RETURN NUMBER;
+  FUNCTION takes_stamps(p_stamps freight_stamps_t) RETURN NUMBER;
 END freight_composite_args;
 /
 
@@ -926,12 +950,43 @@ CREATE OR REPLACE PACKAGE BODY freight_composite_args AS
   BEGIN
     RAISE_APPLICATION_ERROR(-20490, 'real');
   END;
+  FUNCTION takes_event(p_event freight_event_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION takes_stamp(p_stamp freight_stamp_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION takes_payload(p_payload freight_payload_t) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20490, 'real');
+  END;
+  FUNCTION takes_measure(p_measure freight_measure_t) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20490, 'real');
+  END;
+  FUNCTION takes_shipment(p_shipment freight_shipment_t) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20490, 'real');
+  END;
+  FUNCTION takes_items(p_items freight_item_list_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION takes_tags(p_tags freight_tags_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION takes_codes(p_codes freight_codes_v) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION takes_matrix(p_matrix freight_matrix_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION takes_stamps(p_stamps freight_stamps_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
 END freight_composite_args;
+/
+
+-- an object type with a BOOLEAN attribute as an argument, where Oracle 23ai has the type
+BEGIN
+  IF DBMS_DB_VERSION.VERSION >= 23 THEN
+    EXECUTE IMMEDIATE 'CREATE OR REPLACE PACKAGE freight_flag_args AS FUNCTION takes_flag(p_flag freight_flag_t)'
+      || ' RETURN NUMBER; END freight_flag_args;';
+    EXECUTE IMMEDIATE 'CREATE OR REPLACE PACKAGE BODY freight_flag_args AS FUNCTION takes_flag(p_flag freight_flag_t)'
+      || ' RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, ''real''); END; END freight_flag_args;';
+  END IF;
+END;
 /
 
 CREATE OR REPLACE PACKAGE freight_composite_calls AS
   FUNCTION item_from_plsql(p_id NUMBER, p_uf VARCHAR2) RETURN NUMBER;
   FUNCTION null_item_from_plsql RETURN NUMBER;
+  FUNCTION sparse_items_from_plsql RETURN NUMBER;
 END freight_composite_calls;
 /
 
@@ -946,5 +1001,14 @@ CREATE OR REPLACE PACKAGE BODY freight_composite_calls AS
   BEGIN
     RETURN freight_composite_args.takes_item(l_item);
   END null_item_from_plsql;
+
+  -- a nested table with a gap, which Java cannot send: (1, SP), (3, RJ) once the second is deleted
+  FUNCTION sparse_items_from_plsql RETURN NUMBER IS
+    l_items freight_item_list_t := freight_item_list_t(freight_item_t(1, 'SP'), freight_item_t(2, 'CE'),
+      freight_item_t(3, 'RJ'));
+  BEGIN
+    l_items.DELETE(2);
+    RETURN freight_composite_args.takes_items(l_items);
+  END sparse_items_from_plsql;
 END freight_composite_calls;
 /

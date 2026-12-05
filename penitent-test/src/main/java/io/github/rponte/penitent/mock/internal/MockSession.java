@@ -895,10 +895,6 @@ public final class MockSession implements RowTypes {
 
 	// ---------------------------------------------------------------- composites as JSON
 
-	/** The attribute types a composite's serializer writes so far, each with {@code JSON_OBJECT_T.put}. */
-	private static final java.util.Set<String> SERIALIZED_ATTRIBUTES = java.util.Set.of("NUMBER", "INTEGER", "FLOAT",
-			"VARCHAR2", "CHAR");
-
 	/** For each IN parameter of {@code routine} of a composite type the mocks write as JSON, the function that does. */
 	private Map<String, String> serializers(RoutineMetadata routine) {
 		Map<String, String> found = new HashMap<>();
@@ -914,97 +910,250 @@ public final class MockSession implements RowTypes {
 	}
 
 	/**
-	 * The function that writes a value of {@code parameter}'s type as JSON, compiled in the test's edition the first
-	 * time a test needs it, or {@code null} for a type the mocks do not write so far. So far: a final object type of
-	 * the schema whose attributes are numbers and text. The JSON holds each attribute by its name, in their order, a
-	 * {@code NULL} attribute as {@code null}; an object that is {@code NULL} is SQL {@code NULL}. The same function
-	 * writes a stub's value and the argument it is compared with, and a recorded call's, so that two values are equal
-	 * when their JSON is the same text.
+	 * The function that writes a value of {@code parameter}'s type as JSON, or {@code null} for a type the mocks do
+	 * not write so far. So far: an object type or a collection of the schema (see {@link #serializerOf(Connection,
+	 * String, String)}).
 	 */
 	private String serializerOf(RoutineMetadata.Argument parameter) {
-		if (!"OBJECT".equals(parameter.dataType()) || parameter.typeOwner() == null) {
+		boolean schemaType = parameter.typeOwner() != null && parameter.typeSubname() == null;
+		boolean kind = "OBJECT".equals(parameter.dataType()) || "TABLE".equals(parameter.dataType())
+				|| "VARRAY".equals(parameter.dataType());
+		if (!schemaType || !kind) {
 			return null;
 		}
-		String type = PlsqlLiterals.quoted(List.of(parameter.typeOwner(), parameter.typeName()));
 		synchronized (serializers) {
-			String known = serializers.get(type);
+			String known = serializers.get(PlsqlLiterals.quoted(List.of(parameter.typeOwner(), parameter.typeName())));
 			if (known != null) {
 				return known.isEmpty() ? null : known;
 			}
-			long start = System.nanoTime();
 			try (Connection connection = connection()) {
-				List<String[]> attributes = serializableAttributes(connection, parameter.typeOwner(),
-						parameter.typeName());
-				if (attributes == null) {
-					serializers.put(type, "");
-					return null;
-				}
-				// numbered as the types come: no two types of a test share a package, and none is compiled twice
-				String pkg = "PENITENT_JSON_" + edition.substring(PREFIX.length()) + "_" + (serializers.size() + 1);
-				String spec = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n  FUNCTION SERIALIZED(p_value "
-						+ type + ") RETURN CLOB;\nEND " + pkg + ";";
-				StringBuilder body = new StringBuilder("CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + pkg
-						+ " AS\n  FUNCTION SERIALIZED(p_value " + type + ") RETURN CLOB IS\n    l_json JSON_OBJECT_T;\n"
-						+ "  BEGIN\n    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n"
-						+ "    l_json := JSON_OBJECT_T();\n");
-				for (String[] attribute : attributes) {
-					String value = "p_value." + PlsqlLiterals.quoted(List.of(attribute[0]));
-					String key = PlsqlLiterals.of(attribute[0]);
-					body.append("    IF ").append(value).append(" IS NULL THEN\n      l_json.put_null(").append(key)
-							.append(");\n    ELSE\n      l_json.put(").append(key).append(", ").append(value)
-							.append(");\n    END IF;\n");
-				}
-				body.append("    RETURN l_json.to_clob;\n  END SERIALIZED;\nEND ").append(pkg).append(";");
-				for (String[] unit : new String[][] { { spec, "PACKAGE" }, { body.toString(), "PACKAGE BODY" } }) {
-					List<String> errors = compileInEdition(connection, unit[0], schema, pkg, unit[1]);
-					if (!errors.isEmpty()) {
-						throw new IllegalStateException("the JSON writer of " + type + " for the test's edition does"
-								+ " not compile:\n  " + String.join("\n  ", errors) + "\n" + unit[0]);
-					}
-				}
-				String serializer = "\"" + schema + "\"." + pkg + ".SERIALIZED";
-				serializers.put(type, serializer);
-				MockLog.generated(spec + "\n" + body);
-				return serializer;
+				return serializerOf(connection, parameter.typeOwner(), parameter.typeName());
 			} catch (SQLException e) {
-				throw new IllegalStateException("failed to compile the JSON writer of " + type + " for the test's"
-						+ " edition: " + e.getMessage(), e);
+				throw new IllegalStateException("failed to compile the JSON writer of " + parameter.typeOwner() + "."
+						+ parameter.typeName() + " for the test's edition: " + e.getMessage(), e);
 			}
 		}
 	}
 
 	/**
-	 * The attributes of the object type {@code owner.name}, each as its name and its type, in their order; or
-	 * {@code null} when the mocks do not write it so far: a type that is not final, whose value may be of a subtype,
-	 * or one with an attribute of another type than those in {@link #SERIALIZED_ATTRIBUTES}.
+	 * The function that writes a value of the type {@code owner.name} as JSON, compiled in the test's edition the
+	 * first time a test needs it, with those of the types it holds, or {@code null} for a type the mocks do not write
+	 * so far. An object type, final, holds each attribute by its name, in their order, a {@code NULL} one as
+	 * {@code null}; a nested table or a VARRAY, each element in order, a {@code NULL} one as {@code null}, and a gap
+	 * of a nested table skipped, as Java reads it; an attribute or an element is a scalar (see {@link #written}), or
+	 * an object type or a collection of the schema, written by its own function. A {@code NULL} value is SQL
+	 * {@code NULL}. The same function writes a stub's value and the argument it is compared with, and a recorded
+	 * call's, so that two values are equal when their JSON is the same text.
 	 */
-	private static List<String[]> serializableAttributes(Connection connection, String owner, String name)
-			throws SQLException {
-		try (PreparedStatement select = connection.prepareStatement("SELECT FINAL FROM ALL_TYPES WHERE OWNER = ? AND"
-				+ " TYPE_NAME = ?")) {
+	private String serializerOf(Connection connection, String owner, String name) throws SQLException {
+		String type = PlsqlLiterals.quoted(List.of(owner, name));
+		String known = serializers.get(type);
+		if (known != null) {
+			return known.isEmpty() ? null : known;
+		}
+		String code = serializerCode(connection, owner, name);
+		if (code == null) {
+			serializers.put(type, "");
+			return null;
+		}
+		// numbered as the types come, those a type holds first: no two types of a test share a package, and none is
+		// compiled twice
+		String pkg = "PENITENT_JSON_" + edition.substring(PREFIX.length()) + "_" + (serializers.size() + 1);
+		String spec = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n  FUNCTION SERIALIZED(p_value "
+				+ type + ") RETURN CLOB;\nEND " + pkg + ";";
+		String body = "CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + pkg + " AS\n" + HEX_FUNCTIONS
+				+ "\n  FUNCTION SERIALIZED(p_value " + type + ") RETURN CLOB IS\n" + code + "  END SERIALIZED;\nEND " + pkg
+				+ ";";
+		for (String[] unit : new String[][] { { spec, "PACKAGE" }, { body, "PACKAGE BODY" } }) {
+			List<String> errors = compileInEdition(connection, unit[0], schema, pkg, unit[1]);
+			if (!errors.isEmpty()) {
+				throw new IllegalStateException("the JSON writer of " + type + " for the test's edition does not"
+						+ " compile:\n  " + String.join("\n  ", errors) + "\n" + unit[0]);
+			}
+		}
+		String serializer = "\"" + schema + "\"." + pkg + ".SERIALIZED";
+		serializers.put(type, serializer);
+		MockLog.generated(spec + "\n" + body);
+		return serializer;
+	}
+
+	/**
+	 * The declarations and the body of the function that writes {@code owner.name} as JSON, from {@code IS} on; or
+	 * {@code null} when the mocks do not write it so far: an object type that is not final, whose value may be of a
+	 * subtype, or one with no attributes; a REF; or an attribute or an element of a type {@link #written} does not
+	 * write, and that is not an object type or a collection the mocks write.
+	 */
+	private String serializerCode(Connection connection, String owner, String name) throws SQLException {
+		String typecode;
+		String isFinal;
+		try (PreparedStatement select = connection.prepareStatement("SELECT TYPECODE, FINAL FROM ALL_TYPES WHERE"
+				+ " OWNER = ? AND TYPE_NAME = ?")) {
 			select.setString(1, owner);
 			select.setString(2, name);
 			try (ResultSet rows = select.executeQuery()) {
-				if (!rows.next() || !"YES".equals(rows.getString(1))) {
+				if (!rows.next()) {
 					return null;
 				}
+				typecode = rows.getString(1);
+				isFinal = rows.getString(2);
 			}
 		}
-		List<String[]> attributes = new ArrayList<>();
-		try (PreparedStatement select = connection.prepareStatement("SELECT ATTR_NAME, ATTR_TYPE_NAME, ATTR_TYPE_OWNER"
-				+ " FROM ALL_TYPE_ATTRS WHERE OWNER = ? AND TYPE_NAME = ? ORDER BY ATTR_NO")) {
-			select.setString(1, owner);
-			select.setString(2, name);
-			try (ResultSet rows = select.executeQuery()) {
-				while (rows.next()) {
-					if (rows.getString(3) != null || !SERIALIZED_ATTRIBUTES.contains(rows.getString(2))) {
+		StringBuilder code = new StringBuilder();
+		if ("COLLECTION".equals(typecode)) {
+			String element;
+			try (PreparedStatement select = connection.prepareStatement("SELECT ELEM_TYPE_NAME, ELEM_TYPE_OWNER,"
+					+ " ELEM_TYPE_MOD FROM ALL_COLL_TYPES WHERE OWNER = ? AND TYPE_NAME = ?")) {
+				select.setString(1, owner);
+				select.setString(2, name);
+				try (ResultSet rows = select.executeQuery()) {
+					if (!rows.next() || rows.getString(3) != null) {
 						return null;
 					}
-					attributes.add(new String[] { rows.getString(1), rows.getString(2) });
+					element = putting(connection, rows.getString(1), rows.getString(2), "p_value(l_index)",
+							"l_json.append(");
 				}
 			}
+			if (element == null) {
+				return null;
+			}
+			return code.append("    l_json JSON_ARRAY_T;\n    l_index PLS_INTEGER;\n  BEGIN\n")
+					.append("    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n")
+					.append("    l_json := JSON_ARRAY_T();\n    l_index := p_value.FIRST;\n")
+					.append("    WHILE l_index IS NOT NULL LOOP\n      IF p_value(l_index) IS NULL THEN\n")
+					.append("        l_json.append_null;\n      ELSE\n        ").append(element)
+					.append("\n      END IF;\n      l_index := p_value.NEXT(l_index);\n    END LOOP;\n")
+					.append("    RETURN l_json.to_clob;\n").toString();
 		}
-		return attributes.isEmpty() ? null : attributes;
+		if (!"OBJECT".equals(typecode) || !"YES".equals(isFinal)) {
+			return null;
+		}
+		code.append("    l_json JSON_OBJECT_T;\n  BEGIN\n    IF p_value IS NULL THEN\n      RETURN NULL;\n")
+				.append("    END IF;\n    l_json := JSON_OBJECT_T();\n");
+		int attributes = 0;
+		try (PreparedStatement select = connection.prepareStatement("SELECT ATTR_NAME, ATTR_TYPE_NAME, ATTR_TYPE_OWNER,"
+				+ " ATTR_TYPE_MOD FROM ALL_TYPE_ATTRS WHERE OWNER = ? AND TYPE_NAME = ? ORDER BY ATTR_NO")) {
+			select.setString(1, owner);
+			select.setString(2, name);
+			List<String[]> rows = new ArrayList<>();
+			try (ResultSet found = select.executeQuery()) {
+				while (found.next()) {
+					rows.add(new String[] { found.getString(1), found.getString(2), found.getString(3),
+							found.getString(4) });
+				}
+			}
+			for (String[] attribute : rows) {
+				String value = "p_value." + PlsqlLiterals.quoted(List.of(attribute[0]));
+				String put = attribute[3] != null ? null
+						: putting(connection, attribute[1], attribute[2], value,
+								"l_json.put(" + PlsqlLiterals.of(attribute[0]) + ", ");
+				if (put == null) {
+					return null;
+				}
+				code.append("    IF ").append(value).append(" IS NULL THEN\n      l_json.put_null(")
+						.append(PlsqlLiterals.of(attribute[0])).append(");\n    ELSE\n      ").append(put)
+						.append("\n    END IF;\n");
+				attributes++;
+			}
+		}
+		return attributes == 0 ? null : code.append("    RETURN l_json.to_clob;\n").toString();
+	}
+
+	/**
+	 * How a serializer puts {@code value}, not {@code NULL}, of the type {@code typeOwner.typeName}, or the scalar
+	 * type {@code typeName} when {@code typeOwner} is {@code null}, through {@code put}, an open call of
+	 * {@code JSON_OBJECT_T.put} or {@code JSON_ARRAY_T.append}; {@code null} for a type the mocks do not write.
+	 */
+	private String putting(Connection connection, String typeName, String typeOwner, String value, String put)
+			throws SQLException {
+		if (typeOwner == null) {
+			return written(typeName, value, put);
+		}
+		String nested = serializerOf(connection, typeOwner, typeName);
+		return nested == null ? null : put + "JSON_ELEMENT_T.parse(" + nested + "(" + value + ")));";
+	}
+
+	/** The characters, or bytes, of a LOB, a RAW or a national text written as hexadecimal at once. */
+	private static final int HEX_PIECE = 8_000;
+
+	/**
+	 * Functions of each serializer's body, which write bytes as their hexadecimal digits, and a national text as those
+	 * of its {@code AL16UTF16} bytes, as a call records a scalar one (#215), in pieces, into a CLOB: whole, a BLOB, a
+	 * long RAW or a long national text would not fit in a {@code VARCHAR2}, and a national text taken into the
+	 * database's character set would lose what it cannot hold.
+	 */
+	private static final String HEX_FUNCTIONS = """
+			  FUNCTION hex_of_blob(p_value BLOB) RETURN CLOB IS
+			    l_hex CLOB;
+			  BEGIN
+			    DBMS_LOB.CREATETEMPORARY(l_hex, TRUE);
+			    FOR l_piece IN 0 .. CEIL(DBMS_LOB.GETLENGTH(p_value) / %1$d) - 1 LOOP
+			      DBMS_LOB.APPEND(l_hex, TO_CLOB(RAWTOHEX(DBMS_LOB.SUBSTR(p_value, %1$d, l_piece * %1$d + 1))));
+			    END LOOP;
+			    RETURN l_hex;
+			  END hex_of_blob;
+
+			  FUNCTION hex_of_raw(p_value RAW) RETURN CLOB IS
+			    l_hex CLOB;
+			  BEGIN
+			    DBMS_LOB.CREATETEMPORARY(l_hex, TRUE);
+			    FOR l_piece IN 0 .. CEIL(UTL_RAW.LENGTH(p_value) / %1$d) - 1 LOOP
+			      DBMS_LOB.APPEND(l_hex, TO_CLOB(RAWTOHEX(UTL_RAW.SUBSTR(p_value, l_piece * %1$d + 1,
+			        LEAST(%1$d, UTL_RAW.LENGTH(p_value) - l_piece * %1$d)))));
+			    END LOOP;
+			    RETURN l_hex;
+			  END hex_of_raw;
+
+			  FUNCTION hex_of_nclob(p_value NCLOB) RETURN CLOB IS
+			    l_hex CLOB;
+			  BEGIN
+			    DBMS_LOB.CREATETEMPORARY(l_hex, TRUE);
+			    FOR l_piece IN 0 .. CEIL(DBMS_LOB.GETLENGTH(p_value) / %1$d) - 1 LOOP
+			      DBMS_LOB.APPEND(l_hex, TO_CLOB(RAWTOHEX(UTL_I18N.STRING_TO_RAW(
+			        DBMS_LOB.SUBSTR(p_value, %1$d, l_piece * %1$d + 1), 'AL16UTF16'))));
+			    END LOOP;
+			    RETURN l_hex;
+			  END hex_of_nclob;
+
+			  FUNCTION hex_of_text(p_value NVARCHAR2) RETURN CLOB IS
+			    l_hex CLOB;
+			  BEGIN
+			    DBMS_LOB.CREATETEMPORARY(l_hex, TRUE);
+			    FOR l_piece IN 0 .. CEIL(LENGTH(p_value) / %1$d) - 1 LOOP
+			      DBMS_LOB.APPEND(l_hex, TO_CLOB(RAWTOHEX(UTL_I18N.STRING_TO_RAW(
+			        SUBSTR(p_value, l_piece * %1$d + 1, %1$d), 'AL16UTF16'))));
+			    END LOOP;
+			    RETURN l_hex;
+			  END hex_of_text;
+			""".formatted(HEX_PIECE);
+
+	/**
+	 * How a serializer puts {@code value}, not {@code NULL}, of the scalar type {@code type}, through {@code put}, an
+	 * open call of {@code JSON_OBJECT_T.put} or {@code JSON_ARRAY_T.append}; or {@code null} for a type it does not
+	 * write so far. Two values the database holds as equal are
+	 * written as the same text: a number as a number, so its scale in Java does not count; a date, a timestamp and an
+	 * interval by fixed formats, to the fraction the type keeps; a time zone as the instant in UTC, as {@code =}
+	 * compares it; a {@code BINARY_DOUBLE} and a {@code BINARY_FLOAT} as a number, or as {@code "NaN"},
+	 * {@code "Infinity"} or {@code "-Infinity"}; bytes and national text as hexadecimal (see {@link #HEX_FUNCTIONS}).
+	 */
+	private static String written(String type, String value, String put) {
+		return switch (type) {
+			case "NUMBER", "INTEGER", "FLOAT", "VARCHAR2", "CHAR", "CLOB", "BOOLEAN" -> put + value + ");";
+			case "DATE" -> put + "TO_CHAR(" + value + ", 'YYYY-MM-DD\"T\"HH24:MI:SS'));";
+			case "TIMESTAMP" -> put + "TO_CHAR(" + value + ", 'YYYY-MM-DD\"T\"HH24:MI:SS.FF9'));";
+			case "TIMESTAMP WITH TZ" -> put + "TO_CHAR(SYS_EXTRACT_UTC(" + value
+					+ "), 'YYYY-MM-DD\"T\"HH24:MI:SS.FF9\"Z\"'));";
+			case "TIMESTAMP WITH LOCAL TZ" -> put + "TO_CHAR(SYS_EXTRACT_UTC(CAST(" + value
+					+ " AS TIMESTAMP WITH TIME ZONE)), 'YYYY-MM-DD\"T\"HH24:MI:SS.FF9\"Z\"'));";
+			case "INTERVAL DAY TO SECOND", "INTERVAL YEAR TO MONTH" -> put + "TO_CHAR(" + value + "));";
+			case "BINARY_DOUBLE", "BINARY_FLOAT" -> "IF " + value + " IS NAN THEN " + put + "'NaN'); ELSIF " + value
+					+ " IS INFINITE THEN " + put + "CASE WHEN " + value + " > 0 THEN 'Infinity' ELSE '-Infinity' END);"
+					+ " ELSE " + put + "CAST(" + value + " AS NUMBER)); END IF;";
+			case "RAW" -> put + "hex_of_raw(" + value + "));";
+			case "BLOB" -> put + "hex_of_blob(" + value + "));";
+			case "NVARCHAR2", "NCHAR" -> put + "hex_of_text(" + value + "));";
+			case "NCLOB" -> put + "hex_of_nclob(" + value + "));";
+			default -> null;
+		};
 	}
 
 	/** {@code literal}, a value written as PL/SQL, written as JSON by {@code serializer}, in the test's edition. */
