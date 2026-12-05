@@ -112,6 +112,22 @@ class StubAfterUseTest {
 	}
 
 	@Test
+	@DisplayName("a stub refused after the package was used recompiles the body back as it was: the same, saying so")
+	void a_refused_stub_after_the_package_was_used() {
+		Batch mock = mocks.mock(Batch.class);
+		Batch batch = inSession(Batch.class);
+		batch.openBatch(new BigDecimal("7"));
+
+		assertThatThrownBy(() -> when(mock.quote("SP")).thenRaise(PlsqlError.declared("FREIGHT_BATCH", "NO_SUCH_ERROR")))
+				.isInstanceOf(IllegalStateException.class);
+
+		assertThatThrownBy(() -> batch.addItem("SP"))
+				.hasMessageContaining(WHY + "the stub of PENITENT_IT_MOCKS.FREIGHT_BATCH.QUOTE that was refused, the body"
+						+ " compiled back as it was")
+				.hasMessageContaining(WHAT_TO_DO);
+	}
+
+	@Test
 	@DisplayName("plain JDBC through the wrapped DataSource: the same, its code and the original as the cause kept")
 	void plain_jdbc() throws SQLException {
 		Batch mock = mocks.mock(Batch.class);

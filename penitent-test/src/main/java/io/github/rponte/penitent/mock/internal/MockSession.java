@@ -239,6 +239,9 @@ public final class MockSession implements RowTypes {
 			} catch (RuntimeException restoring) {
 				e.addSuppressed(restoring);
 			}
+			// recompiled all the same, twice: a session that used the package meets ORA-04068 (#57)
+			dataSource.recompiled(pkg, "the stub of " + routine.qualifiedName() + " that was refused, the body compiled"
+					+ " back as it was");
 			throw e;
 		}
 		dataSource.recompiled(pkg, "the stub of " + routine.qualifiedName());
