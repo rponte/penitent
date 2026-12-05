@@ -914,6 +914,10 @@ END freight_stamps;
 
 -- routines that take an object type, which a stub matches by value and verify counts by value (#259); the real
 -- routines fail. freight_composite_calls calls them from PL/SQL
+-- a nested table of national text
+CREATE OR REPLACE TYPE freight_names_t AS TABLE OF NVARCHAR2(20)
+/
+
 -- an object type that is not final, whose value may be of a subtype, which the mocks do not write so far
 CREATE OR REPLACE TYPE freight_base_t AS OBJECT (id NUMBER) NOT FINAL
 /
@@ -946,6 +950,7 @@ CREATE OR REPLACE PACKAGE freight_composite_args AS
   FUNCTION takes_matrix(p_matrix freight_matrix_t) RETURN NUMBER;
   FUNCTION takes_stamps(p_stamps freight_stamps_t) RETURN NUMBER;
   FUNCTION takes_base(p_base freight_base_t) RETURN NUMBER;
+  FUNCTION takes_names(p_names freight_names_t) RETURN NUMBER;
 END freight_composite_args;
 /
 
@@ -975,6 +980,7 @@ CREATE OR REPLACE PACKAGE BODY freight_composite_args AS
   FUNCTION takes_matrix(p_matrix freight_matrix_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
   FUNCTION takes_stamps(p_stamps freight_stamps_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
   FUNCTION takes_base(p_base freight_base_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION takes_names(p_names freight_names_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
 END freight_composite_args;
 /
 
