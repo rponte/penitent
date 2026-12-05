@@ -23,6 +23,7 @@ public enum PlsqlBind {
 	 * The Java parameter at position <i>i</i> goes to the Oracle parameter at position <i>i</i> of the
 	 * routine as the proxy described it, on the method's first call, and the call names that parameter:
 	 * {@code ROUTINE(P_A => ?, P_B => ?)}. The Java names do not matter, and need no {@code -parameters}.
+	 * A {@link PlsqlParam} binds nothing here: it is checked, and must name the parameter at its position.
 	 * Only parameters with {@code DEFAULT} at the end of the list can be omitted.
 	 *
 	 * <p>While the application runs, a routine whose parameters change order still gets each value in the

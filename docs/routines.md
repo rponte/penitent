@@ -125,20 +125,30 @@ orders.describe("OPEN");   // "orders with status OPEN"
 ```
 
 If more than one version fits and none of them is more specific in every parameter, the call fails with a
-`PlsqlMappingException` instead of picking one. When the versions differ in a collection or a composite, which a Java
-type cannot tell apart, `@PlsqlType` on the parameter names the type of the version you mean, as
-`DBMS_OUTPUT.GET_LINES` needs, with a package's `TABLE` in one version and a SQL `VARRAY` in the other:
+`PlsqlMappingException` instead of picking one. The message lists the versions that fit, and what tells them apart.
+There are three ways out, depending on how the versions differ:
 
-<!-- snippet: routines/overload-plsql-type -->
-```java
-void getLines(@PlsqlType("DBMSOUTPUT_LINESARRAY") PlsqlOut<List<String>> lines, PlsqlOut<Integer> numlines);
-```
+- **In a collection or a composite,** which a Java type cannot tell apart: `@PlsqlType` on the parameter names the
+  type of the version you mean. `DBMS_OUTPUT.GET_LINES` is one, with a package's `TABLE` in one version and a SQL
+  `VARRAY` in the other. The annotation goes on a `PlsqlOut` as on any parameter:
 
-The type is named as on a [block](anonymous-blocks.md): `TYPE`, `PACKAGE.TYPE`, or with the schema. On an OBJECT's class,
-[`@PlsqlType`](types.md#composite-types) does the same for every parameter of that class. When the versions name their
-parameters differently, [binding by name](#binding-by-name) tells them apart. When they differ in scalars only, as
-`NUMBER` and `BINARY_DOUBLE` for an `int`, no annotation does: call the one you mean from a
-[`@PlsqlBlock`](anonymous-blocks.md). The message of the refusal says which of these applies.
+  <!-- snippet: routines/overload-plsql-type -->
+  ```java
+  void getLines(@PlsqlType("DBMSOUTPUT_LINESARRAY") PlsqlOut<List<String>> lines, PlsqlOut<Integer> numlines);
+  ```
+
+  The type is named as on a [block](anonymous-blocks.md): `TYPE`, `PACKAGE.TYPE`, or with the schema. On an
+  OBJECT's class, [`@PlsqlType`](types.md#composite-types) does the same for every parameter of that class.
+
+- **In their parameters' names:** [binding by name](#binding-by-name) tells them apart.
+
+- **In scalars only,** as `NUMBER` and `BINARY_DOUBLE` for an `int`: no annotation does. Call the one you mean from a
+  [`@PlsqlBlock`](anonymous-blocks.md), which works for the other two cases as well.
+
+The message names `@PlsqlType` only when the versions differ in collections or composites, and binding by name only
+when the interface binds by position and the versions name their parameters differently. On a routine that is not
+overloaded, `@PlsqlType` on a parameter has nothing to choose, so it is checked: a type that is not the argument's is
+refused.
 
 A version that takes a type Penitent does not send, such as a `BFILE` or an `XMLTYPE`, is chosen only when
 no version fits through the types it sends. That is how `DBMS_LOB.GETLENGTH` and `SUBSTR` take a `String` as a
@@ -441,7 +451,9 @@ Penitent fails instead of guessing. It refuses a method that:
 | returns a value for a procedure, or is `void` for a function | which of the two the routine is |
 | has more or fewer parameters than the routine takes, by position | the routine's parameters. Only `DEFAULT` ones can be left out, at the end of the list |
 | declares an `OUT` or `IN OUT` without `PlsqlOut`, or a `PlsqlOut` for an `IN` | the parameter and its direction |
-| fits more than one overload equally well | that more than one version fits |
+| fits more than one overload equally well | the versions that fit, and what tells them apart: `@PlsqlType`, binding by name, or a `@PlsqlBlock` |
+| declares a `@PlsqlType` on a parameter that is not its argument's type | the argument and its type |
+| binds by position, with a `@PlsqlParam` that does not name the parameter at its position | both names |
 | binds by name to a name the routine does not have | the routine's parameters |
 | binds two Java parameters to the same name | the two Java parameters |
 | binds by name and leaves out a parameter without `DEFAULT` | the parameters that are missing |

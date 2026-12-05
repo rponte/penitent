@@ -145,8 +145,15 @@ public final class PlsqlPackages {
 	 * <p>It checks what a call would check before running: that the routine exists, the parameters,
 	 * procedure or function, and the composite types the method declares, all the way down. A cursor's
 	 * columns and a composite sent as a subclass of the declared type are still checked on the call,
-	 * since they depend on the value. An anonymous block has no signature in the dictionary, so only
-	 * its placeholders are checked against the method.
+	 * since they depend on the value.
+	 *
+	 * <p>It checks the annotations on the parameters too, as a call does: a {@link PlsqlParam} on a
+	 * routine bound by position must name the parameter at its position, and a {@link PlsqlType} must
+	 * name its argument's type, which on an overload chooses the version.
+	 *
+	 * <p>An anonymous block has no signature in the dictionary, so its placeholders are checked against
+	 * the method, and what the block must declare is checked as on its first call: a composite or a
+	 * collection without its Oracle type, or a {@code Map} without a converter, is refused.
 	 *
 	 * @throws PlsqlMappingException with every method that does not match, one per line
 	 * @throws IllegalArgumentException if {@code proxy} is neither a proxy created by this library nor

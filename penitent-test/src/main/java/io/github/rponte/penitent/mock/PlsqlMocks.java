@@ -41,8 +41,14 @@ import io.github.rponte.penitent.mock.internal.Stub;
  * <p>Each test gets an edition of its own, and a stubbed routine is rewritten in it, in the package body the
  * database has: every other routine of the package stays real, and other PL/SQL that calls the routine sees the
  * mock too. Connections handed out by the {@code DataSource} of {@link #wrap} run in the test's edition while it
- * lasts. A stub answers with scalars, object types and collections. {@link #applyScript} replaces a whole view or
- * package in the edition too, for what a stub cannot reach. Architecture decision 0001 has the design.
+ * lasts. A stub answers with scalars, JSON, object types, collections and records, and matches an argument of any of
+ * them by value. {@link #applyScript} replaces a whole view or package in the edition too, for what a stub cannot
+ * reach. Architecture decision 0001 has the design.
+ *
+ * <p>Make the stubs, and apply the scripts, before the test acts: each recompiles the package body, and Oracle
+ * discards the state of a package whose body is recompiled in every session that used it. A call there of a package
+ * with state then fails once with {@code ORA-04068}, which says which stub or script recompiled it, and is not run
+ * again.
  *
  * <p>The schema needs the scripts {@code penitent-mock-admin.sql} and {@code penitent-mock-schema.sql}, shipped
  * in this module, applied once: {@link #begin} checks them, and {@link #prepare} applies them.
@@ -241,10 +247,12 @@ public final class PlsqlMocks implements AutoCloseable {
 		return mock;
 	}
 
+	/** {@code count} times, for {@link #verify(Object, Times)}. */
 	public static Times times(int count) {
 		return new Times(count);
 	}
 
+	/** Never, for {@link #verify(Object, Times)}: {@code times(0)}. */
 	public static Times never() {
 		return new Times(0);
 	}
@@ -252,6 +260,13 @@ public final class PlsqlMocks implements AutoCloseable {
 	/**
 	 * Matches any value, {@code null} included. Not for a parameter of a primitive type: Java unboxes the
 	 * {@code null} it returns before the call reaches the mock; {@link #anyInt()} and the like are for those.
+	 *
+	 * <p>The only matcher, so far, for an {@code IN OUT} of an object type, a collection or a record, for an object type
+	 * that is not {@code FINAL}, and for a type with an attribute the mocks do not write, as an {@code XMLTYPE}.
+	 *
+	 * <pre>{@code
+	 * when(freights.calculate(eq("SP"), any())).thenReturn(new BigDecimal("10.00"));
+	 * }</pre>
 	 */
 	public static <T> T any() {
 		Recording.matcher(new Matcher.Any());
@@ -300,7 +315,21 @@ public final class PlsqlMocks implements AutoCloseable {
 		return false;
 	}
 
-	/** Matches {@code value}; needed beside other matchers, since a call uses matchers for all of its arguments or none. */
+	/**
+	 * Matches {@code value}; needed beside other matchers, since a call uses matchers for all of its arguments or none.
+	 * A plain value given without a matcher matches as {@code eq} does.
+	 *
+	 * <p>An object type, a record, a {@code %ROWTYPE} or a collection of them, given as the application's own class,
+	 * matches by value: every attribute, nested ones included, {@code NULL} matching {@code NULL}, and a collection
+	 * element by element, in order. Two values the database holds as equal match, as {@code 5.5} and {@code 5.50}. A
+	 * class with {@code @PlsqlIgnoreAttributes} is compared but for the attributes it ignores. A JSON document, a
+	 * {@code PlsqlJson} or a {@code String} in Oracle's {@code JSON}, matches by document, not by text.
+	 *
+	 * <pre>{@code
+	 * when(freightItems.weigh(eq(List.of(new FreightItem(1L, "SP"))), any())).thenReturn(new BigDecimal("12.5"));
+	 * verify(freightItems).register(new FreightItem(1L, "SP"));
+	 * }</pre>
+	 */
 	public static <T> T eq(T value) {
 		Recording.matcher(new Matcher.Equal(value));
 		return value;
@@ -312,8 +341,19 @@ public final class PlsqlMocks implements AutoCloseable {
 	 * such as an ID from a sequence or the moment of the call. A field is the Java one, as AssertJ's recursive
 	 * comparison names it: {@code "createdAt"}, nested with a dot, {@code "period.start"}, and through a collection to
 	 * each of its elements, {@code "items.uf"}, or {@code "uf"} for a collection argument. A field that does not exist
-	 * is refused, not ignored: a typo would loosen the test. Everything else is compared as {@link #eq} compares it, a
-	 * collection's elements in order.
+	 * is refused, not ignored, unlike Mockito's {@code refEq}: a typo would loosen the test. Everything else is compared
+	 * as {@link #eq} compares it, a collection's elements in order, their number included.
+	 *
+	 * <pre>{@code
+	 * // the id comes from a sequence: only the UF is compared
+	 * verify(freightItems).register(eqIgnoringFields(new FreightItem(null, "SP"), "id"));
+	 * // a nested field, and one in each element of a collection
+	 * verify(orders).save(eqIgnoringFields(order, "createdAt", "customer.id", "items.id"));
+	 * }</pre>
+	 *
+	 * @throws IllegalArgumentException for a {@code null} value, no fields, or a field that is not a name or a path of
+	 *                                  names separated by dots; a field the class does not have is refused when the
+	 *                                  stub is made or {@code verify} runs
 	 */
 	public static <T> T eqIgnoringFields(T value, String... fields) {
 		if (value == null) {
@@ -332,7 +372,11 @@ public final class PlsqlMocks implements AutoCloseable {
 		return value;
 	}
 
-	/** Matches {@code null}. */
+	/**
+	 * Matches {@code null}: SQL {@code NULL}, an object type or a collection that is {@code NULL} included, which is not
+	 * one whose attributes or elements are. Refused for a {@code RECORD} or a {@code %ROWTYPE}, never {@code NULL} in
+	 * PL/SQL. For a JSON document, the JSON {@code null} is not SQL {@code NULL}.
+	 */
 	public static <T> T isNull() {
 		Recording.matcher(new Matcher.IsNull());
 		return null;
@@ -401,7 +445,13 @@ public final class PlsqlMocks implements AutoCloseable {
 	/**
 	 * What a stubbed call does. Each {@code then...} compiles the stub into the test's edition at once: from then
 	 * on, the routine answers as stubbed, to Java and to PL/SQL alike. When several stubs match a call, the last
-	 * one wins, as in Mockito: a general stub first, the specific ones after it.
+	 * one wins, as in Mockito: a general stub first, the specific ones after it. A call no stub matches fails with
+	 * {@code ORA-20999}, showing its arguments and the stubs, the last first.
+	 *
+	 * <p>A stub whose body the database refuses, as one raising an exception the package does not declare, is refused
+	 * with {@link IllegalStateException}, and the package is left as it was before it. So is a stub whose value is too
+	 * large for Oracle to compile ({@code ORA-04036}): stub a smaller value, or replace the routine with a
+	 * {@link PlsqlMockScript}.
 	 */
 	public static final class Stubbing<T> {
 

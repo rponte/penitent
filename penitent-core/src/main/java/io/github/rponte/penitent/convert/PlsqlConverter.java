@@ -22,9 +22,10 @@ import io.github.rponte.penitent.internal.convert.TypedConverter;
  *
  * @param <J> the type Java declares
  * @param <D> a scalar type that would work without a converter, such as {@code String},
- *        {@code BigDecimal} or {@code LocalDate}. The library carries it to JDBC, so it does not need
- *        to be a JDBC type. Prefer {@code java.time} over {@code java.sql}, which only exists for
- *        legacy code
+ *        {@code BigDecimal} or {@code LocalDate}, or {@code PlsqlJson} for a JSON document, in Oracle's
+ *        {@code JSON} or as text in a {@code VARCHAR2} or a {@code CLOB}. The library carries it to JDBC,
+ *        so it does not need to be a JDBC type. Prefer {@code java.time} over {@code java.sql}, which
+ *        only exists for legacy code
  */
 public interface PlsqlConverter<J, D> {
 

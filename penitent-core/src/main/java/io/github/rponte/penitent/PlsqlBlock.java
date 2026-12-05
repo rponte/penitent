@@ -16,12 +16,12 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * inside a block.
  *
  * <p>Here the library's rule is deliberately inverted: <b>a block has no signature in
- * the dictionary</b>, so there is nothing to validate and nothing to derive. Whatever the dictionary
+ * the dictionary</b>, so there is nothing to check it against and nothing to derive. Whatever the dictionary
  * would say, the annotation has to say, hence {@link #resultType()}. For a routine, the database is
  * the source of truth; for a block, the author is.
  *
- * <p>Parameters go in by <b>name</b>, with {@code :name} matching the Java parameter name, and the
- * return value comes out through {@code :result}:
+ * <p>Parameters go in by <b>name</b>, with {@code :name} matching the Java parameter name, or its
+ * {@link PlsqlParam}, and the return value comes out through {@code :result}:
  *
  * <pre>{@code
  * @PlsqlBlock("""
@@ -44,7 +44,8 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  *
  * <p>A {@link io.github.rponte.penitent.json.PlsqlJson}, as a parameter or in {@code :result}, is Oracle's
  * {@code JSON} type, from 21c on, with driver 21 or later; elsewhere it is refused before the call. A {@code Map} says
- * nothing of its Oracle type, and is refused without a converter.
+ * nothing of its Oracle type, and is refused before the call unless a converter says what it is: for a JSON document,
+ * declare a {@code String} with its text, and convert it in the block.
  *
  * <p>PL/SQL's {@code :=} is not mistaken for a placeholder, because a placeholder requires a letter
  * or {@code _} after the colon. Neither is a {@code :} inside a string literal (including

@@ -263,6 +263,8 @@ class CheckoutServiceTest {
   routine from: Java, or other PL/SQL that calls it.
 - **It lives only while the test runs,** in an edition of the test's own, and the rest of the package stays real.
   Other sessions on the same database never see it.
+- **Arguments match by value,** an object type, a record or a collection included, attribute by attribute;
+  `eqIgnoringFields` leaves out what the test cannot predict, such as an id from a sequence.
 - **A script can replace a view or a package,** only for the test, and `verify` checks how a routine was called.
 
 [Testing](docs/testing.md) shows how to prepare a test database, test without Spring, and what to keep in mind.
@@ -309,7 +311,8 @@ parent turns on.
 
 - [Calling routines](docs/routines.md): package and standalone routines, `DEFAULT`, overloads, synonyms, `OUT` and
   `IN OUT` parameters, and binding by position or by name.
-- [Types](docs/types.md): scalars, booleans, time zones, OBJECT, RECORD, `%ROWTYPE`, collections and cursors.
+- [Types](docs/types.md): scalars, booleans, time zones, JSON with `PlsqlJson`, OBJECT, RECORD, `%ROWTYPE`,
+  collections and cursors.
 - [Anonymous blocks](docs/anonymous-blocks.md) with `@PlsqlBlock`, for anything that is not a `package.routine` call.
 - [Converters](docs/converters.md) for your own types, and enums stored by code.
 - [Transactions and connections](docs/transactions.md): with Spring, with `PlsqlTransactions` in the core alone, or

@@ -16,6 +16,8 @@ so you can tell overloads apart, and then says what was looked up and what exist
 | `is not a number read the same way`, `would be read from its text`, `is not an interval read the same way`, `more than it holds` | [A value does not convert](#a-value-does-not-convert) |
 | `is not a type Penitent carries`, `has two converters for`, `returned ..., where its D is` | [Converters](converters.md) |
 | `does not cover attribute(s)` | [A composite is missing an attribute](#a-composite-is-missing-an-attribute) |
+| `more than one version of ... matches the method` | [Overloaded routines](routines.md#overloaded-routines): the message says what tells the versions apart |
+| `no stub matches the arguments`, in a test with mocks | [Things to keep in mind](testing.md#things-to-keep-in-mind): the message lists the stubs it compared, the last first |
 | `changed since this proxy described it`, `ORA-04068`, `ORA-17049` | [A call fails after a deploy](#a-call-fails-after-a-deploy-while-it-worked-before) |
 | a wrong result after a deploy, with no error | [A call returns a wrong value after a deploy](#a-call-returns-a-wrong-value-after-a-deploy-with-no-error) |
 | the first call takes long | [The first call is slow](#the-first-call-is-slow) |

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import javax.sql.DataSource;
 
@@ -91,11 +92,35 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		// end-snippet
 	}
 
+	static class ResultOfClass {
+
+		// snippet: blocks/result-class
+		@PlsqlType("POSTAL_ADDRESS_T")
+		public record PostalAddress(String street, String city, String zipCode) {
+		}
+
+		public interface AddressBlocks {
+
+		    // no resultType: the class's @PlsqlType names the type of :result
+		    @PlsqlBlock("begin :result := postal_address_t(:street, :city, :zipCode); end;")
+		    PostalAddress addressOf(String street, String city, String zipCode);
+		}
+		// end-snippet
+	}
+
 	static class Broken {
 
 		interface AddressBlocks {
 			@PlsqlBlock("declare l tag_list_t := :tags; begin :result := l.count; end;")
 			int countTags(List<String> tags);
+
+			@PlsqlBlock("begin :result := postal_address_t(:street, :city, :zipCode); end;")
+			Address addressOf(String street, String city, String zipCode);
+		}
+
+		interface OrderBlocks {
+			@PlsqlBlock("declare o json_object_t := json_object_t(:document); begin :result := o.get_string('sku'); end;")
+			String skuOf(Map<String, Object> document);
 		}
 	}
 
@@ -171,5 +196,29 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		assertThatThrownBy(() -> broken.countTags(List.of("vip")))
 				.isInstanceOf(PlsqlMappingException.class)
 				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "anonymous-blocks.md#block-without-type"));
+	}
+
+	@Test
+	@DisplayName("a composite :result takes its type from @PlsqlType on its class, and without one fails before the call")
+	void composite_result_typed_by_its_class() {
+		ResultOfClass.AddressBlocks blocks = PlsqlPackages.create(ResultOfClass.AddressBlocks.class, dataSource);
+
+		assertThat(blocks.addressOf("Rua das Flores 10", "Fortaleza", "60000000"))
+				.isEqualTo(new ResultOfClass.PostalAddress("Rua das Flores 10", "Fortaleza", "60000000"));
+
+		Broken.AddressBlocks broken = PlsqlPackages.create(Broken.AddressBlocks.class, dataSource);
+		assertThatThrownBy(() -> broken.addressOf("Rua das Flores 10", "Fortaleza", "60000000"))
+				.isInstanceOf(PlsqlMappingException.class)
+				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "anonymous-blocks.md#block-result-without-type"));
+	}
+
+	@Test
+	@DisplayName("a Map in a block fails before the call, pointing at a String with the JSON text")
+	void map_in_a_block() {
+		Broken.OrderBlocks broken = PlsqlPackages.create(Broken.OrderBlocks.class, dataSource);
+
+		assertThatThrownBy(() -> broken.skuOf(Map.of("sku", "MOUSE-81")))
+				.isInstanceOf(PlsqlMappingException.class)
+				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "anonymous-blocks.md#block-map"));
 	}
 }

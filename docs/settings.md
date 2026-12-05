@@ -78,3 +78,7 @@ For the same Java type, the converter passed to `with` wins.
 
 The `create` overloads that take converters or a translator directly are shortcuts for
 `PlsqlSettings.defaults().with...`.
+
+A [`PlsqlTransactions`](transactions.md#without-spring-plsqltransactions) takes the same settings, for their
+exception translator only: with `PlsqlTransactions.of(dataSource, settings)`, or `SpringPlsqlTransactions.of` with
+`penitent-spring`, a failed commit arrives as the interfaces' failures do.

@@ -15,7 +15,14 @@ import static io.github.rponte.penitent.mock.PredefinedError.NO_DATA_FOUND;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.List;
 
 import javax.sql.DataSource;
@@ -237,8 +244,8 @@ class DocsTestingTest {
 			// end-snippet
 
 			// snippet: testing/composite-ignoring-fields
-			// the UF does not count: only the id is compared
-			verify(freightItems).register(eqIgnoringFields(new FreightItem(1L, null), "uf"));
+			// the id comes from a sequence: only the UF is compared
+			verify(freightItems).register(eqIgnoringFields(new FreightItem(null, "SP"), "id"));
 			// end-snippet
 		}
 
@@ -319,6 +326,90 @@ class DocsTestingTest {
 			verify(freights, times(2)).calculate(eq("SP"), any());
 			verify(freights, never()).calculate("RJ", "BA");
 			// end-snippet
+		}
+	}
+
+	/** FREIGHT_BATCH keeps the open batch in a variable of its body: a package with state. */
+	@PlsqlPackage("FREIGHT_BATCH")
+	interface FreightBatch {
+		void openBatch(BigDecimal pId);
+
+		BigDecimal addItem(String pUf);
+
+		BigDecimal quote(String pUf);
+	}
+
+	/** A package with state, and stubs made before or after the test used it (#57). */
+	@Nested
+	class StubAfterUse {
+
+		private PlsqlMocks mocks;
+		private FreightBatch batch;
+
+		@BeforeEach
+		void begin() {
+			mocks = PlsqlMocks.on(dataSource);
+			mocks.begin();
+			batch = mocks.mock(FreightBatch.class);
+		}
+
+		@AfterEach
+		void end() {
+			mocks.end();
+		}
+
+		@Test
+		@DisplayName("testing.md: the stubs first, then the test acts, in one session")
+		void stubs_first() throws SQLException {
+			// one session for the whole test, as a test transaction holds one
+			try (Connection session = dataSource.getConnection()) {
+				FreightBatch freightBatch = PlsqlPackages.using(PlsqlPackages.create(FreightBatch.class, dataSource),
+						session);
+
+				// snippet: testing/stubs-first
+				// arrange: every stub of the package first, those for later in the test included
+				when(batch.quote("SP")).thenReturn(new BigDecimal("24.90"));
+				when(batch.quote("CE")).thenReturn(new BigDecimal("31.50"));
+
+				// act: the package keeps the open batch in this session, and no stub is made from here on
+				freightBatch.openBatch(new BigDecimal("7"));
+				freightBatch.addItem("SP");
+				BigDecimal quote = freightBatch.quote("CE");
+				// end-snippet
+
+				assertThat(quote).isEqualByComparingTo("31.50");
+				assertThat(freightBatch.addItem("CE")).isEqualByComparingTo("7");
+			}
+		}
+
+		@Test
+		@DisplayName("testing.md: a stub made after the session used the package fails its next call, saying why")
+		void a_stub_after_use() throws SQLException {
+			try (Connection session = dataSource.getConnection()) {
+				FreightBatch freightBatch = PlsqlPackages.using(PlsqlPackages.create(FreightBatch.class, dataSource),
+						session);
+				freightBatch.openBatch(new BigDecimal("7"));
+
+				when(batch.quote("SP")).thenReturn(BigDecimal.TEN);
+
+				assertThatThrownBy(() -> freightBatch.addItem("SP"))
+						.satisfies(e -> assertThat(e.getMessage().replace("PENITENT_IT_MOCKS", "SHOP"))
+								.contains(page("testing.md#testing/stub-after-use")));
+			}
+		}
+	}
+
+	/** A block of the docs, by its {@code page#name}, as the page shows it. */
+	static String page(String ref) {
+		String page = ref.substring(0, ref.indexOf('#'));
+		String marker = "<!-- snippet: " + ref.substring(ref.indexOf('#') + 1) + " -->";
+		try {
+			List<String> lines = Files.readAllLines(Path.of("..", "docs", page), StandardCharsets.UTF_8);
+			int start = lines.indexOf(marker) + 2;
+			int end = lines.subList(start, lines.size()).indexOf("```") + start;
+			return String.join("\n", lines.subList(start, end));
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
 		}
 	}
 }

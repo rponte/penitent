@@ -307,8 +307,8 @@ second, yet.
 <p class="admonition-title">Make the stubs first</p>
 
 Each stub recompiles the package, in some tens of milliseconds for a small one. Make them all before the code under
-test runs: a stub made after the test used the package fails the next call once, as
-[Things to keep in mind](#things-to-keep-in-mind) explains.
+test runs: in a session that already used a package with state, a stub made then fails the next call with
+`ORA-04068`, as [Good to know about stubs](#good-to-know-about-stubs) explains.
 
 </div>
 
@@ -417,8 +417,8 @@ named:
 
 <!-- snippet: testing/composite-ignoring-fields -->
 ```java
-// the UF does not count: only the id is compared
-verify(freightItems).register(eqIgnoringFields(new FreightItem(1L, null), "uf"));
+// the id comes from a sequence: only the UF is compared
+verify(freightItems).register(eqIgnoringFields(new FreightItem(null, "SP"), "id"));
 ```
 
 - **A field is the Java one**, as AssertJ's `usingRecursiveComparison().ignoringFields(...)` names it, even one mapped
@@ -539,8 +539,11 @@ For an `IN OUT`, in a stub and in `verify`:
   made, with the same message.
 - **A stub the database refuses,** whose body does not compile, as one raising an exception the package does not
   declare, leaves the package as it was: the stubs before it, the one it replaced included, and the real routines still
-  answer. Like any stub made after the package was used, it discards the package's state, so a session that used the
-  package fails its next call once with `ORA-04068` ([#330](https://github.com/rponte/penitent/issues/330)).
+  answer ([#330](https://github.com/rponte/penitent/issues/330)). To put the body back, the mocks compile it again, so,
+  like any stub made after the package was used, it can make the next call fail with `ORA-04068`, as below.
+- **An overload** is stubbed through the method that calls that version, and each version answers, and records its
+  calls, apart: even versions whose parameters have the same names and differ only in their types, as
+  `size_of(p_value CLOB)` and `size_of(p_value BLOB)` ([#288](https://github.com/rponte/penitent/issues/288)).
 - **A stub's value of another kind than the routine's type** follows the rules of a call
   ([Types](types.md#a-value-of-another-kind-than-its-oracle-type)): `thenReturn("1.5")` for a function returning a
   `NUMBER` is written as the number 1.5, the same on every session; `thenReturn("1,5")`, a decimal for a `VARCHAR2`, a
@@ -579,8 +582,10 @@ For an `IN OUT`, in a stub and in `verify`:
   about a thousand lines took 270 to 425 ms per stub in a real project, and the first stub of a JVM adds about a
   second, while the parser warms up. A stub's value is written into the body, so a very large one, as a collection of
   20,000 object types, goes beyond the memory the instance allows Oracle to compile it (`ORA-04036`, the
-  `PGA_AGGREGATE_LIMIT`): the stub is refused saying so, without the body, and pointing to a smaller value or to
-  replacing the routine with a script ([#130](https://github.com/rponte/penitent/issues/130)).
+  `PGA_AGGREGATE_LIMIT`): the stub is refused saying so, without the body. Stub a smaller value, or replace the
+  routine with a script, `@PlsqlMockScript`, whose PL/SQL builds the value
+  ([Replacing a view or a package](#replacing-a-view-or-a-package);
+  [#130](https://github.com/rponte/penitent/issues/130)).
 - **JSON:** a document above 32 KB is written in pieces, as a long text is. A stub sets a `JSON` `OUT` and `IN OUT`
   with every driver, driver 19 included, whose call goes through an anonymous block ([With driver
   19](types.md#with-driver-19)). A stub's JSON text is checked as a call's is, so `{'a':1}` or a key twice is refused with the same message ([Moving
@@ -592,6 +597,38 @@ For an `IN OUT`, in a stub and in `verify`:
   PlsqlOut<>()` or `any()` match it, and a `PlsqlOut` with a value or `inOut` is refused, since no value could match.
   An `IN OUT` of an object type, a collection or a record is set with `out(value)` and matched with `any()` only, so
   far, where an `IN` one is matched by value.
+
+**A stub made after the test used the package fails the next call with `ORA-04068`.** Each stub recompiles the
+package body, and so does a script that replaces it. Oracle discards the state of a package whose body is recompiled,
+in every session that used it. So, in a session that already called a package **with state**, a variable in its spec
+or its body, the next call fails once, and the package starts over there. A package without state is not affected.
+The error says which stub or script recompiled the package, and then shows Oracle's own error; its code, its SQL state
+and the original error, as its cause, are kept, through Penitent, plain JDBC and `JdbcTemplate` alike:
+
+<!-- snippet: testing/stub-after-use -->
+```text
+ORA-04068: existing state of packages has been discarded, because the mocks recompiled SHOP.FREIGHT_BATCH in this test, for the stub of SHOP.FREIGHT_BATCH.QUOTE, after this session had used it. Oracle discards the state of a package whose body is recompiled in every session that used it, so the call fails once, and the package starts over in this session. Make the stubs, and apply the scripts, before the test acts (see "Good to know about stubs" in Testing). Oracle's error:
+```
+
+The mocks do not run the call again. The package's state is lost either way, and a retry would hide it: a test whose
+package keeps state across calls, such as `FREIGHT_BATCH`, where `open_batch` opens a batch that `add_item` reads,
+would go on with no batch, and fail far from the cause, or pass with a wrong result. The fix is the order: make every
+stub, and apply every script, before the test acts, those it needs later included:
+
+<!-- snippet: testing/stubs-first -->
+```java
+// arrange: every stub of the package first, those for later in the test included
+when(batch.quote("SP")).thenReturn(new BigDecimal("24.90"));
+when(batch.quote("CE")).thenReturn(new BigDecimal("31.50"));
+
+// act: the package keeps the open batch in this session, and no stub is made from here on
+freightBatch.openBatch(new BigDecimal("7"));
+freightBatch.addItem("SP");
+BigDecimal quote = freightBatch.quote("CE");
+```
+
+A `@BeforeEach` that calls the package makes its stubs before that call, and a script goes in `@PlsqlMockScript`,
+which applies before `@BeforeEach` ([#57](https://github.com/rponte/penitent/issues/57)).
 
 ### Verifying calls
 
@@ -755,15 +792,11 @@ try (PlsqlMocks mocks = PlsqlMocks.on(dataSource)) {
   lives in the database, so it is the code under test, or the application's interface, that gets the stubbed answer.
   A call on the mock that is neither stubbed nor verified, such as `freights.calculate("SP", "CE")` on its own, fails
   the test, saying so, at the next call on a mock or when the test ends.
-- **Stub and apply scripts first, then act.** Make the stubs of a package, and apply the scripts that replace one,
-  before the test calls it. Each recompiles the package body, and Oracle discards the state of a package whose body
-  is recompiled in every session that used it: in a session that already called a package **with state**, a variable
-  of its spec or its body, the next call fails once with `ORA-04068`, saying which stub or script recompiled it, and
-  the package starts over there. A package without state is not affected. The mocks do not run the call again, which
-  would hide the state lost: a test whose package keeps state across calls, such as a batch one routine opens and
-  another reads, would run on an empty one. A stub in the middle of a test, to change an answer, can be made first,
-  for its own arguments; a `@BeforeEach` that calls the package can come after the stubs, or make them
-  ([#57](https://github.com/rponte/penitent/issues/57); see [How it works](#how-it-works)).
+- **Stub and apply scripts first, then act.** Each stub, and each script that replaces a package, recompiles its
+  body, which discards the package's state in the sessions that used it: there, the next call of a package with state
+  fails once with `ORA-04068`, and is not run again. A stub meant for the middle of a test can be made first, for its
+  own arguments. [Good to know about stubs](#good-to-know-about-stubs) shows the message and the order that avoids it
+  ([#57](https://github.com/rponte/penitent/issues/57)).
 - **A call no stub matches fails,** with `ORA-20999`, so a missing stub never passes unnoticed, as Mockito's strict
   stubs. The message names the routine, shows the arguments, and the stubs they were compared with, the last first, as
   they are tried ([#320](https://github.com/rponte/penitent/issues/320)):

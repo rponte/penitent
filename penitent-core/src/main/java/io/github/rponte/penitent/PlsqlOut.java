@@ -20,7 +20,8 @@ import io.github.rponte.penitent.internal.proxy.PlsqlOutAccess;
  *
  * <p>For an {@code IN OUT}, the input value comes from {@link #of(Object)}. {@code T} is the Java
  * type, with the same rules as a return value: a scalar, a composite type, or {@code List<E>} for a
- * collection or cursor. If the call fails, the value stays what it was.
+ * collection or cursor. If the call fails, the value stays what it was. {@link PlsqlType} goes on a
+ * {@code PlsqlOut} parameter as on any other, to name a collection's or a composite's Oracle type.
  *
  * <p>SQL {@code NULL} is {@code null}, a collection's included, which an empty one is not. {@link #isPresent()},
  * {@link #orElse(Object)}, {@link #orElseGet(Supplier)} and {@link #toOptional()} deal with it as {@code Optional}

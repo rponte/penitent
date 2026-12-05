@@ -21,7 +21,10 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * is camelCase→SNAKE_CASE; whatever deviates from it gets {@link PlsqlAttr}.
  *
  * <p>For a routine it is optional: the dictionary already says which type each parameter is, and the
- * annotation only has to agree with it. For a {@link PlsqlBlock}, which has no signature in the
+ * annotation only has to agree with it. Any name PL/SQL resolves to that type agrees: through a private
+ * or public synonym, or with its schema, as {@code OTHER.ADDRESS_T}, {@code OTHER.PKG.RECORD_T} or
+ * {@code OTHER.TABLE%ROWTYPE}. A name of another type, or of none, is a {@link PlsqlMappingException}
+ * naming both. For a {@link PlsqlBlock}, which has no signature in the
  * dictionary, it is how a parameter says its Oracle type, and then it may also go on the
  * <b>parameter</b>, which is the only place for a collection:
  *
@@ -32,8 +35,9 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  *
  * <p>On a routine's parameter, or a {@link PlsqlOut}'s, it chooses between versions of an overloaded
  * routine that differ only in a collection or a composite, which the Java type cannot tell apart, as
- * {@code DBMS_OUTPUT.GET_LINES}'s: only the versions whose argument is that type fit. Where the
- * routine is not overloaded, it must name the argument's type, as the class's must:
+ * {@code DBMS_OUTPUT.GET_LINES}'s: only the versions whose argument is that type fit, and a type no
+ * version takes is refused, naming the versions there are. Where the routine is not overloaded, it
+ * must name the argument's type, as the class's must:
  *
  * <pre>{@code
  * void getLines(@PlsqlType("DBMSOUTPUT_LINESARRAY") PlsqlOut<List<String>> lines, PlsqlOut<Integer> numlines);

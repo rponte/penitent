@@ -50,15 +50,21 @@ you do not fix one only to find the next:
 
 - **What a call checks before running:** the routine exists, procedure or function, the number of parameters, their
   types and directions, and the composite types the method declares, **all the way down**: each nested type and each
-  collection's element, whether a value goes through it or not, and whether what is sent may be written. A pair of
-  kinds with no single conversion, whatever the value, is refused too, both ways: a type Penitent does not carry,
+  collection's element, whether a value goes through it or not, and whether what is sent may be written.
+- **The annotations on a parameter:** a `@PlsqlParam` bound by position must name the parameter at its position, and a
+  `@PlsqlType` must name its argument's type. On an overload, the version is chosen as on a call, and a method
+  that more than one version fits is refused. See [`@PlsqlParam` or `@PlsqlType`](routines.md#plsqlparam-or-plsqltype).
+- **A pair of kinds with no single conversion,** whatever the value, both ways: a type Penitent does not carry,
   without a [converter](converters.md); a date sent to a text, a text sent to a date, a text read into a date, as
-  [a value of another kind than its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type) lists. A
-  method's
-  first call checks exactly the same, so validation and the first call always agree: validation only does it sooner,
-  for every method at once.
-- **For an anonymous block,** which has no signature in the dictionary, only its placeholders, against the method's
-  parameters; the types of its `@PlsqlType` and `resultType` are checked all the way down on its first call.
+  [a value of another kind than its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type) lists.
+- **For an anonymous block,** which has no signature in the dictionary: its placeholders, against the method's
+  parameters, and what the block's types need declared, a composite or a collection without its Oracle type and a
+  `Map` without a converter ([Anonymous blocks](anonymous-blocks.md#declare-what-the-dictionary-would-say)). The
+  types its `@PlsqlType` and `resultType` name are checked all the way down on its first call.
+
+A method's first call checks exactly the same, so validation and the first call always agree: validation only does it
+sooner, for every method at once. Beyond that:
+
 - **What depends on a value stays for the call:** a cursor's columns, which only exist when the query runs, and are
   checked as it opens, a text column read into a date included; a value refused by what it is, as `"1,5"` for a number
   or a `Duration` beyond its interval's precision; and a composite sent as a subclass of the declared type.
@@ -78,6 +84,6 @@ shows each case, and how binding by name avoids them.
 
 It uses one connection, and leaves what it read cached, so the first calls afterwards do not read the dictionary
 again. An interface costs a few queries to the dictionary, whatever its number of methods, and a few more for each
-composite type: 4 queries for an interface of 38 methods, 3 of them for the routines. A call pays this once, on its first run, and validation pays it
-for every method at once. The count is covered by a test, and reducing it further is on the
+composite type: 4 queries for an interface of 38 methods, 3 of them for the routines. A call pays this once, on its
+first run, and validation pays it for every method at once. The count is covered by a test, and reducing it further is on the
 [roadmap](roadmap.md#metadata-cache).
