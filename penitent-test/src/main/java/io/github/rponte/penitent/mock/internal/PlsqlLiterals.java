@@ -95,12 +95,26 @@ public final class PlsqlLiterals {
 		}
 	}
 
+	/**
+	 * A JSON document's text written as PL/SQL, for a {@code VARCHAR2} or a {@code CLOB} given a {@code PlsqlJson}
+	 * (#325): matched by document, not by text, as {@code PlsqlJson.equals} compares.
+	 */
+	public record Document(String sql) {
+		@Override
+		public String toString() {
+			return sql;
+		}
+	}
+
 	public static String of(Object value) {
 		if (value == null) {
 			return "NULL";
 		}
 		if (value instanceof Written written) {
 			return written.sql();
+		}
+		if (value instanceof Document document) {
+			return document.sql();
 		}
 		if (value instanceof BigDecimal decimal) {
 			return decimal.toPlainString();

@@ -30,6 +30,10 @@ All notable changes to this project are listed here. The format follows
   fills and a test cannot predict, as an ID from a sequence or the moment of the call. Fields are named as AssertJ's
   recursive comparison names them, nested with a dot and through a collection to each element; one that does not
   exist is refused, not ignored as Mockito's `refEq` does ([#322](https://github.com/rponte/penitent/issues/322)).
+- In `penitent-test`, a `PlsqlJson` as a stub's value, an `OUT` and an `IN OUT`, and as an argument matched by
+  document, in a stub and in `verify`: in Oracle's `JSON`, as a `String` or a `Map` is, and in a `VARCHAR2` or a
+  `CLOB`, where a `String` matches by text. `verify` refuses a `PlsqlJson` in an `NVARCHAR2` or an `NCLOB`
+  ([#325](https://github.com/rponte/penitent/issues/325)).
 - `SpringPlsqlTransactions.of(dataSource[, settings])` in `penitent-spring`, and a `PlsqlTransactions` bean in the
   starter, for the blocks of an application that moves to Spring's transactions a piece at a time: the core's block,
   with every refusal, whose failed commit or unobtainable connection arrives as Spring's `DataAccessException`, as from
