@@ -146,6 +146,12 @@ class DocsTestingTest {
 
 	    // FUNCTION items_of(p_uf VARCHAR2) RETURN freight_item_list_t
 	    List<FreightItem> itemsOf(String pUf);
+
+	    // FUNCTION weigh(p_items freight_item_list_t, p_origin VARCHAR2) RETURN NUMBER
+	    BigDecimal weigh(List<FreightItem> pItems, String pOrigin);
+
+	    // PROCEDURE register(p_item freight_item_t)
+	    void register(FreightItem pItem);
 	}
 
 	// FREIGHT_ITEM_T: id NUMBER, uf VARCHAR2(2)
@@ -208,6 +214,26 @@ class DocsTestingTest {
 
 			assertThat(PlsqlPackages.create(FreightItems.class, dataSource).itemsOf("SP"))
 					.containsExactly(new FreightItem(1L, "SP"), new FreightItem(2L, "CE"));
+		}
+
+		@Test
+		@DisplayName("testing.md: an object type and a collection matched by value")
+		void composite_by_value() {
+			FreightItems freightItems = mocks.mock(FreightItems.class);
+			FreightItems application = PlsqlPackages.create(FreightItems.class, dataSource);
+
+			// snippet: testing/composite-match
+			when(freightItems.weigh(List.of(new FreightItem(1L, "SP")), "SP")).thenReturn(new BigDecimal("12.5"));
+			doNothing().when(freightItems).register(any());
+			// end-snippet
+
+			assertThat(application.weigh(List.of(new FreightItem(1L, "SP")), "SP")).isEqualByComparingTo("12.5");
+			application.register(new FreightItem(1L, "SP"));
+
+			// snippet: testing/composite-verify
+			verify(freightItems).register(new FreightItem(1L, "SP"));
+			verify(freightItems, never()).register(new FreightItem(1L, "CE"));
+			// end-snippet
 		}
 
 		@Test
