@@ -754,8 +754,10 @@ public final class MockSession implements RowTypes {
 			MockLog.verified(MockLog.call(routine.qualifiedName(), invocation.matchers()), times);
 			return;
 		}
-		throw new AssertionError(routine.qualifiedName() + invocation.matchers().toString().replace('[', '(')
-				.replace(']', ')') + " was expected " + timesOf(times) + " in this test, and was called "
+		StringJoiner expected = new StringJoiner(", ", "(", ")");
+		invocation.matchers().forEach(matcher -> expected.add(matcher.toString()));
+		throw new AssertionError(routine.qualifiedName() + expected + " was expected " + timesOf(times)
+				+ " in this test, and was called "
 				+ timesOf(calls) + ". " + actual);
 	}
 
