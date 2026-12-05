@@ -70,13 +70,16 @@ How the starter finds the interfaces and the `DataSource`:
   time: on the interfaces' `DataSource` and settings, with Spring's exceptions, as
   [Keeping the blocks while you move](transactions.md#keeping-the-blocks-while-you-move) shows. One of the
   application replaces it. New code uses `@Transactional`.
-- **`penitent.validation.enabled`** validates every interface of the context at startup, once its singletons exist:
-  those the starter's scan or an `@EnablePlsqlPackages` registered, and one created by hand as a bean, with
-  `SpringPlsqlPackages.create`, wrapped by `@Transactional` or `@Validated` or not. A lazy bean not yet created, or
-  one of another scope than singleton, is left out, since validating it would create it
-  ([#231](https://github.com/rponte/penitent/issues/231)). It logs at `INFO` how many interfaces it validated and in
-  how long; at `DEBUG`, on `io.github.rponte.penitent.spring.PlsqlPackagesValidator`, how many it found among how
-  many beans and how long looking for them took.
+- **`penitent.validation.enabled`** validates every interface of the context at startup, each once, after the
+  singletons are created. That includes those the starter's scan or an `@EnablePlsqlPackages` registered, and those
+  created by hand as beans with `SpringPlsqlPackages.create`, whether or not `@Transactional` or `@Validated` wraps
+  them. A mismatch stops the context, naming the interface and the method. Two kinds of bean are left out, since
+  validating them would create them: a lazy bean not created yet, and a bean whose scope is not singleton
+  ([#231](https://github.com/rponte/penitent/issues/231)). Up to 0.35.0, an interface created by hand was not
+  validated: with the property on, one that does not match the database now stops the application at startup,
+  where it used to fail on its first call. The validation logs at `INFO` how many interfaces it validated and in how
+  long; at `DEBUG`, on `io.github.rponte.penitent.spring.PlsqlPackagesValidator`, how many it found among how many
+  beans and how long looking for them took.
 
 ### Converters and translator in code
 
@@ -110,12 +113,20 @@ Orders orders = SpringPlsqlPackages.create(Orders.class, dataSource);
 - **Transactions:** inside a `@Transactional` method, the call uses the transaction's connection. It sees the data
   the transaction has written, and its own changes are committed or rolled back with the rest. See
   [Transactions and connections](transactions.md) for what happens when a call fails inside one.
-- **One transaction model:** Spring's. A `PlsqlTransactions` block keeps working outside Spring's transactions, and
-  mixing the two, a block inside a Spring transaction or one inside a block, fails with a clear message instead of
-  splitting the work in two. See [`PlsqlTransactions` in a Spring application](transactions.md#plsqltransactions-in-a-spring-application)
-  and [how to move to Spring's transactions](transactions.md#moving-from-plsqltransactions-to-spring). While you
-  move, take the blocks from `SpringPlsqlTransactions.of(dataSource)`, or inject the starter's, so that they fail with
-  Spring's exceptions too: see [Keeping the blocks while you move](transactions.md#keeping-the-blocks-while-you-move).
+- **One transaction model:** Spring's. A `PlsqlTransactions` block keeps working outside Spring's transactions. Mixing
+  the two, a block inside a Spring transaction or a Spring transaction inside a block, fails with a clear message
+  instead of splitting the work in two. See [`PlsqlTransactions` in a Spring application](transactions.md#plsqltransactions-in-a-spring-application)
+  and [how to move to Spring's transactions](transactions.md#moving-from-plsqltransactions-to-spring).
+- **Blocks while you move:** take them from `SpringPlsqlTransactions`, or inject the starter's `PlsqlTransactions`
+  bean, so that a failed commit or a connection that cannot be obtained arrives as Spring's `DataAccessException`, as
+  from the interfaces. Use the same `DataSource` object as the interfaces. See
+  [Keeping the blocks while you move](transactions.md#keeping-the-blocks-while-you-move).
+
+  <!-- snippet: untested -->
+  ```java
+  PlsqlTransactions transactions = SpringPlsqlTransactions.of(dataSource);   // or of(dataSource, settings)
+  ```
+
 - **Exceptions:** infrastructure failures arrive as `DataAccessException`, with the same classes a `JdbcTemplate`
   would throw. A deadlock, for example, is a `PessimisticLockingFailureException`.
 - **Routine errors stay as they are:** an error raised by the routine arrives as `PlsqlRoutineRaisedException`, the

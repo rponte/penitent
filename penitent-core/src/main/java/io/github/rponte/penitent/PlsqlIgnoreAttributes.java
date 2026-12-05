@@ -34,6 +34,9 @@ import java.lang.annotation.Target;
  *
  * <p>An attribute both ignored and mapped by a property is refused: one of the two is a mistake.
  *
+ * <p>In a test with {@code penitent-test}, a stub or a {@code verify} that matches a value of this class by
+ * {@code eq} compares every attribute but the ignored ones, at any depth.
+ *
  * @see PlsqlTransient for the other side, a Java property the database does not have
  */
 @Retention(RUNTIME)

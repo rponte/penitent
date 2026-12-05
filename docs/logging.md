@@ -36,14 +36,15 @@ DEBUG <- completed        : # ms
 
 ## The loggers
 
-Two loggers cover the calls, so you can see the SQL without exposing the data, and one more covers the mocks of
-tests:
+Two loggers cover the calls, so you can see the SQL without exposing the data. One more covers the mocks of tests,
+and one the validation at startup in Spring:
 
 | Logger | Level | What it logs |
 |---|---|---|
 | `io.github.rponte.penitent.call` | `DEBUG` | The routine and the Java method, the SQL as sent to the driver or the block text, the elapsed time, the failure and the dictionary lookup |
 | `io.github.rponte.penitent.bind` | `TRACE` | The values sent, the return value and the `OUT` values |
 | `io.github.rponte.penitent.mock` | `DEBUG` | With `penitent-test`: the edition of each test, each stub and each `verify`; at `TRACE`, the PL/SQL generated for each stub. See [Testing](testing.md#seeing-what-the-mocks-do) |
+| `io.github.rponte.penitent.spring.PlsqlPackagesValidator` | `INFO` | With `penitent-spring`, the validation at startup: how many interfaces it validated, and in how long; at `DEBUG`, with the starter's `penitent.validation.enabled`, how many interfaces it found among how many beans, and how long looking for them took. It logs through Spring's logging. See [Spring and Spring Boot](spring.md#spring-boot-starter) |
 
 Penitent logs through SLF4J. Without an SLF4J implementation on the classpath, SLF4J warns once and discards the log.
 Spring Boot already ships Logback.

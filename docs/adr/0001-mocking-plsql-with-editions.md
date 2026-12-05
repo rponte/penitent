@@ -135,9 +135,13 @@ What a test can count on, each case backed by a test of the module:
 
 And what it cannot do, in the first version:
 
-- **An argument of an object type, a collection or a record is matched with `any()` only.** No PL/SQL literal
-  stands for its value, and `JSON_ARRAY` does not take it, so a recorded call holds `"(not recorded)"` in its place,
-  keeping the position of the others; another matcher on it is refused before compiling. A stub can return an object
+- **An argument of an object type, a collection or a record was matched with `any()` only.** No PL/SQL literal
+  stands for its value, and `JSON_ARRAY` does not take it, so a recorded call held `"(not recorded)"` in its place.
+  Since #259, the mocks write each such type as JSON, by a function they compile in the test's edition, the same for
+  the argument recorded and the value a stub or `verify` is given, so it is matched by value with `eq` and `isNull()`,
+  and, since #322, with `eqIgnoringFields`. Still matched with `any()` only, and recorded as `"(not recorded)"`: an
+  `IN OUT` of a composite, an object type that is not `FINAL`, and a type with an attribute the mocks do not write,
+  as an `XMLTYPE`; another matcher on it is refused before compiling. A stub can return an object
   type, a collection, a `RECORD`, a `%ROWTYPE` or an `INDEX BY`, and set one as an `OUT`; see
   [An object type or a collection in a stub](#an-object-type-or-a-collection-in-a-stub).
 - **A `%ROWTYPE` goes by a subtype compiled in the test's edition.** In the edition, the driver cannot resolve

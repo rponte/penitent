@@ -211,7 +211,8 @@ class CheckoutServiceTest {
 }
 ```
 
-See [Testing](testing.md).
+Arguments match by value, an object type, a record or a collection included, and `eqIgnoringFields` leaves out
+what the test cannot predict, such as an id from a sequence. See [Testing](testing.md).
 
 ## Why Penitent
 
@@ -286,6 +287,7 @@ Every page uses the same orders package, so the examples build on each other.
 | read an `OUT` or `IN OUT` parameter | [Calling routines](routines.md#out-and-in-out-parameters) |
 | bind parameters by name | [Calling routines](routines.md#binding-by-name) |
 | call a routine outside a package | [Calling routines](routines.md#routines-outside-a-package) |
+| choose between overloads that differ only in a collection or a composite | [Calling routines](routines.md#overloaded-routines) |
 | get a row of a table, an object or a record as a Java `record` (`%ROWTYPE`, OBJECT, RECORD) | [Types](types.md#composite-types) |
 | send or receive a list of values (a nested table or a `VARRAY`) | [Types](types.md#collections) |
 | read the rows of a query (a `SYS_REFCURSOR`) into a list | [Types](types.md#cursors) |
@@ -298,11 +300,14 @@ Every page uses the same orders package, so the examples build on each other.
 | turn errors into my own exceptions | [Errors](errors.md#your-own-exceptions) |
 | run several calls, and my own SQL, in one transaction | [Transactions and connections](transactions.md) |
 | run a transaction without Spring | [`PlsqlTransactions`](transactions.md#without-spring-plsqltransactions) |
+| keep my blocks while moving an application to Spring | [`SpringPlsqlTransactions`](transactions.md#keeping-the-blocks-while-you-move) |
 | configure every interface at once | [Settings](settings.md) |
 | check every interface against the database | [Validation](validation.md) |
 | change PL/SQL while the application runs, or understand `ORA-04068` | [Changing PL/SQL while the application runs](deploying.md) |
 | use Spring transactions, or inject interfaces as beans | [Spring and Spring Boot](spring.md) |
 | test code that calls PL/SQL, or stub a routine as with Mockito | [Testing](testing.md) |
+| match an object type, a record or a collection in a stub or `verify`, leaving out some fields | [Testing](testing.md#stubbing-a-routine) |
+| understand an `ORA-04068` in a test with mocks | [Testing](testing.md#good-to-know-about-stubs) |
 | replace a view or a package in a test, with a script | [Testing](testing.md#replacing-a-view-or-a-package) |
 | see the SQL and the values of each call | [Logging](logging.md) |
 | understand an error message | [Troubleshooting](troubleshooting.md) |
@@ -311,14 +316,14 @@ Every page uses the same orders package, so the examples build on each other.
 
 Java 17 and 21, and these combinations of Oracle JDBC driver and database, tested on every change:
 
-| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | Oracle Database 23ai (23.9) ³ | Oracle 21c (21.3) | Oracle 19c (19.33) |
-|---|:---:|:---:|:---:|:---:|
-| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ ² | ✅ ² |
-| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
-| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ✅ ¹ | ✅ | ✅ |
-| **18.x** and older | ❔ | ❔ | ❔ | ❔ |
+| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | 26ai on the Autonomous Database (23.26.4.1) ⁴ | Oracle Database 23ai (23.9) ³ | Oracle 21c (21.3) | Oracle 19c (19.33) ⁴ |
+|---|:---:|:---:|:---:|:---:|:---:|
+| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² |
+| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ |
+| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ |
+| **18.x** and older | ❔ | ❔ | ❔ | ❔ | ❔ |
 
-✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ❔ not measured yet, on the [roadmap](roadmap.md)
+✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ⚠️ the whole suite ran once, by hand, with each artifact of the version · ❔ not measured yet, on the [roadmap](roadmap.md)
 
 <div class="admonition note" markdown>
 <p class="admonition-title">Two differences, both about BOOLEAN</p>
@@ -331,6 +336,8 @@ routine's return value, `OUT` and `IN OUT` are read right.
 ³ Oracle Database 23ai is the predecessor of Oracle AI Database 26ai, the same release, 23, renamed 26ai from release
 update 23.26 on, with no database upgrade; 23.9 is 23ai's last release update. Both behave alike, except
 `SESSION_EXIT_ON_PACKAGE_STATE_ERROR`: see [Database versions](compatibility.md#database-versions).
+⁴ Oracle's Autonomous Database Free, the cloud service's database in a container, reached over TLS, as the cloud only
+accepts it. It behaves as the other databases; the cloud itself is not measured: see [Cloud](compatibility.md#cloud).
 
 </div>
 
@@ -340,14 +347,15 @@ update 23.26 on, with no database upgrade; 23.9 is 23ai's last release update. B
 |---|---|
 | [Compatibility](compatibility.md) | Every Oracle and Java type pair and behavior, and whether a test covers it |
 | [Roadmap](roadmap.md) | What comes next, what waits for a use case, and what is left out by design |
-| [Javadoc](https://rponte.github.io/penitent/api/) | The public API of the three modules, on the site; also the `-javadoc.jar` of each module, on Maven Central |
+| [Javadoc](https://rponte.github.io/penitent/api/) | The public API of the four modules, on the site; also the `-javadoc.jar` of each module, on Maven Central |
 
 ## The examples are tested
 
 Every block on these pages comes from somewhere the build checks, so a page cannot drift from the library without
 failing it:
 
-- **Java code** is a region of a test in `penitent-core`, one of the `Docs*Test` classes, which compiles and runs it.
+- **Java code** is a region of a test, one of the `Docs*Test` classes of `penitent-core` and `penitent-test`, which
+  compiles and runs it.
   `DocsPagesTest` fails when the page and the region differ.
 - **Error messages and log output** are read from the page by the test that produces them, and compared with what
   the library printed.

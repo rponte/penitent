@@ -88,7 +88,7 @@ public interface AddressBlocks {
   value has. [Routines](routines.md#plsqlparam-or-plsqltype) has when to use each.
 - **Scalars need nothing:** a `String`, a `long` or a `LocalDate` is bound as it is.
 - **A composite `:result`** takes its type from `resultType` or, without it, from `@PlsqlType` on its class, as a
-  parameter does; with both, they must name the same type. With neither, the method is refused before the call.
+  parameter does: see [below](#a-composite-result-typed-by-its-class).
 - **A collection `:result`** becomes a `List<T>`, and a `NULL` one `null`, as for a routine, or an empty
   `Optional` with `Optional<List<T>>`: see [NULL and an empty collection](types.md#null-and-an-empty-collection).
 - **A cursor `:result`** is read into a `List<T>` as for a routine. When the block assigns a cursor variable to
@@ -107,10 +107,45 @@ The same goes for a `List`, array, `record` or JavaBean parameter without `@Plsq
 without `resultType` and without `OPEN :result FOR`, and for a `record` or JavaBean `:result` with neither
 `resultType` nor `@PlsqlType` on its class.
 
-A `Map`, as a parameter or as `:result`, is refused too, unless a converter of the application's says what it is. It
-could be JSON text, Oracle's `JSON` type or something else, and a block has no dictionary to say which. For a JSON
-document, declare a [`PlsqlJson`](#json-in-a-block), or a `String` with its text, which the block converts itself:
-`json_object_t(:document)` going in, `:result := o.to_clob` coming back.
+### A composite `:result` typed by its class
+
+A class with `@PlsqlType` says its Oracle type wherever it goes, so a block that returns it needs no `resultType`:
+
+<!-- snippet: blocks/result-class -->
+```java
+@PlsqlType("POSTAL_ADDRESS_T")
+public record PostalAddress(String street, String city, String zipCode) {
+}
+
+public interface AddressBlocks {
+
+    // no resultType: the class's @PlsqlType names the type of :result
+    @PlsqlBlock("begin :result := postal_address_t(:street, :city, :zipCode); end;")
+    PostalAddress addressOf(String street, String city, String zipCode);
+}
+```
+
+With both `resultType` and `@PlsqlType` on the class, they must name the same type. With neither, the method is
+refused before the call, and by [`validate`](validation.md), instead of reaching the database to fail with
+`PLS-00382`:
+
+<!-- snippet: block-result-without-type -->
+```text
+addressOf(String, String, String): :result is Address, a composite; in a block, declare its Oracle type with resultType, as in resultType = "ADDRESS_T", or with @PlsqlType on Address
+```
+
+### A `Map` needs a converter
+
+A `Map`, as a parameter or as `:result`, is refused unless a [converter](converters.md) of the application's says
+what it is. It could be JSON text, Oracle's `JSON` type or something else, and a block has no dictionary to say which:
+
+<!-- snippet: block-map -->
+```text
+skuOf(Map): parameter document is a Map, which says nothing of the Oracle type it is, and a block has no dictionary to say it: declare a String, with the JSON text, and convert it in the block, as in json_object_t(:document), or declare a converter, with @PlsqlConvert
+```
+
+For a JSON document, declare a `String` with its text, which the block converts itself: `json_object_t(:document)`
+going in, `:result := o.to_clob` coming back. From Oracle 21c on, a [`PlsqlJson`](#json-in-a-block) is another way.
 
 ### JSON in a block
 
@@ -197,7 +232,9 @@ dictionary.
 ## Validation
 
 [`PlsqlPackages.validate`](validation.md) checks a block's placeholders against the method: each `:name` needs a
-Java parameter with that name. The PL/SQL itself is only compiled by Oracle when the block runs.
+Java parameter with that name. It also refuses what the first call would refuse before running: a composite or a
+collection without its Oracle type, and a `Map` without a converter. The PL/SQL itself is only compiled by Oracle
+when the block runs.
 
 ## See also
 

@@ -2,6 +2,7 @@ package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -26,6 +27,7 @@ import io.github.rponte.penitent.PlsqlRoutine;
 import io.github.rponte.penitent.PlsqlTransient;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.integration.DocsTypesTest.Customers.Address;
+import io.github.rponte.penitent.json.PlsqlJson;
 
 /**
  * The examples of docs/types.md. The regions are what the page shows, and {@link DocsPagesTest}
@@ -484,5 +486,29 @@ class DocsTypesTest extends OracleIntegrationTest {
 			assertThatThrownBy(() -> survey.tally(answers)).isInstanceOf(PlsqlMappingException.class)
 					.hasMessageContaining("is a collection of BOOLEAN");
 		}
+	}
+
+	// snippet: types/plsql-json-scalar
+	@PlsqlPackage("FIXTURE_JSON")
+	interface Documents {
+		PlsqlJson scalar();                  // FUNCTION scalar RETURN JSON, the document 42
+
+		String kind(PlsqlJson pValue);       // two versions: kind(p_value JSON) and kind(p_value VARCHAR2)
+	}
+	// end-snippet
+
+	@Test
+	@DisplayName("PlsqlJson: a scalar at the top read with value(type), and the JSON version of an overload")
+	void plsql_json_scalar_and_overload() {
+		assumeTrue(DATABASE_MAJOR_VERSION >= 21, "Oracle's JSON type exists only from 21c on");
+		Documents documents = pkg(Documents.class);
+
+		// snippet: types/plsql-json-scalar-use
+		int answer = documents.scalar().value(Integer.class);   // 42, converted exactly
+		String version = documents.kind(PlsqlJson.of("{}"));   // "JSON": the version that takes JSON
+		// end-snippet
+
+		assertThat(answer).isEqualTo(42);
+		assertThat(version).isEqualTo("JSON");
 	}
 }

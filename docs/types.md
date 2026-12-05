@@ -24,12 +24,12 @@ section. The [compatibility table](compatibility.md) lists every pair of types t
 | `BOOLEAN` | `boolean`, `Boolean` |
 | `JSON`, from Oracle 21c on | `PlsqlJson`, `String`, the JSON text, or `Map<String, Object>`, `List<Object>`, a number or `Boolean`: see [JSON](#json) |
 
-An interval keeps its type's precision, which Penitent reads from the dictionary, a parameter declared without one
-having Oracle's defaults, `DAY(2) TO SECOND(6)` and `YEAR(2)`. A `Duration` with more digits of a second's fraction
-than the type keeps, or more days or years than it holds, is refused before the call, naming the precision, as
-`up to 99 days`: Oracle would round the fraction, and refuse the days as the routine's error, or worse in an
-attribute or an element. A `Period` of 12 months or more goes as a year and the months left, `P14M` as `P1Y2M`, as
-Oracle reads the text `P14M`.
+An interval keeps its type's precision, which Penitent reads from the dictionary. A parameter declared without one
+has Oracle's defaults, `DAY(2) TO SECOND(6)` and `YEAR(2)`. A `Duration` that does not fit is refused before the call,
+naming the precision, as `up to 99 days`: one with more digits of a second's fraction than the type keeps, which
+Oracle would round, or with more days or years than it holds, which Oracle would refuse as the routine's error, or
+worse in an attribute or an element. A `Period` of 12 months or more goes as a year and the months left, `P14M` as
+`P1Y2M`, as Oracle reads the text `P14M`.
 
 A `NULL` is `null`, and a date stays the date you sent, whatever the JVM's time zone:
 
@@ -557,7 +557,9 @@ boolean same = back.equals(order);         // true: equal by the document
   - a `VARCHAR2` or a `CLOB`, as JSON lives on 19c: the document goes as its text, and the text that comes back is
     checked as JSON, or refused naming where it came from;
   - an `OUT` and an `IN OUT`, a cursor's column, an object's attribute and a collection's element of those types;
-  - a [block](anonymous-blocks.md#json-in-a-block)'s parameter and `:result`.
+  - a [block](anonymous-blocks.md#json-in-a-block)'s parameter and `:result`, always as Oracle's `JSON` type, since a
+    block has no dictionary to say otherwise. On 19c, or with driver 19, where that type does not cross, it is
+    refused before the call: send a `String` there, and convert it in the block.
 - **Given two versions of a routine,** one taking `JSON` and one `VARCHAR2`, a `PlsqlJson` picks `JSON`. A `String` is
   refused as ambiguous.
 - **`PlsqlJson.of(text)` checks the text at once,** as one sent is checked, and throws `IllegalArgumentException`
@@ -584,6 +586,32 @@ boolean same = back.equals(order);         // true: equal by the document
   `value()` is `null`.
 - **`Optional<PlsqlJson>`** is for a return value and a block's `:result` only, empty on `NULL`, as for any type. As a
   parameter it is refused: a parameter that may be absent is `null`.
+
+A routine that returns a scalar at the top is read with `value(type)`, and of two versions, one taking `JSON` and one
+`VARCHAR2`, a `PlsqlJson` calls the first:
+
+<!-- snippet: fixture -->
+```sql
+FUNCTION scalar RETURN JSON;                         -- the document 42
+FUNCTION kind(p_value JSON) RETURN VARCHAR2;         -- 'JSON'
+FUNCTION kind(p_value VARCHAR2) RETURN VARCHAR2;     -- 'VARCHAR2'
+```
+
+<!-- snippet: types/plsql-json-scalar -->
+```java
+@PlsqlPackage("FIXTURE_JSON")
+interface Documents {
+    PlsqlJson scalar();                  // FUNCTION scalar RETURN JSON, the document 42
+
+    String kind(PlsqlJson pValue);       // two versions: kind(p_value JSON) and kind(p_value VARCHAR2)
+}
+```
+
+<!-- snippet: types/plsql-json-scalar-use -->
+```java
+int answer = documents.scalar().value(Integer.class);   // 42, converted exactly
+String version = documents.kind(PlsqlJson.of("{}"));   // "JSON": the version that takes JSON
+```
 
 A cursor reads JSON kept as text into a `PlsqlJson` too, as a table of 19c holds it:
 
@@ -954,11 +982,21 @@ CustomerSummary summary(long id);
 
 - **Inheritance:** an OBJECT type created `UNDER` another works too.
 - **`null`:** a whole OBJECT can be `null`. A RECORD cannot be null in PL/SQL, so it comes back with null fields.
+- **A type named through a synonym,** public or private, as a routine names another schema's types, or Oracle's own,
+  as `dbms_aq.message_properties_t`, is the type behind the synonym: for a parameter, a return value, an attribute,
+  a field and an element, in a call, in `validate` and in a stub
+  ([#287](https://github.com/rponte/penitent/issues/287)).
 - **`@PlsqlType("POSTAL_ADDRESS_T")`** on the class is optional for a routine, and must agree with the dictionary if
   present. It is required in an [anonymous block](anonymous-blocks.md), which has no signature in the dictionary,
   and it breaks a tie between two overloads that take different OBJECT types. The name is resolved as PL/SQL
-  resolves it, from the session's schema: through a private or public synonym, or with its schema, as
-  `OTHER.POSTAL_ADDRESS_T`, it agrees with the type it names.
+  resolves it, from the session's schema, so any name of the type agrees with it
+  ([#313](https://github.com/rponte/penitent/issues/313)):
+
+  - a private or a public synonym;
+  - the type with its schema, as `OTHER.POSTAL_ADDRESS_T`, a package's record as `OTHER.PKG.RECORD_T`, or a table's
+    row as `OTHER.CUSTOMERS%ROWTYPE`.
+
+  A name of another type, or of nothing, is refused, naming both sides.
 
 ### Attributes the class does not map
 

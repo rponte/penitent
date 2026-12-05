@@ -38,7 +38,9 @@ import io.github.rponte.penitent.internal.transaction.LocalTransactions;
  * use Spring or a Jakarta EE container, which the interfaces already take part in. In a Spring
  * application, Spring owns the transactions: with {@code penitent-spring} on the classpath, a block
  * inside a Spring transaction, or a Spring transaction inside a block, is refused with an
- * {@link IllegalStateException}, instead of splitting the work into two transactions.
+ * {@link IllegalStateException}, instead of splitting the work into two transactions. While such an
+ * application moves to Spring's transactions, {@code SpringPlsqlTransactions.of}, in {@code penitent-spring}, gives
+ * its blocks Spring's exceptions.
  */
 public interface PlsqlTransactions {
 

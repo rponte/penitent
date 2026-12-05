@@ -14,8 +14,10 @@ application already has, answering with scalars, object types and collections, a
 standalone routine or a synonym with a script, as [Testing](testing.md#mocking-a-routine) shows, measured on Oracle
 26ai, 21c and 19c. Still open, as [architecture decision 0001](adr/0001-mocking-plsql-with-editions.md) details:
 
-- **A stub made after the test used the package,** which now fails the next call once: retrying it in tests, or a
-  body that reads its stubs from a table and needs no recompilation.
+- **A stub made after the test used the package,** whose next call fails once with `ORA-04068`, as Oracle discards
+  the package's state. The mocks say why and what to do, and do not run the call again, which would hide the state
+  lost ([#57](https://github.com/rponte/penitent/issues/57)). Still open: a body that reads its stubs from a table, so
+  a stub needs no recompilation.
 - **More than scripts can replace:** triggers and object types, which legacy PL/SQL is often coupled to; an API of its
   own for views, rather than a script; and stubs that return a cursor.
 - **The cost of a stub in a large package,** which reads, parses and recompiles the whole body each time.

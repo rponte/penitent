@@ -43,7 +43,8 @@ A converter is a class that implements `PlsqlConverter<J, D>`, with two types:
 
 - **`J`, the Java type:** the one your interface declares, here `TaxId`.
 - **`D`, the database type:** a type Penitent already carries to the routine's Oracle type, here `String`, for the
-  `VARCHAR2`. [Types](types.md) lists them.
+  `VARCHAR2`. [Types](types.md) lists them. For a class kept as a JSON document, it is `PlsqlJson`, as
+  [Types](types.md#with-your-own-classes) shows with Jackson.
 
 And two methods, one per direction:
 
