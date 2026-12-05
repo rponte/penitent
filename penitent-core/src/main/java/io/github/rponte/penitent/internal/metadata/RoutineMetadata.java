@@ -27,6 +27,7 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
+import io.github.rponte.penitent.json.PlsqlJson;
 import io.github.rponte.penitent.internal.driver.BlockCarrier;
 import io.github.rponte.penitent.internal.driver.Carrier;
 import io.github.rponte.penitent.internal.driver.Carriers;
@@ -196,8 +197,9 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 				return JsonCodec.accepts(javaType);
 			}
 			if (dataType.contains("CHAR") || dataType.endsWith("CLOB")) {
+				// a PlsqlJson as its text, as JSON lives on 19c (#136)
 				return CharSequence.class.isAssignableFrom(javaType) || javaType.isEnum()
-						|| javaType == boolean.class || javaType == Boolean.class;
+						|| javaType == boolean.class || javaType == Boolean.class || javaType == PlsqlJson.class;
 			}
 			if (dataType.startsWith("TIMESTAMP") && dataType.contains(" WITH ")) {
 				return javaType == java.time.OffsetDateTime.class || javaType == java.time.ZonedDateTime.class
@@ -248,11 +250,16 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		 * {@code BOOLEAN} comes last, and the literals themselves say whether they are numbers or
 		 * text.
 		 *
+		 * <p>A {@code PlsqlJson} is exactly Oracle's {@code JSON}, and fits a text after it (#136).
+		 *
 		 * <p>A type Penitent does not {@linkplain #isSent send} comes after all of them, whatever the Java type.
 		 */
 		int permissivenessFor(Parameter parameter, Class<?> javaType) {
 			if (!isSent()) {
 				return NOT_SENT;
+			}
+			if (javaType == PlsqlJson.class) {
+				return isJson() ? 0 : 1;
 			}
 			if (javaType != boolean.class && javaType != Boolean.class) {
 				return 0;

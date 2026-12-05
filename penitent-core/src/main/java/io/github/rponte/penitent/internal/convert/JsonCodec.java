@@ -21,6 +21,8 @@ import oracle.sql.json.OracleJsonObject;
 import oracle.sql.json.OracleJsonParser;
 import oracle.sql.json.OracleJsonValue;
 
+import io.github.rponte.penitent.json.PlsqlJson;
+
 /**
  * Oracle's JSON type in Java, beyond its text: a {@code Map<String, Object>} for an object, a {@code List<Object>} for
  * an array, and a number or a {@code Boolean} for a scalar at the top. A {@code String} is always the JSON text, and
@@ -50,7 +52,8 @@ public final class JsonCodec {
 	 * {@code ArrayList}, which a {@code HashMap} or a {@code LinkedList} would not hold.
 	 */
 	public static boolean accepts(Class<?> type) {
-		return CharSequence.class.isAssignableFrom(type) || type == Map.class || type == List.class
+		return CharSequence.class.isAssignableFrom(type) || type == PlsqlJson.class || type == Map.class
+				|| type == List.class
 				|| type == Boolean.class || type == boolean.class
 				|| (isNumeric(type) && (type.isPrimitive() || ScalarCodec.isScalar(type)));
 	}
@@ -93,6 +96,9 @@ public final class JsonCodec {
 		if (text == null || declared == Object.class || CharSequence.class.isAssignableFrom(declared)) {
 			return text;
 		}
+		if (declared == PlsqlJson.class) {
+			return documentOf(text);
+		}
 		OracleJsonValue document = parse(text);
 		OracleJsonValue.OracleJsonType type = document.getOracleJsonType();
 		if (type == OracleJsonValue.OracleJsonType.NULL) {
@@ -110,6 +116,29 @@ public final class JsonCodec {
 					+ declared.getSimpleName() + " does not hold: " + suggestionFor(type));
 		}
 		return toJava(document);
+	}
+
+	/**
+	 * A {@code PlsqlJson} of a text the database gave, which a {@code VARCHAR2} or a {@code CLOB} may hold whatever it
+	 * is: checked as one sent is, and refused naming the way to read it anyway.
+	 *
+	 * @throws ScalarCodec.ConversionException with no context: whoever knows where it came from adds it
+	 */
+	public static PlsqlJson documentOf(String text) {
+		try {
+			requireValid(text);
+		} catch (ScalarCodec.ConversionException e) {
+			throw new ScalarCodec.ConversionException(e.getMessage() + "; declare String to read it as text", e);
+		}
+		return PlsqlJson.of(text);
+	}
+
+	/**
+	 * The document of a JSON text already {@link #requireValid checked}, whatever it is: a {@code Map}, a {@code List},
+	 * a {@code String}, a {@code BigDecimal}, a {@code Boolean} or {@code null}, new on each call.
+	 */
+	public static Object document(String text) {
+		return toJava(parse(text));
 	}
 
 	private static OracleJsonValue parse(String text) {
@@ -186,6 +215,10 @@ public final class JsonCodec {
 	 * @throws ScalarCodec.ConversionException for a text that is not JSON, or a value JSON has no form for
 	 */
 	public static String text(Object value) {
+		if (value instanceof PlsqlJson json) {
+			// checked when it was made
+			return json.text();
+		}
 		if (value == null || value instanceof CharSequence) {
 			if (value == null) {
 				return null;
@@ -224,7 +257,7 @@ public final class JsonCodec {
 	 *
 	 * @throws ScalarCodec.ConversionException with no context: whoever knows the parameter adds it
 	 */
-	static void requireValid(String text) {
+	public static void requireValid(String text) {
 		if (text.isBlank()) {
 			throw new ScalarCodec.ConversionException("the text is empty, which is not JSON: send null for SQL NULL");
 		}

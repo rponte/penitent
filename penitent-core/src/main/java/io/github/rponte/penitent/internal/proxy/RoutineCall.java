@@ -230,8 +230,8 @@ final class RoutineCall {
 		Argument target = routine.returnValue().orElseThrow(() -> new PlsqlMappingException(
 				routine.qualifiedName() + " returns no value"));
 		Object unwrapped = value instanceof java.util.Optional<?> optional ? optional.orElse(null) : value;
-		Object converted = converted(RoutineMetadata.converterOfReturn(method, types.converters()), unwrapped,
-				"the return value", routine);
+		Object converted = textOfDocument(converted(RoutineMetadata.converterOfReturn(method, types.converters()),
+				unwrapped, "the return value", routine));
 		if (!target.isJson() && !target.isStruct() && !target.isCollection()) {
 			// a stub's value follows the rules a call's does (#199)
 			converted = TextConversions.toSend(converted, scalarOf(target), "the return value of "
@@ -584,8 +584,8 @@ final class RoutineCall {
 	 */
 	private Object toDatabase(Object value, Method method, java.lang.reflect.Parameter javaParameter,
 			Argument parameter, RoutineMetadata routine) {
-		Object converted = converted(RoutineMetadata.converterOf(method, javaParameter, types.converters()), value,
-				parameter.name(), routine);
+		Object converted = textOfDocument(converted(RoutineMetadata.converterOf(method, javaParameter,
+				types.converters()), value, parameter.name(), routine));
 		if (!parameter.isJson()) {
 			// a scalar of another kind than its target's, converted in Java or refused, whatever the session (#199)
 			return parameter.isStruct() || parameter.isCollection() ? converted
@@ -598,6 +598,14 @@ final class RoutineCall {
 			throw new PlsqlMappingException(parameter.name() + " of " + routine.qualifiedName() + ": " + e.getMessage(),
 					e);
 		}
+	}
+
+	/**
+	 * A {@code PlsqlJson} as its text, checked when it was made, which a {@code JSON} argument takes as a text is, and a
+	 * {@code VARCHAR2} or a {@code CLOB} as it is (#136); anything else as it is.
+	 */
+	private static Object textOfDocument(Object value) {
+		return value instanceof io.github.rponte.penitent.json.PlsqlJson json ? json.text() : value;
 	}
 
 	/** {@code value} through {@code applied}, element by element where it applies to the elements of a list. */

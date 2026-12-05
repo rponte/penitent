@@ -109,8 +109,33 @@ without `resultType` and without `OPEN :result FOR`, and for a `record` or JavaB
 
 A `Map`, as a parameter or as `:result`, is refused too, unless a converter of the application's says what it is. It
 could be JSON text, Oracle's `JSON` type or something else, and a block has no dictionary to say which. For a JSON
-document, declare a `String` with its text, and convert it in the block: `json_object_t(:document)` going in,
-`:result := o.to_clob` coming back.
+document, declare a [`PlsqlJson`](#json-in-a-block), or a `String` with its text, which the block converts itself:
+`json_object_t(:document)` going in, `:result := o.to_clob` coming back.
+
+### JSON in a block
+
+A [`PlsqlJson`](types.md#as-a-plsqljson) says, by its type, that the bind is a JSON document. In a block it is always
+Oracle's `JSON` type, as a `boolean` is a `BOOLEAN`, both as a parameter and as `:result`, `null` included:
+
+<!-- snippet: blocks/plsql-json -->
+```java
+public interface OrderBlocks {
+    @PlsqlBlock("begin :result := json_value(:doc, '$.sku'); end;")
+    String skuOf(PlsqlJson doc);
+
+    @PlsqlBlock("begin :result := json_object('sku' value :sku returning json); end;")
+    PlsqlJson orderOf(String sku);
+}
+```
+
+The block uses it as a `JSON` value. PL/SQL converts neither text into `JSON` nor `JSON` into text on its own, so a
+block that parses it with `json_object_t.parse`, or assigns `o.to_clob` to a `PlsqlJson` `:result`, does not compile,
+with `PLS-00306` or `PLS-00382`, and nothing runs.
+
+The `JSON` type crosses from Oracle 21c on, with driver 21 or later. On 19c, or with driver 19, a `PlsqlJson` in a
+block is refused before the call, and the block never runs. There, declare a `String` with the JSON text, and convert
+it in the block. Penitent does not bind it as text instead: that would guess what the block expects, and Penitent
+never rewrites a block. In a routine, the dictionary says the type, and a `PlsqlJson` works on 19c and with driver 19.
 
 ### Binds have no type of their own
 
