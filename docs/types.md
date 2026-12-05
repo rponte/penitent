@@ -525,6 +525,8 @@ boolean same = back.equals(order);         // true: equal by the document
   object, says which one reads it.
 - **SQL `NULL` is a Java `null`,** never a `PlsqlJson`. The JSON `null` is a document, `PlsqlJson.of("null")`, whose
   `value()` is `null`.
+- **`Optional<PlsqlJson>`** is for a return value and a block's `:result` only, empty on `NULL`, as for any type. As a
+  parameter it is refused: a parameter that may be absent is `null`.
 
 A converter whose database type is `PlsqlJson`, as `PlsqlConverter<Order, PlsqlJson>`, works with any of those
 Oracle types.
