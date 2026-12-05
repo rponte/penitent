@@ -206,6 +206,16 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 	}
 
 	/**
+	 * Whether the {@code index}-th Java parameter of {@code method} goes to the database as a JSON document: a
+	 * {@code PlsqlJson}, a {@code PlsqlOut} of one, or a value whose converter's database type is {@code PlsqlJson}.
+	 * The Java side only, whatever the Oracle type: for a tool such as the mocks of {@code penitent-test}, which compare
+	 * such a value as a document where the parameter is a {@code VARCHAR2} or a {@code CLOB}, not as text.
+	 */
+	public boolean sendsJsonDocument(Method method, int index) {
+		return routines.sendsJsonDocument(method, index);
+	}
+
+	/**
 	 * A failure of the driver that no phase of the call turned into the library's exception, such as one while the
 	 * routine is described outside the dictionary's queries: a mapping failure while binding, and otherwise the
 	 * driver's own, with the connection discarded.

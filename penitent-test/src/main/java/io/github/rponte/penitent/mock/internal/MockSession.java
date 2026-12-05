@@ -24,7 +24,6 @@ import io.github.rponte.penitent.internal.metadata.CompositeType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.proxy.RoutineInvocationHandler;
 import io.github.rponte.penitent.internal.proxy.Views;
-import io.github.rponte.penitent.json.PlsqlJson;
 
 /**
  * One test's mocks: its edition, the stubs of each package, compiled into the edition as they come, the subtypes its
@@ -282,7 +281,8 @@ public final class MockSession implements RowTypes {
 				// a composite compared by value leaves out what its classes ignore (#322)
 				String leftOut = serializers.containsKey(argumentOf(routine, method, javaParameters, i).name())
 						? leftOut(routine, handler, method, i, List.of(), value, connection) : null;
-				matchers.set(i, leftOut == null ? new Matcher.Equal(matched(value, literal, routine.parameters().get(i)))
+				matchers.set(i, leftOut == null ? new Matcher.Equal(matched(handler.sendsJsonDocument(method, i), literal,
+						routine.parameters().get(i)))
 						: new Matcher.EqualIgnoring(literal, List.of(), leftOut));
 			}
 			for (int i : ignorings) {
@@ -295,8 +295,9 @@ public final class MockSession implements RowTypes {
 				Matcher.InOut inOut = (Matcher.InOut) matchers.get(i);
 				matchers.set(i, new Matcher.InOut(
 						inOut.cameIn() == null ? null
-								: matched(inOut.cameIn(), literal(handler.encodeParameter(method, i, inOut.cameIn(),
-										connection), routine.parameters().get(i), connection), routine.parameters().get(i)),
+								: matched(handler.sendsJsonDocument(method, i), literal(handler.encodeParameter(method,
+										i, inOut.cameIn(), connection), routine.parameters().get(i), connection),
+										routine.parameters().get(i)),
 						inOut.goesOut() == null ? null
 								: literal(handler.encodeParameter(method, i, inOut.goesOut(), connection),
 										routine.parameters().get(i), connection)));
@@ -309,12 +310,13 @@ public final class MockSession implements RowTypes {
 	}
 
 	/**
-	 * What a stub matches an argument with: {@code literal}, the value as PL/SQL, marked as a document when the value is
-	 * a {@code PlsqlJson} and the parameter is text, a {@code VARCHAR2} or a {@code CLOB}, so that it matches by
-	 * document, as {@code PlsqlJson.equals} compares (#325). Oracle's {@code JSON} matches by document whatever the value.
+	 * What a stub matches an argument with: {@code literal}, the value as PL/SQL, marked as a document when the Java
+	 * parameter sends a JSON document, a {@code PlsqlJson} or a value whose converter's database type is one, and the
+	 * Oracle parameter is text, a {@code VARCHAR2} or a {@code CLOB}, so that it matches by document, as
+	 * {@code PlsqlJson.equals} compares (#325). Oracle's {@code JSON} matches by document whatever the Java type.
 	 */
-	private static Object matched(Object value, PlsqlLiterals.Written literal, RoutineMetadata.Argument parameter) {
-		return value instanceof PlsqlJson && !parameter.isJson() ? new PlsqlLiterals.Document(literal.sql()) : literal;
+	private static Object matched(boolean document, PlsqlLiterals.Written literal, RoutineMetadata.Argument parameter) {
+		return document && !parameter.isJson() ? new PlsqlLiterals.Document(literal.sql()) : literal;
 	}
 
 	/** A value the core encoded, written as PL/SQL. */
@@ -761,11 +763,13 @@ public final class MockSession implements RowTypes {
 					index++;
 					continue;
 				}
-				if (matcher instanceof Matcher.Equal equal && equal.value() instanceof PlsqlJson) {
-					// a PlsqlJson in a VARCHAR2 or a CLOB, recorded as its text: compared by document, as the stubs
-					// compare it (see BodyRewriter.SAME_DOCUMENT), a text that is not JSON matching none (#325)
+				if (matcher instanceof Matcher.Equal equal && equal.value() != null
+						&& handler.sendsJsonDocument(invocation.method(), javaIndexes.get(parameter.name()))) {
+					// a JSON document in a VARCHAR2 or a CLOB, a PlsqlJson or a value converted to one, recorded as its
+					// text: compared by document, as the stubs compare it (see BodyRewriter.SAME_DOCUMENT), a text that
+					// is not JSON matching none (#325)
 					if (BodyRewriter.national(parameter)) {
-						throw new IllegalStateException(routine.qualifiedName() + ": verify does not match a PlsqlJson in "
+						throw new IllegalStateException(routine.qualifiedName() + ": verify does not match a JSON document in "
 								+ parameter.name() + ", a " + parameter.dataType() + ", which the calls record as the"
 								+ " hexadecimal of its bytes, not as text: give it any(), or match it in a stub");
 					}

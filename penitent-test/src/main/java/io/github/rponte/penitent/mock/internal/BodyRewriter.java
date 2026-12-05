@@ -258,7 +258,7 @@ final class BodyRewriter {
 	 * recorded JSON argument is (see {@link #recordedJson}), so that a scalar at the top compares on 19c as on 23ai. SQL
 	 * {@code NULL} is no document, and a text that is not JSON matches none, rather than failing the call.
 	 */
-	static final String SAME_DOCUMENT = """
+	static final String SAME_DOCUMENT = String.format(java.util.Locale.ROOT, """
 			    FUNCTION l_penitent_same_document(p_came_in CLOB, p_expected CLOB) RETURN BOOLEAN IS
 			      l_same PLS_INTEGER;
 			    BEGIN
@@ -271,7 +271,7 @@ final class BodyRewriter {
 			      WHEN OTHERS THEN
 			        RETURN FALSE;
 			    END l_penitent_same_document;
-			""".formatted(sameDocument("p_came_in", "p_expected"));
+			""", sameDocument("p_came_in", "p_expected"));
 
 	/**
 	 * The SQL condition that {@code cameIn}, a JSON text, is the document {@code expected} is, wrapped in an object each,

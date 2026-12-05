@@ -29,6 +29,8 @@ import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlRoutine;
+import io.github.rponte.penitent.convert.PlsqlConvert;
+import io.github.rponte.penitent.convert.PlsqlConverter;
 import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
 import io.github.rponte.penitent.json.PlsqlJson;
 
@@ -63,6 +65,35 @@ class StubPlsqlJsonTest {
 		PlsqlJson quoteNational(PlsqlJson pOrder);
 
 		void wrapText(PlsqlOut<PlsqlJson> pDoc);
+
+		@PlsqlRoutine("QUOTE_TEXT")
+		String quoteOrder(@PlsqlConvert(OrderConverter.class) Order pOrder);
+
+		@PlsqlRoutine("WRAP_TEXT")
+		void wrapOrder(@PlsqlConvert(OrderConverter.class) PlsqlOut<Order> pDoc);
+	}
+
+	record Order(String sku, BigDecimal price) {
+	}
+
+	/** An order kept as a JSON document, in a VARCHAR2: its database type says that the text is JSON. */
+	public static class OrderConverter implements PlsqlConverter<Order, PlsqlJson> {
+		@Override
+		public PlsqlJson toDatabase(Order value) {
+			if (value == null) {
+				return null;
+			}
+			Map<String, Object> document = new java.util.LinkedHashMap<>();
+			document.put("sku", value.sku());
+			document.put("price", value.price());
+			return PlsqlJson.of(document);
+		}
+
+		@Override
+		public Order fromDatabase(PlsqlJson value) {
+			return value == null ? null
+					: new Order((String) value.map().get("sku"), (BigDecimal) value.map().get("price"));
+		}
 	}
 
 	private static DataSource dataSource;
@@ -280,7 +311,7 @@ class StubPlsqlJsonTest {
 		assertThat(docs.quoteNational(PlsqlJson.of("{ \"a\" : \"ç\" }")).value()).isEqualTo("hit");
 		assertThatThrownBy(() -> verify(mock).quoteNational(PlsqlJson.of("{\"a\":\"ç\"}")))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("verify does not match a PlsqlJson in P_ORDER, a NVARCHAR2");
+				.hasMessageContaining("verify does not match a JSON document in P_ORDER, a NVARCHAR2");
 		verify(mock).quoteNational(any());
 	}
 
@@ -299,5 +330,37 @@ class StubPlsqlJsonTest {
 		// a String matches the text as it came, spacing included
 		verify(mock).quoteString("{ \"id\" : 7.0 }");
 		// end-snippet
+	}
+
+	@Test
+	@DisplayName("text: a converter whose database type is PlsqlJson matches by document, in a stub and in verify, as a"
+			+ " PlsqlJson does")
+	void converter_to_a_document() {
+		TextDocs docs = textDocs();
+		TextDocs mock = mocks.mock(TextDocs.class);
+		when(mock.quoteOrder(new Order("MOUSE-81", new BigDecimal("24.90")))).thenReturn("hit");
+
+		// the converter writes 24.9 where the stub's order wrote 24.90; a String, another spacing
+		assertThat(docs.quoteOrder(new Order("MOUSE-81", new BigDecimal("24.9")))).isEqualTo("hit");
+		assertThat(docs.quoteString("{ \"price\" : 24.9, \"sku\" : \"MOUSE-81\" }")).isEqualTo("hit");
+		assertThatThrownBy(() -> docs.quoteOrder(new Order("MOUSE-81", new BigDecimal("25"))))
+				.isInstanceOf(PlsqlRoutineRaisedException.class)
+				.hasMessageContaining("no stub matches the arguments");
+
+		verify(mock, times(2)).quoteOrder(new Order("MOUSE-81", new BigDecimal("24.90")));
+		verify(mock, never()).quoteOrder(new Order("MOUSE-81", new BigDecimal("24.91")));
+	}
+
+	@Test
+	@DisplayName("text: a converter whose database type is PlsqlJson, in an IN OUT, matches what came in by document")
+	void converter_to_a_document_in_out() {
+		TextDocs docs = textDocs();
+		TextDocs mock = mocks.mock(TextDocs.class);
+		doNothing().when(mock).wrapOrder(inOut(new Order("A", new BigDecimal("1.0")), new Order("B", BigDecimal.TEN)));
+
+		PlsqlOut<Order> order = PlsqlOut.of(new Order("A", BigDecimal.ONE));
+		docs.wrapOrder(order);
+		assertThat(order.get()).isEqualTo(new Order("B", BigDecimal.TEN));
+		verify(mock).wrapOrder(PlsqlOut.of(new Order("A", new BigDecimal("1.00"))));
 	}
 }

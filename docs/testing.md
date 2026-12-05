@@ -480,8 +480,9 @@ verify(mock, never()).quoteOf(isNull());
 
 **A `PlsqlJson`** ([As a PlsqlJson](types.md#as-a-plsqljson)) matches by document wherever it goes: in Oracle's
 `JSON`, as a `String` or a `Map` does, and in a `VARCHAR2` or a `CLOB` too, as JSON lives on 19c, where a `String`
-matches by text. A stub returns one, and sets one as an `OUT` or an `IN OUT`. A text that came in and is not JSON
-matches no `PlsqlJson`, and `isNull()` is SQL `NULL`, apart from `PlsqlJson.of("null")`:
+matches by text. So does a value whose [converter](converters.md)'s database type is `PlsqlJson`, as
+`PlsqlConverter<Order, PlsqlJson>`. A stub returns one, and sets one as an `OUT` or an `IN OUT`. A text that came in
+and is not JSON matches no `PlsqlJson`, and `isNull()` is SQL `NULL`, apart from `PlsqlJson.of("null")`:
 
 <!-- snippet: testing/plsql-json -->
 ```java
@@ -577,8 +578,8 @@ For an `IN OUT`, in a stub and in `verify`:
   with every driver, driver 19 included, whose call goes through an anonymous block ([With driver
   19](types.md#with-driver-19)). A stub's JSON text is checked as a call's is, so `{'a':1}` or a key twice is refused with the same message ([Moving
   between drivers and databases](types.md#moving-between-drivers-and-databases)).
-- **`PlsqlJson` in an `NVARCHAR2` or an `NCLOB`:** a stub matches it by document, but `verify` refuses it, since a call
-  records national text as the hexadecimal of its bytes: match it with `any()` there.
+- **`PlsqlJson` in an `NVARCHAR2` or an `NCLOB`,** or a value converted to one: a stub matches it by document, but
+  `verify` refuses it, since a call records national text as the hexadecimal of its bytes: match it with `any()` there.
 - **`IN OUT`:** `out` and `inOut` are refused in `verify`, which matches what came in only, and `inOut` on an `IN`
   parameter, where `out` does not compile. A pure `OUT` has nothing coming in: there, `out(value)` sets it, `new
   PlsqlOut<>()` or `any()` match it, and a `PlsqlOut` with a value or `inOut` is refused, since no value could match.
