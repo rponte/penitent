@@ -1247,7 +1247,7 @@ public final class MockSession implements RowTypes {
 	 * long RAW or a long national text would not fit in a {@code VARCHAR2}, and a national text taken into the
 	 * database's character set would lose what it cannot hold.
 	 */
-	private static final String HEX_FUNCTIONS = """
+	private static final String HEX_FUNCTIONS = String.format(Locale.ROOT, """
 			  FUNCTION hex_of_blob(p_value BLOB) RETURN CLOB IS
 			    l_hex CLOB;
 			  BEGIN
@@ -1297,7 +1297,7 @@ public final class MockSession implements RowTypes {
 			    END LOOP;
 			    RETURN l_hex;
 			  END hex_of_text;
-			""".formatted(HEX_PIECE, NATIONAL);
+			""", HEX_PIECE, NATIONAL);
 
 	/**
 	 * How a serializer puts {@code value}, not {@code NULL}, of the scalar type {@code type}, through {@code put}, an
