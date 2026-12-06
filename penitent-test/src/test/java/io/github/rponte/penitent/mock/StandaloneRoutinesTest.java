@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlSchema;
+import io.github.rponte.penitent.PlsqlTransient;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
 
 /**
@@ -42,6 +44,11 @@ class StandaloneRoutinesTest {
 		void quoteTax(String pUf, PlsqlOut<BigDecimal> pRate);
 
 		BigDecimal invoiceTotal(BigDecimal pValue, String pUf);
+	}
+
+	@PlsqlSchema
+	interface TransientTaxes {
+		BigDecimal taxRate(String pUf, @PlsqlTransient String reason);
 	}
 
 	@PlsqlSchema
@@ -182,5 +189,18 @@ class StandaloneRoutinesTest {
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessageContaining("WRAPPED_RATE")
 				.hasMessageContaining("wrapped");
+	}
+
+	@Test
+	@DisplayName("@PlsqlTransient on a standalone routine's parameter is refused by the stub, as the core refuses the call")
+	void transient_parameter_refused() {
+		TransientTaxes mock = mocks.mock(TransientTaxes.class);
+
+		assertThatThrownBy(() -> when(mock.taxRate("SP", "x")).thenReturn(BigDecimal.ONE))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("parameter reason is @PlsqlTransient, which only a @PlsqlBlock method takes");
+		assertThatThrownBy(() -> PlsqlPackages.create(TransientTaxes.class, dataSource).taxRate("SP", "x"))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("parameter reason is @PlsqlTransient, which only a @PlsqlBlock method takes");
 	}
 }

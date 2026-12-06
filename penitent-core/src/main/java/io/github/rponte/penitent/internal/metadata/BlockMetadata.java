@@ -165,7 +165,7 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 		List<String> declared = new ArrayList<>();
 		for (Parameter parameter : method.getParameters()) {
 			if (isTransient(parameter)) {
-				requireOnlyTransient(parameter);
+				requireOnlyTransient(method, parameter);
 				if (parameter.isNamePresent() && expected.contains(parameter.getName())) {
 					throw new PlsqlMappingException("parameter " + parameter.getName() + " is @PlsqlTransient, which"
 							+ " leaves it out of the block, but the block uses it as :" + parameter.getName()
@@ -204,15 +204,26 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 	}
 
 	/** Another of the library's marks on a parameter that reaches nothing would say something of nothing. */
-	private static void requireOnlyTransient(Parameter parameter) {
+	private static void requireOnlyTransient(Method method, Parameter parameter) {
 		for (Annotation annotation : parameter.getAnnotations()) {
 			if (annotation.annotationType() != PlsqlTransient.class
 					&& annotation.annotationType().getPackageName().startsWith(PlsqlTransient.class.getPackageName())) {
-				throw new PlsqlMappingException("parameter " + parameter.getName() + " is @PlsqlTransient, which leaves"
-						+ " it out of the block, and @" + annotation.annotationType().getSimpleName()
+				throw new PlsqlMappingException("parameter " + labelOf(method, parameter) + " is @PlsqlTransient,"
+						+ " which leaves it out of the block, and @" + annotation.annotationType().getSimpleName()
 						+ ", which only a parameter that reaches it uses: keep one");
 			}
 		}
+	}
+
+	/**
+	 * How a message names a parameter that may have no name: its Java name, or, compiled without {@code -parameters},
+	 * its position, {@code #2}, rather than the {@code arg1} nobody wrote.
+	 */
+	public static String labelOf(Method method, Parameter parameter) {
+		if (parameter.isNamePresent()) {
+			return parameter.getName();
+		}
+		return "#" + (java.util.Arrays.asList(method.getParameters()).indexOf(parameter) + 1);
 	}
 
 	/**
