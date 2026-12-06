@@ -418,6 +418,14 @@ public final class Dictionary {
 	 * {@code ARGUMENT$}. The owner, the package and the names stay in the query, so that a number that now belongs to
 	 * another object, after the object was dropped and created again, lists nothing rather than another's arguments:
 	 * a routine it does not list is read by its name.
+	 *
+	 * <p><b>Before 18c, one number at a time.</b> Oracle 12.2 pushes one number, {@code object_id in (?)}, into its
+	 * container database's view, and reads the object alone: a package's signatures from about 46,500 buffer gets to
+	 * about 110, in either session, with a dictionary of an ERP's size (#354), once the count of versions reads
+	 * {@code ALL_PROCEDURES} by the number too: see {@link #versionsByObject}. It does not push several, in any
+	 * form measured: {@code in (?, ...)} of 30 standalone routines took about 640 ms, a collection, a {@code WITH} of
+	 * the binds or a join about 115 ms, as by name. So there, the standalone routines of an interface are read by their
+	 * names when they are more than one, about 113 ms, once for a proxy's interface; from 18c on, by their numbers.
 	 */
 	public RoutineSignatures signatures(String owner, String packageName, Collection<String> routineNames,
 			Map<String, Long> objectNumbers) {
@@ -430,17 +438,24 @@ public final class Dictionary {
 		int database = DriverProfile.of(connection).database();
 		for (int from = 0; from < names.size(); from += RoutineSignatures.NAMES_PER_QUERY) {
 			List<String> chunk = names.subList(from, Math.min(names.size(), from + RoutineSignatures.NAMES_PER_QUERY));
-			List<Long> objects = objectNumbers.keySet().containsAll(chunk)
-					? chunk.stream().map(objectNumbers::get).distinct().toList()
-					: List.of();
-			// the same binds twice: in the count of versions, then in the arguments, after the objects' numbers
+			List<Long> objects = byObjects(chunk, objectNumbers, database);
+			// the owner, the package and the names: in the count of versions, unless it is by the objects' numbers,
+			// then in the arguments, after the objects' numbers
 			List<Object> once = new ArrayList<>();
 			once.add(owner);
 			if (packageName != null) {
 				once.add(packageName);
 			}
 			once.addAll(namesBound(chunk, database));
-			List<Object> binds = new ArrayList<>(once);
+			List<Object> binds = new ArrayList<>();
+			if (versionsByObject(objects, database)) {
+				binds.addAll(objects);
+				if (packageName != null) {
+					binds.addAll(namesBound(chunk, database));
+				}
+			} else {
+				binds.addAll(once);
+			}
 			binds.addAll(objects);
 			binds.addAll(once);
 			query(signaturesSql(packageName != null, namesIn(chunk.size(), database),
@@ -700,6 +715,19 @@ public final class Dictionary {
 		return behind;
 	}
 
+	/**
+	 * The numbers of the objects {@code chunk} is in, to read it by, from {@code objectNumbers}; none, to read it by the
+	 * names, when one of its names has no number, or when it is in more objects than one before 18c, which does not push
+	 * a list of numbers into its views: see {@link #signatures(String, String, Collection, Map)}.
+	 */
+	static List<Long> byObjects(List<String> chunk, Map<String, Long> objectNumbers, int database) {
+		if (!objectNumbers.keySet().containsAll(chunk)) {
+			return List.of();
+		}
+		List<Long> objects = chunk.stream().map(objectNumbers::get).distinct().toList();
+		return database < 18 && objects.size() > 1 ? List.of() : objects;
+	}
+
 	/** How many names one call of {@code NAME_RESOLVE}'s block takes, as for the routines' names: 9 binds each. */
 	private static final int NAMES_PER_RESOLVE = 50;
 
@@ -759,13 +787,16 @@ public final class Dictionary {
 	 */
 	private static String signaturesSql(boolean inPackage, String marks, String objects, int database) {
 		String byObject = objects == null ? "" : "a.object_id in (" + objects + ") and ";
+		// as versionsByObject; a standalone routine's number is the routine's own, which its name adds nothing to
+		String versionsOf = objects != null && database < 18 ? "object_id in (" + objects + ")"
+				: inPackage ? "owner = ? and object_name = ?" : "owner = ? and object_name in (:names)";
 		String hint = database < 18 ? "/*+ NO_EXPAND " + SERIAL_CDB_VIEWS + " */" : "/*+ NO_EXPAND */";
 		if (inPackage) {
 			return """
 					with versions as (
 					  select procedure_name, count(*) as versions
 					    from all_procedures
-					   where owner = ? and object_name = ? and procedure_name in (:names)
+					   where :versionsOf and procedure_name in (:names)
 					   group by procedure_name)
 					select :hint a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
 					       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
@@ -777,14 +808,15 @@ public final class Dictionary {
 					  join versions v on v.procedure_name = a.object_name
 					 where :byObjecta.owner = ? and a.package_name = ? and a.object_name in (:names) and a.data_level = 0
 					 order by a.object_name, a.overload nulls first, a.position
-					""".replace(":names", marks).replace(":hint", hint).replace(":byObject", byObject)
+					""".replace(":versionsOf", versionsOf)
+							.replace(":names", marks).replace(":hint", hint).replace(":byObject", byObject)
 							.replace(":through_synonym", throughSynonym(database));
 		}
 		return """
 				with versions as (
 				  select object_name, count(*) as versions
 				    from all_procedures
-				   where owner = ? and object_name in (:names) and procedure_name is null
+				   where :versionsOf and procedure_name is null
 				     and object_type in ('FUNCTION', 'PROCEDURE')
 				   group by object_name)
 				select :hint a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
@@ -797,8 +829,22 @@ public final class Dictionary {
 				  join versions v on v.object_name = a.object_name
 				 where :byObjecta.owner = ? and a.package_name is null and a.object_name in (:names) and a.data_level = 0
 				 order by a.object_name, a.overload nulls first, a.position
-				""".replace(":names", marks).replace(":hint", hint).replace(":byObject", byObject)
+				""".replace(":versionsOf", versionsOf)
+						.replace(":names", marks).replace(":hint", hint).replace(":byObject", byObject)
 						.replace(":through_synonym", throughSynonym(database));
+	}
+
+	/**
+	 * Whether the count of versions reads {@code ALL_PROCEDURES} by the objects' numbers too, not by the owner and
+	 * the names alone: before 18c, when there are numbers. Oracle 12.2 reads that view by the owner and the names
+	 * as it reads {@code ALL_ARGUMENTS} by them, the owner's every object: with a dictionary of an ERP's size, about
+	 * 2,500 buffer gets for a package in a session that compares linguistically, and 3,300 for a standalone routine in
+	 * either session, against about 40 by the number. From 18c on, by the owner and the names, which cost about the
+	 * same on 23ai (#378). The arguments keep the owner and the names next to the number either way: a number that
+	 * now belongs to another object lists no arguments, and its routines are read by their names.
+	 */
+	private static boolean versionsByObject(List<Long> objects, int database) {
+		return !objects.isEmpty() && database < 18;
 	}
 
 	/**
