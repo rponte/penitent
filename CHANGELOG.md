@@ -195,6 +195,12 @@ All notable changes to this project are listed here. The format follows
   since Oracle binds a RECORD by its shape; this costs two more dictionary queries, once per proxy, on such a
   database only. Without such a table, as for a cursor's `%ROWTYPE`, the call and `validate` refuse it with a
   `PlsqlMappingException` that says to declare a RECORD or an OBJECT type instead (#340, #351).
+- `penitent-test` on Oracle 12.2: every mocked body failed to compile with `ORA-40449`, since `JSON_ARRAY ...
+  RETURNING CLOB` exists from 18c on. The recorded calls, and the JSON of an object type, a record or a collection
+  matched by value, are now written by the library itself, in PL/SQL, the same text `JSON_ARRAY` writes from 19c on,
+  whatever the session's NLS, so nothing changes on 19c and later. On every version, this also writes a `CLOB` over
+  32,767 characters in a composite, where `JSON_OBJECT_T` failed with `ORA-06502` before 19c, and keeps a date from 1
+  to 99 BC away from the database's JSON functions, which on 12.2 and 18c kill the session's server process (#343).
 
 ## [0.36.0]
 
