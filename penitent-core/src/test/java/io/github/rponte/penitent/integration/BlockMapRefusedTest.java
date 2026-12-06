@@ -52,7 +52,7 @@ class BlockMapRefusedTest extends OracleIntegrationTest {
 	}
 
 	interface HashMapParameter {
-		@PlsqlBlock("begin :result := 'never'; end;")
+		@PlsqlBlock("begin :result := case when :document is null then 'never' end; end;")
 		String of(HashMap<String, Object> document);
 	}
 

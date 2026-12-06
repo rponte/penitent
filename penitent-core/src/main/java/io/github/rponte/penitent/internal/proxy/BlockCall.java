@@ -110,6 +110,9 @@ final class BlockCall {
 	 */
 	private void requireCarried(Method method, BlockMetadata metadata) {
 		for (java.lang.reflect.Parameter parameter : method.getParameters()) {
+			if (BlockMetadata.isTransient(parameter)) {
+				continue; // reaches nothing, whatever its type
+			}
 			AppliedConverter applied = scalarInBlock(converterOf(parameter), method);
 			Class<?> sent = applied == null ? parameter.getType() : applied.databaseType();
 			if (declaredTypeOf(parameter, sent) == null) {
@@ -176,6 +179,9 @@ final class BlockCall {
 		Map<String, java.lang.reflect.Parameter> parametersByName = new java.util.HashMap<>();
 		java.lang.reflect.Parameter[] parameters = method.getParameters();
 		for (int i = 0; i < parameters.length; i++) {
+			if (BlockMetadata.isTransient(parameters[i])) {
+				continue;
+			}
 			String name = BlockMetadata.nameOf(method, parameters[i]);
 			byName.put(name, args[i]);
 			parametersByName.put(name, parameters[i]);
@@ -294,6 +300,9 @@ final class BlockCall {
 			}
 		}
 		for (java.lang.reflect.Parameter parameter : parameters) {
+			if (BlockMetadata.isTransient(parameter)) {
+				continue;
+			}
 			String name = BlockMetadata.nameOf(method, parameter);
 			AppliedConverter applied = converterOf(parameter);
 			Class<?> sent = applied == null ? parameter.getType() : applied.databaseType();
