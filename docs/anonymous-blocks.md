@@ -56,6 +56,37 @@ Spring Boot parent already turns it on.
 
 </div>
 
+### A parameter the block does not use
+
+Every parameter of the method must reach the block, through its `:name`. One that no placeholder uses would be left
+out of the call without a word, its value dropped: a placeholder forgotten, misplaced in a comment or a string
+literal, which are not placeholders, or one the block stopped using. So the method is refused, before the call and
+by [`validate`](validation.md), naming the parameter and the placeholders the block has:
+
+<!-- snippet: block-unused-parameter -->
+```text
+nameOf(long, Locale): parameter locale matches no placeholder of the block, which has [:id]; use it, as :locale, remove it, or mark it @PlsqlTransient if the block is meant to leave it out
+```
+
+A parameter the block is meant to leave out, as one added to the method before the block uses it, or one the block
+stopped using while callers still pass it, says so with `@PlsqlTransient`:
+
+<!-- snippet: blocks/transient -->
+```java
+public interface CustomerBlocks {
+
+    // the block does not use locale yet: @PlsqlTransient leaves it out, and nothing checks it
+    @PlsqlBlock("begin select name into :result from customers where id = :id; end;")
+    String nameOf(long id, @PlsqlTransient Locale locale);
+}
+```
+
+Its value reaches nothing, and nothing checks its type, so it needs neither a name in the class file nor a type
+Penitent carries. Once the block uses it, remove the mark: a `@PlsqlTransient` parameter that the block uses is
+refused, and so is one together with `@PlsqlParam`, `@PlsqlType` or `@PlsqlConvert`, which would say something of
+a value that goes nowhere. A routine's call passes every parameter of the method, so on a routine's method
+`@PlsqlTransient` is refused too.
+
 ## Declare what the dictionary would say
 
 For a routine, the dictionary says which Oracle type each parameter has. A block has no signature in the dictionary,
@@ -232,7 +263,8 @@ dictionary.
 ## Validation
 
 [`PlsqlPackages.validate`](validation.md) checks a block's placeholders against the method: each `:name` needs a
-Java parameter with that name. It also refuses what the first call would refuse before running: a composite or a
+Java parameter with that name, and each parameter a `:name`, unless it is
+[`@PlsqlTransient`](#a-parameter-the-block-does-not-use). It also refuses what the first call would refuse before running: a composite or a
 collection without its Oracle type, a `Map` without a converter, and an Oracle type, in `resultType` or in
 `@PlsqlType`, that does not exist or does not fit the Java type, as a collection read into a record, a composite sent
 from a `String` or a class that does not cover the type's attributes. The PL/SQL itself is only compiled by Oracle

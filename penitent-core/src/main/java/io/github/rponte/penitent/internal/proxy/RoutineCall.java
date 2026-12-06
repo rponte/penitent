@@ -460,10 +460,25 @@ final class RoutineCall {
 	}
 
 	/**
+	 * A routine's call passes every parameter of the method: one the call leaves out, {@code @PlsqlTransient}, only a
+	 * block can have, whose text says what it uses (#352). Refused before the dictionary is read.
+	 */
+	private static void requireNoTransientParameter(Method method) {
+		for (java.lang.reflect.Parameter parameter : method.getParameters()) {
+			if (io.github.rponte.penitent.internal.metadata.BlockMetadata.isTransient(parameter)) {
+				throw new PlsqlMappingException("parameter " + parameter.getName() + " is @PlsqlTransient, which only a"
+						+ " @PlsqlBlock method takes: a routine's call passes every parameter; remove the parameter, or"
+						+ " the mark");
+			}
+		}
+	}
+
+	/**
 	 * {@code method}'s routine, from the interface's signatures, read once, or, if {@code fresh}, as after a call
 	 * failed as if it had changed, from the dictionary as it is now, for this routine alone.
 	 */
 	private RoutineMetadata describe(Method method, Connection connection, boolean fresh) {
+		requireNoTransientParameter(method);
 		// from the proxy's interface, not the one declaring the method: that may be an inherited one, without the annotation
 		PlsqlPackage pkg = type.getAnnotation(PlsqlPackage.class);
 		PlsqlSchema container = type.getAnnotation(PlsqlSchema.class);
