@@ -201,6 +201,12 @@ All notable changes to this project are listed here. The format follows
   whatever the session's NLS, so nothing changes on 19c and later. On every version, this also writes a `CLOB` over
   32,767 characters in a composite, where `JSON_OBJECT_T` failed with `ORA-06502` before 19c, and keeps a date from 1
   to 99 BC away from the database's JSON functions, which on 12.2 and 18c kill the session's server process (#343).
+- `penitent-test` on Oracle 12.2 and 18c: `verify` failed to read the recorded calls, with `ORA-00907`, `ORA-40449`
+  or `ORA-40444`, since `JSON_VALUE ... RETURNING` lacks a date with its time, the intervals, `BINARY_DOUBLE` and, on
+  12.2, `CLOB`; and on 12.2 it read a negative offset as positive, so a time zone could match the wrong calls. Each
+  argument is now read as text and converted with `TO_DATE`, `TO_TIMESTAMP_TZ`, `TO_DSINTERVAL` and the like, in the
+  formats the recording writes; text, bytes and booleans are compared in Java, at any length, where on 12.2
+  `JSON_VALUE` gave `NULL` for one over 4,000 bytes. The same on every version (#348).
 
 ## [0.36.0]
 

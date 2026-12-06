@@ -856,9 +856,10 @@ public final class MockSession implements RowTypes {
 		requireMatchable(routine, byParameter, serializers);
 		Map<String, Integer> javaIndexes = javaIndexes(routine, invocation);
 		RoutineInvocationHandler handler = Views.handlerOf(describerOf(invocation.mock()));
-		StringBuilder sql = new StringBuilder(
-				"SELECT COUNT(*) FROM PENITENT_MOCK_CALLS WHERE EDITION_NAME = ? AND ROUTINE = ?");
+		StringBuilder sql = new StringBuilder(" FROM PENITENT_MOCK_CALLS WHERE EDITION_NAME = ? AND ROUTINE = ?");
 		List<Expected> binds = new ArrayList<>();
+		// the text each argument compared as text is, by its index in the recording, null for SQL NULL
+		Map<Integer, String> texts = new LinkedHashMap<>();
 		int calls;
 		String actual;
 		boolean inEdition = false;
@@ -869,7 +870,7 @@ public final class MockSession implements RowTypes {
 					continue;
 				}
 				Matcher matcher = byParameter.get(parameter.name());
-				String recorded = "JSON_VALUE(ARGS, '$[" + index + "]' RETURNING " + jsonType(parameter) + ")";
+				String recorded = recorded(parameter, index);
 				String serializer = serializers.get(parameter.name());
 				if (serializer != null) {
 					// recorded as {"v": json}, or {} for SQL NULL (see BodyRewriter.recordedComposite): the value
@@ -924,18 +925,27 @@ public final class MockSession implements RowTypes {
 								+ parameter.name() + ", a " + parameter.dataType() + ", which the calls record as the"
 								+ " hexadecimal of its bytes, not as text: give it any(), or match it in a stub");
 					}
-					sql.append(" AND CASE WHEN JSON_OBJECT('v' VALUE ").append(recorded)
+					String text = "JSON_VALUE(ARGS, '$[" + index + "]' RETURNING CLOB)";
+					sql.append(" AND CASE WHEN JSON_OBJECT('v' VALUE ").append(text)
 							.append(" FORMAT JSON RETURNING CLOB) IS JSON THEN CASE WHEN ")
-							.append(BodyRewriter.sameDocument(recorded, "?")).append(" THEN 1 END END = 1");
+							.append(BodyRewriter.sameDocument(text, "?")).append(" THEN 1 END END = 1");
 					binds.add(expected(parameter, handler.encodeParameter(invocation.method(),
 							javaIndexes.get(parameter.name()), equal.value(), connection)));
 				} else if (matcher instanceof Matcher.Equal equal && equal.value() != null) {
 					Expected expected = expected(parameter, parameter.isBoolean() ? equal.value()
 							: handler.encodeParameter(invocation.method(), javaIndexes.get(parameter.name()),
 									equal.value(), connection));
-					sql.append(" AND ").append(expected.text() ? "DBMS_LOB.COMPARE(" + recorded + ", ?) = 0"
-							: recorded + " = ?");
-					binds.add(expected);
+					if (expected.text()) {
+						texts.put(index, (String) expected.value());
+					} else {
+						sql.append(" AND ").append(recorded).append(" = ?");
+						binds.add(expected);
+					}
+				} else if (recorded == null) {
+					// text, which only Java reads whole on every version: NULL is the JSON null
+					if (matcher instanceof Matcher.IsNull || matcher instanceof Matcher.Equal) {
+						texts.put(index, null);
+					}
 				} else {
 					String check = matcher == null ? null : matcher.condition(recorded);
 					if (check != null) {
@@ -948,15 +958,15 @@ public final class MockSession implements RowTypes {
 			if (inEdition) {
 				EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
 			}
-			try (PreparedStatement count = connection.prepareStatement(sql.toString())) {
+			try (PreparedStatement count = connection.prepareStatement((texts.isEmpty() ? "SELECT COUNT(*)"
+					: "SELECT ARGS") + sql)) {
 				count.setString(1, edition);
 				count.setString(2, BodyRewriter.callKey(routine));
 				for (int i = 0; i < binds.size(); i++) {
 					binds.get(i).bind(count, i + 3);
 				}
 				try (ResultSet rows = count.executeQuery()) {
-					rows.next();
-					calls = rows.getInt(1);
+					calls = texts.isEmpty() ? rows.next() ? rows.getInt(1) : 0 : matching(rows, texts);
 				}
 			} finally {
 				if (inEdition) {
@@ -1706,37 +1716,67 @@ public final class MockSession implements RowTypes {
 			value = java.util.HexFormat.of().withUpperCase()
 					.formatHex(national.getBytes(java.nio.charset.StandardCharsets.UTF_16BE));
 		}
-		boolean text = jsonType(parameter).equals("CLOB");
+		boolean text = recorded(parameter, 0) == null;
 		return new Expected(text ? String.valueOf(value) : value, text, parameter.dataType());
 	}
 
 	/**
-	 * The type a recorded argument is read back with: its own, for numbers, dates, timestamps and intervals, a
-	 * {@code DATE} with {@code PRESERVE TIME}, since {@code RETURNING DATE} truncates the time by default, as Oracle
-	 * documents and 19c, 21c and 23ai do; a {@code TIMESTAMP WITH LOCAL TIME ZONE} as {@code WITH TIME ZONE}, which
-	 * {@code RETURNING} takes; and a {@code CLOB} for text, LOBs, bytes and booleans, which the recording keeps as text.
+	 * The SQL expression of a recorded argument read back as its type, from the text the mocked body wrote (see
+	 * {@link JsonText}), with the formats it wrote it in, so that it is compared as the database holds it (#348): a
+	 * number by {@code RETURNING NUMBER}; a date, a timestamp and a time zone by {@code TO_DATE},
+	 * {@code TO_TIMESTAMP} and {@code TO_TIMESTAMP_TZ}, a year BC included, an offset of zero written {@code Z}; a
+	 * {@code TIMESTAMP WITH LOCAL TIME ZONE} as one with a time zone, as it was written; an interval by
+	 * {@code TO_DSINTERVAL} and {@code TO_YMINTERVAL}, which read ISO 8601; a {@code BINARY_DOUBLE} or a
+	 * {@code BINARY_FLOAT} by {@code TO_BINARY_DOUBLE}, which reads {@code Nan} and {@code Inf}, its point the
+	 * session's. {@code JSON_VALUE} without {@code RETURNING} gives the text, on every version, where
+	 * {@code RETURNING} lacks a type before 19c, and gave a negative offset positive on 12.2. {@code null} for text,
+	 * bytes and booleans, which the recording keeps as text, compared in Java (see {@link #matching}).
 	 */
-	private static String jsonType(RoutineMetadata.Argument parameter) {
+	private static String recorded(RoutineMetadata.Argument parameter, int index) {
+		String text = "JSON_VALUE(ARGS, '$[" + index + "]')";
 		String type = parameter.dataType();
 		if (type.equals("DATE")) {
-			return "DATE PRESERVE TIME";
+			return "TO_DATE(" + text + ", 'SYYYY-MM-DD\"T\"HH24:MI:SS')";
 		}
 		if (type.startsWith("TIMESTAMP")) {
-			return type.contains("TIME ZONE") ? "TIMESTAMP WITH TIME ZONE" : "TIMESTAMP";
+			return type.contains("TIME ZONE")
+					? "TO_TIMESTAMP_TZ(REPLACE(" + text + ", 'Z', '+00:00'), 'SYYYY-MM-DD\"T\"HH24:MI:SS.FFTZH:TZM')"
+					: "TO_TIMESTAMP(" + text + ", 'SYYYY-MM-DD\"T\"HH24:MI:SS.FF')";
 		}
 		if (type.startsWith("INTERVAL DAY")) {
-			return "INTERVAL DAY TO SECOND";
+			return "TO_DSINTERVAL(" + text + ")";
 		}
 		if (type.startsWith("INTERVAL YEAR")) {
-			return "INTERVAL YEAR TO MONTH";
+			return "TO_YMINTERVAL(" + text + ")";
 		}
 		if (type.equals("BINARY_DOUBLE") || type.equals("BINARY_FLOAT")) {
-			return type;
+			return "TO_" + type + "(REPLACE(" + text + ", '.', TO_CHAR(0, 'FMD')))";
 		}
 		if (parameter.isNumeric()) {
-			return "NUMBER";
+			return "JSON_VALUE(ARGS, '$[" + index + "]' RETURNING NUMBER)";
 		}
-		return "CLOB";
+		return null;
+	}
+
+	/**
+	 * How many of the recorded calls {@code rows} holds have, at each index of {@code texts}, that text, or the JSON
+	 * {@code null} for a {@code null} one: compared as {@code DBMS_LOB.COMPARE} compares, character by character, a
+	 * text of any length. On 12.2, SQL does not give it: {@code JSON_VALUE} returns {@code VARCHAR2(4000)} at most, and
+	 * {@code NULL} beyond it, its default {@code NULL ON ERROR} hiding {@code ORA-40478}; a {@code CLOB} column of
+	 * {@code JSON_TABLE} is {@code ORA-40484}, though 12.2's guide lists it; measured on 12.2.0.1. PL/SQL's
+	 * {@code JSON_ARRAY_T.get_Clob} reads it, but would be a function compiled in the test's edition for each verify;
+	 * Java reads the recording already, and compares without a conversion of character set.
+	 */
+	private static int matching(ResultSet rows, Map<Integer, String> texts) throws SQLException {
+		int count = 0;
+		while (rows.next()) {
+			List<?> values = (List<?>) JsonCodec.read(rows.getString(1), List.class);
+			if (texts.entrySet().stream().allMatch(text -> java.util.Objects.equals(text.getValue(),
+					values.get(text.getKey())))) {
+				count++;
+			}
+		}
+		return count;
 	}
 
 	/** The index of the Java parameter each Oracle parameter of {@code routine} binds, by its name. */
