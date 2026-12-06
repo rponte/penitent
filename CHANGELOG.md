@@ -189,6 +189,10 @@ All notable changes to this project are listed here. The format follows
   identifier`: the query of a routine's signature read a column that `ALL_ARGUMENTS` has only from 18c on, to tell a
   type named through a synonym. Before 18c, the name is looked up among the synonyms in `ALL_OBJECTS` instead; from
   18c on, the query is the same as before (#339).
+- On Oracle 12.2, a `%ROWTYPE` parameter, return value, `OUT` or `IN OUT` failed with a `NullPointerException`: before
+  18c, `ALL_ARGUMENTS` does not record of which table, view or cursor it is. The call and `validate` refuse it with a
+  `PlsqlMappingException` that says to declare a RECORD or an OBJECT type instead; a collection of `%ROWTYPE`, which
+  the dictionary names, works (#340).
 
 ## [0.36.0]
 
