@@ -509,7 +509,9 @@ verify(mock, never()).quoteOf(isNull());
 `JSON`, as a `String` or a `Map` does, and in a `VARCHAR2` or a `CLOB` too, as JSON lives on 19c, where a `String`
 matches by text. So does a value whose [converter](converters.md)'s database type is `PlsqlJson`, as
 `PlsqlConverter<Order, PlsqlJson>`. A stub returns one, and sets one as an `OUT` or an `IN OUT`. A text that came in
-and is not JSON matches no `PlsqlJson`, and `isNull()` is SQL `NULL`, apart from `PlsqlJson.of("null")`:
+and is not JSON matches no `PlsqlJson`, and `isNull()` is SQL `NULL`, apart from `PlsqlJson.of("null")`. Documents
+compare as `JSON_EQUAL` compares them, lax syntax and escapes included, the same in a stub and in `verify`, Oracle
+12.2 included, which lacks `JSON_EQUAL`:
 
 <!-- snippet: testing/plsql-json -->
 ```java

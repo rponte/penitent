@@ -444,13 +444,27 @@ SELECT ARGS FROM PENITENT_MOCK_CALLS
 | `DATE`, `TIMESTAMP` | `TO_DATE` or `TO_TIMESTAMP` of the text, a year BC included | `=` |
 | intervals | `TO_DSINTERVAL` or `TO_YMINTERVAL`, which read ISO 8601 | `=` |
 | `TIMESTAMP WITH TIME ZONE` and `WITH LOCAL TIME ZONE` | `TO_TIMESTAMP_TZ` of the text, its offset as written | `=`, as an instant |
+| an object type, a record, a collection | its JSON, in Java, as the writer wrote it into the recording | `equals` with the value written by the same function, as a stub compares it; with `eqIgnoringFields`, both sides first through the function that removes the fields |
+| a `PlsqlJson` in a `VARCHAR2` or a `CLOB` | the JSON string, in Java | the PL/SQL function a stub compares documents with, in an anonymous block |
 
 `JSON_VALUE` reads the text, without `RETURNING` a type: before 19c, `RETURNING` lacks `DATE PRESERVE TIME`, the
 intervals, `BINARY_DOUBLE` and, on 12.2, `CLOB`, and on 12.2 it reads a negative offset as positive (#348). Text is
 compared in Java since, on 12.2, SQL does not read a long one: `JSON_VALUE` returns `VARCHAR2(4000)` at most, and
 `NULL` beyond it, as its default `NULL ON ERROR` hides `ORA-40478`; a `CLOB` column of `JSON_TABLE` fails with
 `ORA-40484`, though the 12.2 guide lists it (measured on 12.2.0.1). PL/SQL's `JSON_ARRAY_T.get_Clob` reads it, but
-would need a function compiled in the test's edition.
+gives it in the database's character set, which may not hold it.
+
+Documents are compared without `JSON_EQUAL`, which exists from 18c on, by a function of the library (#345), the same
+in a stub and in `verify`, on every version: an object's members in any order, a number by its value, a string by
+its characters, escaped or not, an array's elements in order, lax syntax taken, as `JSON_EQUAL` compares them, which
+it was measured against on 19c, 21c and 26ai. It walks the two documents with `JSON_OBJECT_T` and `JSON_ARRAY_T`,
+parsed from the text's AL32UTF8 bytes, in a `BLOB`: from a `CLOB`, 12.2 refuses a character beyond ASCII with
+`ORA-40441` when the database's character set is not Unicode, though `IS JSON` takes it. The function that removes
+the fields `eqIgnoringFields` leaves out reads the same bytes, and gives the JSON back as them, as `to_Blob` does,
+since from 19c on the guide warns that `VARCHAR2` and `CLOB` results may lose what a character set that is not
+Unicode cannot hold. A composite is compared as text, not as a document: both sides are written by the same
+function, and a parsed number becomes a `NUMBER`, so that `1e308` and `2e308`, a `BINARY_DOUBLE`'s, would be one,
+as they are for `JSON_EQUAL`.
 
 In a stub, a LOB argument is matched with `DBMS_LOB.COMPARE` too, since PL/SQL does not compare one with `=`.
 
