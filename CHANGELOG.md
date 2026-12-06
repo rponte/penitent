@@ -6,6 +6,20 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Upgrading from 0.36.0
+
+1. A `@PlsqlBlock` method whose parameter no placeholder uses is refused, by `validate` and before its first call,
+   where its value was dropped without a word. Use the parameter in the block as `:name`, remove it, or mark it
+   `@PlsqlTransient` if the block is meant to leave it out.
+
+### Changed
+
+- A `@PlsqlBlock` parameter that no placeholder uses, outside comments and string literals, is refused, by `validate`
+  and before the first call, as a placeholder that matches no parameter is: its value was left out of the call without
+  a word. `@PlsqlTransient` on the parameter says the block is meant to leave it out, as one it does not use yet; its
+  type is then not checked. `@PlsqlTransient` on a parameter the block uses, with another of the library's
+  annotations, or on a routine's parameter is refused ([#352](https://github.com/rponte/penitent/issues/352)).
+
 ### Fixed
 
 - `validate` checks the Oracle types a `@PlsqlBlock` names, in `resultType` and in `@PlsqlType` on a parameter or on a

@@ -943,7 +943,8 @@ CustomerSummary summary(long id);
   reading, it would come back `null` as if the database had sent one, and writing, its value would be dropped. A
   property of the application's own, a derived getter or a field it keeps for itself, is marked `@PlsqlTransient`,
   and Penitent neither reads nor writes it: a bean keeps its initial value, a record's component gets `null`, or a
-  primitive's default.
+  primitive's default. On a block's parameter, it leaves out one the block does not use, as
+  [Anonymous blocks](anonymous-blocks.md#a-parameter-the-block-does-not-use) has it.
 
   <!-- snippet: types/transient -->
   ```java

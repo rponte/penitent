@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import javax.sql.DataSource;
@@ -19,6 +20,7 @@ import io.github.rponte.penitent.PlsqlBlock;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
+import io.github.rponte.penitent.PlsqlTransient;
 import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.integration.DocsBlocksTest.First.AddressBlocks;
@@ -108,6 +110,18 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		// end-snippet
 	}
 
+	static class Unused {
+
+		// snippet: blocks/transient
+		public interface CustomerBlocks {
+
+		    // the block does not use locale yet: @PlsqlTransient leaves it out, and nothing checks it
+		    @PlsqlBlock("begin select name into :result from customers where id = :id; end;")
+		    String nameOf(long id, @PlsqlTransient Locale locale);
+		}
+		// end-snippet
+	}
+
 	static class Broken {
 
 		interface AddressBlocks {
@@ -116,6 +130,11 @@ class DocsBlocksTest extends OracleIntegrationTest {
 
 			@PlsqlBlock("begin :result := postal_address_t(:street, :city, :zipCode); end;")
 			Address addressOf(String street, String city, String zipCode);
+		}
+
+		interface CustomerBlocks {
+			@PlsqlBlock("begin select name into :result from customers where id = :id; end;")
+			String nameOf(long id, Locale locale);
 		}
 
 		interface OrderBlocks {
@@ -220,5 +239,17 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		assertThatThrownBy(() -> broken.skuOf(Map.of("sku", "MOUSE-81")))
 				.isInstanceOf(PlsqlMappingException.class)
 				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "anonymous-blocks.md#block-map"));
+	}
+
+	@Test
+	@DisplayName("a parameter the block does not use is left out with @PlsqlTransient, and refused without it")
+	void unused_parameter() {
+		Unused.CustomerBlocks blocks = PlsqlPackages.create(Unused.CustomerBlocks.class, dataSource);
+		assertThat(blocks.nameOf(1, Locale.ENGLISH)).isEqualTo("Ana Lima");
+
+		Broken.CustomerBlocks broken = PlsqlPackages.create(Broken.CustomerBlocks.class, dataSource);
+		assertThatThrownBy(() -> broken.nameOf(1, Locale.ENGLISH))
+				.isInstanceOf(PlsqlMappingException.class)
+				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "anonymous-blocks.md#block-unused-parameter"));
 	}
 }

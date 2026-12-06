@@ -58,8 +58,9 @@ you do not fix one only to find the next:
   without a [converter](converters.md); a date sent to a text, a text sent to a date, a text read into a date, as
   [a value of another kind than its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type) lists.
 - **For an anonymous block,** which has no signature in the dictionary: its placeholders, against the method's
-  parameters, and what the block's types need declared, a composite or a collection without its Oracle type and a
-  `Map` without a converter ([Anonymous blocks](anonymous-blocks.md#declare-what-the-dictionary-would-say)). The
+  parameters, both ways, a parameter no placeholder uses refused unless it is
+  [`@PlsqlTransient`](anonymous-blocks.md#a-parameter-the-block-does-not-use), and what the block's types need
+  declared, a composite or a collection without its Oracle type and a `Map` without a converter ([Anonymous blocks](anonymous-blocks.md#declare-what-the-dictionary-would-say)). The
   types its `resultType` and `@PlsqlType` name, on a parameter or on a class, must exist and fit the Java type, a
   collection a `List` of what it holds and a composite a record or a JavaBean, all the way down.
 

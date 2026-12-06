@@ -1,5 +1,6 @@
 package io.github.rponte.penitent.internal.metadata;
 
+import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.ArrayList;
@@ -11,6 +12,7 @@ import java.util.regex.Pattern;
 
 import io.github.rponte.penitent.PlsqlBlock;
 import io.github.rponte.penitent.PlsqlParam;
+import io.github.rponte.penitent.PlsqlTransient;
 import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.metadata.Dictionary.ObjectName;
@@ -130,7 +132,9 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 	}
 
 	/**
-	 * The three ways the block and the signature can disagree, each with its own message. It is worth
+	 * The ways the block and the signature can disagree, each with its own message: a {@code PlsqlOut}, a
+	 * {@code :result} without a return type or the reverse, a placeholder without its parameter, and a parameter
+	 * without its placeholder, unless {@link PlsqlTransient} leaves it out (#352). It is worth
 	 * spending lines here: for a block there is no dictionary to catch the error later, and what is
 	 * left is an {@code ORA-06550} pointing at text the user did not write (ours, with {@code ?}).
 	 */
@@ -160,7 +164,16 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 
 		List<String> declared = new ArrayList<>();
 		for (Parameter parameter : method.getParameters()) {
-			declared.add(nameOf(method, parameter));
+			if (isTransient(parameter)) {
+				requireOnlyTransient(method, parameter);
+				if (parameter.isNamePresent() && expected.contains(parameter.getName())) {
+					throw new PlsqlMappingException("parameter " + parameter.getName() + " is @PlsqlTransient, which"
+							+ " leaves it out of the block, but the block uses it as :" + parameter.getName()
+							+ "; remove the mark, or the placeholder");
+				}
+			} else {
+				declared.add(nameOf(method, parameter));
+			}
 		}
 
 		List<String> unmatched = expected.stream().filter(n -> !declared.contains(n)).toList();
@@ -169,6 +182,48 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 					+ ", which matches no parameter. Declared: " + declared
 					+ ". Use @PlsqlParam to declare the name.");
 		}
+
+		// the other way round (#352): its value would be left out of the call without a word
+		List<String> unused = declared.stream().filter(n -> !expected.contains(n)).toList();
+		if (!unused.isEmpty()) {
+			String has = expected.isEmpty() ? "none"
+					: expected.stream().map(n -> ":" + n).collect(java.util.stream.Collectors.joining(", ", "[", "]"));
+			throw new PlsqlMappingException((unused.size() == 1 ? "parameter " + unused.get(0) + " matches"
+					: "parameters " + String.join(", ", unused) + " match") + " no placeholder of the block, which has "
+					+ has + "; use " + (unused.size() == 1 ? "it, as :" + unused.get(0) : "each, as :name")
+					+ ", remove it, or mark it @PlsqlTransient if the block is meant to leave it out");
+		}
+	}
+
+	/**
+	 * Whether the parameter is {@link PlsqlTransient}: the application's own, which the block leaves out, as one it
+	 * does not use yet. It takes no placeholder, nor any check of its type.
+	 */
+	public static boolean isTransient(Parameter parameter) {
+		return parameter.isAnnotationPresent(PlsqlTransient.class);
+	}
+
+	/** Another of the library's marks on a parameter that reaches nothing would say something of nothing. */
+	private static void requireOnlyTransient(Method method, Parameter parameter) {
+		for (Annotation annotation : parameter.getAnnotations()) {
+			if (annotation.annotationType() != PlsqlTransient.class
+					&& annotation.annotationType().getPackageName().startsWith(PlsqlTransient.class.getPackageName())) {
+				throw new PlsqlMappingException("parameter " + labelOf(method, parameter) + " is @PlsqlTransient,"
+						+ " which leaves it out of the block, and @" + annotation.annotationType().getSimpleName()
+						+ ", which only a parameter that reaches it uses: keep one");
+			}
+		}
+	}
+
+	/**
+	 * How a message names a parameter that may have no name: its Java name, or, compiled without {@code -parameters},
+	 * its position, {@code #2}, rather than the {@code arg1} nobody wrote.
+	 */
+	public static String labelOf(Method method, Parameter parameter) {
+		if (parameter.isNamePresent()) {
+			return parameter.getName();
+		}
+		return "#" + (java.util.Arrays.asList(method.getParameters()).indexOf(parameter) + 1);
 	}
 
 	/**

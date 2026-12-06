@@ -35,6 +35,11 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * boolean isValid(LocalDate startDate, LocalDate endDate);
  * }</pre>
  *
+ * <p>Every parameter must have its {@code :name} in the block, as every {@code :name} its parameter: one that no
+ * placeholder uses, outside comments and string literals, is refused, by {@link PlsqlPackages#validate} and before
+ * the first call, since its value would be dropped without a word. A parameter the block is meant to leave out, as
+ * one it does not use yet, is marked {@link PlsqlTransient}.
+ *
  * <p>A Java {@code boolean}, as a parameter or in {@code :result}, is a PL/SQL {@code BOOLEAN}.
  * For a literal, annotate the parameter with {@link PlsqlBoolean} or, for {@code :result}, the
  * method.
