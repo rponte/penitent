@@ -858,11 +858,10 @@ public final class MockSession implements RowTypes {
 		RoutineInvocationHandler handler = Views.handlerOf(describerOf(invocation.mock()));
 		StringBuilder sql = new StringBuilder(" FROM PENITENT_MOCK_CALLS WHERE EDITION_NAME = ? AND ROUTINE = ?");
 		List<Expected> binds = new ArrayList<>();
-		// the text each argument compared as text is, by its index in the recording, null for SQL NULL
-		Map<Integer, String> texts = new LinkedHashMap<>();
+		// what each argument compared in Java takes, by its index in the recording
+		Map<Integer, Check> checks = new LinkedHashMap<>();
 		int calls;
 		String actual;
-		boolean inEdition = false;
 		try (Connection connection = connection()) {
 			int index = 0;
 			for (RoutineMetadata.Argument parameter : routine.parameters()) {
@@ -874,26 +873,25 @@ public final class MockSession implements RowTypes {
 				String serializer = serializers.get(parameter.name());
 				if (serializer != null) {
 					// recorded as {"v": json}, or {} for SQL NULL (see BodyRewriter.recordedComposite): the value
-					// expected written as JSON by the same function, and compared as a document
+					// expected written as JSON by the same function
 					Object value = matcher instanceof Matcher.EqualIgnoring ignoring ? ignoring.value()
 							: matcher instanceof Matcher.Equal equal ? equal.value() : null;
 					if (value != null) {
 						// what the matcher and the classes leave out removed from both sides (#322): the recorded
-						// call is whole, as it cannot know the matcher a later verify uses
+						// call is whole, as it cannot know the matcher a later verify uses. Compared as text, as the
+						// stubs compare it, both sides written by the same function, read whole in Java (#345)
 						int javaIndex = javaIndexes.get(parameter.name());
 						String leftOut = leftOut(routine, handler, invocation.method(), javaIndex,
 								matcher instanceof Matcher.EqualIgnoring ignoring ? ignoring.fields() : List.of(), value,
 								connection);
-						String recordedJson = "JSON_QUERY(ARGS, '$[" + index + "].v' RETURNING CLOB)";
-						if (leftOut != null) {
-							inEdition = true;
-							recordedJson = stripper + "(" + recordedJson + ", ?)";
-							binds.add(new Expected(leftOut, true, "CLOB"));
-						}
-						sql.append(" AND JSON_EQUAL(").append(recordedJson).append(", ?)");
 						Object encoded = handler.encodeParameter(invocation.method(), javaIndex, value, connection);
-						binds.add(new Expected(serialized(connection, serializer, literal(encoded, parameter,
-								connection), leftOut), true, "CLOB"));
+						String written = serialized(connection, serializer, literal(encoded, parameter, connection),
+								leftOut);
+						checks.put(index, element -> {
+							String json = compositeOf(element);
+							return json != null
+									&& written.equals(leftOut == null ? json : stripped(connection, json, leftOut));
+						});
 					} else if (matcher instanceof Matcher.IsNull || matcher instanceof Matcher.Equal) {
 						sql.append(" AND NOT JSON_EXISTS(ARGS, '$[").append(index).append("].v')");
 					}
@@ -918,25 +916,23 @@ public final class MockSession implements RowTypes {
 				if (matcher instanceof Matcher.Equal equal && equal.value() != null
 						&& handler.sendsJsonDocument(invocation.method(), javaIndexes.get(parameter.name()))) {
 					// a JSON document in a VARCHAR2 or a CLOB, a PlsqlJson or a value converted to one, recorded as its
-					// text: compared by document, as the stubs compare it (see BodyRewriter.SAME_DOCUMENT), a text that
+					// text: compared by document, as the stubs compare it (see JsonDocuments), a text that
 					// is not JSON matching none (#325)
 					if (BodyRewriter.national(parameter)) {
 						throw new IllegalStateException(routine.qualifiedName() + ": verify does not match a JSON document in "
 								+ parameter.name() + ", a " + parameter.dataType() + ", which the calls record as the"
 								+ " hexadecimal of its bytes, not as text: give it any(), or match it in a stub");
 					}
-					String text = "JSON_VALUE(ARGS, '$[" + index + "]' RETURNING CLOB)";
-					sql.append(" AND CASE WHEN JSON_OBJECT('v' VALUE ").append(text)
-							.append(" FORMAT JSON RETURNING CLOB) IS JSON THEN CASE WHEN ")
-							.append(BodyRewriter.sameDocument(text, "?")).append(" THEN 1 END END = 1");
-					binds.add(expected(parameter, handler.encodeParameter(invocation.method(),
-							javaIndexes.get(parameter.name()), equal.value(), connection)));
+					String document = (String) expected(parameter, handler.encodeParameter(invocation.method(),
+							javaIndexes.get(parameter.name()), equal.value(), connection)).value();
+					checks.put(index, element -> sameDocument(connection, textOf(element), document));
 				} else if (matcher instanceof Matcher.Equal equal && equal.value() != null) {
 					Expected expected = expected(parameter, parameter.isBoolean() ? equal.value()
 							: handler.encodeParameter(invocation.method(), javaIndexes.get(parameter.name()),
 									equal.value(), connection));
 					if (expected.text()) {
-						texts.put(index, (String) expected.value());
+						String text = (String) expected.value();
+						checks.put(index, element -> text.equals(textOf(element)));
 					} else {
 						sql.append(" AND ").append(recorded).append(" = ?");
 						binds.add(expected);
@@ -944,7 +940,7 @@ public final class MockSession implements RowTypes {
 				} else if (recorded == null) {
 					// text, which only Java reads whole on every version: NULL is the JSON null
 					if (matcher instanceof Matcher.IsNull || matcher instanceof Matcher.Equal) {
-						texts.put(index, null);
+						checks.put(index, element -> textOf(element) == null);
 					}
 				} else {
 					String check = matcher == null ? null : matcher.condition(recorded);
@@ -954,11 +950,7 @@ public final class MockSession implements RowTypes {
 				}
 				index++;
 			}
-			// the function that removes paths is the test edition's, as the writers are
-			if (inEdition) {
-				EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
-			}
-			try (PreparedStatement count = connection.prepareStatement((texts.isEmpty() ? "SELECT COUNT(*)"
+			try (PreparedStatement count = connection.prepareStatement((checks.isEmpty() ? "SELECT COUNT(*)"
 					: "SELECT ARGS") + sql)) {
 				count.setString(1, edition);
 				count.setString(2, BodyRewriter.callKey(routine));
@@ -966,11 +958,7 @@ public final class MockSession implements RowTypes {
 					binds.get(i).bind(count, i + 3);
 				}
 				try (ResultSet rows = count.executeQuery()) {
-					calls = texts.isEmpty() ? rows.next() ? rows.getInt(1) : 0 : matching(rows, texts);
-				}
-			} finally {
-				if (inEdition) {
-					EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + defaultEdition);
+					calls = checks.isEmpty() ? rows.next() ? rows.getInt(1) : 0 : matching(rows, checks);
 				}
 			}
 			actual = calls == times ? null : callsOf(connection, routine, invocation);
@@ -1577,12 +1565,16 @@ public final class MockSession implements RowTypes {
 	 * JSON array of attribute names, {@code "*"} for each element of an array, given in a JSON array. A path that
 	 * reaches no member, through a {@code null} or a missing one, removes nothing. Generic, as it works on the JSON,
 	 * not on the type; with {@code JSON_OBJECT_T} and {@code JSON_ARRAY_T}, from 12.2 on, as {@code JSON_TRANSFORM}
-	 * is from 21c only, and {@code JSON_MERGEPATCH} does not reach into arrays.
+	 * is from 21c only, and {@code JSON_MERGEPATCH} does not reach into arrays. Read from the JSON's AL32UTF8 bytes,
+	 * and given as them, as 12.2 does not parse a character beyond ASCII from a {@code CLOB} when the database's
+	 * character set is not Unicode, and from 19c on the guide warns of a lossy conversion to such a set (#345; see
+	 * {@link JsonDocuments}). Parsed, a number becomes Oracle's {@code NUMBER}: beyond it, as a large
+	 * {@code BINARY_DOUBLE}, it is written otherwise.
 	 */
 	private String compiledStripper(Connection connection) throws SQLException {
 		String pkg = "PENITENT_JSON_" + edition.substring(PREFIX.length()) + "_STRIP";
 		String spec = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n"
-				+ "  FUNCTION STRIPPED(p_json CLOB, p_paths VARCHAR2) RETURN CLOB;\nEND " + pkg + ";";
+				+ "  FUNCTION STRIPPED(p_json CLOB, p_paths VARCHAR2) RETURN BLOB;\nEND " + pkg + ";";
 		String body = "CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + pkg + " AS\n" + STRIPPER + "END " + pkg
 				+ ";";
 		for (String[] unit : new String[][] { { spec, "PACKAGE" }, { body, "PACKAGE BODY" } }) {
@@ -1597,7 +1589,7 @@ public final class MockSession implements RowTypes {
 	}
 
 	/** The body of {@link #compiledStripper}'s function. */
-	private static final String STRIPPER = """
+	private static final String STRIPPER = JsonDocuments.UTF8 + """
 			  PROCEDURE strip(p_element JSON_ELEMENT_T, p_path JSON_ARRAY_T, p_from PLS_INTEGER) IS
 			    l_object JSON_OBJECT_T;
 			    l_array  JSON_ARRAY_T;
@@ -1624,18 +1616,18 @@ public final class MockSession implements RowTypes {
 			    END IF;
 			  END strip;
 
-			  FUNCTION STRIPPED(p_json CLOB, p_paths VARCHAR2) RETURN CLOB IS
+			  FUNCTION STRIPPED(p_json CLOB, p_paths VARCHAR2) RETURN BLOB IS
 			    l_json  JSON_ELEMENT_T;
-			    l_paths JSON_ARRAY_T := JSON_ARRAY_T.parse(p_paths);
+			    l_paths JSON_ARRAY_T := JSON_ARRAY_T.parse(l_penitent_utf8(p_paths));
 			  BEGIN
 			    IF p_json IS NULL THEN
 			      RETURN NULL;
 			    END IF;
-			    l_json := JSON_ELEMENT_T.parse(p_json);
+			    l_json := JSON_ELEMENT_T.parse(l_penitent_utf8(p_json));
 			    FOR l_index IN 0 .. l_paths.get_size - 1 LOOP
 			      strip(l_json, TREAT(l_paths.get(l_index) AS JSON_ARRAY_T), 0);
 			    END LOOP;
-			    RETURN l_json.to_clob;
+			    RETURN l_json.to_blob;
 			  END STRIPPED;
 			""";
 
@@ -1646,13 +1638,37 @@ public final class MockSession implements RowTypes {
 	private String serialized(Connection connection, String serializer, PlsqlLiterals.Written literal, String leftOut)
 			throws SQLException {
 		String written = serializer + "(" + literal + ")";
+		return inEdition(connection, leftOut == null ? "BEGIN ? := " + written + "; END;"
+				: "BEGIN ? := " + stripper + "(" + written + ", " + PlsqlLiterals.of(leftOut) + "); END;", null,
+				leftOut != null);
+	}
+
+	/** {@code json}, a composite written as JSON, the paths {@code leftOut} names removed, as a stub removes them. */
+	private String stripped(Connection connection, String json, String leftOut) throws SQLException {
+		return inEdition(connection, "BEGIN ? := " + stripper + "(?, " + PlsqlLiterals.of(leftOut) + "); END;", json,
+				true);
+	}
+
+	/**
+	 * What {@code block} gives in its first placeholder, run in the test's edition, {@code argument}, when not
+	 * {@code null}, bound to the second: the text of a {@code CLOB}, or of a {@code BLOB}'s AL32UTF8 bytes, as the
+	 * function that removes paths gives them.
+	 */
+	private String inEdition(Connection connection, String block, String argument, boolean bytes) throws SQLException {
 		try {
 			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
-			try (java.sql.CallableStatement call = connection.prepareCall("BEGIN ? := " + (leftOut == null ? written
-					: stripper + "(" + written + ", " + PlsqlLiterals.of(leftOut) + ")") + "; END;")) {
-				call.registerOutParameter(1, java.sql.Types.CLOB);
+			try (java.sql.CallableStatement call = connection.prepareCall(block)) {
+				call.registerOutParameter(1, bytes ? java.sql.Types.BLOB : java.sql.Types.CLOB);
+				if (argument != null) {
+					call.setClob(2, new java.io.StringReader(argument), argument.length());
+				}
 				call.execute();
-				return call.getString(1);
+				if (!bytes) {
+					return call.getString(1);
+				}
+				java.sql.Blob blob = call.getBlob(1);
+				return blob == null ? null : new String(blob.getBytes(1, Math.toIntExact(blob.length())),
+						java.nio.charset.StandardCharsets.UTF_8);
 			}
 		} finally {
 			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + defaultEdition);
@@ -1758,25 +1774,106 @@ public final class MockSession implements RowTypes {
 		return null;
 	}
 
+	/** What an argument compared in Java takes, given the text the recording holds at its index. */
+	@FunctionalInterface
+	private interface Check {
+		boolean matches(String element) throws SQLException;
+	}
+
 	/**
-	 * How many of the recorded calls {@code rows} holds have, at each index of {@code texts}, that text, or the JSON
-	 * {@code null} for a {@code null} one: compared as {@code DBMS_LOB.COMPARE} compares, character by character, a
-	 * text of any length. On 12.2, SQL does not give it: {@code JSON_VALUE} returns {@code VARCHAR2(4000)} at most, and
-	 * {@code NULL} beyond it, its default {@code NULL ON ERROR} hiding {@code ORA-40478}; a {@code CLOB} column of
-	 * {@code JSON_TABLE} is {@code ORA-40484}, though 12.2's guide lists it; measured on 12.2.0.1. PL/SQL's
-	 * {@code JSON_ARRAY_T.get_Clob} reads it, but would be a function compiled in the test's edition for each verify;
-	 * Java reads the recording already, and compares without a conversion of character set.
+	 * How many of the recorded calls {@code rows} holds take, at each index of {@code checks}, what the check asks.
+	 * Each argument as the recording holds it, read whole in Java: a text compared as {@code DBMS_LOB.COMPARE}
+	 * compares, character by character, of any length. On 12.2, SQL does not give it: {@code JSON_VALUE} returns
+	 * {@code VARCHAR2(4000)} at most, and {@code NULL} beyond it, its default {@code NULL ON ERROR} hiding
+	 * {@code ORA-40478}; a {@code CLOB} column of {@code JSON_TABLE} is {@code ORA-40484}, though 12.2's guide lists it;
+	 * measured on 12.2.0.1. PL/SQL's {@code JSON_ARRAY_T.get_Clob} reads it, but gives it in the database's character
+	 * set, which may not hold it; Java reads the recording already, and compares without a conversion.
 	 */
-	private static int matching(ResultSet rows, Map<Integer, String> texts) throws SQLException {
+	private static int matching(ResultSet rows, Map<Integer, Check> checks) throws SQLException {
 		int count = 0;
-		while (rows.next()) {
-			List<?> values = (List<?>) JsonCodec.read(rows.getString(1), List.class);
-			if (texts.entrySet().stream().allMatch(text -> java.util.Objects.equals(text.getValue(),
-					values.get(text.getKey())))) {
-				count++;
+		calls: while (rows.next()) {
+			List<String> elements = elements(rows.getString(1));
+			for (Map.Entry<Integer, Check> check : checks.entrySet()) {
+				if (!check.getValue().matches(elements.get(check.getKey()))) {
+					continue calls;
+				}
 			}
+			count++;
 		}
 		return count;
+	}
+
+	/**
+	 * The elements of a JSON array, each as its text, as the mocked body wrote them: told apart by the brackets and the
+	 * quotes, not parsed, so that a number beyond Oracle's {@code NUMBER}, a {@code BINARY_DOUBLE}'s, which the driver's
+	 * parser refuses, does not fail the reading of the others.
+	 */
+	static List<String> elements(String array) {
+		List<String> elements = new ArrayList<>();
+		int depth = 0;
+		int start = 0;
+		boolean quoted = false;
+		for (int i = 0; i < array.length(); i++) {
+			char c = array.charAt(i);
+			if (quoted) {
+				if (c == '\\') {
+					i++;
+				} else if (c == '"') {
+					quoted = false;
+				}
+			} else if (c == '"') {
+				quoted = true;
+			} else if (c == '[' || c == '{') {
+				if (depth++ == 0) {
+					start = i + 1;
+				}
+			} else if (c == ']' || c == '}') {
+				if (--depth == 0) {
+					String last = array.substring(start, i).trim();
+					if (!last.isEmpty() || !elements.isEmpty()) {
+						elements.add(last);
+					}
+				}
+			} else if (c == ',' && depth == 1) {
+				elements.add(array.substring(start, i).trim());
+				start = i + 1;
+			}
+		}
+		return elements;
+	}
+
+	/** A recorded text, from its JSON string, or {@code null} for the JSON {@code null}, SQL {@code NULL}. */
+	private static String textOf(String element) {
+		Object value = JsonCodec.document(element);
+		return value == null ? null : value.toString();
+	}
+
+	/**
+	 * A recorded composite's JSON, as its writer wrote it, from the object it is recorded in (see
+	 * {@link BodyRewriter#recordedComposite}), or {@code null} for SQL {@code NULL}, recorded as {@code {}}.
+	 */
+	private static String compositeOf(String element) {
+		String prefix = "{\"v\":";
+		return element.startsWith(prefix) && element.endsWith("}")
+				? element.substring(prefix.length(), element.length() - 1) : null;
+	}
+
+	/**
+	 * Whether {@code cameIn}, a recorded text, is the document {@code expected} is, told as a stub tells it (see
+	 * {@link JsonDocuments}), so that both agree, lax syntax included; SQL {@code NULL} is none.
+	 */
+	private static boolean sameDocument(Connection connection, String cameIn, String expected) throws SQLException {
+		if (cameIn == null) {
+			return false;
+		}
+		try (java.sql.CallableStatement call = connection.prepareCall("DECLARE\n" + JsonDocuments.SAME_DOCUMENT
+				+ "BEGIN\n  ? := CASE WHEN l_penitent_same_document(?, ?) THEN 1 ELSE 0 END;\nEND;")) {
+			call.registerOutParameter(1, java.sql.Types.INTEGER);
+			call.setClob(2, new java.io.StringReader(cameIn), cameIn.length());
+			call.setClob(3, new java.io.StringReader(expected), expected.length());
+			call.execute();
+			return call.getInt(1) == 1;
+		}
 	}
 
 	/** The index of the Java parameter each Oracle parameter of {@code routine} binds, by its name. */

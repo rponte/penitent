@@ -207,6 +207,13 @@ All notable changes to this project are listed here. The format follows
   argument is now read as text and converted with `TO_DATE`, `TO_TIMESTAMP_TZ`, `TO_DSINTERVAL` and the like, in the
   formats the recording writes; text, bytes and booleans are compared in Java, at any length, where on 12.2
   `JSON_VALUE` gave `NULL` for one over 4,000 bytes. The same on every version (#348).
+- `penitent-test` on Oracle 12.2: `verify` of an object type, a record or a collection matched by value failed with
+  `ORA-00920`, and that of a `PlsqlJson` in a `VARCHAR2` or a `CLOB` with `ORA-40449`, and a stub matching such a
+  `PlsqlJson` did not compile, since `JSON_EQUAL` exists from 18c on. Documents are now compared by a function of the
+  library, in a stub and in `verify` alike, on every version, as `JSON_EQUAL` compares them, lax syntax included; a
+  composite in `verify` is compared as the stub compares it, as the text its writer wrote. On a database whose
+  character set is not Unicode, `eqIgnoringFields` failed on 12.2 with `ORA-40441` for a text beyond ASCII: the
+  JSON is now read and written as its AL32UTF8 bytes (#345).
 
 ## [0.36.0]
 
