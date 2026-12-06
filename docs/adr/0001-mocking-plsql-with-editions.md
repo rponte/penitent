@@ -263,8 +263,36 @@ becomes this, compiled in the test's edition (shown as generated; a test of the 
 FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT 'SP') RETURN money IS
     l_penitent_args CLOB;
     l_penitent_cut VARCHAR2(4000);
+  FUNCTION l_penitent_quoted(p_value CLOB) RETURN CLOB IS
+    l_text      CLOB;
+    l_separator VARCHAR2(8 CHAR);
   BEGIN
-    SELECT JSON_ARRAY(P_ORIGIN, P_DESTINATION NULL ON NULL RETURNING CLOB) INTO l_penitent_args FROM DUAL;
+    IF p_value IS NULL THEN
+      RETURN 'null';
+    END IF;
+    l_text := REPLACE(REPLACE(p_value, '\', '\\'), '"', '\"');
+    FOR l_code IN 0 .. 31 LOOP
+      IF DBMS_LOB.INSTR(l_text, CHR(l_code)) > 0 THEN
+        l_text := REPLACE(l_text, CHR(l_code), CASE l_code WHEN 8 THEN '\b' WHEN 9 THEN '\t'
+          WHEN 10 THEN '\n' WHEN 12 THEN '\f' WHEN 13 THEN '\r' ELSE '\u00' || TO_CHAR(l_code, 'FM0X') END);
+      END IF;
+    END LOOP;
+    IF DBMS_LOB.INSTR(l_text, CHR(127)) > 0 THEN
+      l_text := REPLACE(l_text, CHR(127), '\u007F');
+    END IF;
+    -- U+2028 and U+2029, where the database's character set holds them: in another, UNISTR gives a
+    -- replacement character, which the text may hold as itself
+    FOR l_code IN 8232 .. 8233 LOOP
+      l_separator := TO_CHAR(UNISTR('\' || TO_CHAR(l_code, 'FM0XXX')));
+      IF ASCIISTR(l_separator) = '\' || TO_CHAR(l_code, 'FM0XXX')
+          AND DBMS_LOB.INSTR(l_text, l_separator) > 0 THEN
+        l_text := REPLACE(l_text, l_separator, '\u' || TO_CHAR(l_code, 'FM0XXX'));
+      END IF;
+    END LOOP;
+    RETURN '"' || l_text || '"';
+  END l_penitent_quoted;
+  BEGIN
+    l_penitent_args := '[' || l_penitent_quoted(P_ORIGIN) || ',' || l_penitent_quoted(P_DESTINATION) || ']';
     PENITENT_MOCK.record('SHOP.FREIGHTS.CALCULATE(P_ORIGIN,P_DESTINATION)#23f26fd6', l_penitent_args);
     IF P_ORIGIN = 'SP' AND P_DESTINATION = 'CE' THEN
       RETURN 24.90;
@@ -277,7 +305,9 @@ FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT
 - **The heading is the body's own,** as written, so `%TYPE`, the `SUBTYPE` `money` and the `DEFAULT` are kept.
 - **The arguments are recorded first,** as a JSON array of the `IN` parameters, in a `CLOB`, which no long text nor
   LOB overflows, with the routine, its parameter names and a hash of their types, which tell overloads apart, even
-  those with the same parameter names (#288).
+  those with the same parameter names (#288). The library writes the JSON itself, by functions it declares in the
+  subprogram, only those its arguments need: the text `JSON_ARRAY` writes from 19c on, byte for byte, whatever the
+  session's NLS, without the database's JSON functions, which lack `RETURNING CLOB` before 18c (#343).
 - **Each stub is an `IF`,** the last stub made first, so that the last one that matches wins. A matcher such as
   `any()` adds no condition; `isNull()` adds `IS NULL`. A second stub of the routine, for the same arguments or for
   others, adds an `IF` before this one and recompiles the body: stubs of different arguments answer each their own,
@@ -286,7 +316,7 @@ FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT
 - **No stub that matches** raises `ORA-20999`, so a missing stub never passes unnoticed, with the first 1,000 bytes of
   the arguments, and their length when there is more, and the stubs, as the test wrote them, the last first, written
   into the body when it is generated (#320). The message holds 2,048 bytes; a composite, a JSON document, national text
-  and a `BOOLEAN` are shown as written, by a second `JSON_ARRAY`, rather than as recorded for `verify`.
+  and a `BOOLEAN` are shown as written, by a second array, rather than as recorded for `verify`.
 - **The routine's real code is gone,** in this edition: what it called, it no longer calls. Every other routine of
   the body stays as written.
 

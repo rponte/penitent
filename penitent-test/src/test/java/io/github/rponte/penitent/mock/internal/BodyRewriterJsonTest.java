@@ -41,6 +41,7 @@ class BodyRewriterJsonTest {
 	@Test
 	@DisplayName("a JSON argument is recorded as an object, whose member is absent for SQL NULL")
 	void recorded() {
-		assertThat(BodyRewriter.recordedJson("P_ORDER")).isEqualTo("JSON_OBJECT('v' VALUE P_ORDER ABSENT ON NULL)");
+		assertThat(BodyRewriter.recordedJson("P_ORDER"))
+				.isEqualTo("JSON_OBJECT('v' VALUE P_ORDER ABSENT ON NULL RETURNING CLOB)");
 	}
 }

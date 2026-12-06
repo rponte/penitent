@@ -394,8 +394,9 @@ public final class MockSession implements RowTypes {
 
 	/**
 	 * A stub's value, written, as the database writes it into JSON, as an argument is shown: a composite by its
-	 * writer, without what {@code leftOut} names; a {@code BOOLEAN} as {@code true} or {@code false}; anything else
-	 * through {@code JSON_ARRAY}, so a date, a number or a text is written as the argument's is.
+	 * writer, without what {@code leftOut} names; a {@code BOOLEAN} as {@code true} or {@code false}; anything else as
+	 * the mocked body writes it (see {@link JsonText}), so a date, a number or a text is written as the argument's is;
+	 * Oracle's {@code JSON} type, from 21c on, through {@code JSON_ARRAY}.
 	 */
 	private String shownValue(RoutineMetadata.Argument parameter, Object value, String serializer, String leftOut,
 			Connection connection) throws SQLException {
@@ -407,13 +408,17 @@ public final class MockSession implements RowTypes {
 		}
 		// into a variable of the parameter's type first: the literal, of 32 KB pieces as the stub's, is PL/SQL's, and
 		// SQL takes 4,000 bytes
-		try (java.sql.CallableStatement call = connection.prepareCall("DECLARE\n  l_value " + variableType(parameter)
-				+ " := " + BodyRewriter.written(parameter, value) + ";\nBEGIN\n  SELECT JSON_ARRAY(l_value NULL ON NULL"
-				+ " RETURNING CLOB) INTO ? FROM DUAL;\nEND;")) {
+		JsonText.Writer writer = new JsonText.Writer();
+		String type = variableType(parameter);
+		String scalar = writer.scalar(type, "l_value");
+		String declare = "DECLARE\n  l_value " + type + " := " + BodyRewriter.written(parameter, value) + ";\n";
+		try (java.sql.CallableStatement call = connection.prepareCall(scalar != null
+				? declare + writer.declarations() + "BEGIN\n  ? := " + scalar + ";\nEND;"
+				: declare + "BEGIN\n  SELECT JSON_ARRAY(l_value NULL ON NULL RETURNING CLOB) INTO ? FROM DUAL;\nEND;")) {
 			call.registerOutParameter(1, java.sql.Types.CLOB);
 			call.execute();
-			String array = call.getString(1);
-			return array.substring(1, array.length() - 1);
+			String text = call.getString(1);
+			return scalar != null ? text : text.substring(1, text.length() - 1);
 		}
 	}
 
@@ -1257,6 +1262,7 @@ public final class MockSession implements RowTypes {
 		String spec = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n  FUNCTION SERIALIZED(p_value "
 				+ key + ") RETURN CLOB;\nEND " + pkg + ";";
 		String body = "CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + pkg + " AS\n" + HEX_FUNCTIONS
+				+ code.declarations()
 				+ "\n  FUNCTION SERIALIZED(p_value " + key + ") RETURN CLOB IS\n" + code.code() + "  END SERIALIZED;\nEND "
 				+ pkg + ";";
 		for (String[] unit : new String[][] { { spec, "PACKAGE" }, { body, "PACKAGE BODY" } }) {
@@ -1272,8 +1278,11 @@ public final class MockSession implements RowTypes {
 		return serializer;
 	}
 
-	/** The declarations and the body of a serializer, from {@code IS} on, and whether its type can be NULL. */
-	private record Generated(String code, boolean nullable) {
+	/**
+	 * The declarations and the body of a serializer, from {@code IS} on, whether its type can be NULL, and the functions
+	 * the body calls, for the package's body.
+	 */
+	private record Generated(String code, boolean nullable, String declarations) {
 	}
 
 	/** An attribute, a field or a column: its name, and its type, a scalar's name or a {@link TypeRef}. */
@@ -1356,62 +1365,60 @@ public final class MockSession implements RowTypes {
 
 	/**
 	 * The code that writes an object type, {@code nullable}, or a record or a {@code %ROWTYPE}, which cannot be
-	 * {@code NULL}, as a JSON object of {@code members}.
+	 * {@code NULL}, as a JSON object of {@code members}, appended piece by piece to a {@code CLOB} (#343).
 	 */
 	private Generated members(Connection connection, List<Member> members, boolean nullable) throws SQLException {
 		if (members.isEmpty()) {
 			return null;
 		}
-		StringBuilder code = new StringBuilder("    l_json JSON_OBJECT_T;\n  BEGIN\n");
+		JsonText.Writer writer = new JsonText.Writer();
+		StringBuilder code = new StringBuilder("    l_json CLOB;\n  BEGIN\n");
 		if (nullable) {
 			code.append("    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n");
 		}
-		code.append("    l_json := JSON_OBJECT_T();\n");
-		for (Member member : members) {
-			String value = "p_value." + PlsqlLiterals.quoted(List.of(member.name()));
-			String key = PlsqlLiterals.of(member.name());
-			Put put = putting(connection, member, value, "l_json.put(" + key + ", ");
-			if (put == null) {
+		code.append("    DBMS_LOB.CREATETEMPORARY(l_json, TRUE);\n");
+		for (int i = 0; i < members.size(); i++) {
+			Member member = members.get(i);
+			String value = writing(connection, member, "p_value." + PlsqlLiterals.quoted(List.of(member.name())), writer);
+			if (value == null) {
 				return null;
 			}
-			code.append(put.nullable() ? "    IF " + value + " IS NULL THEN\n      l_json.put_null(" + key
-					+ ");\n    ELSE\n      " + put.statement() + "\n    END IF;\n" : "    " + put.statement() + "\n");
+			code.append("    DBMS_LOB.APPEND(l_json, ")
+					.append(PlsqlLiterals.of((i == 0 ? "{" : ",") + JsonText.key(member.name()) + ":")).append(" || ")
+					.append(value).append(");\n");
 		}
-		return new Generated(code.append("    RETURN l_json.to_clob;\n").toString(), nullable);
+		return new Generated(code.append("    DBMS_LOB.APPEND(l_json, '}');\n    RETURN l_json;\n").toString(),
+				nullable, writer.declarations());
 	}
 
 	/** The code that writes a nested table or a VARRAY of {@code element} as a JSON array, in order of the index. */
 	private Generated elements(Connection connection, Member element) throws SQLException {
-		Put put = putting(connection, element, "p_value(l_index)", "l_json.append(");
-		if (put == null) {
+		JsonText.Writer writer = new JsonText.Writer();
+		String value = writing(connection, element, "p_value(l_index)", writer);
+		if (value == null) {
 			return null;
 		}
-		StringBuilder code = new StringBuilder("    l_json JSON_ARRAY_T;\n    l_index PLS_INTEGER;\n  BEGIN\n")
-				.append("    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n")
-				.append("    l_json := JSON_ARRAY_T();\n    l_index := p_value.FIRST;\n")
-				.append("    WHILE l_index IS NOT NULL LOOP\n")
-				.append(put.nullable() ? "      IF p_value(l_index) IS NULL THEN\n        l_json.append_null;\n"
-						+ "      ELSE\n        " + put.statement() + "\n      END IF;\n" : "      " + put.statement() + "\n")
-				.append("      l_index := p_value.NEXT(l_index);\n    END LOOP;\n    RETURN l_json.to_clob;\n");
-		return new Generated(code.toString(), true);
-	}
-
-	/** How a member is put into the JSON, and whether it can be {@code NULL}, so that it is put as {@code null}. */
-	private record Put(String statement, boolean nullable) {
+		String code = "    l_json  CLOB;\n    l_index PLS_INTEGER;\n  BEGIN\n"
+				+ "    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n"
+				+ "    DBMS_LOB.CREATETEMPORARY(l_json, TRUE);\n    DBMS_LOB.APPEND(l_json, '[');\n"
+				+ "    l_index := p_value.FIRST;\n    WHILE l_index IS NOT NULL LOOP\n"
+				+ "      DBMS_LOB.APPEND(l_json, CASE WHEN l_index <> p_value.FIRST THEN ',' END || " + value + ");\n"
+				+ "      l_index := p_value.NEXT(l_index);\n    END LOOP;\n"
+				+ "    DBMS_LOB.APPEND(l_json, ']');\n    RETURN l_json;\n";
+		return new Generated(code, true, writer.declarations());
 	}
 
 	/**
-	 * How a serializer puts {@code value}, of {@code member}'s type, through {@code put}, an open call of
-	 * {@code JSON_OBJECT_T.put} or {@code JSON_ARRAY_T.append}; {@code null} for a type the mocks do not write.
+	 * The PL/SQL expression that writes {@code value}, of {@code member}'s type, as JSON, {@code null} for SQL
+	 * {@code NULL}; or {@code null} for a type the mocks do not write.
 	 */
-	private Put putting(Connection connection, Member member, String value, String put) throws SQLException {
+	private String writing(Connection connection, Member member, String value, JsonText.Writer writer)
+			throws SQLException {
 		if (member.type() == null) {
-			String statement = written(scalar(member.scalar()), value, put);
-			return statement == null ? null : new Put(statement, true);
+			return written(scalar(member.scalar()), value, writer);
 		}
 		Serializer nested = serializerOf(connection, member.type());
-		return nested == null ? null
-				: new Put(put + "JSON_ELEMENT_T.parse(" + nested.function() + "(" + value + ")));", nested.nullable());
+		return nested == null ? null : "NVL(" + nested.function() + "(" + value + "), 'null')";
 	}
 
 	/**
@@ -1461,33 +1468,11 @@ public final class MockSession implements RowTypes {
 	private static final int HEX_PIECE = 8_000;
 
 	/**
-	 * Functions of each serializer's body, which write bytes as their hexadecimal digits, and a national text as those
-	 * of its {@code AL16UTF16} bytes, as a call records a scalar one (#215), in pieces, into a CLOB: whole, a BLOB, a
-	 * long RAW or a long national text would not fit in a {@code VARCHAR2}, and a national text taken into the
-	 * database's character set would lose what it cannot hold.
+	 * Functions of each serializer's body, which write a national text as the hexadecimal digits of its
+	 * {@code AL16UTF16} bytes, as a call records a scalar one (#215), in pieces, into a CLOB: a long national text would
+	 * not fit in a {@code VARCHAR2}, and one taken into the database's character set would lose what it cannot hold.
 	 */
 	private static final String HEX_FUNCTIONS = String.format(Locale.ROOT, """
-			  FUNCTION hex_of_blob(p_value BLOB) RETURN CLOB IS
-			    l_hex CLOB;
-			  BEGIN
-			    DBMS_LOB.CREATETEMPORARY(l_hex, TRUE);
-			    FOR l_piece IN 0 .. CEIL(DBMS_LOB.GETLENGTH(p_value) / %1$d) - 1 LOOP
-			      DBMS_LOB.APPEND(l_hex, TO_CLOB(RAWTOHEX(DBMS_LOB.SUBSTR(p_value, %1$d, l_piece * %1$d + 1))));
-			    END LOOP;
-			    RETURN l_hex;
-			  END hex_of_blob;
-
-			  FUNCTION hex_of_raw(p_value RAW) RETURN CLOB IS
-			    l_hex CLOB;
-			  BEGIN
-			    DBMS_LOB.CREATETEMPORARY(l_hex, TRUE);
-			    FOR l_piece IN 0 .. CEIL(UTL_RAW.LENGTH(p_value) / %1$d) - 1 LOOP
-			      DBMS_LOB.APPEND(l_hex, TO_CLOB(RAWTOHEX(UTL_RAW.SUBSTR(p_value, l_piece * %1$d + 1,
-			        LEAST(%1$d, UTL_RAW.LENGTH(p_value) - l_piece * %1$d)))));
-			    END LOOP;
-			    RETURN l_hex;
-			  END hex_of_raw;
-
 			  FUNCTION hex_of_nclob(p_value NCLOB) RETURN CLOB IS
 			    l_hex CLOB;
 			  BEGIN
@@ -1499,11 +1484,9 @@ public final class MockSession implements RowTypes {
 			    RETURN l_hex;
 			  END hex_of_nclob;
 
-			  FUNCTION national(p_hex CLOB) RETURN JSON_OBJECT_T IS
-			    l_json JSON_OBJECT_T := JSON_OBJECT_T();
+			  FUNCTION national(p_hex CLOB) RETURN CLOB IS
 			  BEGIN
-			    l_json.put('%2$s', p_hex);
-			    RETURN l_json;
+			    RETURN '{"%2$s":"' || p_hex || '"}';
 			  END national;
 
 			  FUNCTION hex_of_text(p_value NVARCHAR2) RETURN CLOB IS
@@ -1519,32 +1502,36 @@ public final class MockSession implements RowTypes {
 			""", HEX_PIECE, NATIONAL);
 
 	/**
-	 * How a serializer puts {@code value}, not {@code NULL}, of the scalar type {@code type}, through {@code put}, an
-	 * open call of {@code JSON_OBJECT_T.put} or {@code JSON_ARRAY_T.append}; or {@code null} for a type it does not
-	 * write so far. Two values the database holds as equal are
+	 * The PL/SQL expression a serializer writes {@code value}, of the scalar type {@code type}, with, {@code null} for
+	 * SQL {@code NULL}; or {@code null} for a type it does not write so far. Two values the database holds as equal are
 	 * written as the same text: a number as a number, so its scale in Java does not count; a date, a timestamp and an
-	 * interval by fixed formats, to the fraction the type keeps; a time zone as the instant in UTC, as {@code =}
-	 * compares it; a {@code BINARY_DOUBLE} and a {@code BINARY_FLOAT} as a number, or as {@code "NaN"},
-	 * {@code "Infinity"} or {@code "-Infinity"}; bytes as hexadecimal, and national text as that of its bytes, under
-	 * {@link #NATIONAL} (see {@link #HEX_FUNCTIONS}).
+	 * interval by fixed formats, to the fraction the type keeps, a year BC with its sign; a time zone as the instant in
+	 * UTC, as {@code =} compares it; a {@code BINARY_DOUBLE} and a {@code BINARY_FLOAT} as a number, or as
+	 * {@code "NaN"}, {@code "Infinity"} or {@code "-Infinity"}; bytes as hexadecimal, and national text as that of its
+	 * bytes, under {@link #NATIONAL} (see {@link #HEX_FUNCTIONS}). Written by the library, not by
+	 * {@code JSON_OBJECT_T}, whose {@code put} of a {@code CLOB} over 32,767 characters fails before 19c (#343).
 	 */
-	private static String written(String type, String value, String put) {
+	private static String written(String type, String value, JsonText.Writer writer) {
+		String instant = "'SYYYY-MM-DD\"T\"HH24:MI:SS.FF9\"Z\"'";
 		return switch (type) {
-			case "NUMBER", "INTEGER", "FLOAT", "VARCHAR2", "CHAR", "CLOB", "BOOLEAN" -> put + value + ");";
-			case "DATE" -> put + "TO_CHAR(" + value + ", 'YYYY-MM-DD\"T\"HH24:MI:SS'));";
-			case "TIMESTAMP" -> put + "TO_CHAR(" + value + ", 'YYYY-MM-DD\"T\"HH24:MI:SS.FF9'));";
-			case "TIMESTAMP WITH TZ" -> put + "TO_CHAR(SYS_EXTRACT_UTC(" + value
-					+ "), 'YYYY-MM-DD\"T\"HH24:MI:SS.FF9\"Z\"'));";
-			case "TIMESTAMP WITH LOCAL TZ" -> put + "TO_CHAR(SYS_EXTRACT_UTC(CAST(" + value
-					+ " AS TIMESTAMP WITH TIME ZONE)), 'YYYY-MM-DD\"T\"HH24:MI:SS.FF9\"Z\"'));";
-			case "INTERVAL DAY TO SECOND", "INTERVAL YEAR TO MONTH" -> put + "TO_CHAR(" + value + "));";
-			case "BINARY_DOUBLE", "BINARY_FLOAT" -> "IF " + value + " IS NAN THEN " + put + "'NaN'); ELSIF " + value
-					+ " IS INFINITE THEN " + put + "CASE WHEN " + value + " > 0 THEN 'Infinity' ELSE '-Infinity' END);"
-					+ " ELSE " + put + "CAST(" + value + " AS NUMBER)); END IF;";
-			case "RAW" -> put + "hex_of_raw(" + value + "));";
-			case "BLOB" -> put + "hex_of_blob(" + value + "));";
-			case "NVARCHAR2", "NCHAR" -> put + "national(hex_of_text(" + value + ")));";
-			case "NCLOB" -> put + "national(hex_of_nclob(" + value + ")));";
+			case "NUMBER", "INTEGER", "FLOAT" -> writer.number(value);
+			case "VARCHAR2", "CHAR", "CLOB" -> writer.quoted(value);
+			case "BOOLEAN" -> "CASE WHEN " + value + " THEN 'true' WHEN NOT " + value + " THEN 'false' ELSE 'null' END";
+			case "DATE" -> JsonText.plain("LTRIM(TO_CHAR(" + value + ", 'SYYYY-MM-DD\"T\"HH24:MI:SS'))");
+			case "TIMESTAMP" -> JsonText.plain("LTRIM(TO_CHAR(" + value + ", 'SYYYY-MM-DD\"T\"HH24:MI:SS.FF9'))");
+			case "TIMESTAMP WITH TZ" -> JsonText.plain("LTRIM(TO_CHAR(SYS_EXTRACT_UTC(" + value + "), " + instant + "))");
+			case "TIMESTAMP WITH LOCAL TZ" -> JsonText.plain("LTRIM(TO_CHAR(SYS_EXTRACT_UTC(CAST(" + value
+					+ " AS TIMESTAMP WITH TIME ZONE)), " + instant + "))");
+			case "INTERVAL DAY TO SECOND", "INTERVAL YEAR TO MONTH" -> JsonText.plain("TO_CHAR(" + value + ")");
+			case "BINARY_DOUBLE", "BINARY_FLOAT" -> "CASE WHEN " + value + " IS NULL THEN 'null' WHEN " + value
+					+ " IS NAN THEN '\"NaN\"' WHEN " + value + " IS INFINITE THEN CASE WHEN " + value
+					+ " > 0 THEN '\"Infinity\"' ELSE '\"-Infinity\"' END ELSE "
+					+ writer.number("CAST(" + value + " AS NUMBER)") + " END";
+			case "RAW", "BLOB" -> writer.bytes(type, value);
+			case "NVARCHAR2", "NCHAR" -> "CASE WHEN " + value + " IS NULL THEN TO_CLOB('null')"
+					+ " ELSE national(hex_of_text(" + value + ")) END";
+			case "NCLOB" -> "CASE WHEN " + value + " IS NULL THEN TO_CLOB('null')"
+					+ " ELSE national(hex_of_nclob(" + value + ")) END";
 			default -> null;
 		};
 	}
