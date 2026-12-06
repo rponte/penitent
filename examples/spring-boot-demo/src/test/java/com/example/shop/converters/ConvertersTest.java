@@ -136,8 +136,6 @@ class ConvertersTest {
 		assertThat(status).isEqualTo(PaymentStatus.APPROVED);
 		// nested, so the starter's scan left it out: one bean, the one created by hand
 		assertThat(context.getBeansOfType(PaymentReports.class)).hasSize(1);
-		// outside the validation at startup, which covers what the starter registers: validated here
-		PlsqlPackages.validate(reports);
 	}
 
 	@Test
@@ -154,7 +152,6 @@ class ConvertersTest {
 		// assert
 		assertThat(asTyped).isNull();
 		assertThat(normalized).isEqualTo(new Money(new BigDecimal("129")));
-		PlsqlPackages.validate(catalog);
 	}
 
 	@Test

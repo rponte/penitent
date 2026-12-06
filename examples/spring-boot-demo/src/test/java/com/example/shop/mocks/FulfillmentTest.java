@@ -6,6 +6,7 @@ import static io.github.rponte.penitent.mock.PlsqlMocks.anyLong;
 import static io.github.rponte.penitent.mock.PlsqlMocks.doNothing;
 import static io.github.rponte.penitent.mock.PlsqlMocks.doThrow;
 import static io.github.rponte.penitent.mock.PlsqlMocks.eq;
+import static io.github.rponte.penitent.mock.PlsqlMocks.eqIgnoringFields;
 import static io.github.rponte.penitent.mock.PlsqlMocks.never;
 import static io.github.rponte.penitent.mock.PlsqlMocks.out;
 import static io.github.rponte.penitent.mock.PlsqlMocks.verify;
@@ -81,7 +82,7 @@ class FulfillmentTest {
 	@DisplayName("another package's procedure stubbed, its OUT set by the stub: FULFILL writes the code it got")
 	void an_out_set_by_the_stub() {
 		// arrange
-		doNothing().when(gateway).charge(anyLong(), any(), out("AUTH-7731"));
+		doNothing().when(gateway).charge(any(), out("AUTH-7731"));
 
 		// act
 		String status = fulfillment.fulfill(order);
@@ -91,8 +92,8 @@ class FulfillmentTest {
 		assertThat(jdbc.queryForMap("SELECT amount, auth_code FROM fulfillments WHERE order_id = ?", order))
 				.containsEntry("AUTH_CODE", "AUTH-7731")
 				.hasEntrySatisfying("AMOUNT", amount -> assertThat((BigDecimal) amount).isEqualByComparingTo("144.80"));
-		// what FULFILL computed and sent, recorded by the stub
-		verify(gateway).charge(eq(order), eq(new BigDecimal("144.80")), any());
+		// what FULFILL computed and sent, recorded by the stub: the record by value, but for the moment it was asked
+		verify(gateway).charge(eqIgnoringFields(PaymentRequest.of(order, "144.80"), "requestedAt"), any());
 	}
 
 	@Test
@@ -103,21 +104,21 @@ class FulfillmentTest {
 		Fulfillment stock = mocks.mock(fulfillment);
 		when(stock.checkStock(anyLong(), anyInt())).thenReturn(true);
 		when(stock.checkStock(anyLong(), eq(3))).thenReturn(false);
-		doNothing().when(gateway).charge(anyLong(), any(), out("AUTH-UNUSED"));
+		doNothing().when(gateway).charge(any(), out("AUTH-UNUSED"));
 
 		// act
 		String status = fulfillment.fulfill(order);
 
 		// assert
 		assertThat(status).isEqualTo("BACKORDERED");
-		verify(gateway, never()).charge(anyLong(), any(), any());
+		verify(gateway, never()).charge(any(), any());
 	}
 
 	@Test
 	@DisplayName("an error the stub raises, which FULFILL catches: the card declined, and nothing written")
 	void an_error_the_routine_handles() {
 		// arrange
-		doThrow(-20300, "card declined").when(gateway).charge(anyLong(), any(), any());
+		doThrow(-20300, "card declined").when(gateway).charge(any(), any());
 
 		// act
 		String status = fulfillment.fulfill(order);
@@ -132,13 +133,47 @@ class FulfillmentTest {
 	@DisplayName("an error the stub raises, which FULFILL lets through: it reaches Java as the routine's error")
 	void an_error_that_reaches_java() {
 		// arrange
-		doThrow(-20301, "the gateway did not answer in time").when(gateway).charge(anyLong(), any(), any());
+		doThrow(-20301, "the gateway did not answer in time").when(gateway).charge(any(), any());
 
 		// act, assert
 		assertThatThrownBy(() -> fulfillment.fulfill(order))
 				.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class, e -> {
 					assertThat(e.getCode()).isEqualTo(20301);
 					assertThat(e.getReason()).isEqualTo("the gateway did not answer in time");
+				});
+	}
+
+	@Test
+	@DisplayName("a stub matched by value: the card declined for this order's request only, any other one approved")
+	void a_stub_that_matches_by_value() {
+		// arrange: the last stub that matches wins
+		doNothing().when(gateway).charge(any(), out("AUTH-5150"));
+		doThrow(-20300, "card declined").when(gateway)
+				.charge(eqIgnoringFields(PaymentRequest.of(order, "144.80"), "requestedAt"), any());
+
+		// act
+		String status = fulfillment.fulfill(order);
+
+		// assert
+		assertThat(status).isEqualTo("PAYMENT_DECLINED");
+	}
+
+	@Test
+	@DisplayName("a call no stub matches fails, listing the arguments it got and the stubs it was compared with")
+	void a_call_no_stub_matches() {
+		// arrange: a stub for another amount only
+		doNothing().when(gateway).charge(eqIgnoringFields(PaymentRequest.of(order, "99.90"), "requestedAt"),
+				out("AUTH-0000"));
+
+		// act, assert
+		assertThatThrownBy(() -> fulfillment.fulfill(order))
+				.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class, e -> {
+					assertThat(e.getCode()).isEqualTo(20999);
+					assertThat(e.getReason())
+							.startsWith("SHOP.PAYMENT_GATEWAY_PKG.CHARGE: no stub matches the arguments [{\"ORDER_ID\":" + order
+									+ ",\"AMOUNT\":144.8,\"CURRENCY\":\"BRL\",\"REQUESTED_AT\":")
+							.endsWith("the stubs, the last first: [eqIgnoringFields({\"ORDER_ID\":" + order
+									+ ",\"AMOUNT\":99.9,\"CURRENCY\":\"BRL\"}, \"requestedAt\")]");
 				});
 	}
 

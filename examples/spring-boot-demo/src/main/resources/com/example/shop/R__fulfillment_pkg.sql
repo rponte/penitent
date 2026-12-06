@@ -27,6 +27,7 @@ CREATE OR REPLACE PACKAGE BODY fulfillment_pkg AS
 
     FUNCTION fulfill(p_order_id NUMBER) RETURN VARCHAR2 IS
         l_amount    NUMBER;
+        l_request   payment_gateway_pkg.payment_request_t;
         l_auth_code VARCHAR2(20);
     BEGIN
         FOR l_item IN (SELECT product_id, quantity FROM order_items WHERE order_id = p_order_id) LOOP
@@ -36,8 +37,12 @@ CREATE OR REPLACE PACKAGE BODY fulfillment_pkg AS
         END LOOP;
 
         SELECT NVL(SUM(quantity * unit_price), 0) INTO l_amount FROM order_items WHERE order_id = p_order_id;
+        l_request.order_id     := p_order_id;
+        l_request.amount       := l_amount;
+        l_request.currency     := 'BRL';
+        l_request.requested_at := SYSTIMESTAMP;
         BEGIN
-            payment_gateway_pkg.charge(p_order_id, l_amount, l_auth_code);
+            payment_gateway_pkg.charge(l_request, l_auth_code);
         EXCEPTION
             WHEN OTHERS THEN
                 IF SQLCODE = -20300 THEN

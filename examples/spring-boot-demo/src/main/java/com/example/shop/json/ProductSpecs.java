@@ -7,6 +7,7 @@ import java.util.Map;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlRoutine;
 import io.github.rponte.penitent.convert.PlsqlConvert;
+import io.github.rponte.penitent.json.PlsqlJson;
 
 /**
  * {@code PRODUCT_SPECS_PKG}, of {@code R__product_specs_pkg.sql}: Oracle's {@code JSON} type as the document's text,
@@ -45,9 +46,24 @@ public interface ProductSpecs {
 	@PlsqlConvert(ProductSpecJson.class)
 	ProductSpec productSpecOf(long productId);
 
+	/** The document as a {@link PlsqlJson}: equal to another by its content, whatever text Oracle wrote. */
+	@PlsqlRoutine("SPEC_OF")
+	PlsqlJson specDocumentOf(long productId);
+
 	/** A {@code CLOB} the column checks {@code IS JSON}: a plain text here, which the database checks, not Penitent. */
 	void saveLabel(long productId, String label);
 
 	/** The same text, as it was written: a {@code CLOB} keeps the spacing and {@code 24.90}. */
 	String labelOf(long productId);
+
+	/**
+	 * The same {@code CLOB} as a {@link PlsqlJson}, JSON kept as text, as on Oracle 19c: sent as its text, and the text
+	 * read back checked as JSON. The code says the content is JSON, where a {@code String} says only that it is text.
+	 */
+	@PlsqlRoutine("SAVE_LABEL")
+	void saveLabelDocument(long productId, PlsqlJson label);
+
+	/** The label as a {@link PlsqlJson}, its text as written. */
+	@PlsqlRoutine("LABEL_OF")
+	PlsqlJson labelDocumentOf(long productId);
 }

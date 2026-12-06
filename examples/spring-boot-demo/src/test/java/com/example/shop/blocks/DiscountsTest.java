@@ -50,7 +50,7 @@ class DiscountsTest {
 	}
 
 	@Test
-	@DisplayName("an OBJECT built in PL/SQL, read into a record as resultType declares it; a NULL attribute as null")
+	@DisplayName("an OBJECT built in PL/SQL, read into a record as its class declares it; a NULL attribute as null")
 	void an_object_built_in_the_block() {
 		// act
 		Discount forTwelve = discounts.forQuantity(12);

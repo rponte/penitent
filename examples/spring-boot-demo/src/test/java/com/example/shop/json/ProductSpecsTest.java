@@ -18,6 +18,7 @@ import com.example.shop.DemoTest;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
+import io.github.rponte.penitent.json.PlsqlJson;
 
 /**
  * Example 5, JSON: {@link ProductSpecs} calls {@code PRODUCT_SPECS_PKG} with Oracle's {@code JSON} type, as text, as a
@@ -156,6 +157,48 @@ class ProductSpecsTest {
 		assertThatThrownBy(() -> specs.saveLabel(product, "{ \"title\" : "))
 				.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class,
 						e -> assertThat(e.getCode()).isEqualTo(2290));
+	}
+
+	@Test
+	@DisplayName("a PlsqlJson is equal to another by the document: the one sent equals the one Oracle wrote back")
+	void a_document_equal_by_its_content() {
+		// arrange
+		long product = productWith("SPEC-10");
+		String sent = "{ \"brand\" : \"Acme\", \"weightKg\" : 1.50 }";
+		specs.saveSpec(product, sent);
+
+		// act
+		PlsqlJson back = specs.specDocumentOf(product);
+
+		// assert
+		assertThat(back.text()).isEqualTo("{\"brand\":\"Acme\",\"weightKg\":1.5}");
+		assertThat(back).isEqualTo(PlsqlJson.of(sent));
+		assertThat(back.map()).containsEntry("brand", "Acme");
+	}
+
+	@Test
+	@DisplayName("a CLOB checked IS JSON as a PlsqlJson: sent as its text, kept as written, and read back as a document")
+	void a_text_column_as_a_document() {
+		// arrange
+		long product = productWith("SPEC-11");
+		PlsqlJson label = PlsqlJson.of("{ \"title\" : \"Keyboard\", \"price\" : 24.90 }");
+
+		// act
+		specs.saveLabelDocument(product, label);
+
+		// assert
+		PlsqlJson back = specs.labelDocumentOf(product);
+		assertThat(back.text()).isEqualTo("{ \"title\" : \"Keyboard\", \"price\" : 24.90 }");
+		assertThat(back).isEqualTo(label);
+		assertThat((BigDecimal) back.map().get("price")).isEqualByComparingTo("24.90");
+	}
+
+	@Test
+	@DisplayName("a PlsqlJson checks its text as it is made: what is not JSON never reaches the database")
+	void a_document_checked_in_java() {
+		// act, assert
+		assertThatThrownBy(() -> PlsqlJson.of("{ \"title\" : "))
+				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	/** A product with nothing but what the table needs; its id. */

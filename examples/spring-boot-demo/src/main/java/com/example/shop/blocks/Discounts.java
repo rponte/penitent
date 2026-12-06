@@ -13,8 +13,8 @@ import io.github.rponte.penitent.PlsqlType;
  * starter registers it as any other.
  *
  * <p>Each {@code :name} is the Java parameter of that name, and {@code :result} the return value. A block has no
- * signature in the dictionary, so what it would say, the annotations say: {@code @PlsqlType} for a composite or a
- * collection sent, and {@code resultType} for one returned.
+ * signature in the dictionary, so what it would say, the annotations say: {@code @PlsqlType} on a composite's class,
+ * for one sent or returned, or on a collection's parameter, and {@code resultType} for a collection returned.
  */
 public interface Discounts {
 
@@ -28,8 +28,8 @@ public interface Discounts {
 			""")
 	BigDecimal apply(Discount discount, BigDecimal price);
 
-	/** An OBJECT built in PL/SQL, by the quantity: {@code resultType} says which type {@code :result} is. */
-	@PlsqlBlock(value = """
+	/** An OBJECT built in PL/SQL, by the quantity: {@code :result} is a {@code DISCOUNT_T}, as its class declares. */
+	@PlsqlBlock("""
 			declare
 			  l_quantity pls_integer := :quantity;
 			begin
@@ -39,7 +39,7 @@ public interface Discounts {
 			               else discount_t(0, null)
 			             end;
 			end;
-			""", resultType = "DISCOUNT_T")
+			""")
 	Discount forQuantity(int quantity);
 
 	/** A collection built in PL/SQL, the SKUs at most at a price: {@code resultType} names it, {@code CODE_LIST_T}. */

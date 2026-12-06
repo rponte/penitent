@@ -20,8 +20,8 @@ import io.github.rponte.penitent.spring.SpringPlsqlPackages;
  *
  * <p>The starter gives an interface it registers only the application's settings, so an interface with converters of
  * its own is created here, by hand, with {@link SpringPlsqlPackages}: nested in this class, so that the starter's scan,
- * which skips nested interfaces, does not register it a second time. Created by hand, it is not in the validation at
- * startup either, which covers what the starter registers.
+ * which skips nested interfaces, does not register it a second time. Created by hand, it is still in the validation
+ * at startup, which covers every interface of the context.
  */
 @Configuration(proxyBeanMethods = false)
 public class ConvertersConfiguration {
