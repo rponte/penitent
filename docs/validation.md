@@ -60,7 +60,8 @@ you do not fix one only to find the next:
 - **For an anonymous block,** which has no signature in the dictionary: its placeholders, against the method's
   parameters, and what the block's types need declared, a composite or a collection without its Oracle type and a
   `Map` without a converter ([Anonymous blocks](anonymous-blocks.md#declare-what-the-dictionary-would-say)). The
-  types its `@PlsqlType` and `resultType` name are checked all the way down on its first call.
+  types its `resultType` and `@PlsqlType` name, on a parameter or on a class, must exist and fit the Java type, a
+  collection a `List` of what it holds and a composite a record or a JavaBean, all the way down.
 
 A method's first call checks exactly the same, so validation and the first call always agree: validation only does it
 sooner, for every method at once. Beyond that:

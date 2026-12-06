@@ -233,7 +233,9 @@ dictionary.
 
 [`PlsqlPackages.validate`](validation.md) checks a block's placeholders against the method: each `:name` needs a
 Java parameter with that name. It also refuses what the first call would refuse before running: a composite or a
-collection without its Oracle type, and a `Map` without a converter. The PL/SQL itself is only compiled by Oracle
+collection without its Oracle type, a `Map` without a converter, and an Oracle type, in `resultType` or in
+`@PlsqlType`, that does not exist or does not fit the Java type, as a collection read into a record, a composite sent
+from a `String` or a class that does not cover the type's attributes. The PL/SQL itself is only compiled by Oracle
 when the block runs.
 
 ## See also
