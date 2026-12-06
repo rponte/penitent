@@ -217,9 +217,12 @@ All notable changes to this project are listed here. The format follows
 - On Oracle 12.2, a method's first call took over a second with a dictionary of an ERP's size, in a session that
   compares in binary: Oracle did not push the list of routine names into the container database's view
   `ALL_ARGUMENTS`, and read every argument of the database through parallel servers, to keep a few. Before 18c, the
-  names now go as one collection, and the dictionary queries read the views serially; measured with
-  `DictionaryReport`, the first call of a scalar went from 1,186 to 105 ms in binary, and from 281 to 158 ms
-  linguistically, and no scenario's p99 is above a third of a second, where `validate` took up to 4 s. From 18c on, the queries are the same as before, as 19c and 26ai already push the names (#354).
+  names now go as one collection, and the dictionary queries read the views serially. With the object's number that
+  `NAME_RESOLVE` gives (#378), 12.2 reads a package, or a single standalone routine, alone; several standalone routines
+  are read by their names there, as 12.2 does not push a list of numbers either. Measured with `DictionaryReport` on
+  12.2, the first call of a scalar went from 1,186 to 3.8 ms in binary, and from 281 to 4.5 ms linguistically;
+  `validate` of 30 methods of a package takes 20 to 27 ms, and of 30 standalone routines 115 to 120 ms, where it took
+  up to 4 s (#354).
 
 ## [0.36.0]
 

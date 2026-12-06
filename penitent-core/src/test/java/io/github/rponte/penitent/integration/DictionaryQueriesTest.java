@@ -7,6 +7,8 @@ import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.function.Function;
 
 import org.junit.jupiter.api.AfterAll;
@@ -20,6 +22,8 @@ import com.zaxxer.hikari.HikariDataSource;
 
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackages;
+import io.github.rponte.penitent.internal.metadata.Dictionary;
+import io.github.rponte.penitent.internal.metadata.RoutineSignatures;
 
 /**
  * What describing routines costs, in dictionary queries and round trips to the database (#169): the first call of a
@@ -222,6 +226,73 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 		run(proxy, DictionaryQueriesTest::validate);
 
 		assertThat(profiler.statistic("queries parallelized") - before).as("queries parallelized").isZero();
+	}
+
+	/**
+	 * By owner and name, a routine's arguments cost the owner's whole schema on 12.2: {@code ALL_ARGUMENTS} exposes
+	 * the package's name through an expression, so Oracle reads every object of the owner, and every argument of each,
+	 * before it filters them, about 46,000 buffer gets and 100 ms with a dictionary of an ERP's size (#354). By the
+	 * object id that {@code NAME_RESOLVE} returns, Oracle reads the object alone, in a session that compares in binary
+	 * and in one that compares linguistically, where {@code ALL_PROCEDURES} by owner and name read about as much as
+	 * by name alone, until the count of versions read it by the number too (#378).
+	 *
+	 * <p>The rows must be the same on every version. The buffer gets are compared where reading by name costs them:
+	 * on 23ai and 26ai, a query repeated on the same session read almost none either way, 0 to 3 in 20 executions,
+	 * and where {@code V$SQL} cannot be read, as on the 19c image, there is nothing to compare.
+	 */
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = { "package, binary", "package, linguistic", "standalone, binary", "standalone, linguistic" })
+	@DisplayName("a routine's signature, read by its object id: the same, in fewer buffer gets than by owner and name")
+	void signature_by_object_id(String kind) throws SQLException {
+		String owner = OracleUnderTest.USER.toUpperCase(Locale.ROOT);
+		boolean inPackage = kind.startsWith("package");
+		boolean linguistic = kind.endsWith("linguistic");
+		try {
+			if (linguistic) {
+				session("ALTER SESSION SET NLS_COMP = LINGUISTIC NLS_SORT = WEST_EUROPEAN");
+			}
+			signatureByObjectId(owner, inPackage);
+		} finally {
+			session("ALTER SESSION SET NLS_COMP = BINARY NLS_SORT = BINARY");
+		}
+	}
+
+	private static void session(String statement) throws SQLException {
+		try (java.sql.Statement alter = profiler.dataSource().getConnection().createStatement()) {
+			alter.execute(statement);
+		}
+	}
+
+	private static void signatureByObjectId(String owner, boolean inPackage) throws SQLException {
+		String object = inPackage ? "FIXTURE_SCALARS" : "LEG_OWN_01";
+		String routine = inPackage ? "PLUS" : object;
+		Dictionary dictionary = new Dictionary(profiler.dataSource().getConnection());
+		long id = dictionary.resolve(List.of('"' + object + '"')).each().get(0).objectNumber();
+		RoutineSignatures[] read = new RoutineSignatures[2];
+		Runnable byName = () -> read[0] = dictionary.signatures(owner, inPackage ? object : null, List.of(routine));
+		Runnable byId = () -> read[1] = dictionary.signatures(owner, inPackage ? object : null, List.of(routine),
+				Map.of(routine, id));
+		// parsed first: a hard parse reads the dictionary as well
+		byName.run();
+		byId.run();
+
+		long byNameGets = profiler.argumentGets(() -> repeat(byName, EXECUTIONS));
+		long byIdGets = profiler.argumentGets(() -> repeat(byId, EXECUTIONS));
+
+		assertThat(id).as("object id").isPositive();
+		assertThat(read[1].of(routine)).isPresent().isEqualTo(read[0].of(routine));
+		if (byNameGets >= EXECUTIONS * 100L) {
+			assertThat(byIdGets).as("buffer gets of %d executions by object id, against %d by owner and name",
+					EXECUTIONS, byNameGets).isLessThan(byNameGets / 2);
+		}
+	}
+
+	private static final int EXECUTIONS = 20;
+
+	private static void repeat(Runnable action, int times) {
+		for (int i = 0; i < times; i++) {
+			action.run();
+		}
 	}
 
 	@Test

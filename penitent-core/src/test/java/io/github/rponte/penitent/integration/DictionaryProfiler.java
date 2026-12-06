@@ -126,6 +126,37 @@ final class DictionaryProfiler implements AutoCloseable {
 		return statistic("SQL*Net roundtrips to/from client");
 	}
 
+	/**
+	 * The buffer gets of the queries of {@code ALL_ARGUMENTS} that {@code action} ran, from {@code V$SQL}, which adds
+	 * an execution's when it ends; or -1 where it cannot be read. Not {@code v$sesstat}: on 26ai it showed no reads at
+	 * all for queries that returned rows.
+	 */
+	long argumentGets(Runnable action) {
+		long before = argumentGets();
+		action.run();
+		long after = argumentGets();
+		return before < 0 || after < 0 ? -1 : after - before;
+	}
+
+	private long argumentGets() {
+		if (admin == null) {
+			return -1;
+		}
+		// the full text: the first 1000 characters, SQL_TEXT, may end before the FROM
+		try (PreparedStatement statement = admin.prepareStatement("""
+				select nvl(sum(buffer_gets), 0) from v$sql
+				 where parsing_schema_name = (select username from v$session where sid = ?)
+				   and lower(sql_fulltext) like '%from all_arguments%'""")) {
+			statement.setLong(1, sid);
+			try (ResultSet rs = statement.executeQuery()) {
+				rs.next();
+				return rs.getLong(1);
+			}
+		} catch (SQLException e) {
+			return -1;
+		}
+	}
+
 	/** The measured session's statistic of {@code v$statname} so far, or -1 when it cannot be read. */
 	long statistic(String name) {
 		if (admin == null) {
