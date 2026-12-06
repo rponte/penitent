@@ -428,22 +428,29 @@ After the call, the table holds one row for it:
 
 `verify(freights).calculate("SP", "CE")` counts the rows that match, and fails unless the count is the one expected.
 Each value matched is encoded as a call would send it, as in a stub, and bound to the query rather than written in
-it; each argument is read back from the JSON with the type of its parameter:
+it; each argument is read back from the JSON as the type of its parameter, from its text, with the formats the
+recording wrote it in. Text is compared in Java, so for these two text arguments the query reads the rows' arguments:
 
 ```sql
-SELECT COUNT(*) FROM PENITENT_MOCK_CALLS
+SELECT ARGS FROM PENITENT_MOCK_CALLS
  WHERE EDITION_NAME = ? AND ROUTINE = ?
-   AND DBMS_LOB.COMPARE(JSON_VALUE(ARGS, '$[0]' RETURNING CLOB), ?) = 0
-   AND DBMS_LOB.COMPARE(JSON_VALUE(ARGS, '$[1]' RETURNING CLOB), ?) = 0
 ```
 
 | Parameter | Read back as | Compared with |
 |---|---|---|
-| text, a LOB, `RAW`, `BOOLEAN` | `CLOB`; bytes are hex digits, a `BOOLEAN` `'true'` or `'false'`, as the recording keeps them | `DBMS_LOB.COMPARE`, which no length overflows |
-| `NUMBER`, `BINARY_DOUBLE`, `BINARY_FLOAT` | its own type | `=` |
-| `DATE` | `DATE PRESERVE TIME`, since `RETURNING DATE` truncates the time by default, as Oracle documents | `=` |
-| `TIMESTAMP`, intervals | its own type | `=` |
-| `TIMESTAMP WITH TIME ZONE` and `WITH LOCAL TIME ZONE` | `TIMESTAMP WITH TIME ZONE`, which `RETURNING` takes for both | `=`, as an instant |
+| text, a LOB, `RAW`, `BOOLEAN` | the JSON string, in Java; bytes are hex digits, a `BOOLEAN` `'true'` or `'false'`, as the recording keeps them | `equals`, which no length overflows |
+| `NUMBER` | `JSON_VALUE ... RETURNING NUMBER` | `=` |
+| `BINARY_DOUBLE`, `BINARY_FLOAT` | `TO_BINARY_DOUBLE` or `TO_BINARY_FLOAT` of the text, which reads `Nan` and `Inf` | `=` |
+| `DATE`, `TIMESTAMP` | `TO_DATE` or `TO_TIMESTAMP` of the text, a year BC included | `=` |
+| intervals | `TO_DSINTERVAL` or `TO_YMINTERVAL`, which read ISO 8601 | `=` |
+| `TIMESTAMP WITH TIME ZONE` and `WITH LOCAL TIME ZONE` | `TO_TIMESTAMP_TZ` of the text, its offset as written | `=`, as an instant |
+
+`JSON_VALUE` reads the text, without `RETURNING` a type: before 19c, `RETURNING` lacks `DATE PRESERVE TIME`, the
+intervals, `BINARY_DOUBLE` and, on 12.2, `CLOB`, and on 12.2 it reads a negative offset as positive (#348). Text is
+compared in Java since, on 12.2, SQL does not read a long one: `JSON_VALUE` returns `VARCHAR2(4000)` at most, and
+`NULL` beyond it, as its default `NULL ON ERROR` hides `ORA-40478`; a `CLOB` column of `JSON_TABLE` fails with
+`ORA-40484`, though the 12.2 guide lists it (measured on 12.2.0.1). PL/SQL's `JSON_ARRAY_T.get_Clob` reads it, but
+would need a function compiled in the test's edition.
 
 In a stub, a LOB argument is matched with `DBMS_LOB.COMPARE` too, since PL/SQL does not compare one with `=`.
 
