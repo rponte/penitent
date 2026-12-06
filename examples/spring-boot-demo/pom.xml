@@ -26,7 +26,7 @@
 			The last release of Penitent. The library's CI runs the demo against the build's snapshot instead, with
 			-Dpenitent.version, and the Release X.Y.Z commit moves it to the new version.
 		-->
-		<penitent.version>0.35.0</penitent.version>
+		<penitent.version>0.36.0</penitent.version>
 		<!-- example 13's retry and circuit breaker; Spring Boot does not manage its version -->
 		<resilience4j.version>2.4.0</resilience4j.version>
 		<!-- a demo, never published -->

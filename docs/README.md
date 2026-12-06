@@ -258,7 +258,7 @@ Spring Boot, and add the Oracle driver your application uses:
 <dependency>
     <groupId>io.github.rponte</groupId>
     <artifactId>penitent-core</artifactId>
-    <version>0.35.0</version>
+    <version>0.36.0</version>
 </dependency>
 <dependency>
     <groupId>com.oracle.database.jdbc</groupId>

@@ -6,6 +6,32 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.36.0]
+
+`PlsqlJson` holds a JSON document as a value, equal by the document and not by its text, and binds to Oracle's `JSON`,
+a `VARCHAR2` or a `CLOB`. In `penitent-test`, an object type, a record, a `%ROWTYPE` or a collection is matched by value
+in a stub and in `verify`, as a scalar is, and `eqIgnoringFields` leaves out what a test cannot predict, such as an ID
+from a sequence. The mocks say more when something goes wrong: a call no stub matches lists the stubs it was compared
+with, an `ORA-04068` after a stub made too late says which stub recompiled the package, and a stub refused leaves the
+package as it was. `@PlsqlType` on a parameter chooses between overloads that differ only in a collection or a
+composite, and every annotation is checked, never ignored. `SpringPlsqlTransactions` keeps the blocks of an application
+that moves to Spring. The build measures Oracle AI Database 26ai on the Autonomous Database, over TLS.
+
+### Upgrading from 0.35.0
+
+1. `@PlsqlParam` on a routine bound by position, which had no effect, must name the parameter at its position, or the
+   method is refused at its first call and in `validate`. `@PlsqlType` on a routine's parameter must name the
+   argument's type. Fix the name, or remove the annotation.
+2. With `penitent.validation.enabled`, the starter also validates the interfaces created by hand as beans, with
+   `SpringPlsqlPackages.create`. One that does not match the database now stops the application at startup, where it
+   failed on its first call.
+3. A block's composite `:result` takes its type from `@PlsqlType` on its class; with `resultType` too, the two must
+   agree. A `Map` in a `@PlsqlBlock` is refused before the call unless a converter says what it is: send a `String`
+   with the JSON text, or a `PlsqlJson`. Both failed in the database before.
+4. `penitent-test`: the message of a call no stub matches changed: it lists the stubs, and shows the arguments as
+   written. A test that checks its text needs the new one. The mocks' schema stays at version 2, and
+   `penitent-mock-admin.sql` did not change, so there is nothing to apply again.
+
 ### Added
 
 - `PlsqlJson`, in `io.github.rponte.penitent.json`, a JSON document as a value, read as `text()`, `map()`, `list()`,
@@ -1095,7 +1121,8 @@ driven by the database dictionary: see the [README](https://github.com/rponte/pe
 
 - Spring Boot 4.1.2 for the versions the library is built and tested with.
 
-[Unreleased]: https://github.com/rponte/penitent/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/rponte/penitent/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/rponte/penitent/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/rponte/penitent/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/rponte/penitent/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/rponte/penitent/compare/v0.32.0...v0.33.0
