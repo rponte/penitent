@@ -185,6 +185,10 @@ All notable changes to this project are listed here. The format follows
   on a record, and a collection of scalars on a `List` of records passed. A `PlsqlJson` in a block without Oracle's
   `JSON` type, a `List` without `@PlsqlType` and a converter of a collection's elements are refused by `validate` too
   ([#338](https://github.com/rponte/penitent/issues/338)).
+- On Oracle 12.2, every call and every `validate` failed with `ORA-00904: "A"."TYPE_OBJECT_TYPE": invalid
+  identifier`: the query of a routine's signature read a column that `ALL_ARGUMENTS` has only from 18c on, to tell a
+  type named through a synonym. Before 18c, the name is looked up among the synonyms in `ALL_OBJECTS` instead; from
+  18c on, the query is the same as before (#339).
 
 ## [0.36.0]
 

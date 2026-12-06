@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
 /**
@@ -439,8 +440,8 @@ public final class Dictionary {
 			List<Object> binds = new ArrayList<>(once);
 			binds.addAll(objects);
 			binds.addAll(once);
-			query(signaturesSql(packageName != null, marks, objects.isEmpty() ? null : marks(objects.size())),
-					(rs, n) -> {
+			query(signaturesSql(packageName != null, marks, objects.isEmpty() ? null : marks(objects.size()),
+					DriverProfile.of(connection).database()), (rs, n) -> {
 				String routine = rs.getString("object_name");
 				counted.put(routine, rs.getInt("versions"));
 				List<Argument> version = versions.computeIfAbsent(routine, k -> new LinkedHashMap<>())
@@ -557,8 +558,28 @@ public final class Dictionary {
 	/** How many names one call of {@code NAME_RESOLVE}'s block takes, as for the routines' names: 9 binds each. */
 	private static final int NAMES_PER_RESOLVE = 50;
 
-	/** {@code objects}, the marks of the objects' numbers, or {@code null} to read by the owner and the names alone. */
-	private static String signaturesSql(boolean inPackage, String marks, String objects) {
+	/**
+	 * Whether an argument's type is named through a synonym, public or private, which gives the argument the synonym's
+	 * owner and name, not the type's (#287). From 18c on, {@code ALL_ARGUMENTS.TYPE_OBJECT_TYPE} says {@code PACKAGE},
+	 * {@code TYPE} or {@code TABLE} for a type named as itself, and nothing through a synonym. Oracle 12.2 has no such
+	 * column (#339): there, the name is looked up among the synonyms in {@code ALL_OBJECTS}, since a schema cannot have
+	 * a synonym and a type of the same name. Only before 18c, as it costs more: measured with {@code DictionaryReport}
+	 * on 26ai, the query read twice the blocks in a session that compares in binary, and four times in one that
+	 * compares linguistically; {@code ALL_SYNONYMS} read forty-five times as many.
+	 */
+	private static String throughSynonym(int database) {
+		if (database >= 18) {
+			return "case when a.type_owner is not null and a.type_object_type is null then 'Y' end";
+		}
+		return "case when a.type_owner is not null and exists (select 1 from all_objects o where o.owner = a.type_owner"
+				+ " and o.object_name = a.type_name and o.object_type = 'SYNONYM') then 'Y' end";
+	}
+
+	/**
+	 * {@code objects}, the marks of the objects' numbers, or {@code null} to read by the owner and the names alone; and
+	 * {@code database}, the major version, for {@link #throughSynonym}.
+	 */
+	private static String signaturesSql(boolean inPackage, String marks, String objects, int database) {
 		String byObject = objects == null ? "" : "a.object_id in (" + objects + ") and ";
 		if (inPackage) {
 			return """
@@ -571,15 +592,14 @@ public final class Dictionary {
 					       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
 					       a.data_precision, a.data_scale,
 				       v.versions,
-					       -- a type named through a synonym, public or private, has the synonym's owner and name, and no
-					       -- TYPE_OBJECT_TYPE, which says PACKAGE, TYPE or TABLE for a type named as itself (#287)
-					       case when a.type_owner is not null and a.type_object_type is null then 'Y' end
-					         as type_through_synonym
+					       -- a type named through a synonym, public or private (#287): see throughSynonym
+					       :through_synonym as type_through_synonym
 					  from all_arguments a
 					  join versions v on v.procedure_name = a.object_name
 					 where :byObjecta.owner = ? and a.package_name = ? and a.object_name in (:names) and a.data_level = 0
 					 order by a.object_name, a.overload nulls first, a.position
-					""".replace(":names", marks).replace(":byObject", byObject);
+					""".replace(":names", marks).replace(":byObject", byObject)
+							.replace(":through_synonym", throughSynonym(database));
 		}
 		return """
 				with versions as (
@@ -592,14 +612,14 @@ public final class Dictionary {
 				       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
 					       a.data_precision, a.data_scale,
 				       v.versions,
-				       -- a type named through a synonym: see the query for a package
-				       case when a.type_owner is not null and a.type_object_type is null then 'Y' end
-				         as type_through_synonym
+				       -- a type named through a synonym: see throughSynonym
+				       :through_synonym as type_through_synonym
 				  from all_arguments a
 				  join versions v on v.object_name = a.object_name
 				 where :byObjecta.owner = ? and a.package_name is null and a.object_name in (:names) and a.data_level = 0
 				 order by a.object_name, a.overload nulls first, a.position
-				""".replace(":names", marks).replace(":byObject", byObject);
+				""".replace(":names", marks).replace(":byObject", byObject)
+						.replace(":through_synonym", throughSynonym(database));
 	}
 
 	/**
