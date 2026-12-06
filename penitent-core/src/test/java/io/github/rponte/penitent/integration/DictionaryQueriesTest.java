@@ -1,6 +1,7 @@
 package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
@@ -12,6 +13,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.zaxxer.hikari.HikariDataSource;
 
@@ -200,6 +203,25 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	@DisplayName("validating an @PlsqlSchema interface of 30 standalone routines, some through synonyms")
 	void validate_standalone() {
 		assertCost(StandaloneResolutionTest.Legacy.class, DictionaryQueriesTest::validate, 3, 3);
+	}
+
+	/**
+	 * Oracle 12.2 reads its CDB views, as {@code ALL_ARGUMENTS}, through parallel servers, whose waits {@code V$SQL}
+	 * does not count, and which made a first call slow (#354). Later versions read them serially already; where the
+	 * session's statistics cannot be read, as on the 19c image, there is nothing to check.
+	 */
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = { "package", "standalone" })
+	@DisplayName("validating an interface reads the dictionary without parallel servers")
+	void serially(String kind) {
+		Class<?> type = kind.equals("package") ? OverloadingTest.Overload.class : StandaloneResolutionTest.Legacy.class;
+		Object proxy = PlsqlPackages.create(type, profiler.dataSource());
+		long before = profiler.statistic("queries parallelized");
+		assumeTrue(before >= 0, "the session's statistics cannot be read here");
+
+		run(proxy, DictionaryQueriesTest::validate);
+
+		assertThat(profiler.statistic("queries parallelized") - before).as("queries parallelized").isZero();
 	}
 
 	@Test

@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
@@ -429,7 +430,6 @@ public final class Dictionary {
 		int database = DriverProfile.of(connection).database();
 		for (int from = 0; from < names.size(); from += RoutineSignatures.NAMES_PER_QUERY) {
 			List<String> chunk = names.subList(from, Math.min(names.size(), from + RoutineSignatures.NAMES_PER_QUERY));
-			String marks = chunk.stream().map(n -> "?").collect(Collectors.joining(", "));
 			List<Long> objects = objectNumbers.keySet().containsAll(chunk)
 					? chunk.stream().map(objectNumbers::get).distinct().toList()
 					: List.of();
@@ -439,12 +439,12 @@ public final class Dictionary {
 			if (packageName != null) {
 				once.add(packageName);
 			}
-			once.addAll(chunk);
+			once.addAll(namesBound(chunk, database));
 			List<Object> binds = new ArrayList<>(once);
 			binds.addAll(objects);
 			binds.addAll(once);
-			query(signaturesSql(packageName != null, marks, objects.isEmpty() ? null : marks(objects.size()), database),
-					(rs, n) -> {
+			query(signaturesSql(packageName != null, namesIn(chunk.size(), database),
+					objects.isEmpty() ? null : marks(objects.size()), database), (rs, n) -> {
 				String routine = rs.getString("object_name");
 				counted.put(routine, rs.getInt("versions"));
 				List<Argument> version = versions.computeIfAbsent(routine, k -> new LinkedHashMap<>())
@@ -600,25 +600,26 @@ public final class Dictionary {
 	/** The fields of each of {@code unnamed}: the rows one level down that follow the argument in its routine. */
 	private Map<List<String>, List<Field>> rowtypeFields(String owner, String packageName, Set<List<String>> unnamed) {
 		List<String> routines = unnamed.stream().map(key -> key.get(0)).distinct().toList();
-		String marks = routines.stream().map(r -> "?").collect(Collectors.joining(", "));
+		int database = DriverProfile.of(connection).database();
 		List<Object> binds = new ArrayList<>();
 		binds.add(owner);
 		if (packageName != null) {
 			binds.add(packageName);
 		}
-		binds.addAll(routines);
+		binds.addAll(namesBound(routines, database));
 		Map<List<String>, List<Field>> fields = new LinkedHashMap<>();
 		var current = new Object() {
 			List<String> key;
 		};
 		query("""
-				select a.object_name, a.overload, a.position, a.data_level, a.argument_name, a.data_type,
+				select :hint a.object_name, a.overload, a.position, a.data_level, a.argument_name, a.data_type,
 				       a.type_owner, a.type_name
 				  from all_arguments a
 				 where a.owner = ? and :package and a.object_name in (:names) and a.data_level <= 1
 				 order by a.object_name, a.overload nulls first, a.sequence
-				""".replace(":package", packageName != null ? "a.package_name = ?" : "a.package_name is null")
-				.replace(":names", marks), (rs, n) -> {
+				""".replace(":hint", database < 18 ? "/*+ " + SERIAL_CDB_VIEWS + " */" : "")
+				.replace(":package", packageName != null ? "a.package_name = ?" : "a.package_name is null")
+				.replace(":names", namesIn(routines.size(), database)), (rs, n) -> {
 					if (rs.getInt("data_level") == 0) {
 						List<String> key = List.of(rs.getString("object_name"), String.valueOf(rs.getString("overload")),
 								String.valueOf(rs.getInt("position")));
@@ -720,11 +721,45 @@ public final class Dictionary {
 	}
 
 	/**
+	 * The hint that reads the CDB views serially, before 18c (#354). On Oracle 12.2, a container database reads
+	 * {@code ALL_ARGUMENTS} and {@code ALL_PROCEDURES} in parallel, through PX servers that read each container, and the
+	 * coordinator waits on {@code PX Deq} events, which {@code V$SQL} does not count. Measured on 12.2, with a
+	 * dictionary of an ERP's size: half the time of the first call in a session that compares linguistically, and no
+	 * more spikes of 3 to 4 seconds. A hint the database does not know is ignored, never an error, and only 12.2 gets it.
+	 */
+	private static final String SERIAL_CDB_VIEWS = "OPT_PARAM('_px_cdb_view_enabled' 'false')";
+
+	/**
+	 * Where the dictionary queries take the names of routines: before 18c (#354), one bind of a collection,
+	 * {@code SYS.ODCIVARCHAR2LIST}, as Oracle 12.2 does not push a list of binds, {@code in (?, ?)} or
+	 * {@code = ? or = ?}, into the CDB view {@code ALL_ARGUMENTS} in a session that compares in binary: it read every
+	 * argument of the database, 670,029 rows of a dictionary of an ERP's size, about 1.2 s a query, to keep a few. It
+	 * pushes the collection, and the first call took 105 ms. From 18c on, the binds, as each name of the list: the
+	 * collection measured the same or up to a millisecond slower on 26ai, which pushes them.
+	 */
+	private static String namesIn(int count, int database) {
+		return database < 18 ? "select column_value from table(?)" : marks(count);
+	}
+
+	/** The binds of {@code names}, for {@link #namesIn}: one collection before 18c, else one bind for each. */
+	private List<Object> namesBound(List<String> names, int database) {
+		if (database >= 18) {
+			return List.copyOf(names);
+		}
+		try {
+			return List.of(OracleArrays.create(connection, "SYS.ODCIVARCHAR2LIST", names.toArray(new String[0])));
+		} catch (SQLException e) {
+			throw new SqlFailure("SYS.ODCIVARCHAR2LIST", e, PlsqlFailure.Phase.DICTIONARY);
+		}
+	}
+
+	/**
 	 * {@code objects}, the marks of the objects' numbers, or {@code null} to read by the owner and the names alone; and
-	 * {@code database}, the major version, for {@link #throughSynonym}.
+	 * {@code database}, the major version, for the hint and {@link #throughSynonym}.
 	 */
 	private static String signaturesSql(boolean inPackage, String marks, String objects, int database) {
 		String byObject = objects == null ? "" : "a.object_id in (" + objects + ") and ";
+		String hint = database < 18 ? "/*+ NO_EXPAND " + SERIAL_CDB_VIEWS + " */" : "/*+ NO_EXPAND */";
 		if (inPackage) {
 			return """
 					with versions as (
@@ -732,7 +767,7 @@ public final class Dictionary {
 					    from all_procedures
 					   where owner = ? and object_name = ? and procedure_name in (:names)
 					   group by procedure_name)
-					select /*+ NO_EXPAND */ a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
+					select :hint a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
 					       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
 					       a.data_precision, a.data_scale,
 				       v.versions,
@@ -742,7 +777,7 @@ public final class Dictionary {
 					  join versions v on v.procedure_name = a.object_name
 					 where :byObjecta.owner = ? and a.package_name = ? and a.object_name in (:names) and a.data_level = 0
 					 order by a.object_name, a.overload nulls first, a.position
-					""".replace(":names", marks).replace(":byObject", byObject)
+					""".replace(":names", marks).replace(":hint", hint).replace(":byObject", byObject)
 							.replace(":through_synonym", throughSynonym(database));
 		}
 		return """
@@ -752,7 +787,7 @@ public final class Dictionary {
 				   where owner = ? and object_name in (:names) and procedure_name is null
 				     and object_type in ('FUNCTION', 'PROCEDURE')
 				   group by object_name)
-				select /*+ NO_EXPAND */ a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
+				select :hint a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
 				       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
 					       a.data_precision, a.data_scale,
 				       v.versions,
@@ -762,7 +797,7 @@ public final class Dictionary {
 				  join versions v on v.object_name = a.object_name
 				 where :byObjecta.owner = ? and a.package_name is null and a.object_name in (:names) and a.data_level = 0
 				 order by a.object_name, a.overload nulls first, a.position
-				""".replace(":names", marks).replace(":byObject", byObject)
+				""".replace(":names", marks).replace(":hint", hint).replace(":byObject", byObject)
 						.replace(":through_synonym", throughSynonym(database));
 	}
 
