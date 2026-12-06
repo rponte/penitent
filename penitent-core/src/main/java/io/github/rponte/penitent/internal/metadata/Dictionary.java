@@ -424,6 +424,9 @@ public final class Dictionary {
 		Map<String, Map<String, List<Argument>>> versions = new LinkedHashMap<>();
 		Map<ObjectName, SynonymOf> throughSynonyms = new LinkedHashMap<>();
 		Map<String, Integer> counted = new HashMap<>();
+		// before 18c, a %ROWTYPE argument without the name of its table (#351): routine, overload and position
+		Set<List<String>> unnamedRowtypes = new LinkedHashSet<>();
+		int database = DriverProfile.of(connection).database();
 		for (int from = 0; from < names.size(); from += RoutineSignatures.NAMES_PER_QUERY) {
 			List<String> chunk = names.subList(from, Math.min(names.size(), from + RoutineSignatures.NAMES_PER_QUERY));
 			String marks = chunk.stream().map(n -> "?").collect(Collectors.joining(", "));
@@ -440,8 +443,8 @@ public final class Dictionary {
 			List<Object> binds = new ArrayList<>(once);
 			binds.addAll(objects);
 			binds.addAll(once);
-			query(signaturesSql(packageName != null, marks, objects.isEmpty() ? null : marks(objects.size()),
-					DriverProfile.of(connection).database()), (rs, n) -> {
+			query(signaturesSql(packageName != null, marks, objects.isEmpty() ? null : marks(objects.size()), database),
+					(rs, n) -> {
 				String routine = rs.getString("object_name");
 				counted.put(routine, rs.getInt("versions"));
 				List<Argument> version = versions.computeIfAbsent(routine, k -> new LinkedHashMap<>())
@@ -451,6 +454,11 @@ public final class Dictionary {
 					if ("Y".equals(rs.getString("type_through_synonym"))) {
 						throughSynonyms.put(new ObjectName(rs.getString("type_owner"), rs.getString("type_name")),
 								synonymKindOf(rs.getString("data_type"), rs.getString("type_subname")));
+					}
+					if ("PL/SQL RECORD".equals(rs.getString("data_type")) && rs.getString("type_name") == null
+							&& rs.getString("type_subname") == null) {
+						unnamedRowtypes.add(List.of(routine, String.valueOf(rs.getString("overload")),
+								String.valueOf(rs.getInt("position"))));
 					}
 					version.add(new Argument(
 							rs.getInt("position"),
@@ -469,11 +477,16 @@ public final class Dictionary {
 			}, binds.toArray());
 		}
 		Map<ObjectName, ObjectName> behind = throughSynonyms.isEmpty() ? Map.of() : objectsBehind(throughSynonyms);
+		Map<List<String>, ObjectName> shapes = unnamedRowtypes.isEmpty() ? Map.of()
+				: rowtypesOfTheSameShape(owner, packageName, unnamedRowtypes);
 		Map<String, RoutineSignatures.Listing> routines = new HashMap<>();
 		versions.forEach((routine, byOverload) -> {
 			Map<String, List<Argument>> copied = new LinkedHashMap<>();
-			byOverload.forEach((overload, arguments) -> copied.put(overload,
-					arguments.stream().map(argument -> behindSynonym(argument, behind)).toList()));
+			byOverload.forEach((overload, arguments) -> copied.put(overload, arguments.stream()
+					.map(argument -> behindSynonym(argument, behind))
+					.map(argument -> ofShape(argument,
+							shapes.get(List.of(routine, overload, String.valueOf(argument.position())))))
+					.toList()));
 			routines.put(routine, new RoutineSignatures.Listing(java.util.Collections.unmodifiableMap(copied), counted.get(routine)));
 		});
 		return RoutineSignatures.of(routines);
@@ -489,6 +502,137 @@ public final class Dictionary {
 		return new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(),
 				target.owner(), target.name(), argument.typeSubname(), argument.defaulted(), argument.plsType(),
 				argument.precision(), argument.scale());
+	}
+
+	/** {@code argument} as the {@code %ROWTYPE} of {@code table}, if there is one for it; else as it is. */
+	private static Argument ofShape(Argument argument, ObjectName table) {
+		if (table == null) {
+			return argument;
+		}
+		return new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(), table.owner(),
+				table.name(), null, argument.defaulted(), argument.plsType(), argument.precision(), argument.scale());
+	}
+
+	/** A field of a {@code %ROWTYPE} argument, or a column of a table or a view, to compare their shapes. */
+	private record Field(String name, String dataType, String typeOwner, String typeName) {
+
+		/**
+		 * The same field, as PL/SQL binds a RECORD: by the name, and by the type, without its length, precision or
+		 * scale, which {@code ALL_ARGUMENTS} leaves out of a {@code %ROWTYPE}'s fields and which a bind does not
+		 * check, as the routine's own type does. An OBJECT or a collection is named, as a column names it.
+		 */
+		boolean sameAs(Field column) {
+			if (!name.equals(column.name)) {
+				return false;
+			}
+			if (typeName != null) {
+				return typeName.equals(column.dataType) && java.util.Objects.equals(typeOwner, column.typeOwner);
+			}
+			return bare(dataType).equals(bare(column.dataType));
+		}
+
+		private static String bare(String type) {
+			return type == null ? "" : type.replaceAll("\\(\\d+\\)", "");
+		}
+	}
+
+	/**
+	 * A table or a view of the same shape as each {@code %ROWTYPE} argument whose table the dictionary does not name,
+	 * by routine, overload and position (#351). Before 18c, as on Oracle 12.2, {@code ALL_ARGUMENTS} leaves the
+	 * argument's {@code TYPE_OWNER} and {@code TYPE_NAME} empty, and lists its fields as the rows that follow it, one
+	 * level down. PL/SQL and the driver bind a RECORD by its shape, measured on 12.2: the {@code %ROWTYPE} of another
+	 * table, of the same columns, in the same order and of the same types, makes the same call, its values in and out;
+	 * a column more, another order or another type fails with {@code ORA-06550}. So the argument is bound as the
+	 * {@code %ROWTYPE} of a table or a view the package or the routine depends on, directly or through a synonym,
+	 * whose columns are its fields, name by name: two such tables make the same call. Without one, the argument stays
+	 * without a name, and {@link Argument#compositeType} refuses it (#340).
+	 */
+	private Map<List<String>, ObjectName> rowtypesOfTheSameShape(String owner, String packageName,
+			Set<List<String>> unnamed) {
+		Map<List<String>, List<Field>> fields = rowtypeFields(owner, packageName, unnamed);
+		Set<String> containers = new LinkedHashSet<>();
+		if (packageName != null) {
+			containers.add(packageName);
+		} else {
+			unnamed.forEach(key -> containers.add(key.get(0)));
+		}
+		Map<ObjectName, List<Field>> tables = new LinkedHashMap<>();
+		for (String container : containers) {
+			query("""
+					select t.owner, t.table_name, c.column_name, c.data_type, c.data_type_owner
+					  from (select d.referenced_owner as owner, d.referenced_name as table_name
+					          from all_dependencies d
+					         where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
+					           and d.referenced_type in ('TABLE', 'VIEW')
+					        union
+					        select s.table_owner, s.table_name
+					          from all_dependencies d
+					          join all_synonyms s on s.owner = d.referenced_owner and s.synonym_name = d.referenced_name
+					         where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
+					           and d.referenced_type = 'SYNONYM') t
+					  join all_tab_columns c on c.owner = t.owner and c.table_name = t.table_name
+					 where c.column_id is not null
+					 order by t.owner, t.table_name, c.column_id
+					""", (rs, n) -> tables.computeIfAbsent(new ObjectName(rs.getString(1), rs.getString(2)),
+					k -> new ArrayList<>()).add(new Field(rs.getString(3), rs.getString(4), rs.getString(5), null)),
+					owner, container, owner, container);
+		}
+		Map<List<String>, ObjectName> shapes = new HashMap<>();
+		fields.forEach((key, argumentFields) -> tables.entrySet().stream()
+				.filter(table -> sameShape(argumentFields, table.getValue()))
+				.findFirst()
+				.ifPresent(table -> shapes.put(key, table.getKey())));
+		return shapes;
+	}
+
+	private static boolean sameShape(List<Field> fields, List<Field> columns) {
+		if (fields.isEmpty() || fields.size() != columns.size()) {
+			return false;
+		}
+		for (int i = 0; i < fields.size(); i++) {
+			if (!fields.get(i).sameAs(columns.get(i))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** The fields of each of {@code unnamed}: the rows one level down that follow the argument in its routine. */
+	private Map<List<String>, List<Field>> rowtypeFields(String owner, String packageName, Set<List<String>> unnamed) {
+		List<String> routines = unnamed.stream().map(key -> key.get(0)).distinct().toList();
+		String marks = routines.stream().map(r -> "?").collect(Collectors.joining(", "));
+		List<Object> binds = new ArrayList<>();
+		binds.add(owner);
+		if (packageName != null) {
+			binds.add(packageName);
+		}
+		binds.addAll(routines);
+		Map<List<String>, List<Field>> fields = new LinkedHashMap<>();
+		var current = new Object() {
+			List<String> key;
+		};
+		query("""
+				select a.object_name, a.overload, a.position, a.data_level, a.argument_name, a.data_type,
+				       a.type_owner, a.type_name
+				  from all_arguments a
+				 where a.owner = ? and :package and a.object_name in (:names) and a.data_level <= 1
+				 order by a.object_name, a.overload nulls first, a.sequence
+				""".replace(":package", packageName != null ? "a.package_name = ?" : "a.package_name is null")
+				.replace(":names", marks), (rs, n) -> {
+					if (rs.getInt("data_level") == 0) {
+						List<String> key = List.of(rs.getString("object_name"), String.valueOf(rs.getString("overload")),
+								String.valueOf(rs.getInt("position")));
+						current.key = unnamed.contains(key) ? key : null;
+						if (current.key != null) {
+							fields.put(key, new ArrayList<>());
+						}
+					} else if (current.key != null) {
+						fields.get(current.key).add(new Field(rs.getString("argument_name"), rs.getString("data_type"),
+								rs.getString("type_owner"), rs.getString("type_name")));
+					}
+					return null;
+				}, binds.toArray());
+		return fields;
 	}
 
 	/** What a synonym the dictionary records for a type points to, as {@code NAME_RESOLVE} resolves it in. */

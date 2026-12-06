@@ -190,9 +190,11 @@ All notable changes to this project are listed here. The format follows
   type named through a synonym. Before 18c, the name is looked up among the synonyms in `ALL_OBJECTS` instead; from
   18c on, the query is the same as before (#339).
 - On Oracle 12.2, a `%ROWTYPE` parameter, return value, `OUT` or `IN OUT` failed with a `NullPointerException`: before
-  18c, `ALL_ARGUMENTS` does not record of which table, view or cursor it is. The call and `validate` refuse it with a
-  `PlsqlMappingException` that says to declare a RECORD or an OBJECT type instead; a collection of `%ROWTYPE`, which
-  the dictionary names, works (#340).
+  18c, `ALL_ARGUMENTS` does not record of which table, view or cursor it is, only its fields. It is now bound as the
+  `%ROWTYPE` of a table or view the package depends on whose columns are those fields, which makes the same call,
+  since Oracle binds a RECORD by its shape; this costs two more dictionary queries, once per proxy, on such a
+  database only. Without such a table, as for a cursor's `%ROWTYPE`, the call and `validate` refuse it with a
+  `PlsqlMappingException` that says to declare a RECORD or an OBJECT type instead (#340, #351).
 
 ## [0.36.0]
 
