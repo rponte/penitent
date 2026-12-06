@@ -298,6 +298,18 @@ class PlsqlJsonIntegrationTest extends OracleIntegrationTest {
 				.hasMessageNotContaining("the block ran");
 	}
 
+	@Test
+	@DisplayName("and refused by validate too, both of them, as on the first call (#338)")
+	void block_refused_by_validate_without_the_json_type() {
+		assumeTrue(!blockCarriesJson(), "refused only on 19c, or with driver 19");
+
+		assertThatThrownBy(() -> PlsqlPackages.validate(pkg(RefusedBlocks.class)))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("2 methods of " + RefusedBlocks.class.getName())
+				.hasMessageContaining("parameter(PlsqlJson): parameter doc is a PlsqlJson")
+				.hasMessageContaining("result(): :result is a PlsqlJson");
+	}
+
 	// ---- through a converter of the application's own
 
 	record Order(String sku) {

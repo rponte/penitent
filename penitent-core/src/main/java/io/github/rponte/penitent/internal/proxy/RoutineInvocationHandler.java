@@ -267,7 +267,7 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 					ReturnType.requireNoOptionalParameter(method);
 					PlsqlBlock block = method.getAnnotation(PlsqlBlock.class);
 					if (block != null) {
-						blocks.validate(method, block);
+						blocks.validate(method, block, connection);
 					} else {
 						routines.validate(method, connection);
 					}

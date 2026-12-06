@@ -6,6 +6,16 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `validate` checks the Oracle types a `@PlsqlBlock` names, in `resultType` and in `@PlsqlType` on a parameter or on a
+  class, as the block's first call does, and refuses with the same message a type that does not exist or does not fit
+  the Java type. Before, they surfaced only on the first call, and some not even then while the value was `null`: a
+  composite read into an `Optional` was not checked all the way down; a composite type on a `String`, a collection type
+  on a record, and a collection of scalars on a `List` of records passed. A `PlsqlJson` in a block without Oracle's
+  `JSON` type, a `List` without `@PlsqlType` and a converter of a collection's elements are refused by `validate` too
+  ([#338](https://github.com/rponte/penitent/issues/338)).
+
 ## [0.36.0]
 
 `PlsqlJson` holds a JSON document as a value, equal by the document and not by its text, and binds to Oracle's `JSON`,

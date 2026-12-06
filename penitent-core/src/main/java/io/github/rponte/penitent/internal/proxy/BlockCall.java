@@ -33,6 +33,7 @@ import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.log.CallLog;
 import io.github.rponte.penitent.internal.metadata.BlockMetadata;
+import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.Dictionary.SqlFailure;
 import io.github.rponte.penitent.internal.metadata.Dictionary;
 import io.github.rponte.penitent.internal.metadata.ReturnType;
@@ -59,12 +60,14 @@ final class BlockCall {
 	}
 
 	/**
-	 * A block has no signature in the dictionary, so there is nothing to check against it: what can
-	 * be checked before the call is the block itself, its placeholders against the method's parameters.
+	 * A block has no signature in the dictionary, but the types it names do: what is checked before the call is the
+	 * block itself, its placeholders against the method's parameters, and the types its {@code resultType} and its
+	 * {@code @PlsqlType} name, against the Java types, exactly as its first call checks them (#338).
 	 */
-	void validate(Method method, PlsqlBlock block) {
-		metadataOf(method, block);
-		requireCarried(method);
+	void validate(Method method, PlsqlBlock block, Connection connection) {
+		BlockMetadata metadata = metadataOf(method, block);
+		requireCarried(method, metadata);
+		checkTypes(method, metadata, method.getParameters(), new SessionTypes(connection), connection);
 	}
 
 	private BlockMetadata metadataOf(Method method, PlsqlBlock block) {
@@ -105,12 +108,14 @@ final class BlockCall {
 	 * something else, and guessing which is not the library's to do. Sent, it failed in the driver with
 	 * {@code ORA-17004}; read, it failed to convert after the block had run.
 	 */
-	private void requireCarried(Method method) {
+	private void requireCarried(Method method, BlockMetadata metadata) {
 		for (java.lang.reflect.Parameter parameter : method.getParameters()) {
-			AppliedConverter applied = ConverterLookup.find(types.converters(),
-					parameter.getAnnotation(PlsqlConvert.class), parameter.getType(),
-					RoutineMetadata.elementClassOf(parameter.getParameterizedType()), "parameter " + parameter.getName());
-			Class<?> sent = applied == null || applied.elementWise() ? parameter.getType() : applied.databaseType();
+			AppliedConverter applied = scalarInBlock(converterOf(parameter), method);
+			Class<?> sent = applied == null ? parameter.getType() : applied.databaseType();
+			if (declaredTypeOf(parameter, sent) == null) {
+				// a List or a JavaBean with no Oracle type, as the call refuses it
+				requireNoDeclaredTypeNeeded(method, BlockMetadata.nameOf(method, parameter), sent);
+			}
 			if (parameter.getAnnotation(PlsqlType.class) == null && Map.class.isAssignableFrom(sent)) {
 				String name = BlockMetadata.nameOf(method, parameter);
 				throw new PlsqlMappingException("parameter " + name + " is " + articled(sent) + ", which says nothing of"
@@ -127,6 +132,10 @@ final class BlockCall {
 		}
 		if (ReturnType.of(method) != void.class) {
 			AppliedConverter applied = RoutineMetadata.converterOfReturn(method, types.converters());
+			if (!metadata.cursorResult()) {
+				// a cursor of scalars takes the converter of its element, as a routine's does
+				scalarInBlock(applied, method);
+			}
 			Class<?> received = applied == null || applied.elementWise() ? ReturnType.of(method)
 					: applied.databaseType();
 			if (Map.class.isAssignableFrom(received)) {
@@ -143,6 +152,11 @@ final class BlockCall {
 		}
 	}
 
+	private AppliedConverter converterOf(java.lang.reflect.Parameter parameter) {
+		return ConverterLookup.find(types.converters(), parameter.getAnnotation(PlsqlConvert.class), parameter.getType(),
+				RoutineMetadata.elementClassOf(parameter.getParameterizedType()), "parameter " + parameter.getName());
+	}
+
 	private static boolean isUncarriedJdkType(Class<?> type) {
 		String name = type.getName();
 		return (name.startsWith("java.") || name.startsWith("javax.")) && !ScalarCodec.isCarried(type)
@@ -156,7 +170,7 @@ final class BlockCall {
 
 	Object call(Method method, PlsqlBlock block, Object[] args, Connection connection) {
 		BlockMetadata metadata = metadataOf(method, block);
-		requireCarried(method);
+		requireCarried(method, metadata);
 
 		Map<String, Object> byName = new java.util.LinkedHashMap<>();
 		Map<String, java.lang.reflect.Parameter> parametersByName = new java.util.HashMap<>();
@@ -259,36 +273,127 @@ final class BlockCall {
 	}
 
 	/**
-	 * Checks, all the way down, the composites the block reads, its {@code resultType}, and the ones it sends, its
-	 * parameters' {@code @PlsqlType}, whatever the values: on its first call (#178). A block's {@code validate} reads no
-	 * dictionary, so the first call is where its types are checked. Once per method, until the proxy's types are read
-	 * again.
+	 * Checks the types the block names, its {@code resultType} and its parameters' {@code @PlsqlType}, against the Java
+	 * types, and, all the way down, the composites it reads and sends, whatever the values (#178): by {@code validate}
+	 * and on the first call alike, so that both refuse the same, with the same message (#338). Once per method, until
+	 * the proxy's types are read again. What depends on a value, as a composite sent as a subclass, stays for the call.
 	 */
 	private void checkTypes(Method method, BlockMetadata metadata, java.lang.reflect.Parameter[] parameters,
 			SessionTypes sessionTypes, Connection connection) {
 		if (types.checked(method)) {
 			return;
 		}
-		if (!metadata.cursorResult() && !metadata.resultType().isBlank()) {
-			bindingsOf(sessionTypes.of(metadata.resultType()), method.getGenericReturnType(), connection);
+		if (metadata.resultPosition() >= 0 && !metadata.cursorResult()) {
+			if (!metadata.resultType().isBlank()) {
+				BlockMetadata.DeclaredType declared = sessionTypes.of(metadata.resultType());
+				requireResultToFit(method, metadata, declared);
+				bindingsOf(declared, ReturnType.genericOf(method), connection);
+			} else if (resultSqlType(method) == Jdbc.ORACLE_JSON) {
+				requireJsonType(connection, ":result", "declare a String, and assign the JSON text to :result, as in"
+						+ " :result := o.to_clob");
+			}
 		}
 		for (java.lang.reflect.Parameter parameter : parameters) {
-			String declared = declaredTypeOf(parameter, parameter.getType());
+			String name = BlockMetadata.nameOf(method, parameter);
+			AppliedConverter applied = converterOf(parameter);
+			Class<?> sent = applied == null ? parameter.getType() : applied.databaseType();
+			String declared = declaredTypeOf(parameter, sent);
 			if (declared != null) {
 				BlockMetadata.DeclaredType type = sessionTypes.of(declared);
+				requireParameterToFit(name, type, parameter);
 				DriverProfile driver = DriverProfile.of(connection);
 				// a collection of BOOLEAN, which drivers before 23 send wrong (#224)
 				String refusal = type.collection() != null && type.collection().holdsBooleans()
 						? driver.booleanElementsRefusal(type.collection().innermost().bindName())
 						: null;
 				if (refusal != null) {
-					throw new PlsqlMappingException("parameter " + parameter.getName() + ": " + refusal);
+					throw new PlsqlMappingException("parameter " + name + ": " + refusal);
 				}
 				bindingsOf(type, parameter.getParameterizedType(), connection)
 						.forEach(binding -> binding.requireSendable(driver));
+			} else if (sent == PlsqlJson.class) {
+				requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it"
+						+ " in the block, as in json_object_t(:" + name + ")");
 			}
 		}
 		types.markChecked(method);
+	}
+
+	/** A collection is read into a {@code List}, of what it holds; a composite into its record or JavaBean. */
+	private void requireResultToFit(Method method, BlockMetadata metadata, BlockMetadata.DeclaredType declared) {
+		Class<?> returned = ReturnType.of(method);
+		if (declared.isCollection()) {
+			ValueDecoder.requireList(JavaTarget.ofReturn(method, types.converters()), "the block", "a collection");
+			String refusal = elementRefusal(declared.collection(),
+					RoutineMetadata.elementTypeOf(ReturnType.genericOf(method)));
+			if (refusal != null) {
+				throw new PlsqlMappingException(":result: " + refusal);
+			}
+		} else if (!JavaProperties.isComposite(returned)) {
+			throw new PlsqlMappingException("resultType " + metadata.resultType()
+					+ " is a composite type; declare its record or JavaBean, not " + returned.getSimpleName());
+		}
+	}
+
+	/** As {@link #requireResultToFit}: a collection is sent from a {@code List} or an array, a composite from a class. */
+	private static void requireParameterToFit(String name, BlockMetadata.DeclaredType type,
+			java.lang.reflect.Parameter parameter) {
+		Class<?> javaType = parameter.getType();
+		boolean many = Collection.class.isAssignableFrom(javaType) || (javaType.isArray() && javaType != byte[].class);
+		if (type.isCollection()) {
+			if (!many) {
+				throw new PlsqlMappingException("parameter " + name + " is declared as "
+						+ type.collection().bindName().replace("\"", "") + ", a collection, but is "
+						+ articled(javaType) + "; declare a List, or name the composite type in @PlsqlType");
+			}
+			String refusal = elementRefusal(type.collection(),
+					RoutineMetadata.elementTypeOf(parameter.getParameterizedType()));
+			if (refusal != null) {
+				throw new PlsqlMappingException("parameter " + name + ": " + refusal);
+			}
+		} else if (many) {
+			throw new PlsqlMappingException("parameter " + name + " is declared as " + type.composite().bindName()
+					+ ", a composite type, but is a " + javaType.getSimpleName()
+					+ "; name the collection type in @PlsqlType");
+		} else if (!JavaProperties.isComposite(javaType)) {
+			throw new PlsqlMappingException("parameter " + name + " is declared as " + type.composite().bindName()
+					+ ", a composite type, but is " + articled(javaType) + "; declare its record or JavaBean");
+		}
+	}
+
+	/**
+	 * Why the Java element does not fit the collection, or {@code null}: its levels, as for a routine, and then what the
+	 * innermost one holds, composites into a record or a JavaBean, and scalars into anything but one. A routine's
+	 * dictionary says the second; a block's had nothing to, and a value that did not fit failed in the driver, or did not
+	 * fail while the collection was {@code NULL}.
+	 */
+	private static String elementRefusal(CollectionType collection, java.lang.reflect.Type javaElement) {
+		String nesting = RoutineValidation.nestingRefusal(collection, javaElement);
+		if (nesting != null) {
+			return nesting;
+		}
+		CollectionType level = collection;
+		java.lang.reflect.Type element = javaElement;
+		while (level.collectionElement() != null && element != null) {
+			level = level.collectionElement();
+			element = RoutineMetadata.elementTypeOf(element);
+		}
+		Class<?> elementClass = element instanceof Class<?> c ? c
+				: element instanceof java.lang.reflect.ParameterizedType p ? (Class<?>) p.getRawType() : null;
+		if (elementClass == null) {
+			return null;
+		}
+		String holder = level.bindName().replace("\"", "");
+		if (level.compositeElement() != null && !JavaProperties.isComposite(elementClass)) {
+			return holder + " holds " + level.compositeElement().bindName().replace("\"", "")
+					+ ", so its Java element must be its record or JavaBean, not " + element.getTypeName();
+		}
+		if (level.compositeElement() == null && JavaProperties.isComposite(elementClass)) {
+			return holder + " holds " + (level.scalarElement() == null ? "scalars" : level.scalarElement())
+					+ ", not composites, so its Java element cannot be "
+					+ element.getTypeName();
+		}
+		return null;
 	}
 
 	/** The binding of {@code declared}, a composite, or of its element, a collection of composites, for {@code java}. */
@@ -331,20 +436,8 @@ final class BlockCall {
 			statement.registerOutParameter(position, sqlType, "");
 			return;
 		}
+		// what it is read into was checked before the call, with the types the block names: see checkTypes
 		BlockMetadata.DeclaredType declared = sessionTypes.of(metadata.resultType());
-		Class<?> returned = ReturnType.of(method);
-		if (declared.isCollection()) {
-			ValueDecoder.requireList(JavaTarget.ofReturn(method, types.converters()), "the block",
-					"a collection");
-			String refusal = RoutineValidation.nestingRefusal(declared.collection(),
-					RoutineMetadata.elementTypeOf(ReturnType.genericOf(method)));
-			if (refusal != null) {
-				throw new PlsqlMappingException(":result: " + refusal);
-			}
-		} else if (Collection.class.isAssignableFrom(returned) || returned.isArray()) {
-			throw new PlsqlMappingException("resultType " + metadata.resultType()
-					+ " is a composite type; declare its record or JavaBean, not " + returned.getSimpleName());
-		}
 		statement.registerOutParameter(position, declared.isCollection() ? Types.ARRAY : Types.STRUCT,
 				bindNameOf(declared, sessionTypes.connection));
 	}
@@ -365,9 +458,7 @@ final class BlockCall {
 			java.lang.reflect.Parameter parameter, Method method, SessionTypes sessionTypes, Connection connection,
 			CallLog log) throws SQLException {
 		PlsqlBoolean literals = parameter.getAnnotation(PlsqlBoolean.class);
-		AppliedConverter applied = scalarInBlock(ConverterLookup.find(types.converters(),
-				parameter.getAnnotation(PlsqlConvert.class), parameter.getType(),
-				RoutineMetadata.elementClassOf(parameter.getParameterizedType()), "parameter " + parameter.getName()), method);
+		AppliedConverter applied = scalarInBlock(converterOf(parameter), method);
 		Object value = applied == null ? declaredValue : applied.toDatabase(declaredValue);
 		Class<?> javaType = applied == null ? parameter.getType() : applied.databaseType();
 		String typeName = declaredTypeOf(parameter, javaType);
