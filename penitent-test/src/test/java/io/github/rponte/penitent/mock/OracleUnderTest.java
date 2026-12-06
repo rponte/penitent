@@ -31,9 +31,12 @@ import com.github.dockerjava.api.model.Device;
  * for Oracle 19c, the only 19c image that Oracle publishes without a login: a versioned tag, since {@code latest}
  * moves to each new build (#269); and as {@code ghcr.io/oracle/adb-free:26.11.3.1-26ai} for Oracle AI Database
  * 26ai on the Autonomous Database (#265). It has no user but {@code ADMIN} and its own.
+ * <li>Oracle's own image of Oracle 12c Release 2 (12.2.0.1), published on the Docker Store in 2017 and gone from
+ * there, as {@code fabjordan/oracle12c:12.2.0.1-slim}, a copy whose layers match the other copies of Oracle's image
+ * byte for byte (#256). Its database comes ready in the image, in the {@code WE8DEC} character set.
  * </ul>
  *
- * <p>On either, this class creates {@value #USER}, with the grants that gvenzl's Oracle XE gives it.
+ * <p>On any of them, this class creates {@value #USER}, with the grants that gvenzl's Oracle XE gives it.
  *
  * <p>A copy of penitent-core's {@code OracleUnderTest}: a test class cannot be shared between modules without
  * publishing a test jar.
@@ -60,7 +63,8 @@ abstract class OracleUnderTest {
 	abstract String adminUser();
 
 	static OracleUnderTest start(String image) {
-		OracleUnderTest oracle = image.contains("adb-free") ? new Autonomous(image) : new Gvenzl(image);
+		OracleUnderTest oracle = image.contains("adb-free") ? new Autonomous(image)
+				: image.contains("12.2.0.1") ? new DockerStore(image) : new Gvenzl(image);
 		oracle.startContainer();
 		oracle.prepare();
 		return oracle;
@@ -188,6 +192,65 @@ abstract class OracleUnderTest {
 		@Override
 		String jdbcUrl() {
 			return container.getJdbcUrl();
+		}
+
+		@Override
+		String adminUser() {
+			return "system";
+		}
+	}
+
+	/**
+	 * Oracle's image of Oracle 12c Release 2 (12.2.0.1), from the Docker Store of 2017: a container database,
+	 * {@code ORCLCDB}, whose pluggable database, {@code ORCLPDB1}, the container creates on its first start, from the
+	 * files the image carries, in about 40 seconds. Its domain, {@code localdomain}, is part of the service name.
+	 * {@code DB_PASSWD} is the password of {@code SYS} and {@code SYSTEM}. For {@code linux/amd64} only.
+	 */
+	private static final class DockerStore extends OracleUnderTest {
+
+		private static final int PORT = 1521;
+		private static final String SERVICE = "ORCLPDB1.localdomain";
+
+		private final GenericContainer<?> container;
+
+		@SuppressWarnings("resource") // no stop: Testcontainers tears the container down when the JVM exits, unless it is reused
+		DockerStore(String image) {
+			container = new GenericContainer<>(DockerImageName.parse(image))
+					.withEnv("DB_PASSWD", PASSWORD)
+					.withExposedPorts(PORT)
+					.waitingFor(Wait.forLogMessage(".*Done ! The database is ready for use.*\\n", 1)
+							.withStartupTimeout(Duration.ofMinutes(10)))
+					.withReuse(true);
+		}
+
+		/**
+		 * The log says the database is ready before the listener knows the pluggable database's service, which until
+		 * then refuses a connection with ORA-12514: it is tried again for a while.
+		 */
+		@Override
+		void startContainer() {
+			container.start();
+			long deadline = System.nanoTime() + Duration.ofMinutes(3).toNanos();
+			while (true) {
+				try (Connection connection = DriverManager.getConnection(jdbcUrl(), adminUser(), PASSWORD)) {
+					return;
+				} catch (SQLException e) {
+					if (e.getErrorCode() != 12514 || System.nanoTime() > deadline) {
+						throw new IllegalStateException("the test database did not accept the administrator's login", e);
+					}
+				}
+				try {
+					Thread.sleep(1000);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+					throw new IllegalStateException("interrupted while waiting for the test database", e);
+				}
+			}
+		}
+
+		@Override
+		String jdbcUrl() {
+			return "jdbc:oracle:thin:@//" + container.getHost() + ":" + container.getMappedPort(PORT) + "/" + SERVICE;
 		}
 
 		@Override
