@@ -2,16 +2,29 @@ package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import javax.tools.JavaCompiler;
+import javax.tools.ToolProvider;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import io.github.rponte.penitent.PlsqlBlock;
-import io.github.rponte.penitent.PlsqlPackage;
+import io.github.rponte.penitent.PlsqlBoolean;
+import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlParam;
 import io.github.rponte.penitent.PlsqlTransient;
@@ -102,9 +115,19 @@ class BlockUnusedParameterTest extends OracleIntegrationTest {
 		void rename(Long id, @PlsqlTransient @PlsqlConvert(CodeConverter.class) Code reason);
 	}
 
-	@PlsqlPackage("FIXTURE_SCALARS")
-	interface TransientInRoutine {
-		void register(Long id, String description, @PlsqlTransient String reason);
+	interface TransientBoolean {
+		@PlsqlBlock(RAN + "if :id is null then null; end if; end;")
+		void rename(Long id, @PlsqlTransient @PlsqlBoolean Boolean reason);
+	}
+
+	interface TransientOut {
+		@PlsqlBlock(RAN + "if :id is null then null; end if; end;")
+		void rename(Long id, @PlsqlTransient PlsqlOut<String> reason);
+	}
+
+	interface UnusedNamed {
+		@PlsqlBlock(RAN + "if :id is null then null; end if; end;")
+		void rename(Long id, @PlsqlParam("why") String reason);
 	}
 
 	interface Fitting {
@@ -213,10 +236,80 @@ class BlockUnusedParameterTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("@PlsqlTransient on a routine's parameter: a routine's call passes them all")
-	void transient_in_routine() {
-		assertThat(refusedAlike(TransientInRoutine.class, r -> r.register(1L, "x", "y")))
-				.contains("parameter reason is @PlsqlTransient, which only a @PlsqlBlock method takes");
+	@DisplayName("@PlsqlTransient with @PlsqlBoolean")
+	void transient_boolean() {
+		assertThat(refusedAlike(TransientBoolean.class, b -> b.rename(1L, true)))
+				.contains("parameter reason is @PlsqlTransient, which leaves it out of the block, and @PlsqlBoolean");
+	}
+
+	@Test
+	@DisplayName("@PlsqlTransient on a PlsqlOut: a block takes none, marked or not")
+	void transient_out() {
+		assertThat(refusedAlike(TransientOut.class, b -> b.rename(1L, new PlsqlOut<>())))
+				.contains("a block does not accept PlsqlOut; its only output is :result");
+	}
+
+	@Test
+	@DisplayName("an unused parameter named by @PlsqlParam is refused by that name, the one its placeholder would have")
+	void unused_named() {
+		assertThat(refusedAlike(UnusedNamed.class, b -> b.rename(1L, "x")))
+				.contains("parameter why matches no placeholder of the block, which has [:id]; use it, as :why");
+	}
+
+	@Test
+	@DisplayName("compiled without -parameters: a @PlsqlTransient parameter needs no name, and a refusal names it by"
+			+ " its position")
+	void without_parameters_flag(@TempDir Path dir) throws Exception {
+		Class<?> blocks = compileWithoutParametersFlag(dir, "unnamed.Blocks", """
+				package unnamed;
+
+				import io.github.rponte.penitent.*;
+
+				public interface Blocks {
+				    @PlsqlBlock("begin :result := :id * 2; end;")
+				    long doubled(@PlsqlParam("id") Long id, @PlsqlTransient java.util.Map<String, Object> reason);
+				}
+				""");
+		Object proxy = PlsqlPackages.create(blocks, DATA_SOURCE);
+		assertThatCode(() -> PlsqlPackages.validate(proxy)).doesNotThrowAnyException();
+		assertThat(blocks.getMethod("doubled", Long.class, Map.class).invoke(proxy, 21L, Map.of())).isEqualTo(42L);
+
+		Class<?> typed = compileWithoutParametersFlag(dir, "unnamed.Typed", """
+				package unnamed;
+
+				import io.github.rponte.penitent.*;
+
+				public interface Typed {
+				    @PlsqlBlock("begin if :id is null then null; end if; end;")
+				    void rename(@PlsqlParam("id") Long id, @PlsqlTransient @PlsqlType("ADDRESS_T") Object reason);
+				}
+				""");
+		Object refused = PlsqlPackages.create(typed, DATA_SOURCE);
+		assertThatThrownBy(() -> PlsqlPackages.validate(refused))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("parameter #2 is @PlsqlTransient, which leaves it out of the block, and @PlsqlType");
+		assertThatThrownBy(() -> typed.getMethod("rename", Long.class, Object.class).invoke(refused, 1L, null))
+				.cause()
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("parameter #2 is @PlsqlTransient, which leaves it out of the block, and @PlsqlType");
+	}
+
+	/** An interface compiled as a build without {@code -parameters} would: its parameters are arg0, arg1... */
+	static Class<?> compileWithoutParametersFlag(Path dir, String name, String source)
+			throws IOException, ClassNotFoundException {
+		Path file = dir.resolve(name.replace('.', '/') + ".java");
+		Files.createDirectories(file.getParent());
+		Files.writeString(file, source, StandardCharsets.UTF_8);
+
+		JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+		int status = compiler.run(null, null, null, List.of("-d", dir.toString(), "-classpath",
+				System.getProperty("java.class.path"), file.toString()).toArray(String[]::new));
+		if (status != 0) {
+			throw new IllegalStateException("the test interface did not compile");
+		}
+		URLClassLoader loader = new URLClassLoader(new URL[] { dir.toUri().toURL() },
+				BlockUnusedParameterTest.class.getClassLoader());
+		return loader.loadClass(name);
 	}
 
 	@Test

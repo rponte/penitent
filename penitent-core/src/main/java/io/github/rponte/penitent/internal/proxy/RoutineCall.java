@@ -466,7 +466,9 @@ final class RoutineCall {
 	private static void requireNoTransientParameter(Method method) {
 		for (java.lang.reflect.Parameter parameter : method.getParameters()) {
 			if (io.github.rponte.penitent.internal.metadata.BlockMetadata.isTransient(parameter)) {
-				throw new PlsqlMappingException("parameter " + parameter.getName() + " is @PlsqlTransient, which only a"
+				throw new PlsqlMappingException("parameter "
+						+ io.github.rponte.penitent.internal.metadata.BlockMetadata.labelOf(method, parameter)
+						+ " is @PlsqlTransient, which only a"
 						+ " @PlsqlBlock method takes: a routine's call passes every parameter; remove the parameter, or"
 						+ " the mark");
 			}
