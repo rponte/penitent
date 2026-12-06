@@ -123,13 +123,19 @@ final class DictionaryProfiler implements AutoCloseable {
 
 	/** The measured session's round trips so far, or -1 when its statistics cannot be read. */
 	long roundTrips() {
+		return statistic("SQL*Net roundtrips to/from client");
+	}
+
+	/** The measured session's statistic of {@code v$statname} so far, or -1 when it cannot be read. */
+	long statistic(String name) {
 		if (admin == null) {
 			return -1;
 		}
 		try (PreparedStatement statement = admin.prepareStatement("""
 				select s.value from v$sesstat s join v$statname n on n.statistic# = s.statistic#
-				 where s.sid = ? and n.name = 'SQL*Net roundtrips to/from client'""")) {
+				 where s.sid = ? and n.name = ?""")) {
 			statement.setLong(1, sid);
+			statement.setString(2, name);
 			try (ResultSet rs = statement.executeQuery()) {
 				return rs.next() ? rs.getLong(1) : -1;
 			}
