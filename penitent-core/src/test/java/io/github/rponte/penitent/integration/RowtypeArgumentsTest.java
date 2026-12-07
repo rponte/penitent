@@ -20,10 +20,11 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * A {@code %ROWTYPE} where the dictionary names its table, and where it does not (#340, #351). Before 18c, as on
  * Oracle 12.2, {@code ALL_ARGUMENTS} leaves the type of a {@code %ROWTYPE} parameter or return value empty, and lists
  * its fields: the library binds it as the {@code %ROWTYPE} of a table the package depends on whose columns are those
- * fields, which makes the same call, so it works on every version. Without such a table, as for a cursor's
- * {@code %ROWTYPE}, the call and {@code validate} refuse it, saying what to declare instead; from 18c on, a cursor's
- * fails otherwise (#350). As a collection's element, the dictionary names it on every version. A RECORD with a
- * {@code %ROWTYPE} field is #349.
+ * fields, which makes the same call, so it works on every version. A cursor's {@code %ROWTYPE} binds by the name
+ * {@code PACKAGE.CURSOR%ROWTYPE} (#350): from 18c on, the dictionary names its package and cursor; before, the library
+ * finds it by its shape among the package's own cursors, first. Without a cursor or a table of its shape, as for a
+ * cursor of another package before 18c, the call and {@code validate} refuse it, saying what to declare instead. As a
+ * collection's element, the dictionary names it on every version. A RECORD with a {@code %ROWTYPE} field is #349.
  */
 class RowtypeArgumentsTest extends OracleIntegrationTest {
 
@@ -53,6 +54,20 @@ class RowtypeArgumentsTest extends OracleIntegrationTest {
 
 	@PlsqlPackage("FIXTURE_ROWTYPE_ARGS")
 	interface CursorRow {
+		long idOf(ItemId value);
+
+		ItemId echoItemId(ItemId value);
+
+		ItemId newItemId(long id);
+
+		void outItemId(PlsqlOut<ItemId> value);
+
+		void renamedItemId(PlsqlOut<ItemId> value);
+	}
+
+	/** A cursor's %ROWTYPE of FIXTURE_ROWTYPE_ARGS, in another package. */
+	@PlsqlPackage("FIXTURE_ROWTYPE_OTHER")
+	interface OtherCursorRow {
 		long idOf(ItemId value);
 	}
 
@@ -85,13 +100,38 @@ class RowtypeArgumentsTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("before 18c, a %ROWTYPE that no table matches, as a cursor's, is refused at the call and in validate")
-	void without_a_table_of_its_shape_refused_before_18c() {
+	@DisplayName("a cursor's %ROWTYPE parameter, return value, OUT and IN OUT, on every version (#350)")
+	void a_cursors_on_every_version() {
+		assertThat(cursorRow.idOf(new ItemId(5L, "five"))).isEqualTo(5L);
+		assertThat(cursorRow.echoItemId(new ItemId(2L, "two"))).isEqualTo(new ItemId(2L, "two"));
+		assertThat(cursorRow.newItemId(3)).isEqualTo(new ItemId(3L, "new"));
+		PlsqlOut<ItemId> out = new PlsqlOut<>();
+		cursorRow.outItemId(out);
+		assertThat(out.get()).isEqualTo(new ItemId(7L, "out"));
+		PlsqlOut<ItemId> renamed = PlsqlOut.of(new ItemId(4L, "four"));
+		cursorRow.renamedItemId(renamed);
+		assertThat(renamed.get()).isEqualTo(new ItemId(4L, "renamed four"));
+		PlsqlPackages.validate(cursorRow);
+	}
+
+	@Test
+	@DisplayName("a cursor's %ROWTYPE of another package, which the dictionary names from 18c on")
+	void a_cursors_of_another_package_from_18c() {
+		assumeTrue(DATABASE_MAJOR_VERSION >= 18, "before 18c, the dictionary names neither the package nor the cursor");
+		assertThat(pkg(OtherCursorRow.class).idOf(new ItemId(6L, "six"))).isEqualTo(6L);
+		PlsqlPackages.validate(pkg(OtherCursorRow.class));
+	}
+
+	@Test
+	@DisplayName("before 18c, a %ROWTYPE that neither a table nor a cursor of the package matches is refused at the"
+			+ " call and in validate")
+	void without_a_table_or_a_cursor_of_its_shape_refused_before_18c() {
 		assumeTrue(DATABASE_MAJOR_VERSION < 18, "the dictionary names a %ROWTYPE argument's table or cursor from 18c on");
-		assertThatThrownBy(() -> cursorRow.idOf(new ItemId(5L, "five"))).isInstanceOf(PlsqlMappingException.class)
+		OtherCursorRow other = pkg(OtherCursorRow.class);
+		assertThatThrownBy(() -> other.idOf(new ItemId(5L, "five"))).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("P_VALUE is a %ROWTYPE")
 				.hasMessageContaining("declare a RECORD type in the package's spec");
-		assertThatThrownBy(() -> PlsqlPackages.validate(cursorRow)).isInstanceOf(PlsqlMappingException.class)
+		assertThatThrownBy(() -> PlsqlPackages.validate(other)).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("P_VALUE is a %ROWTYPE");
 	}
 }

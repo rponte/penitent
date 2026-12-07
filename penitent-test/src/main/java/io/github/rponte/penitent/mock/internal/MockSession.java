@@ -22,6 +22,7 @@ import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.metadata.CompositeType;
+import io.github.rponte.penitent.internal.metadata.Dictionary;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.proxy.RoutineInvocationHandler;
 import io.github.rponte.penitent.internal.proxy.Views;
@@ -475,6 +476,14 @@ public final class MockSession implements RowTypes {
 	 * {@code INDEX BY} by their builders (see {@link #buildersOf}); the rest as from 18c on.
 	 */
 	private PlsqlLiterals.Mark markOf(String driverName, Connection connection) throws SQLException {
+		CompositeType cursor = cursorRowOf(driverName, connection);
+		if (cursor != null) {
+			// a cursor's %ROWTYPE has no qualified expression either: the RECORD of its columns stands for it (#350)
+			String rowPackage = rowPackage(cursor.qualifiedBindName(), cursor);
+			return qualifiedExpressions
+					? new PlsqlLiterals.Mark("\"" + schema + "\"." + rowPackage + ".LITERAL_T", false)
+					: built(connection, schema, rowPackage, "LITERAL_T");
+		}
 		List<String> parts = partsByDriverName.get(driverName);
 		if (parts == null) {
 			parts = partsOf(driverName, connection);
@@ -504,9 +513,9 @@ public final class MockSession implements RowTypes {
 				select.setString(2, parts.get(1));
 				try (ResultSet rows = select.executeQuery()) {
 					if (!rows.next()) {
-						String row = new CompositeType(CompositeType.Kind.ROWTYPE, parts.get(0), null, parts.get(1),
-								parts.get(1) + "%ROWTYPE").qualifiedBindName();
-						String rowPackage = rowPackage(row, parts.get(0), parts.get(1));
+						CompositeType table = new CompositeType(CompositeType.Kind.ROWTYPE, parts.get(0), null,
+								parts.get(1), parts.get(1) + "%ROWTYPE");
+						String rowPackage = rowPackage(table.qualifiedBindName(), table);
 						return qualifiedExpressions
 								? new PlsqlLiterals.Mark("\"" + schema + "\"." + rowPackage + ".LITERAL_T", false)
 								: built(connection, schema, rowPackage, "LITERAL_T");
@@ -516,6 +525,31 @@ public final class MockSession implements RowTypes {
 			return new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), false, attributeTypes(connection, parts));
 		}
 		return new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), false);
+	}
+
+	/**
+	 * The cursor's {@code %ROWTYPE} the driver names {@code driverName}, as {@code SCHEMA.PACKAGE.CURSOR%ROWTYPE} or, on
+	 * driver 23, {@code "SCHEMA"."PACKAGE.CURSOR%ROWTYPE"}: a type of the package that {@code ALL_PLSQL_TYPES} lists of
+	 * typecode {@code CURSOR ROWTYPE}; {@code null} for any other name (#350).
+	 */
+	private static CompositeType cursorRowOf(String driverName, Connection connection) throws SQLException {
+		String name = driverName.replace("\"", "");
+		if (!name.toUpperCase(Locale.ROOT).endsWith("%ROWTYPE")) {
+			return null;
+		}
+		String[] parts = name.split("\\.");
+		if (parts.length != 3) {
+			return null;
+		}
+		try (PreparedStatement select = connection.prepareStatement("SELECT 1 FROM ALL_PLSQL_TYPES WHERE OWNER = ? AND"
+				+ " PACKAGE_NAME = ? AND TYPE_NAME = ? AND TYPECODE = 'CURSOR ROWTYPE'")) {
+			for (int i = 0; i < 3; i++) {
+				select.setString(i + 1, parts[i]);
+			}
+			try (ResultSet rows = select.executeQuery()) {
+				return rows.next() ? CompositeType.cursorRowtype(parts[0], parts[1], parts[2]) : null;
+			}
+		}
 	}
 
 	/** The types of an object type's attributes, in their order, as the dictionary declares them; none for a collection. */
@@ -779,7 +813,7 @@ public final class MockSession implements RowTypes {
 		if (edition == null) {
 			return name;
 		}
-		return schema + "." + rowPackage(name, type.schema(), type.simpleName()) + ".ROW_T";
+		return schema + "." + rowPackage(name, type) + ".ROW_T";
 	}
 
 	/**
@@ -787,7 +821,7 @@ public final class MockSession implements RowTypes {
 	 * edition the first time a test needs it: {@code ROW_T}, the subtype the driver resolves, and {@code LITERAL_T}, a
 	 * RECORD of the table's columns, each with its column's type, which a stub writes a {@code %ROWTYPE} as.
 	 */
-	private String rowPackage(String name, String owner, String table) {
+	private String rowPackage(String name, CompositeType type) {
 		String current = edition;
 		synchronized (rowTypes) {
 			String known = rowTypes.get(name);
@@ -799,8 +833,7 @@ public final class MockSession implements RowTypes {
 			String pkg = "PENITENT_ROW_" + current.substring(PREFIX.length()) + "_" + (rowTypes.size() + 1);
 			try (Connection connection = connection()) {
 				String ddl = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n  SUBTYPE ROW_T IS "
-						+ name + ";\n  TYPE LITERAL_T IS RECORD (" + columnsOf(connection, owner, table) + ");\nEND "
-						+ pkg + ";";
+						+ name + ";\n" + literalOf(connection, name, type) + "END " + pkg + ";";
 				List<String> errors = compileInEdition(connection, ddl, schema, pkg, "PACKAGE");
 				if (!errors.isEmpty()) {
 					throw new IllegalStateException("the subtype of " + name + " for the test's edition does not"
@@ -815,6 +848,39 @@ public final class MockSession implements RowTypes {
 						+ e.getMessage(), e);
 			}
 		}
+	}
+
+	/**
+	 * {@code LITERAL_T}, the RECORD of the columns of a table's {@code %ROWTYPE}, each typed as its column; or of a
+	 * cursor's, each typed as its column of a row of the cursor that the package holds, {@code ROW_V}, as a cursor's
+	 * columns have no {@code %TYPE} of their own (#350). The cursor's columns are named as the core names them, which
+	 * before 18c, as on Oracle 12.2, takes them from the arguments of their shape; without them, it is refused.
+	 */
+	private static String literalOf(Connection connection, String name, CompositeType type) throws SQLException {
+		if (!type.isCursorRowtype()) {
+			return "  TYPE LITERAL_T IS RECORD (" + columnsOf(connection, type.schema(), type.simpleName()) + ");\n";
+		}
+		StringJoiner fields = new StringJoiner(", ");
+		for (Dictionary.Attribute column : cursorColumns(connection, type)) {
+			String field = "\"" + column.name() + "\"";
+			fields.add(field + " ROW_V." + field + "%TYPE");
+		}
+		return "  ROW_V " + name + ";\n  TYPE LITERAL_T IS RECORD (" + fields + ");\n";
+	}
+
+	/**
+	 * The columns of a cursor's {@code %ROWTYPE}, as the core reads them; refused before 18c when the dictionary only
+	 * names them {@code ATTR_1}, {@code ATTR_2}..., as the core refuses them.
+	 */
+	private static List<Dictionary.Attribute> cursorColumns(Connection connection, CompositeType type) {
+		List<Dictionary.Attribute> columns = new Dictionary(connection).attributesOf(CompositeType.Kind.PLSQL_RECORD,
+				type.schema(), type.container(), List.of(type.simpleName())).getOrDefault(type.simpleName(), List.of());
+		if (columns.isEmpty() || columns.stream().allMatch(c -> c.name().equals("ATTR_" + c.position()))) {
+			throw new IllegalStateException(type.bindName() + " is a cursor's %ROWTYPE whose columns this database's"
+					+ " dictionary does not name, as before Oracle 18c, so the mocks cannot write one: match it with"
+					+ " any(), or run on Oracle 18c or later");
+		}
+		return columns;
 	}
 
 	/** The fields of {@code LITERAL_T}: the columns a {@code %ROWTYPE} of the table has, in its order, typed as they are. */
@@ -1351,6 +1417,11 @@ public final class MockSession implements RowTypes {
 			if (rowtype) {
 				return PlsqlLiterals.quoted(List.of(owner, name)) + "%ROWTYPE";
 			}
+			if (pkg != null && name.endsWith("%ROWTYPE")) {
+				// a cursor's %ROWTYPE, the suffix outside the quotes (#350)
+				return PlsqlLiterals.quoted(List.of(owner, pkg, name.substring(0, name.length() - "%ROWTYPE".length())))
+						+ "%ROWTYPE";
+			}
 			return PlsqlLiterals.quoted(pkg == null ? List.of(owner, name) : List.of(owner, pkg, name));
 		}
 
@@ -1402,7 +1473,10 @@ public final class MockSession implements RowTypes {
 			return null;
 		}
 		if (parameter.typeSubname() != null) {
-			return new TypeRef(parameter.typeOwner(), parameter.typeName(), parameter.typeSubname(), false);
+			// a cursor's %ROWTYPE: the package's type CURSOR%ROWTYPE (#350)
+			String name = "ROWTYPE".equals(parameter.plsType()) ? parameter.typeSubname() + "%ROWTYPE"
+					: parameter.typeSubname();
+			return new TypeRef(parameter.typeOwner(), parameter.typeName(), name, false);
 		}
 		if ("PL/SQL RECORD".equals(parameter.dataType())) {
 			return "ROWTYPE".equals(parameter.plsType())
@@ -1490,6 +1564,25 @@ public final class MockSession implements RowTypes {
 					+ " OWNER = ? AND PACKAGE_NAME = ? AND TYPE_NAME = ?", type.owner(), type.pkg(), type.name());
 			if (found.isEmpty()) {
 				return null;
+			}
+			if ("CURSOR ROWTYPE".equals(found.get(0)[0])) {
+				// a cursor's %ROWTYPE: its columns as the core reads them, named before 18c too, or none (#350)
+				List<Member> columns = new ArrayList<>();
+				List<Dictionary.Attribute> described;
+				try {
+					described = cursorColumns(connection, CompositeType.cursorRowtype(type.owner(), type.pkg(),
+							type.name()));
+				} catch (IllegalStateException unnamed) {
+					return null;
+				}
+				for (Dictionary.Attribute column : described) {
+					if (column.modifier() != null) {
+						return null;
+					}
+					columns.add(new Member(column.name(), column.typeName(),
+							TypeRef.of(column.typeOwner(), column.typePackage(), column.typeName())));
+				}
+				return members(connection, columns, false);
 			}
 			if ("PL/SQL RECORD".equals(found.get(0)[0])) {
 				List<Member> fields = new ArrayList<>();

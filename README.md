@@ -134,7 +134,7 @@ plain Java, matched by name, with no Oracle type name in your code:
 
 | In Oracle | In Java |
 |---|---|
-| an OBJECT type, a package's RECORD, a table's `%ROWTYPE` | a `record` or a JavaBean |
+| an OBJECT type, a package's RECORD, a table's or a cursor's `%ROWTYPE` | a `record` or a JavaBean |
 | a collection: a nested table or a `VARRAY` | a `List` |
 | a `SYS_REFCURSOR` | a `List` of `record`s, as `ordersOf` above |
 

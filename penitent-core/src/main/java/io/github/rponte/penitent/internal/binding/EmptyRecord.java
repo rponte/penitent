@@ -64,8 +64,7 @@ public final class EmptyRecord {
 
 	/**
 	 * The RECORD or {@code %ROWTYPE} an attribute is, named as {@link TypeBinding} names it, or {@code null} for any other
-	 * type: a scalar, an OBJECT, a collection, a {@code REF}, and a cursor's {@code %ROWTYPE}, which the driver cannot
-	 * describe and is refused before.
+	 * type: a scalar, an OBJECT, a collection and a {@code REF}.
 	 */
 	private static CompositeType recordOf(TypeDescriptions types, Dictionary dictionary, CompositeType holder,
 			Dictionary.Attribute attribute) {
@@ -76,7 +75,8 @@ public final class EmptyRecord {
 		String owner = attribute.typeOwner() != null ? attribute.typeOwner() : holder.schema();
 		String container = attribute.typePackage();
 		if (name.endsWith(ROWTYPE)) {
-			return container != null ? null
+			// a cursor's %ROWTYPE has its package (#350), a table's has none
+			return container != null ? CompositeType.cursorRowtype(owner, container, name)
 					: new CompositeType(CompositeType.Kind.ROWTYPE, owner, null,
 							name.substring(0, name.length() - ROWTYPE.length()), name);
 		}

@@ -13,6 +13,8 @@ package io.github.rponte.penitent.internal.metadata;
  *   <tr><td>OBJECT</td><td>{@code TYPE}</td><td>{@code ALL_TYPE_ATTRS}</td></tr>
  *   <tr><td>package RECORD</td><td>{@code PACKAGE.RECORD}</td><td>{@code ALL_PLSQL_TYPE_ATTRS}</td></tr>
  *   <tr><td>{@code %ROWTYPE}</td><td>{@code TABLE%ROWTYPE}, after the owner in quotes</td><td>{@code ALL_TAB_COLUMNS}</td></tr>
+ *   <tr><td>a cursor's {@code %ROWTYPE}, a package RECORD</td><td>{@code PACKAGE.CURSOR%ROWTYPE}, after the owner in
+ *   quotes</td><td>{@code ALL_PLSQL_TYPE_ATTRS}, which names its columns {@code ATTR_n} before 18c (#350)</td></tr>
  * </table>
  *
  * <p>The last two work since Oracle 12.1. Table A-5 of the JDBC guide says
@@ -47,6 +49,15 @@ public record CompositeType(Kind kind, String schema, String container, String s
 	 * spelling above. {@code DriverAddressingTest} pins each driver's behavior.
 	 */
 	public String qualifiedBindName() {
+		if (isCursorRowtype()) {
+			// a cursor's %ROWTYPE, PACKAGE.CURSOR%ROWTYPE: as a table's, the suffix outside the quotes. With every part
+			// in quotes, the driver reads a value of it back as "an invalid name pattern", measured on drivers 19, 21
+			// and 23 (#350)
+			String cursor = simpleName.substring(0, simpleName.length() - ROWTYPE.length());
+			return ordinary(schema) && ordinary(container) && ordinary(cursor)
+					? "\"" + schema + "\"." + container + "." + simpleName
+					: quoted(schema) + "." + quoted(container) + "." + quoted(cursor) + ROWTYPE;
+		}
 		if (kind == Kind.ROWTYPE) {
 			return ordinary(schema) && ordinary(simpleName) ? "\"" + schema + "\"." + bindName
 					: quoted(schema) + "." + quoted(simpleName) + "%ROWTYPE";
@@ -76,6 +87,23 @@ public record CompositeType(Kind kind, String schema, String container, String s
 
 	private static String quoted(String part) {
 		return "\"" + part + "\"";
+	}
+
+	private static final String ROWTYPE = "%ROWTYPE";
+
+	/**
+	 * Whether it is a cursor's {@code %ROWTYPE}: a RECORD of a package, which the dictionary names
+	 * {@code CURSOR%ROWTYPE}, of typecode {@code CURSOR ROWTYPE}, and describes in {@code ALL_PLSQL_TYPE_ATTRS} as a
+	 * package's RECORD (#350).
+	 */
+	public boolean isCursorRowtype() {
+		return kind == Kind.PLSQL_RECORD && container != null && simpleName.endsWith(ROWTYPE);
+	}
+
+	/** A cursor's {@code %ROWTYPE}, {@code cursor} of package {@code container}, as {@link #isCursorRowtype} tells it. */
+	public static CompositeType cursorRowtype(String schema, String container, String cursor) {
+		String name = cursor.endsWith(ROWTYPE) ? cursor : cursor + ROWTYPE;
+		return new CompositeType(Kind.PLSQL_RECORD, schema, container, name, container + "." + name);
 	}
 
 	@Override

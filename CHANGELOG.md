@@ -195,6 +195,15 @@ All notable changes to this project are listed here. The format follows
   since Oracle binds a RECORD by its shape; this costs two more dictionary queries, once per proxy, on such a
   database only. Without such a table, as for a cursor's `%ROWTYPE`, the call and `validate` refuse it with a
   `PlsqlMappingException` that says to declare a RECORD or an OBJECT type instead (#340, #351).
+- A cursor's `%ROWTYPE` (`pkg.cursor_name%ROWTYPE`) as a parameter, a return value, an `OUT` or an `IN OUT` failed on
+  every version, naming a RECORD `PKG.CURSOR_NAME` that does not exist, and a RECORD's field of one was refused
+  (#349). It is bound as `"SCHEMA".PKG.CURSOR_NAME%ROWTYPE`, the name the dictionary lists its row by, which drivers
+  19, 21 and 23 take both ways, and read as the cursor's columns, in a routine and a stub of `penitent-test`,
+  which returns one, sets one as `OUT` and matches one by value. On Oracle 12.2, whose dictionary
+  names neither the cursor of such an argument nor its columns (`ATTR_1`, `ATTR_2`...), it is found by its shape among
+  the package's own cursors, after the tables of #351, its columns named as `ALL_ARGUMENTS` lists the fields of the
+  arguments of its shape; one of another package, and a RECORD's field of one, are refused there with a clear error,
+  by `validate` and before the call ([#350](https://github.com/rponte/penitent/issues/350)).
 - `penitent-test` on Oracle 12.2: a `%ROWTYPE` argument matched by value, with `eq()`, `eqIgnoringFields()` or a
   plain value, was refused as matchable with `any()` only, and `isNull()` for one was not refused as a record's is:
   the mocks tell a `%ROWTYPE` by the `PLS_TYPE` that the dictionary gives it from 18c on, empty on 12.2. The table of

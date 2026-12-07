@@ -898,6 +898,11 @@ customers.findCustomer(1);
 // Customer[id=1, name=Ana Lima, taxId=12345678901, tier=G, vip=true, bornOn=1990-04-12, createdAt=2025-01-15T09:30]
 ```
 
+A cursor's `%ROWTYPE`, `pkg.cursor_name%ROWTYPE`, maps the same way, a field per column of the cursor's query, as a
+parameter, a return value, an `OUT` and an `IN OUT`. On Oracle 12.2, whose dictionary does not say which cursor such
+a parameter is of, Penitent finds it by its shape among the cursors of the routine's own package; one of another
+package is refused there, by `validate` and before the first call.
+
 ### RECORD, with nested types
 
 A RECORD is PL/SQL's own composite: a type declared in a package spec, with named fields of any type, objects and
@@ -926,8 +931,9 @@ CustomerSummary summary(long id);
 
 A field may also be a table's or a view's `%ROWTYPE`, as `item orders%ROWTYPE`, read as the table's columns, as a
 `%ROWTYPE` parameter is: a nested Java record with a property per column. A field of a cursor's `%ROWTYPE`
-(`pkg.cursor_name%ROWTYPE`) is refused, by `validate` and before the first call, since the driver cannot describe the
-RECORD that holds it: declare the field as a RECORD of the package, or as a table's `%ROWTYPE`.
+(`pkg.cursor_name%ROWTYPE`) is read as the cursor's columns, as a parameter of one is. On Oracle 12.2, whose
+dictionary names a cursor's columns `ATTR_1`, `ATTR_2`..., such a field is refused, by `validate` and before the first
+call: declare it as a RECORD of the package, or as a table's `%ROWTYPE`.
 
 ### How attributes are matched
 
