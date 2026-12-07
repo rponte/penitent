@@ -223,6 +223,12 @@ All notable changes to this project are listed here. The format follows
   12.2, the first call of a scalar went from 1,186 to 3.8 ms in binary, and from 281 to 4.5 ms linguistically;
   `validate` of 30 methods of a package takes 20 to 27 ms, and of 30 standalone routines 115 to 120 ms, where it took
   up to 4 s (#354).
+- `penitent-test` on Oracle 12.2: a stub that returned a `RECORD` of a package, a `%ROWTYPE` or an `INDEX BY`, set one
+  as an `OUT`, or matched one by value, did not compile, with `PLS-00222` or `PLS-00306`, since their qualified
+  expressions exist from 18c on. Below 18c, such a value is now written by builders named as the types, in a package
+  the mocks compile in the test's edition for each package of types, as Oracle documents giving a record its value
+  before 18c; a `NULL` field, a `NULL` element and an empty `INDEX BY` as from 18c on. From 18c on, the PL/SQL written is
+  the same as before (#344).
 
 ## [0.36.0]
 

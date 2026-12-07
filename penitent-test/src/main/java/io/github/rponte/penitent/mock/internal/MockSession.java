@@ -61,6 +61,16 @@ public final class MockSession implements RowTypes {
 	private final Map<Stub, String> shownStubs = new HashMap<>();
 	private final Map<String, String> rowTypes = new HashMap<>();
 	/**
+	 * Below Oracle 18c, the package of builders of each package of types, by the package as PL/SQL names it: see
+	 * {@link #buildersOf}.
+	 */
+	private final Map<String, Builders> builders = new HashMap<>();
+	/**
+	 * Whether the database has the qualified expressions of a RECORD and an {@code INDEX BY}, from Oracle 18c on: a stub
+	 * writes them so; below, by their builders (#344).
+	 */
+	private boolean qualifiedExpressions;
+	/**
 	 * The function that writes a composite type as JSON, by the type as PL/SQL names it, with an empty function for one
 	 * the mocks do not write so far: see {@link #serializerOf}.
 	 */
@@ -90,6 +100,7 @@ public final class MockSession implements RowTypes {
 		try (Connection connection = connection()) {
 			Prerequisites.require(connection, SCHEMA_VERSION);
 			schema = single(connection, "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL");
+			qualifiedExpressions = connection.getMetaData().getDatabaseMajorVersion() >= 18;
 			defaultEdition = single(connection,
 					"SELECT PROPERTY_VALUE FROM DATABASE_PROPERTIES WHERE PROPERTY_NAME = 'DEFAULT_EDITION'");
 			dropLeftovers(connection);
@@ -117,6 +128,9 @@ public final class MockSession implements RowTypes {
 		scriptedPackages.clear();
 		synchronized (rowTypes) {
 			rowTypes.clear();
+		}
+		synchronized (builders) {
+			builders.clear();
 		}
 		synchronized (serializers) {
 			serializers.clear();
@@ -267,7 +281,8 @@ public final class MockSession implements RowTypes {
 	 * converter and {@code @PlsqlBoolean}, so the mapping is the one the application uses: an enum by its name, a UUID
 	 * as text, a boolean by its literals, {@code @PlsqlType} and {@code @PlsqlAttr} for a composite; and the PL/SQL is
 	 * written from what it encoded. A RECORD, a {@code %ROWTYPE} and an {@code INDEX BY} have no constructor, and are
-	 * written as qualified expressions, as {@link PlsqlLiterals#constructor} says.
+	 * written as qualified expressions, as {@link PlsqlLiterals#constructor} says; below Oracle 18c, which has none, by
+	 * their builders (see {@link #buildersOf}).
 	 */
 	private Stub written(Stub stub, RoutineMetadata routine, Map<String, String> serializers) {
 		Invocation invocation = stub.invocation();
@@ -456,6 +471,8 @@ public final class MockSession implements RowTypes {
 	 * a collection of the schema, by its name; and a table, which the driver names for its {@code %ROWTYPE}, by the
 	 * RECORD of its columns that {@link #rowPackage} declares, since a {@code %ROWTYPE} has no qualified expression and
 	 * Oracle assigns that RECORD to it. A table and a type of one schema cannot share a name, so this is not ambiguous.
+	 * Below 18c, which has no qualified expressions, a RECORD, the {@code %ROWTYPE}'s one included, and an
+	 * {@code INDEX BY} by their builders (see {@link #buildersOf}); the rest as from 18c on.
 	 */
 	private PlsqlLiterals.Mark markOf(String driverName, Connection connection) throws SQLException {
 		List<String> parts = partsByDriverName.get(driverName);
@@ -470,7 +487,13 @@ public final class MockSession implements RowTypes {
 					select.setString(i + 1, parts.get(i));
 				}
 				try (ResultSet rows = select.executeQuery()) {
-					return new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), rows.next() && rows.getString(1) != null);
+					boolean collection = rows.next();
+					boolean indexed = collection && rows.getString(1) != null;
+					if (qualifiedExpressions || collection && !indexed) {
+						return new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), indexed);
+					}
+					// below 18c, a RECORD and an INDEX BY have no qualified expression: their builders stand for it
+					return built(connection, parts.get(0), parts.get(1), parts.get(2));
 				}
 			}
 		}
@@ -483,8 +506,10 @@ public final class MockSession implements RowTypes {
 					if (!rows.next()) {
 						String row = new CompositeType(CompositeType.Kind.ROWTYPE, parts.get(0), null, parts.get(1),
 								parts.get(1) + "%ROWTYPE").qualifiedBindName();
-						return new PlsqlLiterals.Mark("\"" + schema + "\"." + rowPackage(row, parts.get(0), parts.get(1))
-								+ ".LITERAL_T", false);
+						String rowPackage = rowPackage(row, parts.get(0), parts.get(1));
+						return qualifiedExpressions
+								? new PlsqlLiterals.Mark("\"" + schema + "\"." + rowPackage + ".LITERAL_T", false)
+								: built(connection, schema, rowPackage, "LITERAL_T");
 					}
 				}
 			}
@@ -807,6 +832,164 @@ public final class MockSession implements RowTypes {
 			}
 		}
 		return columns.toString();
+	}
+
+	// ---------------------------------------------------------------- builders, below 18c
+
+	/**
+	 * The builders of a package's types: the package, as PL/SQL names it, the RECORDs it builds, and the nested table
+	 * each {@code INDEX BY}'s builder takes its elements as, by the type's name, empty for one it does not build.
+	 */
+	private record Builders(String name, java.util.Set<String> records, Map<String, String> lists) {
+	}
+
+	/** The {@link PlsqlLiterals.Mark} of {@code owner.pkg.type}, a RECORD or an {@code INDEX BY}, by its builder. */
+	private PlsqlLiterals.Mark built(Connection connection, String owner, String pkg, String type) throws SQLException {
+		Builders built = buildersOf(connection, owner, pkg);
+		String builder = built.name() + "." + PlsqlLiterals.quoted(List.of(type));
+		if (built.records().contains(type)) {
+			return new PlsqlLiterals.Mark(builder, false);
+		}
+		String list = built.lists().get(type);
+		if (list == null || list.isEmpty()) {
+			throw new IllegalStateException(PlsqlLiterals.quoted(List.of(owner, pkg, type)) + (list == null
+					? " is neither a RECORD nor an INDEX BY the dictionary describes"
+					: " is an INDEX BY whose elements are of a type") + ", which a stub cannot write below Oracle 18c so"
+					+ " far, as it has no qualified expressions: match it with any(), or run on Oracle 18c or later");
+		}
+		return PlsqlLiterals.Mark.built(builder, built.name() + "." + list);
+	}
+
+	/**
+	 * Below Oracle 18c, which has no qualified expressions (#344): the package of builders of the types of
+	 * {@code owner.pkg}, compiled in the test's edition the first time a stub needs one of them, with a builder for
+	 * each RECORD and each {@code INDEX BY} of the package, named as the type, so that a value is written as from 18c
+	 * on, with the builder's package in front. A RECORD's builder takes each field in its order, typed by
+	 * {@code %TYPE} as the field is, and assigns them; an {@code INDEX BY}'s takes its elements as a nested table, which
+	 * has a constructor, of the widest type of the element's family, and assigns them from 1, which converts each to
+	 * the element's type as a qualified expression does. The package has them all at once, and is never replaced, so
+	 * no mocked body compiled against it goes invalid; it goes with the edition. Its name carries the edition's, as
+	 * those of {@link #rowPackage} do, and a number, in the order the test needs the packages.
+	 */
+	private Builders buildersOf(Connection connection, String owner, String pkg) throws SQLException {
+		String source = PlsqlLiterals.quoted(List.of(owner, pkg));
+		synchronized (builders) {
+			Builders known = builders.get(source);
+			if (known != null) {
+				return known;
+			}
+			long start = System.nanoTime();
+			String name = "PENITENT_BUILD_" + edition.substring(PREFIX.length()) + "_" + (builders.size() + 1);
+			StringBuilder spec = new StringBuilder("CREATE OR REPLACE PACKAGE \"" + schema + "\"." + name + " AS\n");
+			StringBuilder body = new StringBuilder("CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + name + " AS\n");
+			java.util.Set<String> records = new java.util.HashSet<>();
+			Map<String, String> lists = new HashMap<>();
+			List<String[]> types;
+			List<String[]> fields;
+			List<String[]> collections;
+			// in the edition, where the package of a %ROWTYPE's RECORD is
+			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
+			try {
+				types = rows(connection, "SELECT TYPE_NAME, TYPECODE FROM ALL_PLSQL_TYPES WHERE OWNER = ? AND"
+						+ " PACKAGE_NAME = ? ORDER BY TYPE_NAME", owner, pkg);
+				fields = rows(connection, "SELECT TYPE_NAME, ATTR_NAME FROM ALL_PLSQL_TYPE_ATTRS WHERE OWNER = ? AND"
+						+ " PACKAGE_NAME = ? ORDER BY TYPE_NAME, ATTR_NO", owner, pkg);
+				collections = rows(connection, "SELECT TYPE_NAME, INDEX_BY, ELEM_TYPE_NAME, ELEM_TYPE_OWNER,"
+						+ " ELEM_TYPE_PACKAGE FROM ALL_PLSQL_COLL_TYPES WHERE OWNER = ? AND PACKAGE_NAME = ?"
+						+ " ORDER BY TYPE_NAME", owner, pkg);
+			} finally {
+				EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + defaultEdition);
+			}
+			int number = 0;
+			for (String[] type : types) {
+				String typeName = type[0];
+				String plsql = PlsqlLiterals.quoted(List.of(owner, pkg, typeName));
+				String builder = PlsqlLiterals.quoted(List.of(typeName));
+				if ("PL/SQL RECORD".equals(type[1])) {
+					String anchor = "PENITENT_RECORD_" + ++number;
+					StringJoiner parameters = new StringJoiner(", ");
+					StringBuilder assigned = new StringBuilder();
+					int field = 0;
+					for (String[] each : fields) {
+						if (each[0].equals(typeName)) {
+							String quotedField = PlsqlLiterals.quoted(List.of(each[1]));
+							parameters.add("p_" + ++field + " " + anchor + "." + quotedField + "%TYPE");
+							assigned.append("      l_value.").append(quotedField).append(" := p_").append(field)
+									.append(";\n");
+						}
+					}
+					String signature = "  FUNCTION " + builder + "(" + parameters + ") RETURN " + plsql;
+					spec.append("  ").append(anchor).append(' ').append(plsql).append(";\n").append(signature)
+							.append(";\n");
+					body.append(signature).append(" IS\n    l_value ").append(plsql).append(";\n  BEGIN\n")
+							.append(assigned).append("    RETURN l_value;\n  END ").append(builder).append(";\n");
+					records.add(typeName);
+					continue;
+				}
+				String[] collection = collections.stream().filter(row -> row[0].equals(typeName)).findFirst()
+						.orElse(null);
+				if (collection == null || collection[1] == null) {
+					continue;
+				}
+				String element = elementOf(collection[2], collection[3], collection[4]);
+				if (element == null || !"PLS_INTEGER".equals(collection[1]) && !"BINARY_INTEGER".equals(collection[1])) {
+					// no builder: a stub of it is refused, with the reason
+					lists.put(typeName, "");
+					continue;
+				}
+				String list = "PENITENT_LIST_" + ++number;
+				lists.put(typeName, list);
+				String signature = "  FUNCTION " + builder + "(p_elements " + list + ") RETURN " + plsql;
+				spec.append("  TYPE ").append(list).append(" IS TABLE OF ").append(element).append(";\n")
+						.append(signature).append(";\n");
+				body.append(signature).append(" IS\n    l_value ").append(plsql).append(";\n  BEGIN\n")
+						.append("    FOR l_index IN 1 .. p_elements.COUNT LOOP\n")
+						.append("      l_value(l_index) := p_elements(l_index);\n    END LOOP;\n")
+						.append("    RETURN l_value;\n  END ").append(builder).append(";\n");
+			}
+			spec.append("END ").append(name).append(";");
+			body.append("END ").append(name).append(";");
+			for (String[] unit : new String[][] { { spec.toString(), "PACKAGE" }, { body.toString(), "PACKAGE BODY" } }) {
+				List<String> errors = compileInEdition(connection, unit[0], schema, name, unit[1]);
+				if (!errors.isEmpty()) {
+					throw new IllegalStateException("the builders of the types of " + source + " for the test's edition,"
+							+ " which Oracle below 18c needs for want of qualified expressions, do not compile:\n  "
+							+ String.join("\n  ", errors) + "\n" + unit[0]);
+				}
+			}
+			Builders built = new Builders("\"" + schema + "\"." + name, records, lists);
+			builders.put(source, built);
+			MockLog.built(source, schema + "." + name, start);
+			MockLog.generated(spec + "\n" + body);
+			return built;
+		}
+	}
+
+	/**
+	 * The type of the elements of an {@code INDEX BY}'s builder, as the dictionary gives the element's: a RECORD, an
+	 * object type or a collection by its name; a scalar by the widest type of its family, which loses nothing of a
+	 * literal of it; {@code null} for one of no family here.
+	 */
+	private static String elementOf(String name, String owner, String pkg) {
+		if (owner != null) {
+			return PlsqlLiterals.quoted(pkg == null ? List.of(owner, name) : List.of(owner, pkg, name));
+		}
+		return switch (name) {
+			case "VARCHAR2", "VARCHAR", "CHAR", "LONG" -> "VARCHAR2(32767)";
+			case "NVARCHAR2", "NCHAR" -> "NVARCHAR2(16383)";
+			case "RAW", "LONG RAW" -> "RAW(32767)";
+			case "NUMBER", "FLOAT", "INTEGER", "PL/SQL PLS INTEGER", "PL/SQL BINARY INTEGER" -> "NUMBER";
+			case "BINARY_FLOAT", "BINARY_DOUBLE" -> "BINARY_DOUBLE";
+			case "DATE" -> "DATE";
+			case "TIMESTAMP" -> "TIMESTAMP(9)";
+			case "TIMESTAMP WITH TIME ZONE" -> "TIMESTAMP(9) WITH TIME ZONE";
+			case "TIMESTAMP WITH LOCAL TIME ZONE" -> "TIMESTAMP(9) WITH LOCAL TIME ZONE";
+			case "INTERVAL DAY TO SECOND" -> "INTERVAL DAY(9) TO SECOND(9)";
+			case "INTERVAL YEAR TO MONTH" -> "INTERVAL YEAR(9) TO MONTH";
+			case "CLOB", "NCLOB", "BLOB" -> name;
+			case "PL/SQL BOOLEAN" -> "BOOLEAN";
+			default -> null;
+		};
 	}
 
 	/** The package body, or the standalone routine, as the database has it, in the default edition. */

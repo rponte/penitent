@@ -5,6 +5,8 @@ import static io.github.rponte.penitent.mock.PlsqlMocks.when;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.List;
 
 import javax.sql.DataSource;
@@ -47,6 +49,18 @@ class MockLoggingTest {
 	interface Blocks {
 		@PlsqlBlock("BEGIN :result := freights.describe(:row); END;")
 		String describe(@PlsqlType("freight_item%ROWTYPE") FreightItem row);
+	}
+
+	/** QUOTE_T, a RECORD of a package, and UFS_T, an INDEX BY. */
+	@PlsqlPackage("FREIGHT_RECORDS")
+	interface Records {
+		Quote quoteOf(String pUf);
+
+		List<String> ufs();
+	}
+
+	/** QUOTE_T is (UF, VALUE). */
+	record Quote(BigDecimal value, String uf) {
 	}
 
 	@PlsqlPackage("FREIGHTS")
@@ -168,6 +182,44 @@ class MockLoggingTest {
 				.matches("DEBUG -> type name        : \"PENITENT_IT_MOCKS\"\\.FREIGHT_ITEM%ROWTYPE as " + alias));
 		// which integration renamed it is no news to the reader: the line of each renaming, above, says what happened
 		assertThat(lines()).noneMatch(line -> line.contains("Type names"));
+	}
+
+	@Test
+	@DisplayName("from 18c on, a stub writes a RECORD and an INDEX BY as their qualified expressions, as before; below"
+			+ " 18c, which has none, by the builders of a package compiled once in the test's edition, named as the types")
+	void records_by_version() throws SQLException {
+		logger().setLevel(Level.TRACE);
+		Records records = PlsqlPackages.create(Records.class, dataSource);
+		int major;
+		try (Connection connection = pool.getConnection()) {
+			major = connection.getMetaData().getDatabaseMajorVersion();
+		}
+		try (PlsqlMocks mocks = PlsqlMocks.on(dataSource)) {
+			mocks.begin();
+			Records mock = mocks.mock(Records.class);
+			when(mock.quoteOf("CE")).thenReturn(new Quote(BigDecimal.ONE, "CE"));
+			when(mock.ufs()).thenReturn(List.of("SP", "CE"));
+			assertThat(records.quoteOf("CE")).isEqualTo(new Quote(BigDecimal.ONE, "CE"));
+			assertThat(records.ufs()).containsExactly("SP", "CE");
+		}
+
+		String generated = String.join("\n",
+				lines().stream().filter(line -> line.startsWith("TRACE -> generated PL/SQL")).toList());
+		if (major >= 18) {
+			assertThat(generated).contains("RETURN \"PENITENT_IT_MOCKS\".\"FREIGHT_RECORDS\".\"QUOTE_T\"('CE', 1);")
+					.contains("RETURN \"PENITENT_IT_MOCKS\".\"FREIGHT_RECORDS\".\"UFS_T\"(1 => 'SP', 2 => 'CE');")
+					.doesNotContain("PENITENT_BUILD_");
+			assertThat(lines()).noneMatch(line -> line.contains("Built types"));
+		} else {
+			String builders = "\"PENITENT_IT_MOCKS\"\\.PENITENT_BUILD_\\w{12}_1\\.";
+			assertThat(generated).containsPattern("RETURN " + builders + "\"QUOTE_T\"\\('CE', 1\\);")
+					.containsPattern("RETURN " + builders + "\"UFS_T\"\\(" + builders + "PENITENT_LIST_\\d+\\('SP', 'CE'\\)\\);")
+					.doesNotContain("\"FREIGHT_RECORDS\".\"QUOTE_T\"(").doesNotContain("\"UFS_T\"(1 =>");
+			// one package for the types of FREIGHT_RECORDS, built once, though two stubs use it
+			assertThat(lines()).filteredOn(line -> line.contains("Built types")).singleElement().asString()
+					.matches("DEBUG Built types\\s+: \"PENITENT_IT_MOCKS\"\\.\"FREIGHT_RECORDS\" as PENITENT_IT_MOCKS\\."
+							+ "PENITENT_BUILD_\\w{12}_1 in \\d+ ms");
+		}
 	}
 
 	@Test

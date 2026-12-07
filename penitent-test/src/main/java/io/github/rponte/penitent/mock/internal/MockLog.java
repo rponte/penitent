@@ -58,6 +58,13 @@ final class MockLog {
 		}
 	}
 
+	/** Below Oracle 18c: the package of builders of the types of {@code source}, compiled in {@code built} (#344). */
+	static void built(String source, String built, long start) {
+		if (LOG.isDebugEnabled()) {
+			LOG.debug("{}: {} as {} in {} ms", label("Built types"), source, built, elapsed(start));
+		}
+	}
+
 	static void applied(PlsqlScript.Statement statement, long start) {
 		if (LOG.isDebugEnabled()) {
 			LOG.debug("{}: {}, statement {}, {} in {} ms", label("Applied SQL"), statement.source(), statement.number(),
