@@ -54,7 +54,11 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * names; a cursor and an {@code INDEX BY} are read, never sent. A placeholder of a {@code PlsqlOut} used more than once
  * is refused, by {@link PlsqlPackages#validate} and before the first call: each occurrence is a bind of its own, and the
  * driver cannot bind one name twice. Read the input from another parameter instead, as in
- * {@code :total := :amount * 1.1}. If the call fails, every {@code PlsqlOut} keeps its value.
+ * {@code :total := :amount * 1.1}. A block that reaches into an output, a {@code PlsqlOut} or {@code :result}, with a
+ * field or an element, as in {@code :v.origin := 'SP'} or {@code :v(1)}, is refused the same way: Oracle does not carry
+ * it back. Assign the output whole, or hand it to a routine; a method called as a statement of its own, as in
+ * {@code :v.extend;}, and a field of an element, as in {@code :v(1).street := 'x'}, are carried back, and allowed. If
+ * the call fails, every {@code PlsqlOut} keeps its value.
  *
  * <p>A Java {@code boolean}, as a parameter or in {@code :result}, is a PL/SQL {@code BOOLEAN}.
  * For a literal, annotate the parameter with {@link PlsqlBoolean} or, for {@code :result}, the

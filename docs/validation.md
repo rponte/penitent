@@ -60,7 +60,9 @@ you do not fix one only to find the next:
 - **For an anonymous block,** which has no signature in the dictionary: its placeholders, against the method's
   parameters, both ways, a parameter no placeholder uses refused unless it is
   [`@PlsqlTransient`](anonymous-blocks.md#a-parameter-the-block-does-not-use), a
-  [`PlsqlOut`](anonymous-blocks.md#an-output-takes-a-single-placeholder) whose placeholder appears more than once, and
+  [`PlsqlOut`](anonymous-blocks.md#an-output-takes-a-single-placeholder) whose placeholder appears more than once, a
+  block that reaches into an output with a field or an element, as in `:address.city`, which
+  [Oracle does not carry back](anonymous-blocks.md#an-output-is-written-whole), and
   what the block's types need
   declared, a composite or a collection without its Oracle type and a `Map` without a converter ([Anonymous blocks](anonymous-blocks.md#declare-what-the-dictionary-would-say)). The
   types its `resultType` and `@PlsqlType` name, on a parameter or on a class, must exist and fit the Java type, a
