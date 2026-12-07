@@ -169,7 +169,8 @@ final class ValueEncoder {
 		for (int i = 0; i < elements.length; i++) {
 			Object element = elements[i];
 			if (element == null) {
-				encoded[i] = null;
+				// a RECORD element goes as one of NULL fields, which is what NULL is for a record in PL/SQL (#368)
+				encoded[i] = types.emptyRecord(type.compositeElement(), connection);
 			} else if (type.compositeElement() != null) {
 				encoded[i] = types.binding(element.getClass(), type.compositeElement(), connection).toStruct(element,
 						connection, asOutput);

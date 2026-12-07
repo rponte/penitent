@@ -114,9 +114,11 @@ public final class TypeBinding {
 	/** Whether a value may be written all the same, {@code NULL} in {@link #ignored}. */
 	private final boolean writesNull;
 	private final Constructor<?> recordConstructor;
+	/** The type with every field {@code NULL}, sent where Java has {@code null} for it: none for an OBJECT (#368). */
+	private final EmptyRecord empty;
 
 	private TypeBinding(Class<?> javaType, CompositeType type, List<Attribute> attributes, List<String> attributeNames,
-			List<String> ignored, boolean writesNull, Constructor<?> recordConstructor) {
+			List<String> ignored, boolean writesNull, Constructor<?> recordConstructor, EmptyRecord empty) {
 		this.attributeNames = attributeNames;
 		this.ignored = ignored;
 		this.writesNull = writesNull;
@@ -125,6 +127,7 @@ public final class TypeBinding {
 		this.oracleTypeName = type.qualifiedBindName();
 		this.attributes = attributes;
 		this.recordConstructor = recordConstructor;
+		this.empty = empty;
 	}
 
 	/**
@@ -419,7 +422,7 @@ public final class TypeBinding {
 		Constructor<?> ctor = javaType.isRecord() ? JavaProperties.canonicalConstructor(javaType) : null;
 		return new TypeBinding(javaType, type, List.copyOf(nested),
 				oracleAttributes.stream().map(OracleAttribute::name).toList(), List.copyOf(ignored),
-				ignoring != null && ignoring.writesNull(), ctor);
+				ignoring != null && ignoring.writesNull(), ctor, EmptyRecord.of(types, dictionary, type));
 	}
 
 	/**
@@ -688,6 +691,14 @@ public final class TypeBinding {
 		}
 	}
 
+	/**
+	 * This type with every field {@code NULL}, sent where Java has {@code null} for it as a field or an element, or
+	 * {@code null} for an OBJECT, which PL/SQL holds as {@code NULL} itself: see {@link EmptyRecord}.
+	 */
+	Struct emptyStruct(Connection connection) throws SQLException {
+		return empty == null ? null : empty.toStruct(connection);
+	}
+
 	private String describe(Object[] values) {
 		return attributes.stream()
 				.map(attribute -> {
@@ -708,7 +719,8 @@ public final class TypeBinding {
 					connection), connection);
 		}
 		if (raw == null) {
-			return null;
+			// a RECORD field goes as one of NULL fields, which is what NULL is for a record in PL/SQL (#368)
+			return attribute.isComposite() ? attribute.nested().emptyStruct(connection) : null;
 		}
 		if (attribute.isComposite()) {
 			return attribute.nested().toStruct(raw, connection, asOutput);
@@ -751,7 +763,8 @@ public final class TypeBinding {
 								attribute.conversion()))),
 						connection);
 			} else if (source[i] == null) {
-				encoded[i] = null;
+				// a RECORD element goes as one of NULL fields, as a RECORD field does (#368)
+				encoded[i] = collection.element() != null ? attribute.nested().emptyStruct(connection) : null;
 			} else if (collection.element() != null) {
 				encoded[i] = attribute.nested().toStruct(source[i], connection, asOutput);
 			} else {

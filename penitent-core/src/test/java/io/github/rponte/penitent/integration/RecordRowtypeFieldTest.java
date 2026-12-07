@@ -136,12 +136,12 @@ class RecordRowtypeFieldTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("a null %ROWTYPE field comes back null, and one of null columns so, as a RECORD field does")
+	@DisplayName("a null %ROWTYPE field goes as a row of NULLs, which is what NULL is for a record in PL/SQL (#368)")
 	void a_null_field() {
 		Item empty = new Item(null, null, null, null);
-		assertThat(fields.echoHolder(new Holder(null, "note"))).isEqualTo(new Holder(null, "note"));
+		assertThat(fields.echoHolder(new Holder(null, "note"))).isEqualTo(new Holder(empty, "note"));
 		assertThat(fields.echoHolder(new Holder(empty, "note"))).isEqualTo(new Holder(empty, "note"));
-		assertThat(fields.echoOuter(new Outer(null, "t"))).isEqualTo(new Outer(null, "t"));
+		assertThat(fields.echoOuter(new Outer(null, "t"))).isEqualTo(new Outer(new Holder(empty, null), "t"));
 		assertThat(fields.descriptionOf(new Holder(null, "note"))).isEqualTo("/note");
 	}
 
