@@ -195,6 +195,11 @@ All notable changes to this project are listed here. The format follows
   since Oracle binds a RECORD by its shape; this costs two more dictionary queries, once per proxy, on such a
   database only. Without such a table, as for a cursor's `%ROWTYPE`, the call and `validate` refuse it with a
   `PlsqlMappingException` that says to declare a RECORD or an OBJECT type instead (#340, #351).
+- `penitent-test` on Oracle 12.2: a `%ROWTYPE` argument matched by value, with `eq()`, `eqIgnoringFields()` or a
+  plain value, was refused as matchable with `any()` only, and `isNull()` for one was not refused as a record's is:
+  the mocks tell a `%ROWTYPE` by the `PLS_TYPE` that the dictionary gives it from 18c on, empty on 12.2. The table of
+  the same columns that the core names for it is now described as 18c's, so it is matched as there, through a table
+  of the same columns too (#351).
 - `penitent-test` on Oracle 12.2: every mocked body failed to compile with `ORA-40449`, since `JSON_ARRAY ...
   RETURNING CLOB` exists from 18c on. The recorded calls, and the JSON of an object type, a record or a collection
   matched by value, are now written by the library itself, in PL/SQL, the same text `JSON_ARRAY` writes from 19c on,

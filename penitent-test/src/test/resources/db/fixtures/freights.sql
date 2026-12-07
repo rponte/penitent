@@ -1143,6 +1143,26 @@ CREATE OR REPLACE PACKAGE BODY freight_cursors AS
 END freight_cursors;
 /
 
+-- a table of FREIGHT_ITEM's columns, whose name comes first, which FREIGHT_ALIKE_ARGS depends on too: before 18c, as
+-- on Oracle 12.2, the dictionary does not name the table of a %ROWTYPE argument, and the core names this one, of the
+-- same shape, for FREIGHT_ITEM's; the real routine fails (#351)
+CREATE TABLE freight_alike_item (
+  id NUMBER PRIMARY KEY,
+  uf VARCHAR2(2)
+)
+/
+
+CREATE OR REPLACE PACKAGE freight_alike_args AS
+  TYPE alike_rows_t IS TABLE OF freight_alike_item%ROWTYPE;
+  FUNCTION takes_row(p_row freight_item%ROWTYPE) RETURN NUMBER;
+END freight_alike_args;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_alike_args AS
+  FUNCTION takes_row(p_row freight_item%ROWTYPE) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+END freight_alike_args;
+/
+
 CREATE OR REPLACE PACKAGE freight_record_calls AS
   FUNCTION quote_from_plsql(p_uf VARCHAR2, p_value NUMBER) RETURN NUMBER;
 END freight_record_calls;

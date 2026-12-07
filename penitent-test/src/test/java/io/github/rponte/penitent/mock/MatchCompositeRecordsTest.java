@@ -65,6 +65,12 @@ class MatchCompositeRecordsTest {
 		void changesCursor(PlsqlOut<List<Quote>> pRows);
 	}
 
+	/** FREIGHT_ITEM%ROWTYPE, in a package that depends on FREIGHT_ALIKE_ITEM, a table of the same columns. */
+	@PlsqlPackage("FREIGHT_ALIKE_ARGS")
+	interface AlikeArgs {
+		BigDecimal takesRow(Item pRow);
+	}
+
 	@PlsqlPackage("FREIGHT_RECORD_CALLS")
 	interface Calls {
 		BigDecimal quoteFromPlsql(String pUf, BigDecimal pValue);
@@ -177,6 +183,19 @@ class MatchCompositeRecordsTest {
 		mocks.begin();
 		matches(Args::takesParcel, new Parcel(1L, BigDecimal.TEN, new BigDecimal("20")),
 				new Parcel(1L, BigDecimal.TEN, null), new Parcel(1L, BigDecimal.ONE, new BigDecimal("20")));
+	}
+
+	@Test
+	@DisplayName("a %ROWTYPE whose package depends on another table of the same columns, which Oracle 12.2 binds it as")
+	void a_rowtype_of_a_table_with_a_twin() {
+		AlikeArgs mock = mocks.mock(AlikeArgs.class);
+		AlikeArgs alike = PlsqlPackages.create(AlikeArgs.class, dataSource);
+		when(mock.takesRow(new Item(1L, "SP"))).thenReturn(BigDecimal.ONE);
+
+		assertThat(alike.takesRow(new Item(1L, "SP"))).isEqualByComparingTo("1");
+		assertThatThrownBy(() -> alike.takesRow(new Item(1L, "CE"))).isInstanceOfSatisfying(
+				PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(20999));
+		verify(mock).takesRow(new Item(1L, "SP"));
 	}
 
 	@Test
