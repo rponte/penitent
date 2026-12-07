@@ -327,6 +327,33 @@ The way out is an input and an output: `:total := :amount * 1.1`, with `BigDecim
 as `withTax` above. A `PlsqlOut` cannot be [`@PlsqlTransient`](#a-parameter-the-block-does-not-use) either: it is an
 output, which the block always writes.
 
+### An output is written whole
+
+Oracle does not carry back a field, an attribute or an element of a placeholder. Written, it comes back `null`, without
+a word for a RECORD's field, or fails, with `ORA-06530` for an OBJECT's attribute and `ORA-06531` for an element; read,
+it fails with `ORA-17021`. So does plain JDBC, on 26ai and 19c, with drivers 23 and 19. Oracle's PL/SQL reference
+names a placeholder, `:host_variable`, as the target of an assignment whole, and a field or an element only of a
+variable. So a block that reaches into an output, a `PlsqlOut` or `:result`, as in `:address.city` or `:names(1)`, is
+refused, before the call and by [`validate`](validation.md):
+
+<!-- snippet: block-output-reached-into -->
+```text
+moveTo(PlsqlOut): parameter address is a PlsqlOut, and the block reaches into it with :address.city, which Oracle does not carry back: a field or an element of a placeholder, written, comes back null or fails with ORA-06530 or ORA-06531, and read, fails with ORA-17021. Assign it whole, as in :address := type(...), or hand :address to a routine that fills it, as in pkg.fill(:address)
+```
+
+The block is read as Oracle reads it: a comment or a blank between the parts, as in `:address . city`, a quoted field
+and a field of a field count, and a comment or a literal does not. The ways out:
+
+- **Assign it whole,** built in the block, or in a variable of the block first:
+  `declare a postal_address_t := :current; begin a.city := 'Recife'; :address := a; end;`, with the input in a
+  parameter of its own.
+- **Hand it to a routine** that fills it, `OUT` or `IN OUT`: `begin pkg.move(:address); end;`.
+
+What Oracle does carry back is not refused: a method called as a statement of its own, a collection's, as in
+`:names.extend(2);` or `:names.delete(1);`, or an OBJECT's member procedure that changes it, a field's
+too; and a field of an element, as in `:addresses(1).city := 'Recife'`. An input's fields are read as always, as in
+`:result := :address.city`.
+
 ## A routine that takes a cursor
 
 Penitent reads a cursor whole during the call, into a `List<T>`, and never sends one. A routine that takes a cursor,

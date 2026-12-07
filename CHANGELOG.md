@@ -17,6 +17,9 @@ All notable changes to this project are listed here. The format follows
 3. A RECORD or `%ROWTYPE` field, or a RECORD element of a collection, sent `null` and handed back by the routine,
    now reads as a RECORD of null fields, not `null`, as any RECORD built in PL/SQL does. A test that expects `null`
    there expects the empty RECORD; a record's compact constructor can turn it back into `null`.
+4. A `@PlsqlBlock` that reaches into a `PlsqlOut` or `:result` with a field or an element, as in `:v.origin := 'SP'`
+   or `:v(1)`, is refused by `validate` and before its first call. Oracle never carried it back: assign the output
+   whole, as in `:v := pkg.leg_t('SP', null)`, or hand it to a routine that fills it, as in `pkg.fill(:v)`.
 
 ### Added
 
@@ -45,6 +48,14 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `@PlsqlBlock` that reaches into an output's placeholder, a `PlsqlOut` or `:result`, with a field, an attribute or
+  an element, as in `:v.origin := 'SP'`, is refused by `validate` and before the first call: Oracle does not carry it
+  back. A RECORD's or a `%ROWTYPE`'s field written, assigned, selected into or handed to a routine's `OUT`, came back
+  `null` without a word; an OBJECT's attribute and an element failed in the database, with `ORA-06530` and
+  `ORA-06531`, and a read with `ORA-17021`. The refusal points to the output assigned whole or handed to a routine.
+  What Oracle does carry back is not refused: a method called as a statement of its own, as `:v.extend;` or a member
+  procedure, and a field of an element, as `:v(1).street := 'x'`
+  ([#370](https://github.com/rponte/penitent/issues/370)).
 - A RECORD or `%ROWTYPE` field, or a RECORD element of a collection, sent `null` lost whatever the routine wrote
   into it field by field, without an error: sent as a `null` attribute, it reached PL/SQL marked null in a way the
   code cannot see, and Java read the field back `null`. It goes as a RECORD of `NULL` fields, at any depth, which is

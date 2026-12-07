@@ -43,7 +43,7 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 	 * What Oracle does not read as code, and where a {@code :} is not a placeholder: comments,
 	 * alternative-quoting literals, ordinary literals and quoted identifiers.
 	 */
-	private static final Pattern NOT_CODE = Pattern.compile(
+	static final Pattern NOT_CODE = Pattern.compile(
 			"--[^\\n]*+"
 					+ "|/\\*.*?\\*/"
 					+ "|(?<![A-Za-z0-9_$#])[nN]?[qQ]'(?:\\[.*?\\]|\\{.*?\\}|\\(.*?\\)|<.*?>|([^\\s\\[{(<]).*?\\1)'"
@@ -90,6 +90,7 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 		}
 
 		requireConsistentWithSignature(method, placeholders, resultPosition);
+		requireNoReachIntoOutputs(method, text, resultPosition >= 0);
 		boolean cursorResult = resultPosition >= 0 && (block.resultType().isBlank()
 				? OPENS_RESULT.matcher(code).find()
 				: CURSOR.equalsIgnoreCase(block.resultType().strip()));
@@ -250,6 +251,34 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 						+ name + " once, and read the input from another parameter, as in :" + name + " := :current + 1");
 			}
 		}
+	}
+
+	/**
+	 * A block that reaches into an output's placeholder, as in {@code :v.origin := 'SP'} or {@code :v(1)} (#370):
+	 * Oracle does not carry a field or an element of a placeholder back. A RECORD's field written came back
+	 * {@code null} without a word, an OBJECT's attribute or an element written failed with {@code ORA-06530} or
+	 * {@code ORA-06531}, and one read failed with {@code ORA-17021}. A method called as a statement of its own, as in
+	 * {@code :v.extend;}, and a field of an element, as in {@code :v(1).street := 'x'}, are carried back, and are not
+	 * refused: {@link OutputReach} tells them apart.
+	 */
+	private static void requireNoReachIntoOutputs(Method method, String text, boolean hasResult) {
+		Set<String> outputs = new LinkedHashSet<>();
+		for (Parameter parameter : method.getParameters()) {
+			if (OutParameters.isDeclaredBy(parameter) && !isTransient(parameter)) {
+				outputs.add(nameOf(method, parameter));
+			}
+		}
+		OutputReach.of(text, name -> outputs.contains(name) || (hasResult && RESULT.equalsIgnoreCase(name)))
+				.ifPresent(reach -> {
+					String name = reach.substring(1).split("[^A-Za-z0-9_]", 2)[0];
+					String output = outputs.contains(name) ? "parameter " + name + " is a PlsqlOut"
+							: ":" + name + " is the block's output";
+					throw new PlsqlMappingException(output + ", and the block reaches into it with " + reach
+							+ ", which Oracle does not carry back: a field or an element of a placeholder, written,"
+							+ " comes back null or fails with ORA-06530 or ORA-06531, and read, fails with ORA-17021."
+							+ " Assign it whole, as in :" + name + " := type(...), or hand :" + name
+							+ " to a routine that fills it, as in pkg.fill(:" + name + ")");
+				});
 	}
 
 	/**
