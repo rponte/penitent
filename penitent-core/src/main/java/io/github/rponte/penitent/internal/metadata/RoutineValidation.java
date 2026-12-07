@@ -272,6 +272,27 @@ public final class RoutineValidation {
 						: "declare the field as VARCHAR2 or CLOB, or pass the document as a parameter of its own");
 	}
 
+	/**
+	 * A cursor is read whole during the call and never sent (#358): a cursor {@code IN} or {@code IN OUT} would have to be
+	 * open, on the call's own connection, and not yet fetched, which a {@code List} is not, nor anything Penitent hands
+	 * out. Whatever the Java type, so before anything else looks at it; it failed in the driver ({@code ORA-17004},
+	 * {@code ORA-17012}, {@code ORA-17018}). Sending one by value is #364.
+	 */
+	public void requireCursorsNotSent(Method method) {
+		Parameter[] javaParameters = method.getParameters();
+		List<Argument> params = routine.parameters();
+		for (int i = 0; i < javaParameters.length && i < params.size(); i++) {
+			Argument param = params.get(i);
+			if (param.isCursor() && param.isIn()) {
+				throw new PlsqlMappingException(nameOf(param) + " is an " + (param.isOut() ? "IN OUT" : "IN")
+						+ " cursor, which Penitent reads but never sends: open it in a @PlsqlBlock and hand it to the"
+						+ " routine, as in declare c sys_refcursor; begin open c for select ...; :result :="
+						+ " pkg.routine(c); end;, or send the rows as a TABLE OF collection and open the cursor over"
+						+ " table(:rows) in the block");
+			}
+		}
+	}
+
 	public void requireCollectionsToBeSupported(Method method, TypeDescriptions types, Dictionary dictionary, PlsqlConverters converters) {
 		Parameter[] javaParameters = method.getParameters();
 		List<Argument> params = routine.parameters();

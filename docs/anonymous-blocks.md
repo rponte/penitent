@@ -327,6 +327,49 @@ The way out is an input and an output: `:total := :amount * 1.1`, with `BigDecim
 as `withTax` above. A `PlsqlOut` cannot be [`@PlsqlTransient`](#a-parameter-the-block-does-not-use) either: it is an
 output, which the block always writes.
 
+## A routine that takes a cursor
+
+Penitent reads a cursor whole during the call, into a `List<T>`, and never sends one. A routine that takes a cursor,
+`IN` or `IN OUT`, weak or strong, is refused before the call and by [`validate`](validation.md), whatever the Java
+type:
+
+<!-- snippet: routine-cursor-in -->
+```text
+totalOf(List): P_ORDERS of SHOP.ORDER_TOTALS_PKG.TOTAL_OF is an IN cursor, which Penitent reads but never sends: open it in a @PlsqlBlock and hand it to the routine, as in declare c sys_refcursor; begin open c for select ...; :result := pkg.routine(c); end;, or send the rows as a TABLE OF collection and open the cursor over table(:rows) in the block
+```
+
+A block opens the cursor, over a query of its own or over rows sent from Java as a collection, and hands it to the
+routine:
+
+<!-- snippet: blocks/cursor-in -->
+```java
+public interface OrderTotals {
+
+    // the routine takes a cursor: the block opens it over a query and hands it over
+    @PlsqlBlock("declare c sys_refcursor; begin open c for select id, total from orders"
+            + " where customer_id = :customerId; :result := order_totals_pkg.total_of(c); end;")
+    BigDecimal totalOfCustomer(long customerId);
+
+    // or over rows sent from Java, as a TABLE OF collection
+    @PlsqlBlock("declare c sys_refcursor; begin open c for select id, total from table(:lines);"
+            + " :result := order_totals_pkg.total_of(c); end;")
+    BigDecimal totalOfLines(@PlsqlType("ORDER_LINE_LIST_T") List<OrderLine> lines);
+}
+```
+
+- **The collection** is a `TABLE OF` an OBJECT, or a package's `TABLE OF` a RECORD or a `%ROWTYPE`, declared with
+  `@PlsqlType`. Its values travel as typed binds, so dates and decimals arrive the same on every machine.
+- **A strong cursor** (`REF CURSOR RETURN orders%ROWTYPE`) is declared with that type in the block, and opened over
+  columns that match it.
+- **An `IN OUT` cursor** is read back through `:result`, with `resultType = "SYS_REFCURSOR"`, or a
+  [`PlsqlOut`](#outputs-besides-result): `pkg.routine(c); :result := c;`.
+- **A `CURSOR(...)` expression is SQL only.** `begin select pkg.routine(cursor(select ...)) into :result from dual; end;`
+  works, while `:result := pkg.routine(cursor(select ...))` does not compile, with `PLS-00405`.
+
+A block's own parameter named `@PlsqlType("SYS_REFCURSOR")` is refused the same way: the block opens the cursor
+itself. Sending rows by value to a routine's cursor, without a block, is
+[#364](https://github.com/rponte/penitent/issues/364).
+
 ## Validation
 
 [`PlsqlPackages.validate`](validation.md) checks a block's placeholders against the method: each `:name` needs a

@@ -423,6 +423,9 @@ Oracle manages, with `SYS` and the usual network access. Nothing in it is specif
 | `BOOLEAN` column in `Boolean`, alone or in a row, including `null`, from driver 23 on | ✅ Validated |
 | `BOOLEAN` column before driver 23: see [Driver versions](#driver-versions) | ❌ Not supported, with a clear error |
 | Strongly typed `REF CURSOR` | ✅ Validated |
+| A cursor as a routine's `IN` or `IN OUT` parameter, weak or strong, of a package or standalone, a function or a procedure, by position or by name, from a `List`, `null`, a `PlsqlOut` empty or not, or a JDBC `ResultSet`: refused by `validate` and before the first call alike, naming the parameter and pointing to a block that opens the cursor. Before, it passed `validate` and failed at the call with the driver's error (`ORA-17004`, `ORA-17012`, `ORA-17018`), or, with `null`, the routine raised `ORA-01001` ([#358](https://github.com/rponte/penitent/issues/358)). Sending rows by value is [#364](https://github.com/rponte/penitent/issues/364) | ❌ Not supported, with a clear error |
+| The ways out, through a `@PlsqlBlock`: a cursor opened over a query, with `OPEN ... FOR` or a `CURSOR(...)` expression inside a `SELECT ... INTO`, handed to a function, a procedure with an `OUT`, a strong cursor, and an `IN OUT` read back; or opened over rows sent from Java as a `TABLE OF` OBJECT, package RECORD or `%ROWTYPE`, empty and `null` included. A `CURSOR(...)` expression outside SQL fails to compile, `PLS-00405` ([#358](https://github.com/rponte/penitent/issues/358)) | ✅ Validated |
+| A block's parameter named `@PlsqlType("SYS_REFCURSOR")`: refused as a cursor, read and never sent, by `validate` and before the first call. Before, it was refused as a composite type, asking for a collection type ([#358](https://github.com/rponte/penitent/issues/358)) | ❌ Not supported, with a clear error |
 | `Set<T>` or `Collection<T>` return value | ❌ Not supported, with a clear error |
 | `CLOB` column in `String` | ✅ Validated |
 | `JSON` column in `String`, `null` included, from Oracle 21c on, with driver 21 or later | ✅ Validated |
@@ -713,6 +716,7 @@ that text, on every version.
 | `isNull()` or `eq(null)` for a record or a `%ROWTYPE`, which PL/SQL never has `NULL` ([#259](https://github.com/rponte/penitent/issues/259)) | ❌ Refused with a clear error, in a stub and in `verify` |
 | By value, an `IN OUT` of a composite, an object type that is not `FINAL`, and a type with an attribute the mocks do not write, as an `XMLTYPE` or a `REF` ([#259](https://github.com/rponte/penitent/issues/259)) | ❌ Not supported so far, with a clear error pointing to `any()`; recorded as `(not recorded)` |
 | A routine taking an `INDEX BY`, stubbed through an interface, even with `any()` | ❌ Not supported, with the core's clear error, as a call cannot send one ([#227](https://github.com/rponte/penitent/issues/227)) |
+| A routine taking a cursor, `IN` or `IN OUT`, stubbed through an interface, even with `any()` | ❌ Not supported, with the core's clear error, as a call cannot send one ([#358](https://github.com/rponte/penitent/issues/358)) |
 | A call on the mock itself that is neither stubbed nor verified fails, at the next call on a mock or at `end()`, which still drops the edition | ✅ Validated |
 | A wrapped body refused; prerequisites missing reported all at once, naming the scripts; `prepare` twice harmless | ✅ Validated |
 | An edition per test, dropped after it, also after a test that fails or a run that died; a second mocks on the same database refused | ✅ Validated |

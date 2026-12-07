@@ -139,7 +139,33 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		// end-snippet
 	}
 
+	record OrderLine(Long id, BigDecimal total) {
+	}
+
+	static class CursorIn {
+
+		// snippet: blocks/cursor-in
+		public interface OrderTotals {
+
+		    // the routine takes a cursor: the block opens it over a query and hands it over
+		    @PlsqlBlock("declare c sys_refcursor; begin open c for select id, total from orders"
+		            + " where customer_id = :customerId; :result := order_totals_pkg.total_of(c); end;")
+		    BigDecimal totalOfCustomer(long customerId);
+
+		    // or over rows sent from Java, as a TABLE OF collection
+		    @PlsqlBlock("declare c sys_refcursor; begin open c for select id, total from table(:lines);"
+		            + " :result := order_totals_pkg.total_of(c); end;")
+		    BigDecimal totalOfLines(@PlsqlType("ORDER_LINE_LIST_T") List<OrderLine> lines);
+		}
+		// end-snippet
+	}
+
 	static class Broken {
+
+		@PlsqlPackage("ORDER_TOTALS_PKG")
+		interface OrderTotals {
+			BigDecimal totalOf(List<OrderLine> pOrders);
+		}
 
 		interface TaxBlocks {
 			@PlsqlBlock("begin :total := :total * 1.1; end;")
@@ -292,6 +318,24 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		assertThatThrownBy(() -> broken.withTax(PlsqlOut.of(new BigDecimal("100"))))
 				.isInstanceOf(PlsqlMappingException.class)
 				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "anonymous-blocks.md#block-output-repeated"));
+	}
+
+	@Test
+	@DisplayName("a routine that takes a cursor is refused, and a block opens the cursor for it")
+	void cursor_in() {
+		Broken.OrderTotals broken = PlsqlPackages.create(Broken.OrderTotals.class, dataSource);
+		assertThatThrownBy(() -> broken.totalOf(List.of(new OrderLine(1L, BigDecimal.ONE))))
+				.isInstanceOf(PlsqlMappingException.class)
+				.satisfies(e -> Docs.assertPagesShow(Docs.asDocumented(e.getMessage(), Broken.class),
+						"anonymous-blocks.md#routine-cursor-in"));
+
+		CursorIn.OrderTotals totals = PlsqlPackages.create(CursorIn.OrderTotals.class, dataSource);
+		Orders orders = PlsqlPackages.create(Orders.class, dataSource);
+		orders.placeOrder(401, new BigDecimal("10.00"), new PlsqlOut<>());
+		orders.placeOrder(401, new BigDecimal("20.00"), new PlsqlOut<>());
+		assertThat(totals.totalOfCustomer(401)).isEqualByComparingTo("30");
+		assertThat(totals.totalOfLines(List.of(new OrderLine(1L, new BigDecimal("5")), new OrderLine(2L,
+				new BigDecimal("7"))))).isEqualByComparingTo("12");
 	}
 
 	@Test

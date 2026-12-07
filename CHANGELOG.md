@@ -11,6 +11,9 @@ All notable changes to this project are listed here. The format follows
 1. A `@PlsqlBlock` method whose parameter no placeholder uses is refused, by `validate` and before its first call,
    where its value was dropped without a word. Use the parameter in the block as `:name`, remove it, or mark it
    `@PlsqlTransient` if the block is meant to leave it out.
+2. A method mapped to a routine that takes a cursor, `IN` or `IN OUT`, is refused by `validate` and before its first
+   call. It could never be called: the call failed in the driver. Open the cursor in a `@PlsqlBlock` and hand it to the
+   routine, over a query or over rows sent as a `TABLE OF` collection.
 
 ### Added
 
@@ -24,6 +27,13 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- A routine's cursor parameter, `IN` or `IN OUT`, weak or strong, is refused by `validate` and before the first call,
+  whatever the Java type, a stub of `penitent-test` included: Penitent reads a cursor whole and never sends one. The
+  message points to a `@PlsqlBlock` that opens the cursor, over a query or over rows sent as a `TABLE OF` collection.
+  Before, it passed `validate` and failed at the call with the driver's error (`ORA-17004`, `ORA-17012`,
+  `ORA-17018`). A block's parameter named `@PlsqlType("SYS_REFCURSOR")` is refused as a cursor, rather than as a
+  composite type ([#358](https://github.com/rponte/penitent/issues/358)). Sending rows by value is
+  [#364](https://github.com/rponte/penitent/issues/364).
 - A `@PlsqlBlock` parameter that no placeholder uses, outside comments and string literals, is refused, by `validate`
   and before the first call, as a placeholder that matches no parameter is: its value was left out of the call without
   a word. `@PlsqlTransient` on the parameter says the block is meant to leave it out, as one it does not use yet; its

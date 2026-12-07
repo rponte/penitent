@@ -1056,6 +1056,9 @@ CREATE OR REPLACE PACKAGE freight_record_args AS
   FUNCTION takes_rows(p_rows freights.freight_rows_t) RETURN NUMBER;
   FUNCTION takes_items(p_items freight_composites.items_t) RETURN NUMBER;
   FUNCTION takes_codes(p_codes freight_composites.codes_t) RETURN NUMBER;
+  -- a cursor, which Java does not send either (#358)
+  FUNCTION takes_cursor(p_rows SYS_REFCURSOR) RETURN NUMBER;
+  PROCEDURE changes_cursor(p_rows IN OUT SYS_REFCURSOR);
 END freight_record_args;
 /
 
@@ -1091,6 +1094,8 @@ CREATE OR REPLACE PACKAGE BODY freight_record_args AS
   BEGIN
     RAISE_APPLICATION_ERROR(-20495, 'real');
   END;
+  FUNCTION takes_cursor(p_rows SYS_REFCURSOR) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+  PROCEDURE changes_cursor(p_rows IN OUT SYS_REFCURSOR) IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
 END freight_record_args;
 /
 

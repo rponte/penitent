@@ -55,6 +55,9 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 
 	static final String CURSOR = "SYS_REFCURSOR";
 
+	/** The type name that makes a placeholder a cursor, as {@code @PlsqlType("SYS_REFCURSOR")}. */
+	public static final String CURSOR_TYPE = CURSOR;
+
 	/** Only in code: in a comment or a literal, it opens nothing. */
 	private static final Pattern OPENS_RESULT = Pattern.compile("(?i)\\bopen\\s+:result\\s+for\\b");
 

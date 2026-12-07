@@ -526,6 +526,7 @@ final class RoutineCall {
 		// a wrong arity has its own message, at call time
 		if (method.getParameterCount() <= routine.parameters().size()) {
 			RoutineValidation validation = new RoutineValidation(routine);
+			validation.requireCursorsNotSent(method);
 			// an element's type first: a text read into a date is refused whatever else the collection has (#199)
 			validation.requireTemporalElementsToAgree(method, types.descriptions(), dictionary, types.converters());
 			validation.requireCollectionsToBeSupported(method, types.descriptions(), dictionary, types.converters());
