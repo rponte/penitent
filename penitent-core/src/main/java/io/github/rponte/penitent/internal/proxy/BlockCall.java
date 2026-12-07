@@ -378,6 +378,11 @@ final class BlockCall {
 				requireParameterToFit(name, type, carriedClassOf(parameter), carriedTypeOf(parameter));
 				requireIndexByReadable("parameter " + name, type, carriedTypeOf(parameter));
 				bindingsOf(type, carriedTypeOf(parameter), connection);
+			} else if (declared != null && BlockMetadata.CURSOR_TYPE.equalsIgnoreCase(declared.strip())) {
+				// a cursor the block would receive: read, never sent (#358)
+				throw new PlsqlMappingException("parameter " + name + " is a cursor, which Penitent reads but never"
+						+ " sends: open it in the block, as in declare c sys_refcursor; begin open c for select ...; end;,"
+						+ " or send the rows as a TABLE OF collection and open the cursor over table(:rows)");
 			} else if (declared != null) {
 				BlockMetadata.DeclaredType type = sessionTypes.of(declared);
 				requireParameterToFit(name, type, parameter.getType(), parameter.getParameterizedType());

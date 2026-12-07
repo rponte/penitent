@@ -1,6 +1,7 @@
 package io.github.rponte.penitent.mock;
 
 import static io.github.rponte.penitent.mock.PlsqlMocks.any;
+import static io.github.rponte.penitent.mock.PlsqlMocks.doNothing;
 import static io.github.rponte.penitent.mock.PlsqlMocks.eq;
 import static io.github.rponte.penitent.mock.PlsqlMocks.isNull;
 import static io.github.rponte.penitent.mock.PlsqlMocks.verify;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
@@ -54,6 +56,10 @@ class MatchCompositeRecordsTest {
 		BigDecimal takesItems(List<Item> pItems);
 
 		BigDecimal takesCodes(List<BigDecimal> pCodes);
+
+		BigDecimal takesCursor(List<Quote> pRows);
+
+		void changesCursor(PlsqlOut<List<Quote>> pRows);
 	}
 
 	@PlsqlPackage("FREIGHT_RECORD_CALLS")
@@ -167,6 +173,21 @@ class MatchCompositeRecordsTest {
 		assertThatThrownBy(() -> when(mock.takesQuotesByIndex(any())).thenReturn(BigDecimal.ONE))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("is INDEX BY");
+	}
+
+	@Test
+	@DisplayName("a routine taking a cursor, IN or IN OUT, cannot be stubbed through a Java interface, even with any(),"
+			+ " as the core refuses to send one (#358)")
+	void cursor_not_sent() {
+		Args mock = mocks.mock(Args.class);
+
+		assertThatThrownBy(() -> when(mock.takesCursor(any())).thenReturn(BigDecimal.ONE))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("P_ROWS of PENITENT_IT_MOCKS.FREIGHT_RECORD_ARGS.TAKES_CURSOR is an IN cursor,"
+						+ " which Penitent reads but never sends");
+		assertThatThrownBy(() -> doNothing().when(mock).changesCursor(any()))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("CHANGES_CURSOR is an IN OUT cursor, which Penitent reads but never sends");
 	}
 
 	@Test
