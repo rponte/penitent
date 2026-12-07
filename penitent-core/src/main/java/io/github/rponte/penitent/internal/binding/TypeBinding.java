@@ -570,6 +570,7 @@ public final class TypeBinding {
 						+ " is a REF to " + attribute.typeName() + ", a pointer to a row of an object table, which"
 						+ " Penitent does not map: pass the object itself, or follow the REF in PL/SQL");
 			}
+			requireNoCursorRowtype(type, attribute);
 			attributes.add(new OracleAttribute(attribute.position(), attribute.name(), attribute.typeName(),
 					shapeOf(types, dictionary, type.schema(), attribute.typePackage(), attribute.typeOwner(),
 							attribute.typeName()), attribute.precision(), attribute.scale()));
@@ -599,6 +600,9 @@ public final class TypeBinding {
 		}
 
 		String typeOwner = owner != null ? owner : schema;
+		if (typeName != null && typeName.endsWith(ROWTYPE)) {
+			return rowtypeShapeOf(typeOwner, typeName);
+		}
 		String typecode = typecodeOf(types, dictionary, typeOwner, container, typeName);
 
 		if ("COLLECTION".equals(typecode)) {
@@ -616,6 +620,31 @@ public final class TypeBinding {
 				? new CompositeType(CompositeType.Kind.PLSQL_RECORD, typeOwner, container, typeName,
 						container + "." + typeName)
 				: new CompositeType(CompositeType.Kind.OBJECT, typeOwner, null, typeName, typeName));
+	}
+
+	private static final String ROWTYPE = "%ROWTYPE";
+
+	/**
+	 * An attribute of a table's or a view's {@code %ROWTYPE}, which the dictionary names {@code TABLE%ROWTYPE} with the
+	 * table's owner, as it names a collection's element: read as the table's columns, as the element is (#349).
+	 */
+	private static Shape rowtypeShapeOf(String owner, String typeName) {
+		String table = typeName.substring(0, typeName.length() - ROWTYPE.length());
+		return new Shape.Composite(new CompositeType(CompositeType.Kind.ROWTYPE, owner, null, table, typeName));
+	}
+
+	/**
+	 * A field of a cursor's {@code %ROWTYPE}, which the dictionary names {@code PACKAGE.CURSOR%ROWTYPE}: the driver
+	 * cannot describe the RECORD that has one, and fails with {@code ORA-17060} (#349, as a parameter of one, #350).
+	 */
+	private static void requireNoCursorRowtype(CompositeType type, Dictionary.Attribute attribute) {
+		if (attribute.typePackage() != null && attribute.typeName() != null
+				&& attribute.typeName().endsWith(ROWTYPE)) {
+			throw new PlsqlMappingException("field " + attribute.name() + " of " + type.bindName() + " is "
+					+ attribute.typePackage() + "." + attribute.typeName() + ", a cursor's %ROWTYPE, which the driver"
+					+ " cannot describe: declare the field as a RECORD of the package, with the cursor's columns as"
+					+ " its fields, or as a table's or a view's %ROWTYPE");
+		}
 	}
 
 	private static String typecodeOf(TypeDescriptions types, Dictionary dictionary, String owner, String container,

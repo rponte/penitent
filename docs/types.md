@@ -924,6 +924,11 @@ public record CustomerSummary(Long customerId, String name, Address address, Lis
 CustomerSummary summary(long id);
 ```
 
+A field may also be a table's or a view's `%ROWTYPE`, as `item orders%ROWTYPE`, read as the table's columns, as a
+`%ROWTYPE` parameter is: a nested Java record with a property per column. A field of a cursor's `%ROWTYPE`
+(`pkg.cursor_name%ROWTYPE`) is refused, by `validate` and before the first call, since the driver cannot describe the
+RECORD that holds it: declare the field as a RECORD of the package, or as a table's `%ROWTYPE`.
+
 ### How attributes are matched
 
 - **By name, never by position.** Each Oracle attribute goes to the Java property with the same name, by the

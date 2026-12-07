@@ -42,6 +42,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A package RECORD with a field of a table's or a view's `%ROWTYPE` is read and sent, in a routine, a block and a stub
+  of `penitent-test`, its field as the table's columns. Before, `validate` and every call refused it with "could not
+  find type `TABLE%ROWTYPE`", as if the table did not exist. A field of a cursor's `%ROWTYPE`, which the driver cannot
+  describe, is refused by `validate` and before the first call, naming the field; before, it passed `validate` and the
+  call failed with `ORA-17060` ([#349](https://github.com/rponte/penitent/issues/349)).
 - A `@PlsqlBlock` that names an `INDEX BY` with `@PlsqlType` on a parameter is refused, by `validate` and before the
   first call, as a routine's `INDEX BY` parameter is: the driver writes it starting at index 0, and its values arrived
   shifted, without a word. The refusal, and a routine's, point to a `TABLE OF` that the block copies into the
