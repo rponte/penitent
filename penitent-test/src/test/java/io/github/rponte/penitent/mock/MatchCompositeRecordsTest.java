@@ -45,6 +45,8 @@ class MatchCompositeRecordsTest {
 
 		BigDecimal takesParcel(Parcel pParcel);
 
+		BigDecimal takesStock(Stock pStock);
+
 		BigDecimal takesQuotes(List<Quote> pQuotes);
 
 		BigDecimal takesQuotesByIndex(List<Quote> pQuotes);
@@ -77,6 +79,10 @@ class MatchCompositeRecordsTest {
 
 	/** FREIGHT_ITEM%ROWTYPE, and FREIGHT_ITEM_T. */
 	record Item(Long id, String uf) {
+	}
+
+	/** FREIGHT_RECORDS.STOCK_T: a RECORD with a FREIGHT_ITEM%ROWTYPE field (#349). */
+	record Stock(Item item, String note) {
 	}
 
 	/** FREIGHT_PARCEL%ROWTYPE: a virtual column, and an invisible one, which the record does not have. */
@@ -139,6 +145,13 @@ class MatchCompositeRecordsTest {
 	@DisplayName("a record holding a record")
 	void a_record_holding_a_record() {
 		matches(Args::takesLeg, new Leg("SP", CE), new Leg("SP", SP), new Leg("SP", new Quote(null, null)));
+	}
+
+	@Test
+	@DisplayName("a record with a %ROWTYPE field, column by column")
+	void a_rowtype_in_a_record() {
+		matches(Args::takesStock, new Stock(new Item(1L, "SP"), "n"), new Stock(new Item(1L, "CE"), "n"),
+				new Stock(new Item(2L, "SP"), "n"), new Stock(new Item(1L, "SP"), null), new Stock(null, "n"));
 	}
 
 	@Test

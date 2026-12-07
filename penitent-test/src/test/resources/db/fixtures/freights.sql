@@ -362,6 +362,8 @@ CREATE OR REPLACE PACKAGE freight_records AS
   TYPE ufs_t IS TABLE OF VARCHAR2(2) INDEX BY PLS_INTEGER;
   TYPE ufs_by_key_t IS TABLE OF VARCHAR2(2) INDEX BY VARCHAR2(2);
   TYPE route_t IS RECORD (name VARCHAR2(10), ufs ufs_t);
+  -- a RECORD with a %ROWTYPE field (#349)
+  TYPE stock_t IS RECORD (item freight_item%ROWTYPE, note VARCHAR2(10));
 
   FUNCTION quote_of(p_uf VARCHAR2) RETURN quote_t;
   PROCEDURE quote(p_uf VARCHAR2, p_quote OUT quote_t);
@@ -388,6 +390,8 @@ CREATE OR REPLACE PACKAGE freight_records AS
   FUNCTION bundle_of(p_id NUMBER) RETURN freight_bundle%ROWTYPE;
   -- a RECORD holding an INDEX BY
   FUNCTION route_of(p_name VARCHAR2) RETURN route_t;
+  -- a RECORD with a %ROWTYPE field
+  FUNCTION stock_of(p_id NUMBER) RETURN stock_t;
 END freight_records;
 /
 
@@ -500,6 +504,11 @@ CREATE OR REPLACE PACKAGE BODY freight_records AS
   BEGIN
     RAISE_APPLICATION_ERROR(-20410, 'the real route_of');
   END route_of;
+
+  FUNCTION stock_of(p_id NUMBER) RETURN stock_t IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20410, 'the real stock_of');
+  END stock_of;
 END freight_records;
 /
 
@@ -1050,6 +1059,7 @@ CREATE OR REPLACE PACKAGE freight_record_args AS
   FUNCTION takes_leg(p_leg freight_records.leg_t) RETURN NUMBER;
   FUNCTION takes_row(p_row freight_item%ROWTYPE) RETURN NUMBER;
   FUNCTION takes_parcel(p_parcel freight_parcel%ROWTYPE) RETURN NUMBER;
+  FUNCTION takes_stock(p_stock freight_records.stock_t) RETURN NUMBER;
   FUNCTION takes_quotes(p_quotes freight_records.quotes_t) RETURN NUMBER;
   FUNCTION takes_quotes_by_index(p_quotes freight_records.quotes_by_index_t) RETURN NUMBER;
   FUNCTION takes_ufs(p_ufs freight_records.ufs_t) RETURN NUMBER;
@@ -1070,6 +1080,10 @@ CREATE OR REPLACE PACKAGE BODY freight_record_args AS
   FUNCTION takes_leg(p_leg freight_records.leg_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
   FUNCTION takes_row(p_row freight_item%ROWTYPE) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
   FUNCTION takes_parcel(p_parcel freight_parcel%ROWTYPE) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+  FUNCTION takes_stock(p_stock freight_records.stock_t) RETURN NUMBER IS
   BEGIN
     RAISE_APPLICATION_ERROR(-20495, 'real');
   END;

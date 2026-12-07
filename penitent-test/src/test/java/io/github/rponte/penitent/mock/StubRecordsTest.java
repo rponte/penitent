@@ -57,6 +57,10 @@ class StubRecordsTest {
 	record Route(String name, List<String> ufs) {
 	}
 
+	/** STOCK_T: a RECORD with a FREIGHT_ITEM%ROWTYPE field (#349). */
+	record Stock(Item item, String note) {
+	}
+
 	/** FREIGHT_NOTE%ROWTYPE, whose column "Note Text" needs quotes. */
 	record Note(Long id, @io.github.rponte.penitent.PlsqlAttr("Note Text") String noteText) {
 	}
@@ -100,6 +104,8 @@ class StubRecordsTest {
 		Bundle bundleOf(BigDecimal pId);
 
 		Route routeOf(String pName);
+
+		Stock stockOf(BigDecimal pId);
 
 		void settle(String pUf, LocalDate pDay, PlsqlOut<Quote> pQuote);
 	}
@@ -187,6 +193,20 @@ class StubRecordsTest {
 		when(mocks.mock(Records.class).legOf("SP")).thenReturn(leg);
 
 		assertThat(records.legOf("SP")).isEqualTo(leg);
+	}
+
+	@Test
+	@DisplayName("a stub returns a RECORD with a %ROWTYPE field, a null one and one of null columns included")
+	void rowtype_in_a_record() {
+		Records mock = mocks.mock(Records.class);
+		Stock stock = new Stock(new Item(1L, "SP"), "first");
+		when(mock.stockOf(BigDecimal.ONE)).thenReturn(stock);
+		when(mock.stockOf(new BigDecimal("2"))).thenReturn(new Stock(null, "none"));
+		when(mock.stockOf(BigDecimal.TEN)).thenReturn(new Stock(new Item(null, null), null));
+
+		assertThat(records.stockOf(BigDecimal.ONE)).isEqualTo(stock);
+		assertThat(records.stockOf(new BigDecimal("2"))).isEqualTo(new Stock(new Item(null, null), "none"));
+		assertThat(records.stockOf(BigDecimal.TEN)).isEqualTo(new Stock(new Item(null, null), null));
 	}
 
 	@Test

@@ -325,6 +325,8 @@ Oracle manages, with `SYS` and the usual network access. Nothing in it is specif
 | OBJECT, package RECORD and `%ROWTYPE`, as parameter and return value | ✅ Validated |
 | `%ROWTYPE` of a table with a virtual column, which it keeps, and an invisible one, which it leaves out as PL/SQL does; and with an OBJECT, a nested table and a `VARRAY` as columns, `null` included, in and back, in a collection and from a block; a cursor over such a table, `SELECT *` leaving the invisible column out and a query naming it having it | ✅ Validated |
 | RECORD containing RECORD, OBJECT and collections | ✅ Validated |
+| RECORD with a field of a table's `%ROWTYPE` ([#349](https://github.com/rponte/penitent/issues/349)): in and back, returned, as an `OUT` and an `IN OUT`, in a collection and in another RECORD, from a block and with `validate`; of a table with a virtual and an invisible column, of one with an OBJECT and collections as columns, of another schema's table and of a view; a `null` field coming back `null`, as a RECORD field does; a stub returning one and a value matching one in a stub and in `verify` | ✅ Validated |
+| RECORD with a field of a cursor's `%ROWTYPE`, which the driver cannot describe (`ORA-17060`) | ❌ Refused with a clear error, by `validate` and before the call |
 | OBJECT containing OBJECT and collections | ✅ Validated |
 | Mapping to `record` and to JavaBean, matched by attribute name | ✅ Validated |
 | JavaBean with inherited properties, and with extra properties marked `@PlsqlTransient`: a field of its own, a derived getter, a record's component, a primitive's default | ✅ Validated |
