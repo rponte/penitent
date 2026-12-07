@@ -8,6 +8,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -87,17 +88,50 @@ class JsonTextTest {
 			new Case("LONG", "LONG", List.of("'it''s \"long\"'")));
 
 	@Test
-	@DisplayName("from 19c on, each scalar is written as JSON_ARRAY writes it, byte for byte")
+	@DisplayName("each scalar is written as JSON_ARRAY writes it from 23ai on, byte for byte; on 19c and 21c, but for"
+			+ " what JSON_ARRAY writes otherwise there")
 	void as_json_array_writes_it() throws SQLException {
 		try (Connection connection = TestDatabase.pool().getConnection()) {
-			assumeTrue(connection.getMetaData().getDatabaseMajorVersion() >= 19,
+			int major = connection.getMetaData().getDatabaseMajorVersion();
+			assumeTrue(major >= 19,
 					"JSON_ARRAY's RETURNING CLOB, which this compares with, exists from 18c on, and writes so from 19c on");
+			List<String> different = new ArrayList<>();
 			for (Case each : CASES) {
-				for (String[] written : written(connection, each, true)) {
-					assertThat(written[0]).as("%s %s", each.type(), each.values()).isEqualTo(written[1]);
+				List<String[]> pairs;
+				try {
+					pairs = written(connection, each, true);
+				} catch (SQLException e) {
+					if (major < 21 && String.valueOf(e.getMessage()).contains("ORA-40654")) {
+						// 19c's JSON_ARRAY takes no PL/SQL type, as PLS_INTEGER, in SQL: nothing to compare with
+						continue;
+					}
+					throw e;
+				}
+				for (String[] written : pairs) {
+					if (!written[0].equals(written[1]) && !(major < 23 && writtenOtherwise(each, written[0], written[1]))) {
+						different.add(each.type() + " mine=" + written[0] + " database=" + written[1]);
+					}
 				}
 			}
+			assertThat(different).isEmpty();
 		}
+	}
+
+	/**
+	 * Measured on 19c and 21c, where {@code JSON_ARRAY} writes {@code U+2028} and {@code U+2029} as themselves, and on
+	 * 21c, where it writes a time zone named by its region as UTC, the same instant; the library writes them as from
+	 * 23ai on, the same on every version.
+	 */
+	private static boolean writtenOtherwise(Case each, String mine, String database) {
+		if (mine.equals(database.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))) {
+			return true;
+		}
+		if (!each.type().equals("TIMESTAMP WITH TIME ZONE") || !database.endsWith("Z\"]")) {
+			return false;
+		}
+		OffsetDateTime mineAt = OffsetDateTime.parse(mine.substring(2, mine.length() - 2));
+		OffsetDateTime databaseAt = OffsetDateTime.parse(database.substring(2, database.length() - 2));
+		return mineAt.isEqual(databaseAt);
 	}
 
 	@Test

@@ -8,9 +8,10 @@ import java.util.Set;
  * JSON written by the library itself, in PL/SQL, rather than by the database's JSON generation functions (#343):
  * {@code RETURNING CLOB} exists in them from Oracle 18c on, {@code JSON_OBJECT_T.put} fails for a {@code CLOB} over
  * 32,767 characters, and a date from 1 to 99 BC put into JSON kills the server process on 12.2 and 18c. A scalar is
- * written as the text {@code JSON_ARRAY} writes it from 19c on, byte for byte, measured on 26ai with the session under
- * other NLS too (see {@code JsonTextTest}), so that a recording and the message of a failed {@code verify} are the same
- * on every version:
+ * written as the text {@code JSON_ARRAY} writes it from 23ai on, byte for byte, measured on 26ai with the session under
+ * other NLS too, and on 19c and 21c, where {@code JSON_ARRAY} writes {@code U+2028} and {@code U+2029} as themselves,
+ * and, on 21c, a time zone named by its region as UTC (see {@code JsonTextTest}), so that a recording and the message
+ * of a failed {@code verify} are the same on every version:
  * <ul>
  * <li>text with {@code \}, {@code "}, every control character, {@code DEL}, {@code U+2028} and {@code U+2029}
  * escaped, as {@code \b}, {@code \t}, {@code \n}, {@code \f}, {@code \r} or <code>&#92;u00XX</code>, into a
