@@ -354,6 +354,28 @@ What Oracle does carry back is not refused: a method called as a statement of it
 too; and a field of an element, as in `:addresses(1).city := 'Recife'`. An input's fields are read as always, as in
 `:result := :address.city`.
 
+### An input is read, never written
+
+An input, a parameter that is not a `PlsqlOut`, is bound `IN` only, and each `:name` is a bind of its own. What the
+block writes into one reaches neither the caller nor a later `:name`, which reads the value sent, without a word:
+`:price := :price * 1.1; :result := :price` returns the price sent. So does plain JDBC, on 26ai and 19c, with drivers
+23 and 19. So a block that writes into an input is refused, before the call and by [`validate`](validation.md):
+
+<!-- snippet: block-input-written -->
+```text
+withTax(BigDecimal): parameter price is an input, and the block writes into it with :price :=, which goes nowhere: an input is bound IN only, and each :price is a bind of its own, so neither the caller nor a later :price sees what the block wrote. Declare it a PlsqlOut if the value should come back, or write into a variable of the block, as in declare v number := :price; begin v := v + 1; ... end;
+```
+
+What is refused is a write for certain: an assignment, whole or to a field or an element, as in `:price :=` or
+`:order.total :=`; an `INTO` target, of a `SELECT`, a `FETCH`, a `RETURNING` or an `EXECUTE IMMEDIATE`, `BULK
+COLLECT` too; and an `OUT` bind of `EXECUTE IMMEDIATE`, as in `using out :price`. The block is read as Oracle reads
+it, past comments, blanks and literals, the dynamic statement's own placeholders included.
+
+An input handed to a routine is not refused, an `IN OUT` argument too, nor one handed to a method called as a
+statement of its own, as in `:order.save;`, nor `using in out :price`: each may only feed what it is handed to, and
+which it does would take the routine's signature. What such a routine writes into the input is lost all the same:
+hand it a `PlsqlOut` if the value should come back.
+
 ## A routine that takes a cursor
 
 Penitent reads a cursor whole during the call, into a `List<T>`, and never sends one. A routine that takes a cursor,

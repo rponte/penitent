@@ -20,6 +20,9 @@ All notable changes to this project are listed here. The format follows
 4. A `@PlsqlBlock` that reaches into a `PlsqlOut` or `:result` with a field or an element, as in `:v.origin := 'SP'`
    or `:v(1)`, is refused by `validate` and before its first call. Oracle never carried it back: assign the output
    whole, as in `:v := pkg.leg_t('SP', null)`, or hand it to a routine that fills it, as in `pkg.fill(:v)`.
+5. A `@PlsqlBlock` that writes into an input, as in `:x := :x + 1` or `select ... into :x`, is refused by `validate`
+   and before its first call. The write never reached anything: declare the parameter a `PlsqlOut` if the value
+   should come back, or write into a variable of the block, as in `declare v number := :x; begin v := v + 1; ...`.
 
 ### Added
 
@@ -55,6 +58,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `@PlsqlBlock` that writes into an input's placeholder, one that is not a `PlsqlOut`, is refused by `validate` and
+  before the first call. An input is bound `IN` only, and each occurrence is a bind of its own: an assignment, as in
+  `:x := :x + 1`, an `INTO` target and an `OUT` bind of `EXECUTE IMMEDIATE` reached neither the caller nor a later
+  `:x`, without a word, and a field or an element written failed with `ORA-06530` or `ORA-06531`. The refusal points
+  to a `PlsqlOut` or a variable of the block. An input handed to a routine, which it may only feed, is not refused
+  ([#372](https://github.com/rponte/penitent/issues/372)).
 - A `@PlsqlBlock` that reaches into an output's placeholder, a `PlsqlOut` or `:result`, with a field, an attribute or
   an element, as in `:v.origin := 'SP'`, is refused by `validate` and before the first call: Oracle does not carry it
   back. A RECORD's or a `%ROWTYPE`'s field written, assigned, selected into or handed to a routine's `OUT`, came back

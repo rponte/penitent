@@ -172,6 +172,11 @@ class DocsBlocksTest extends OracleIntegrationTest {
 			void withTax(PlsqlOut<BigDecimal> total);
 		}
 
+		interface PriceBlocks {
+			@PlsqlBlock("begin :price := :price * 1.1; :result := :price; end;")
+			BigDecimal withTax(BigDecimal price);
+		}
+
 		interface MoveBlocks {
 			@PlsqlBlock("begin :address.city := 'Recife'; end;")
 			void moveTo(@PlsqlType("POSTAL_ADDRESS_T") PlsqlOut<Address> address);
@@ -333,6 +338,16 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		assertThatThrownBy(() -> broken.moveTo(PlsqlOut.of(new Address("Rua A", "Natal", "59000-000"))))
 				.isInstanceOf(PlsqlMappingException.class)
 				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "anonymous-blocks.md#block-output-reached-into"));
+	}
+
+	@Test
+	@DisplayName("an input written is refused before the call")
+	void input_written() {
+		Broken.PriceBlocks broken = PlsqlPackages.create(Broken.PriceBlocks.class, dataSource);
+
+		assertThatThrownBy(() -> broken.withTax(new BigDecimal("100")))
+				.isInstanceOf(PlsqlMappingException.class)
+				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "anonymous-blocks.md#block-input-written"));
 	}
 
 	@Test

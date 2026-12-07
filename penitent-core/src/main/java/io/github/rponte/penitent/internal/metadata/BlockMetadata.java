@@ -91,6 +91,7 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 
 		requireConsistentWithSignature(method, placeholders, resultPosition);
 		requireNoReachIntoOutputs(method, text, resultPosition >= 0);
+		requireNoWriteIntoInputs(method, text);
 		boolean cursorResult = resultPosition >= 0 && (block.resultType().isBlank()
 				? OPENS_RESULT.matcher(code).find()
 				: CURSOR.equalsIgnoreCase(block.resultType().strip()));
@@ -279,6 +280,29 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 							+ " Assign it whole, as in :" + name + " := type(...), or hand :" + name
 							+ " to a routine that fills it, as in pkg.fill(:" + name + ")");
 				});
+	}
+
+	/**
+	 * A block that writes into an input's placeholder, as in {@code :x := 5} or {@code select ... into :x} (#372): an
+	 * input is bound {@code IN} only, and each {@code :x} is a bind of its own, so the write reached neither the caller
+	 * nor a later {@code :x}, without a word. {@link InputWrite} refuses only what is a write for certain: an input handed
+	 * to a routine may only feed it.
+	 */
+	private static void requireNoWriteIntoInputs(Method method, String text) {
+		Set<String> inputs = new LinkedHashSet<>();
+		for (Parameter parameter : method.getParameters()) {
+			if (!OutParameters.isDeclaredBy(parameter) && !isTransient(parameter)) {
+				inputs.add(nameOf(method, parameter));
+			}
+		}
+		InputWrite.of(text, inputs::contains).ifPresent(write -> {
+			String name = write.substring(write.indexOf(':') + 1).split("[^A-Za-z0-9_]", 2)[0];
+			throw new PlsqlMappingException("parameter " + name + " is an input, and the block writes into it with "
+					+ write + ", which goes nowhere: an input is bound IN only, and each :" + name + " is a bind of its"
+					+ " own, so neither the caller nor a later :" + name + " sees what the block wrote. Declare it a"
+					+ " PlsqlOut if the value should come back, or write into a variable of the block, as in declare v"
+					+ " number := :" + name + "; begin v := v + 1; ... end;");
+		});
 	}
 
 	/**
