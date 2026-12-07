@@ -32,6 +32,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `@PlsqlBlock` that names an `INDEX BY` with `@PlsqlType` on a parameter is refused, by `validate` and before the
+  first call, as a routine's `INDEX BY` parameter is: the driver writes it starting at index 0, and its values arrived
+  shifted, without a word. The refusal, and a routine's, point to a `TABLE OF` that the block copies into the
+  `INDEX BY`. A block also refuses, as a routine does, an `INDEX BY VARCHAR2` read or sent, whose keys JDBC does not
+  carry, and an `INDEX BY` read into `List<ZonedDateTime>`, which the driver read as `null`: before, both were read
+  without a word ([#359](https://github.com/rponte/penitent/issues/359)).
 - `validate` checks the Oracle types a `@PlsqlBlock` names, in `resultType` and in `@PlsqlType` on a parameter or on a
   class, as the block's first call does, and refuses with the same message a type that does not exist or does not fit
   the Java type. Before, they surfaced only on the first call, and some not even then while the value was `null`: a
