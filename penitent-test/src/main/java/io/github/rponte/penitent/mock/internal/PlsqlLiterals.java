@@ -67,12 +67,24 @@ public final class PlsqlLiterals {
 
 	/**
 	 * How PL/SQL writes a value of a type the driver names: the type mark of its constructor or qualified expression,
-	 * and whether its elements go with named indexes, as those of an {@code INDEX BY} do.
+	 * and whether its elements go with named indexes, as those of an {@code INDEX BY} do. Below Oracle 18c, which has no
+	 * qualified expressions, a RECORD and an {@code INDEX BY} go by a builder named as the type (#344): a RECORD's
+	 * takes its fields as a qualified expression would, and an {@code INDEX BY}'s takes its elements as the nested
+	 * table {@code list}, which has a constructor.
 	 */
-	public record Mark(String name, boolean indexed, List<String> attributeTypes) {
+	public record Mark(String name, boolean indexed, List<String> attributeTypes, String list) {
+
+		public Mark(String name, boolean indexed, List<String> attributeTypes) {
+			this(name, indexed, attributeTypes, null);
+		}
 
 		public Mark(String name, boolean indexed) {
-			this(name, indexed, List.of());
+			this(name, indexed, List.of(), null);
+		}
+
+		/** Below 18c: an {@code INDEX BY} by its builder, {@code name}, given its elements as the nested table {@code list}. */
+		public static Mark built(String name, String list) {
+			return new Mark(name, false, List.of(), list);
 		}
 
 		/** Whether the attribute at {@code index}, from 0, is a BOOLEAN, as the dictionary declares it. */
@@ -267,7 +279,8 @@ public final class PlsqlLiterals {
 	 * type, or the qualified expression of its RECORD, with the attributes in the type's order, which the core follows
 	 * whatever the order of the Java fields; an {@code Array} as the constructor of its collection, or, for an
 	 * {@code INDEX BY}, a qualified expression with named indexes from 1, which Oracle 19c requires; and the rest as
-	 * literals. {@code marks} names each type as PL/SQL writes it, owner included, so it resolves in any schema.
+	 * literals. Below 18c, a RECORD and an {@code INDEX BY} by their builders instead (see {@link Mark}). {@code marks}
+	 * names each type as PL/SQL writes it, owner included, so it resolves in any schema.
 	 */
 	public static Written constructor(Object encoded, TypeMarks marks, Connection connection)
 			throws SQLException {
@@ -295,11 +308,11 @@ public final class PlsqlLiterals {
 
 	private static String arguments(Mark type, Object[] values, TypeMarks marks, Connection connection)
 			throws SQLException {
-		StringJoiner joined = new StringJoiner(", ", type.name() + "(", ")");
+		StringJoiner joined = new StringJoiner(", ", (type.list() == null ? type.name() : type.list()) + "(", ")");
 		for (int i = 0; i < values.length; i++) {
 			joined.add((type.indexed() ? (i + 1) + " => " : "") + write(values[i], marks, connection));
 		}
-		return joined.toString();
+		return type.list() == null ? joined.toString() : type.name() + "(" + joined + ")";
 	}
 
 	/**

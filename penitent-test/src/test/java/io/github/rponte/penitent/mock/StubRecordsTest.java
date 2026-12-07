@@ -210,6 +210,26 @@ class StubRecordsTest {
 	}
 
 	@Test
+	@DisplayName("a stub returns a RECORD with a field NULL, and one whose RECORD within is NULL, which PL/SQL holds as"
+			+ " a RECORD of NULL fields, never NULL itself")
+	void record_with_nulls() {
+		Records mock = mocks.mock(Records.class);
+		when(mock.quoteOf("SP")).thenReturn(new Quote(null, "SP"));
+		when(mock.legOf("SP")).thenReturn(new Leg("SP", null));
+
+		assertThat(records.quoteOf("SP")).isEqualTo(new Quote(null, "SP"));
+		assertThat(records.legOf("SP")).isEqualTo(new Leg("SP", new Quote(null, null)));
+	}
+
+	@Test
+	@DisplayName("a stub returns an INDEX BY with a NULL element, which keeps its index")
+	void index_by_with_a_null_element() {
+		when(mocks.mock(Records.class).ufs()).thenReturn(java.util.Arrays.asList("SP", null, "CE"));
+
+		assertThat(records.ufs()).containsExactly("SP", null, "CE");
+	}
+
+	@Test
 	@DisplayName("a stub returns a nested table of RECORDs, and an empty one")
 	void collection_of_records() {
 		Records mock = mocks.mock(Records.class);

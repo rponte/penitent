@@ -349,6 +349,21 @@ measured by compiling each form as a function's `RETURN` and as an `OUT`:
 | a `%ROWTYPE` | the qualified expression of `LITERAL_T`, a `RECORD` of the table's columns, each typed `TABLE.COLUMN%TYPE`, which the mocks declare next to the subtype of the next point; Oracle assigns it to the `%ROWTYPE` |
 | an `INDEX BY PLS_INTEGER` | its qualified expression with named indexes from 1, `T(1 => a, 2 => b)`: 19c refuses positional elements, with `PLS-00681` |
 
+**Below Oracle 18c** (#344), which has no qualified expressions (18c's new features), a `RECORD`, `LITERAL_T`
+included, and an `INDEX BY` are written by builders, as Oracle's own documentation of 12.2 says to give a record its
+value, by "a function that populates the record". The first time a stub of a test needs a type of a package, the mocks
+compile, in the test's edition, a package `PENITENT_BUILD_<edition>_<n>` with a builder for each `RECORD` and each
+`INDEX BY PLS_INTEGER` of that package, named as the type, so that the value keeps the form it has from 18c on, with
+the builders' package in front: `PENITENT_BUILD_..._1."QUOTE_T"('CE', 1)`. A `RECORD`'s builder takes each field in
+its order, typed by `%TYPE` on the field of a variable of the `RECORD`, and assigns them; an `INDEX BY`'s takes its
+elements as a nested table of the package, `PENITENT_LIST_<n>`, which has a constructor, of the widest type of the
+element's family, since an element has no `%TYPE`, and assigns them from 1, which converts each to the element's type
+as a qualified expression does. The package has all of them at once and is never replaced, so no mocked body
+compiled against it goes invalid; it goes with the edition. From 18c on, nothing changes: the text written is the
+same, byte for byte, measured by the PL/SQL generated for the stubs of the records' tests on 26ai before and after.
+jOOQ, run as a black box on 12.2, writes a `RECORD` field by field in an anonymous block, and hands a collection to the
+driver as an `Array`, which a mocked body, compiled with its values, cannot take.
+
 A `%ROWTYPE` has no qualified expression of its own on any of the three versions, directly or through a `SUBTYPE` of
 it (`PLS-00306`, `PLS-00222`), while a `RECORD` of the same fields is assigned to it on all three. The mocks tell
 these forms apart by the name the driver gives each value, read in the dictionary: a type of a package, with
