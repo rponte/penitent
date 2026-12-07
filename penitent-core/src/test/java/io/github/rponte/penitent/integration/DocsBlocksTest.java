@@ -331,9 +331,10 @@ class DocsBlocksTest extends OracleIntegrationTest {
 
 		CursorIn.OrderTotals totals = PlsqlPackages.create(CursorIn.OrderTotals.class, dataSource);
 		Orders orders = PlsqlPackages.create(Orders.class, dataSource);
-		orders.placeOrder(401, new BigDecimal("10.00"), new PlsqlOut<>());
-		orders.placeOrder(401, new BigDecimal("20.00"), new PlsqlOut<>());
-		assertThat(totals.totalOfCustomer(401)).isEqualByComparingTo("30");
+		// a customer of its own: the orders of the others' tests would count too
+		orders.placeOrder(701, new BigDecimal("10.00"), new PlsqlOut<>());
+		orders.placeOrder(701, new BigDecimal("20.00"), new PlsqlOut<>());
+		assertThat(totals.totalOfCustomer(701)).isEqualByComparingTo("30");
 		assertThat(totals.totalOfLines(List.of(new OrderLine(1L, new BigDecimal("5")), new OrderLine(2L,
 				new BigDecimal("7"))))).isEqualByComparingTo("12");
 	}
