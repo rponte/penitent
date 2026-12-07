@@ -519,13 +519,17 @@ public final class Dictionary {
 				argument.precision(), argument.scale());
 	}
 
-	/** {@code argument} as the {@code %ROWTYPE} of {@code table}, if there is one for it; else as it is. */
+	/**
+	 * {@code argument} as the {@code %ROWTYPE} of {@code table}, if there is one for it; else as it is. It is described
+	 * as the dictionary describes a table's {@code %ROWTYPE} from 18c on, with {@code PLS_TYPE} {@code ROWTYPE}, which
+	 * Oracle 12.2 leaves empty, measured: what reads the signature, as the mocks do, tells it as on 18c (#351).
+	 */
 	private static Argument ofShape(Argument argument, ObjectName table) {
 		if (table == null) {
 			return argument;
 		}
 		return new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(), table.owner(),
-				table.name(), null, argument.defaulted(), argument.plsType(), argument.precision(), argument.scale());
+				table.name(), null, argument.defaulted(), "ROWTYPE", argument.precision(), argument.scale());
 	}
 
 	/** A field of a {@code %ROWTYPE} argument, or a column of a table or a view, to compare their shapes. */
