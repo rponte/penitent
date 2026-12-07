@@ -932,8 +932,9 @@ CustomerSummary summary(long id);
 A field may also be a table's or a view's `%ROWTYPE`, as `item orders%ROWTYPE`, read as the table's columns, as a
 `%ROWTYPE` parameter is: a nested Java record with a property per column. A field of a cursor's `%ROWTYPE`
 (`pkg.cursor_name%ROWTYPE`) is read as the cursor's columns, as a parameter of one is. On Oracle 12.2, whose
-dictionary names a cursor's columns `ATTR_1`, `ATTR_2`..., such a field is refused, by `validate` and before the first
-call: declare it as a RECORD of the package, or as a table's `%ROWTYPE`.
+dictionary names a cursor's columns `ATTR_1`, `ATTR_2`..., their names come from a routine of the package that takes
+or returns the RECORD; a RECORD that only a block names is refused there, by `validate` and before the first call:
+declare the field as a RECORD of the package, or as a table's `%ROWTYPE`.
 
 ### How attributes are matched
 
