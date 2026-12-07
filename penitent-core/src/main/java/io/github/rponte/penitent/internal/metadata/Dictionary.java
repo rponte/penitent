@@ -435,6 +435,8 @@ public final class Dictionary {
 		Map<String, Integer> counted = new HashMap<>();
 		// before 18c, a %ROWTYPE argument without the name of its table (#351): routine, overload and position
 		Set<List<String>> unnamedRowtypes = new LinkedHashSet<>();
+		// the object id of each routine's package, or of each standalone routine, to read their fields by
+		Map<String, Long> objectIds = new HashMap<>();
 		int database = DriverProfile.of(connection).database();
 		for (int from = 0; from < names.size(); from += RoutineSignatures.NAMES_PER_QUERY) {
 			List<String> chunk = names.subList(from, Math.min(names.size(), from + RoutineSignatures.NAMES_PER_QUERY));
@@ -462,6 +464,7 @@ public final class Dictionary {
 					objects.isEmpty() ? null : marks(objects.size()), database), (rs, n) -> {
 				String routine = rs.getString("object_name");
 				counted.put(routine, rs.getInt("versions"));
+				objectIds.put(routine, rs.getLong("object_id"));
 				List<Argument> version = versions.computeIfAbsent(routine, k -> new LinkedHashMap<>())
 						.computeIfAbsent(String.valueOf(rs.getString("overload")), k -> new ArrayList<>());
 				// a version without arguments shows up as a row without a type
@@ -493,7 +496,7 @@ public final class Dictionary {
 		}
 		Map<ObjectName, ObjectName> behind = throughSynonyms.isEmpty() ? Map.of() : objectsBehind(throughSynonyms);
 		Shapes shapes = unnamedRowtypes.isEmpty() ? Shapes.NONE
-				: rowtypesOfTheSameShape(owner, packageName, unnamedRowtypes);
+				: rowtypesOfTheSameShape(owner, packageName, unnamedRowtypes, objectIds);
 		Map<String, RoutineSignatures.Listing> routines = new HashMap<>();
 		versions.forEach((routine, byOverload) -> {
 			Map<String, List<Argument>> copied = new LinkedHashMap<>();
@@ -591,8 +594,9 @@ public final class Dictionary {
 	 * argument #351 bound as a table's still is. Without either, the argument stays without a name, and
 	 * {@link Argument#compositeType} refuses it (#340).
 	 */
-	private Shapes rowtypesOfTheSameShape(String owner, String packageName, Set<List<String>> unnamed) {
-		Map<List<String>, List<Field>> fields = rowtypeFields(owner, packageName, unnamed);
+	private Shapes rowtypesOfTheSameShape(String owner, String packageName, Set<List<String>> unnamed,
+			Map<String, Long> objectIds) {
+		Map<List<String>, List<Field>> fields = rowtypeFields(owner, packageName, unnamed, objectIds);
 		Set<String> containers = new LinkedHashSet<>();
 		if (packageName != null) {
 			containers.add(packageName);
@@ -699,14 +703,27 @@ public final class Dictionary {
 		return true;
 	}
 
-	/** The fields of each of {@code unnamed}: the rows one level down that follow the argument in its routine. */
-	private Map<List<String>, List<Field>> rowtypeFields(String owner, String packageName, Set<List<String>> unnamed) {
+	/**
+	 * The fields of each of {@code unnamed}: the rows one level down that follow the argument in its routine. Read by
+	 * the object id of the package, or of the one standalone routine, as the signatures are (#354): by owner and name,
+	 * {@code ALL_ARGUMENTS} reads every object of the owner's schema. Several standalone routines go by name, as Oracle
+	 * 12.2 does not push a list of object ids into the view.
+	 */
+	private Map<List<String>, List<Field>> rowtypeFields(String owner, String packageName, Set<List<String>> unnamed,
+			Map<String, Long> objectIds) {
 		List<String> routines = unnamed.stream().map(key -> key.get(0)).distinct().toList();
 		int database = DriverProfile.of(connection).database();
+		Set<Long> ids = new LinkedHashSet<>();
+		routines.forEach(routine -> ids.add(objectIds.getOrDefault(routine, 0L)));
+		boolean byId = ids.size() == 1 && !ids.contains(0L);
 		List<Object> binds = new ArrayList<>();
-		binds.add(owner);
-		if (packageName != null) {
-			binds.add(packageName);
+		if (byId) {
+			binds.add(ids.iterator().next());
+		} else {
+			binds.add(owner);
+			if (packageName != null) {
+				binds.add(packageName);
+			}
 		}
 		binds.addAll(namesBound(routines, database));
 		Map<List<String>, List<Field>> fields = new LinkedHashMap<>();
@@ -717,10 +734,12 @@ public final class Dictionary {
 				select :hint a.object_name, a.overload, a.position, a.data_level, a.argument_name, a.data_type,
 				       a.type_owner, a.type_name
 				  from all_arguments a
-				 where a.owner = ? and :package and a.object_name in (:names) and a.data_level <= 1
+				 where :object and a.object_name in (:names) and a.data_level <= 1
 				 order by a.object_name, a.overload nulls first, a.sequence
 				""".replace(":hint", database < 18 ? "/*+ " + SERIAL_CDB_VIEWS + " */" : "")
-				.replace(":package", packageName != null ? "a.package_name = ?" : "a.package_name is null")
+				.replace(":object", byId ? "a.object_id = ?"
+						: packageName != null ? "a.owner = ? and a.package_name = ?"
+								: "a.owner = ? and a.package_name is null")
 				.replace(":names", namesIn(routines.size(), database)), (rs, n) -> {
 					if (rs.getInt("data_level") == 0) {
 						List<String> key = List.of(rs.getString("object_name"), String.valueOf(rs.getString("overload")),
@@ -885,8 +904,8 @@ public final class Dictionary {
 					    from all_procedures
 					   where :versionsOf and procedure_name in (:names)
 					   group by procedure_name)
-					select :hint a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
-					       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
+					select :hint a.object_name, a.object_id, a.overload, a.position, a.argument_name, a.data_type,
+					       a.in_out, a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
 					       a.data_precision, a.data_scale,
 				       v.versions,
 					       -- a type named through a synonym, public or private (#287): see throughSynonym
@@ -906,9 +925,9 @@ public final class Dictionary {
 				   where :versionsOf and procedure_name is null
 				     and object_type in ('FUNCTION', 'PROCEDURE')
 				   group by object_name)
-				select :hint a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
-				       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
-					       a.data_precision, a.data_scale,
+				select :hint a.object_name, a.object_id, a.overload, a.position, a.argument_name, a.data_type,
+				       a.in_out, a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
+				       a.data_precision, a.data_scale,
 				       v.versions,
 				       -- a type named through a synonym: see throughSynonym
 				       :through_synonym as type_through_synonym
@@ -1143,12 +1162,17 @@ public final class Dictionary {
 	 */
 	private List<Attribute> cursorColumnsNamed(String owner, String packageName, List<Attribute> columns) {
 		List<Field> types = columns.stream().map(c -> new Field(null, c.typeName(), c.typeOwner(), null)).toList();
-		Map<ObjectName, List<Field>> tables = dependedTables(owner, Set.of(packageName));
-		Set<List<String>> names = new LinkedHashSet<>();
-		unnamedRecordFields(owner, packageName).values().stream()
-				.filter(fields -> sameTypes(fields, types))
-				.filter(fields -> tables.values().stream().noneMatch(table -> sameShape(fields, table)))
-				.forEach(fields -> names.add(fields.stream().map(Field::name).toList()));
+		List<List<Field>> ofItsShape = unnamedRecordFields(owner, packageName).values().stream()
+				.filter(fields -> sameTypes(fields, types)).toList();
+		Set<List<String>> names = namesOf(ofItsShape);
+		if (names.size() > 1) {
+			// a table's %ROWTYPE of the same types, which #351 binds as the table, names its fields otherwise: the
+			// tables are read only then, as they cost a query that, measured on 12.2, takes 156 ms parsed and 33 ms
+			// after (#350)
+			Map<ObjectName, List<Field>> tables = dependedTables(owner, Set.of(packageName));
+			names = namesOf(ofItsShape.stream()
+					.filter(fields -> tables.values().stream().noneMatch(table -> sameShape(fields, table))).toList());
+		}
 		if (names.size() != 1) {
 			return columns;
 		}
@@ -1162,12 +1186,28 @@ public final class Dictionary {
 		return renamed;
 	}
 
+	/** The names of each of {@code fieldLists}, in their order, each once. */
+	private static Set<List<String>> namesOf(List<List<Field>> fieldLists) {
+		Set<List<String>> names = new LinkedHashSet<>();
+		fieldLists.forEach(fields -> names.add(fields.stream().map(Field::name).toList()));
+		return names;
+	}
+
 	/**
 	 * The fields of each argument of {@code packageName}'s routines that is a RECORD the dictionary does not name, as a
 	 * {@code %ROWTYPE} before 18c, by routine, overload and position: the rows one level down that follow it.
 	 */
 	private Map<List<String>, List<Field>> unnamedRecordFields(String owner, String packageName) {
 		int database = DriverProfile.of(connection).database();
+		// by the package's object id, as the signatures are (#354): by owner and name, ALL_ARGUMENTS reads every object
+		// of the owner's schema
+		List<Long> found = new ArrayList<>();
+		query("select object_id from all_objects where owner = ? and object_name = ? and object_type = 'PACKAGE'",
+				(rs, n) -> found.add(rs.getLong(1)), owner, packageName);
+		if (found.isEmpty()) {
+			return Map.of();
+		}
+		long packageId = found.get(0);
 		Map<List<String>, List<Field>> fields = new LinkedHashMap<>();
 		var current = new Object() {
 			List<String> key;
@@ -1176,7 +1216,7 @@ public final class Dictionary {
 				select :hint a.object_name, a.overload, a.position, a.data_level, a.argument_name, a.data_type,
 				       a.type_owner, a.type_name, a.type_subname
 				  from all_arguments a
-				 where a.owner = ? and a.package_name = ? and a.data_level <= 1
+				 where a.object_id = ? and a.data_level <= 1
 				 order by a.object_name, a.overload nulls first, a.sequence
 				""".replace(":hint", database < 18 ? "/*+ " + SERIAL_CDB_VIEWS + " */" : ""), (rs, n) -> {
 					if (rs.getInt("data_level") == 0) {
@@ -1192,7 +1232,7 @@ public final class Dictionary {
 								rs.getString("type_owner"), rs.getString("type_name")));
 					}
 					return null;
-				}, owner, packageName);
+				}, packageId);
 		return fields;
 	}
 

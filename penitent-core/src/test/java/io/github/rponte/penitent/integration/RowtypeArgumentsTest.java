@@ -65,6 +65,20 @@ class RowtypeArgumentsTest extends OracleIntegrationTest {
 		void renamedItemId(PlsqlOut<ItemId> value);
 	}
 
+	record Pair(Long code, String label) {
+	}
+
+	record Renamed(Long num, String text) {
+	}
+
+	/** A table's %ROWTYPE and a cursor's of the same types, whose columns are named otherwise. */
+	@PlsqlPackage("FIXTURE_ROWTYPE_TWINS")
+	interface Twins {
+		long codeOf(Pair value);
+
+		String textOf(Renamed value);
+	}
+
 	/** A cursor's %ROWTYPE of FIXTURE_ROWTYPE_ARGS, in another package. */
 	@PlsqlPackage("FIXTURE_ROWTYPE_OTHER")
 	interface OtherCursorRow {
@@ -112,6 +126,15 @@ class RowtypeArgumentsTest extends OracleIntegrationTest {
 		cursorRow.renamedItemId(renamed);
 		assertThat(renamed.get()).isEqualTo(new ItemId(4L, "renamed four"));
 		PlsqlPackages.validate(cursorRow);
+	}
+
+	@Test
+	@DisplayName("a table's %ROWTYPE and a cursor's of the same types, named otherwise, each by its own names")
+	void a_tables_and_a_cursors_of_the_same_types() {
+		Twins twins = pkg(Twins.class);
+		assertThat(twins.codeOf(new Pair(8L, "eight"))).isEqualTo(8L);
+		assertThat(twins.textOf(new Renamed(9L, "nine"))).isEqualTo("nine");
+		PlsqlPackages.validate(twins);
 	}
 
 	@Test
