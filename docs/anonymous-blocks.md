@@ -6,7 +6,8 @@ of PL/SQL of your own, and Penitent still takes care of the binding and the type
 - **an OBJECT type's member method,** which cannot be called as `package.routine`;
 - **a local variable first,** to build a value or to convert one, before the call;
 - **a cursor over a query of your own,** opened with `OPEN :result FOR`;
-- **a few statements in one round trip,** around or instead of a call.
+- **a few statements in one round trip,** around or instead of a call;
+- **more than one value back,** through [`PlsqlOut`](#outputs-besides-result) parameters.
 
 For a plain routine call, [Calling routines](routines.md) is simpler: no PL/SQL to write.
 
@@ -44,7 +45,8 @@ blocks.format(new Address("Rua das Flores 10", "Fortaleza", "60000000"));   // "
 ```
 
 - **Parameters go in by name,** as `:name`, matching the Java parameter's name.
-- **The return value comes out through `:result`.**
+- **The return value comes out through `:result`,** and any other output through a
+  [`PlsqlOut`](#outputs-besides-result).
 - **No annotation on the interface:** an interface made only of `@PlsqlBlock` methods needs neither `@PlsqlPackage`
   nor `@PlsqlSchema`.
 
@@ -260,11 +262,77 @@ The way out is the same in both directions:
 A composite with `@PlsqlType` follows the rules of its attributes, as everywhere: they have their types in the
 dictionary.
 
+## Outputs besides `:result`
+
+A block can give back more than one value. Each output is a [`PlsqlOut`](routines.md#out-and-in-out-parameters)
+parameter, as on a routine, written by the block at its placeholder:
+
+<!-- snippet: blocks/outputs -->
+```java
+public interface ProfileBlocks {
+
+    // two outputs of one block: each PlsqlOut at its placeholder
+    @PlsqlBlock("begin select name, born_on into :name, :bornOn from customers where id = :id; end;")
+    void profileOf(long id, PlsqlOut<String> name, PlsqlOut<LocalDate> bornOn);
+
+    // an output with :result
+    @PlsqlBlock("begin :total := :amount * 1.1; :result := 'with tax'; end;")
+    String withTax(BigDecimal amount, PlsqlOut<BigDecimal> total);
+}
+```
+
+<!-- snippet: blocks/outputs-call -->
+```java
+ProfileBlocks blocks = PlsqlPackages.create(ProfileBlocks.class, dataSource);
+
+PlsqlOut<String> name = new PlsqlOut<>();
+PlsqlOut<LocalDate> bornOn = new PlsqlOut<>();
+blocks.profileOf(1, name, bornOn);
+
+name.get();     // "Ana Lima"
+bornOn.get();   // 1990-04-12
+```
+
+- **`OUT` or `IN OUT`, by what it holds:** an empty `PlsqlOut` is an output only, and reaches the block as `NULL`.
+  One made with `PlsqlOut.of(value)` sends its value too, at the same placeholder, and gets back what the block
+  leaves there, as when it hands it to a routine's `IN OUT`: `begin pkg.adjust(:total); end;`.
+- **With `:result` or without it:** each output has its own placeholder, and a `void` method may have only
+  `PlsqlOut` parameters.
+- **Its type is declared as for `:result`:** a scalar by its Java type, `@PlsqlBoolean` and converters included;
+  an OBJECT, a RECORD, a `%ROWTYPE` or a collection by `@PlsqlType` on the parameter, or on the class of a
+  composite; an `INDEX BY` too, which is read but never sent.
+- **A cursor** is a `PlsqlOut<List<T>>` that the block opens, with `OPEN :name FOR`, or that `@PlsqlType("SYS_REFCURSOR")`
+  names, when the block hands it to a routine. It is read and closed during the call, and never sent: one holding a
+  value is refused.
+- **SQL `NULL` is `null`,** as for a routine: a `NULL` collection is `null` and an empty one an empty list, a
+  cursor the block does not open and an `INDEX BY` nothing assigns are empty lists. A RECORD placeholder the block
+  never hands to anything is `null` too, since no PL/SQL variable stands behind it, unlike a routine's RECORD, which
+  starts with null fields.
+- **If the call fails,** every `PlsqlOut` keeps the value it had. The driver cannot read an output after the error,
+  so none is read.
+
+### An output takes a single placeholder
+
+Each `:name` in the block is a bind of its own. Used twice, an output would be two variables, one written and one
+read, and which of them is the output would be a guess. Binding by name does not help: the driver refuses a name used
+twice. So a `PlsqlOut` whose placeholder appears more than once is refused, before the call and by
+[`validate`](validation.md):
+
+<!-- snippet: block-output-repeated -->
+```text
+withTax(PlsqlOut): parameter total is a PlsqlOut, and the block uses :total 2 times; an output takes a single placeholder, since each one is a bind of its own: use :total once, and read the input from another parameter, as in :total := :current + 1
+```
+
+The way out is an input and an output: `:total := :amount * 1.1`, with `BigDecimal amount, PlsqlOut<BigDecimal> total`,
+as `withTax` above. A `PlsqlOut` cannot be [`@PlsqlTransient`](#a-parameter-the-block-does-not-use) either: it is an
+output, which the block always writes.
+
 ## Validation
 
 [`PlsqlPackages.validate`](validation.md) checks a block's placeholders against the method: each `:name` needs a
 Java parameter with that name, and each parameter a `:name`, unless it is
-[`@PlsqlTransient`](#a-parameter-the-block-does-not-use). It also refuses what the first call would refuse before running: a composite or a
+[`@PlsqlTransient`](#a-parameter-the-block-does-not-use), and a [`PlsqlOut`](#outputs-besides-result) a single one.
+It also refuses what the first call would refuse before running: a composite or a
 collection without its Oracle type, a `Map` without a converter, and an Oracle type, in `resultType` or in
 `@PlsqlType`, that does not exist or does not fit the Java type, as a collection read into a record, a composite sent
 from a `String` or a class that does not cover the type's attributes. The PL/SQL itself is only compiled by Oracle

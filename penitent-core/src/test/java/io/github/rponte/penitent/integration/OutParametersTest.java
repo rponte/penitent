@@ -327,10 +327,10 @@ class OutParametersTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("a block does not accept PlsqlOut: its only output is :result")
+	@DisplayName("a block takes a PlsqlOut too (#356): BlockOutParametersTest has the rest")
 	void block() {
-		assertThatThrownBy(() -> pkg(BlockWithOut.class).call(new PlsqlOut<>()))
-				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("a block does not accept PlsqlOut");
+		PlsqlOut<Integer> value = new PlsqlOut<>();
+		pkg(BlockWithOut.class).call(value);
+		assertThat(value.get()).isEqualTo(1);
 	}
 }

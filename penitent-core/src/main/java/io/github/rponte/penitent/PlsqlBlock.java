@@ -40,6 +40,22 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * the first call, since its value would be dropped without a word. A parameter the block is meant to leave out, as
  * one it does not use yet, is marked {@link PlsqlTransient}.
  *
+ * <p>Outputs besides {@code :result} are {@link PlsqlOut} parameters, each at a single placeholder, which the block
+ * writes. An empty one is an {@code OUT}, and one made with {@link PlsqlOut#of(Object)} an {@code IN OUT}, its value
+ * sent at the same placeholder:
+ *
+ * <pre>{@code
+ * @PlsqlBlock("begin select name, born_on into :name, :bornOn from customers where id = :id; end;")
+ * void profileOf(long id, PlsqlOut<String> name, PlsqlOut<LocalDate> bornOn);
+ * }</pre>
+ *
+ * <p>Its type is declared as for {@code :result}: {@link PlsqlType} names a composite or a collection, and a cursor is
+ * a {@code PlsqlOut<List<T>>} the block opens with {@code OPEN :name FOR}, or that {@code @PlsqlType("SYS_REFCURSOR")}
+ * names; a cursor and an {@code INDEX BY} are read, never sent. A placeholder of a {@code PlsqlOut} used more than once
+ * is refused, by {@link PlsqlPackages#validate} and before the first call: each occurrence is a bind of its own, and the
+ * driver cannot bind one name twice. Read the input from another parameter instead, as in
+ * {@code :total := :amount * 1.1}. If the call fails, every {@code PlsqlOut} keeps its value.
+ *
  * <p>A Java {@code boolean}, as a parameter or in {@code :result}, is a PL/SQL {@code BOOLEAN}.
  * For a literal, annotate the parameter with {@link PlsqlBoolean} or, for {@code :result}, the
  * method.

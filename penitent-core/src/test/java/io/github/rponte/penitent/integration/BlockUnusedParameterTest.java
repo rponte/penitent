@@ -243,10 +243,11 @@ class BlockUnusedParameterTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("@PlsqlTransient on a PlsqlOut: a block takes none, marked or not")
+	@DisplayName("@PlsqlTransient on a PlsqlOut, an output of the block, which a mark cannot leave out (#356)")
 	void transient_out() {
 		assertThat(refusedAlike(TransientOut.class, b -> b.rename(1L, new PlsqlOut<>())))
-				.contains("a block does not accept PlsqlOut; its only output is :result");
+				.contains("is @PlsqlTransient, which leaves it out of the block, and a PlsqlOut, which is an output of"
+						+ " the block: remove the mark, or the parameter");
 	}
 
 	@Test

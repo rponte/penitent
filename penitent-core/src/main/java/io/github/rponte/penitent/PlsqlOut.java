@@ -34,6 +34,10 @@ import io.github.rponte.penitent.internal.proxy.PlsqlOutAccess;
  * tags.orElse(List.of());   // []
  * }</pre>
  *
+ * <p>A {@link PlsqlBlock} method takes it too, for outputs besides {@code :result}: the block writes it at a single
+ * placeholder, {@code :name}, and an empty one reaches the block as {@code NULL}. There, a cursor and an
+ * {@code INDEX BY} are read only, so one holding a value is refused.
+ *
  * <p>A new {@code PlsqlOut} holds no value before the call, and keeps it if the call fails; a failure always throws,
  * so that, after a call that returned, no value means SQL {@code NULL}.
  */

@@ -24,6 +24,7 @@ import io.github.rponte.penitent.PlsqlTransient;
 import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.integration.DocsBlocksTest.First.AddressBlocks;
+import io.github.rponte.penitent.integration.DocsBlocksTest.Outputs.ProfileBlocks;
 import io.github.rponte.penitent.integration.DocsBlocksTest.Text.CustomerBlocks;
 
 /**
@@ -122,7 +123,28 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		// end-snippet
 	}
 
+	static class Outputs {
+
+		// snippet: blocks/outputs
+		public interface ProfileBlocks {
+
+		    // two outputs of one block: each PlsqlOut at its placeholder
+		    @PlsqlBlock("begin select name, born_on into :name, :bornOn from customers where id = :id; end;")
+		    void profileOf(long id, PlsqlOut<String> name, PlsqlOut<LocalDate> bornOn);
+
+		    // an output with :result
+		    @PlsqlBlock("begin :total := :amount * 1.1; :result := 'with tax'; end;")
+		    String withTax(BigDecimal amount, PlsqlOut<BigDecimal> total);
+		}
+		// end-snippet
+	}
+
 	static class Broken {
+
+		interface TaxBlocks {
+			@PlsqlBlock("begin :total := :total * 1.1; end;")
+			void withTax(PlsqlOut<BigDecimal> total);
+		}
 
 		interface AddressBlocks {
 			@PlsqlBlock("declare l tag_list_t := :tags; begin :result := l.count; end;")
@@ -239,6 +261,37 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		assertThatThrownBy(() -> broken.skuOf(Map.of("sku", "MOUSE-81")))
 				.isInstanceOf(PlsqlMappingException.class)
 				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "anonymous-blocks.md#block-map"));
+	}
+
+	@Test
+	@DisplayName("outputs besides :result, each a PlsqlOut at a single placeholder")
+	void outputs() {
+		// snippet: blocks/outputs-call
+		ProfileBlocks blocks = PlsqlPackages.create(ProfileBlocks.class, dataSource);
+
+		PlsqlOut<String> name = new PlsqlOut<>();
+		PlsqlOut<LocalDate> bornOn = new PlsqlOut<>();
+		blocks.profileOf(1, name, bornOn);
+
+		name.get();     // "Ana Lima"
+		bornOn.get();   // 1990-04-12
+		// end-snippet
+
+		assertThat(name.get()).isEqualTo("Ana Lima");
+		assertThat(bornOn.get()).isEqualTo(LocalDate.of(1990, 4, 12));
+		PlsqlOut<BigDecimal> total = new PlsqlOut<>();
+		assertThat(blocks.withTax(new BigDecimal("100"), total)).isEqualTo("with tax");
+		assertThat(total.get()).isEqualByComparingTo("110");
+	}
+
+	@Test
+	@DisplayName("an output's placeholder used twice is refused before the call")
+	void output_repeated() {
+		Broken.TaxBlocks broken = PlsqlPackages.create(Broken.TaxBlocks.class, dataSource);
+
+		assertThatThrownBy(() -> broken.withTax(PlsqlOut.of(new BigDecimal("100"))))
+				.isInstanceOf(PlsqlMappingException.class)
+				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "anonymous-blocks.md#block-output-repeated"));
 	}
 
 	@Test

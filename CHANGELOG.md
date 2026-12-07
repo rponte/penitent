@@ -12,6 +12,16 @@ All notable changes to this project are listed here. The format follows
    where its value was dropped without a word. Use the parameter in the block as `:name`, remove it, or mark it
    `@PlsqlTransient` if the block is meant to leave it out.
 
+### Added
+
+- A `@PlsqlBlock` method takes `PlsqlOut` parameters, for outputs besides `:result`, or instead of it in a `void`
+  method. Each one has a single bind position: an empty `PlsqlOut` is an `OUT`, and one made with `PlsqlOut.of(value)`
+  an `IN OUT`, which sends its value at the same placeholder. It takes every type `:result` does, with `@PlsqlType` for
+  a composite or a collection: a cursor that the block opens with `OPEN :name FOR`, or that `@PlsqlType("SYS_REFCURSOR")`
+  names, and an `INDEX BY` are read only. A placeholder of a `PlsqlOut` used more than once is refused, by `validate`
+  and before the first call: the driver cannot bind one name twice. If the call fails, every `PlsqlOut` keeps its
+  value. Before, a block refused every `PlsqlOut` ([#356](https://github.com/rponte/penitent/issues/356)).
+
 ### Changed
 
 - A `@PlsqlBlock` parameter that no placeholder uses, outside comments and string literals, is refused, by `validate`

@@ -28,9 +28,13 @@ import io.github.rponte.penitent.internal.metadata.Dictionary.ObjectName;
  * <p>{@code :result} is a cursor when {@code resultType} says {@code SYS_REFCURSOR} or, without
  * {@code resultType}, when the code opens it, with {@code OPEN :result FOR}. Any other
  * {@code resultType} is a composite or a collection, and the dictionary says which.
+ *
+ * <p>A {@link io.github.rponte.penitent.PlsqlOut} parameter is an output of the block too (#356), at the single position
+ * of its placeholder, which the block uses once. It is a cursor when {@code @PlsqlType("SYS_REFCURSOR")} says so or
+ * when the code opens it, with {@code OPEN :name FOR}: {@code cursorOutputs} holds those names.
  */
 public record BlockMetadata(String sql, List<String> placeholders, String resultType, int resultPosition,
-		boolean cursorResult) {
+		boolean cursorResult, Set<String> cursorOutputs) {
 
 	/** A letter or {@code _} after the colon: that is what tells {@code :name} apart from {@code :=}. */
 	private static final Pattern PLACEHOLDER = Pattern.compile(":([A-Za-z_][A-Za-z0-9_]*)");
@@ -88,12 +92,38 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 				: CURSOR.equalsIgnoreCase(block.resultType().strip()));
 		requireResultTypeToBeKnown(method, block, resultPosition, cursorResult);
 		return new BlockMetadata(sql.toString(), List.copyOf(placeholders), block.resultType(), resultPosition,
-				cursorResult);
+				cursorResult, cursorOutputsOf(method, code));
 	}
 
 	/** The same block, with {@code :result} of the type named elsewhere, as on its class. */
 	public BlockMetadata withResultType(String type) {
-		return new BlockMetadata(sql, placeholders, type, resultPosition, cursorResult);
+		return new BlockMetadata(sql, placeholders, type, resultPosition, cursorResult, cursorOutputs);
+	}
+
+	/** Whether the output named {@code name} is a cursor. */
+	public boolean isCursorOutput(String name) {
+		return cursorOutputs.contains(name);
+	}
+
+	/**
+	 * The outputs that are cursors: named so by {@code @PlsqlType("SYS_REFCURSOR")}, or opened by the code, with
+	 * {@code OPEN :name FOR}, which in a comment or a literal opens nothing, as for {@code :result}.
+	 */
+	private static Set<String> cursorOutputsOf(Method method, CharSequence code) {
+		Set<String> cursors = new LinkedHashSet<>();
+		for (Parameter parameter : method.getParameters()) {
+			if (!OutParameters.isDeclaredBy(parameter) || isTransient(parameter)) {
+				continue;
+			}
+			String name = nameOf(method, parameter);
+			PlsqlType declared = parameter.getAnnotation(PlsqlType.class);
+			boolean opened = Pattern.compile("(?i)\\bopen\\s+:" + Pattern.quote(name) + "\\s+for\\b").matcher(code)
+					.find();
+			if (declared != null ? CURSOR.equalsIgnoreCase(declared.value().strip()) : opened) {
+				cursors.add(name);
+			}
+		}
+		return Set.copyOf(cursors);
 	}
 
 	/**
@@ -141,13 +171,6 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 	private static void requireConsistentWithSignature(Method method, List<String> placeholders,
 			int resultPosition) {
 
-		for (Parameter parameter : method.getParameters()) {
-			if (OutParameters.isDeclaredBy(parameter)) {
-				throw new PlsqlMappingException("a block does not accept PlsqlOut;"
-						+ " its only output is :result");
-			}
-		}
-
 		boolean returnsValue = ReturnType.of(method) != void.class;
 		if (returnsValue && resultPosition < 0) {
 			throw new PlsqlMappingException("the method declares return type "
@@ -165,6 +188,11 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 		List<String> declared = new ArrayList<>();
 		for (Parameter parameter : method.getParameters()) {
 			if (isTransient(parameter)) {
+				if (OutParameters.isDeclaredBy(parameter)) {
+					throw new PlsqlMappingException("parameter " + labelOf(method, parameter) + " is @PlsqlTransient,"
+							+ " which leaves it out of the block, and a PlsqlOut, which is an output of the block: remove"
+							+ " the mark, or the parameter");
+				}
 				requireOnlyTransient(method, parameter);
 				if (parameter.isNamePresent() && expected.contains(parameter.getName())) {
 					throw new PlsqlMappingException("parameter " + parameter.getName() + " is @PlsqlTransient, which"
@@ -173,6 +201,10 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 				}
 			} else {
 				declared.add(nameOf(method, parameter));
+				if (OutParameters.isDeclaredBy(parameter) && OutParameters.valueTypeOf(parameter) == null) {
+					throw new PlsqlMappingException("parameter " + labelOf(method, parameter) + " is a raw PlsqlOut;"
+							+ " declare what it holds, as in PlsqlOut<Integer>");
+				}
 			}
 		}
 
@@ -192,6 +224,28 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 					: "parameters " + String.join(", ", unused) + " match") + " no placeholder of the block, which has "
 					+ has + "; use " + (unused.size() == 1 ? "it, as :" + unused.get(0) : "each, as :name")
 					+ ", remove it, or mark it @PlsqlTransient if the block is meant to leave it out");
+		}
+
+		requireOutputsOnce(method, placeholders);
+	}
+
+	/**
+	 * An output takes a single placeholder (#356): each occurrence is a bind of its own, so a second one would be
+	 * another variable, read or written apart from the first, and which of them is the output would be a guess.
+	 * Binding them by name is no way out either: the driver refuses a name used twice ({@code ORA-17135}).
+	 */
+	private static void requireOutputsOnce(Method method, List<String> placeholders) {
+		for (Parameter parameter : method.getParameters()) {
+			if (!OutParameters.isDeclaredBy(parameter) || isTransient(parameter)) {
+				continue;
+			}
+			String name = nameOf(method, parameter);
+			long uses = placeholders.stream().filter(name::equals).count();
+			if (uses > 1) {
+				throw new PlsqlMappingException("parameter " + name + " is a PlsqlOut, and the block uses :" + name + " "
+						+ uses + " times; an output takes a single placeholder, since each one is a bind of its own: use :"
+						+ name + " once, and read the input from another parameter, as in :" + name + " := :current + 1");
+			}
 		}
 	}
 
@@ -249,10 +303,19 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 	 * parameter: a composite or a collection, never both. The block has no dictionary entry, but the
 	 * type does.
 	 */
-	public record DeclaredType(CompositeType composite, CollectionType collection) {
+	public record DeclaredType(CompositeType composite, CollectionType collection, String indexBy) {
+
+		public DeclaredType(CompositeType composite, CollectionType collection) {
+			this(composite, collection, null);
+		}
 
 		public boolean isCollection() {
 			return collection != null;
+		}
+
+		/** Whether it is a package's {@code INDEX BY} table, which the driver reads but writes from index 0. */
+		public boolean isIndexBy() {
+			return indexBy != null;
 		}
 	}
 
@@ -317,7 +380,8 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 		boolean collection = types.typecode(new TypeDescription.TypeName(pkg.owner(), pkg.name(), name), dictionary)
 				.filter("COLLECTION"::equals).isPresent();
 		return collection
-				? new DeclaredType(null, RoutineMetadata.collectionTypeOf(types, dictionary, pkg.owner(), pkg.name(), name))
+				? new DeclaredType(null, RoutineMetadata.collectionTypeOf(types, dictionary, pkg.owner(), pkg.name(), name),
+						RoutineMetadata.indexByOf(types, dictionary, pkg.owner(), pkg.name(), name))
 				: new DeclaredType(new CompositeType(CompositeType.Kind.PLSQL_RECORD, pkg.owner(), pkg.name(), name,
 						pkg.name() + "." + name), null);
 	}

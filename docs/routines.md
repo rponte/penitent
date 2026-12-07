@@ -200,6 +200,8 @@ A few things to know:
 - **SQL `NULL` is `null`,** a collection's included, an empty one being an empty list: see below.
 - **The direction must match.** An `OUT` parameter declared as a plain type, or a `PlsqlOut` on an `IN` parameter, is
   a `PlsqlMappingException`. Penitent cannot tell which side is wrong, so it does not guess.
+- **A block takes `PlsqlOut` too,** for outputs besides `:result`: see
+  [Anonymous blocks](anonymous-blocks.md#outputs-besides-result).
 
 ### When the OUT is NULL
 
