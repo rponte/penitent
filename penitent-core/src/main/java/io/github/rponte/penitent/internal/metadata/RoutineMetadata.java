@@ -347,9 +347,11 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 
 	/**
 	 * Where a routine is, after synonyms: its owner, its package, {@code null} outside one, and its name; and
-	 * {@code via}, the synonym it was named through, quoted as a call names it, or {@code null} when none was.
+	 * {@code via}, the synonym it was named through, quoted as a call names it, or {@code null} when none was; and
+	 * {@code objectNumber}, the number of the package, or of the standalone routine, as {@code NAME_RESOLVE} gave it,
+	 * or {@code null} for a name it did not resolve (#378).
 	 */
-	public record Target(String owner, String packageName, String routine, String via) {
+	public record Target(String owner, String packageName, String routine, String via, Long objectNumber) {
 	}
 
 	/** Where {@code routineName}, of {@code packageName} or outside a package when it is {@code null}, is. */
@@ -358,8 +360,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		boolean standalone = packageName == null;
 		ObjectName resolved = resolve(dictionary, names, schema, standalone ? routineName : packageName, standalone);
 		// outside a package, the synonym points to the routine itself, and it is the routine that gets the real name
-		return standalone ? new Target(resolved.owner(), null, resolved.name(), resolved.via())
-				: new Target(resolved.owner(), resolved.name(), routineName, resolved.via());
+		return standalone ? new Target(resolved.owner(), null, resolved.name(), resolved.via(), resolved.number())
+				: new Target(resolved.owner(), resolved.name(), routineName, resolved.via(), resolved.number());
 	}
 
 	/** Reads the signature of one routine, and describes it for {@code method}: see {@link #of}. */
@@ -709,11 +711,14 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		}
 	}
 
-	/** An object's real owner and name, and {@code via}, the synonym it was named through, or {@code null}. */
-	private record ObjectName(String owner, String name, String via) {
+	/**
+	 * An object's real owner and name, {@code via}, the synonym it was named through, or {@code null}, and its number,
+	 * or {@code null} when it is not known.
+	 */
+	private record ObjectName(String owner, String name, String via, Long number) {
 
 		ObjectName(String owner, String name) {
-			this(owner, name, null);
+			this(owner, name, null, null);
 		}
 	}
 
@@ -736,7 +741,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			java.util.Collection<String> routineNames) {
 		Map<String, Target> targets = new LinkedHashMap<>();
 		resolveAll(dictionary, names, schema, routineNames, true)
-				.forEach((routine, at) -> targets.put(routine, new Target(at.owner(), null, at.name(), at.via())));
+				.forEach((routine, at) -> targets.put(routine,
+						new Target(at.owner(), null, at.name(), at.via(), at.number())));
 		return targets;
 	}
 
@@ -779,7 +785,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			for (int k = 0; k < chunk.size(); k++) {
 				ObjectName at = resolved(resolutions.each().get(k), standalone);
 				if (at != null && !(at.owner().equals(in) && at.name().equals(chunk.get(k)))) {
-					at = new ObjectName(at.owner(), at.name(), quoted.get(k));
+					at = new ObjectName(at.owner(), at.name(), quoted.get(k), at.number());
 				}
 				if (at != null) {
 					found.put(chunk.get(k), at);
@@ -801,9 +807,11 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		boolean routine = (resolution.type() == PROCEDURE || resolution.type() == FUNCTION) && resolution.part1() == null;
 		boolean pkg = resolution.type() == PACKAGE && resolution.part2() == null;
 		if (standalone && routine) {
-			return new ObjectName(resolution.schema(), resolution.part2());
+			return new ObjectName(resolution.schema(), resolution.part2(), null, resolution.objectNumber());
 		}
-		return !standalone && pkg ? new ObjectName(resolution.schema(), resolution.part1()) : null;
+		return !standalone && pkg
+				? new ObjectName(resolution.schema(), resolution.part1(), null, resolution.objectNumber())
+				: null;
 	}
 
 	/** {@code NAME_RESOLVE}'s {@code part1_type}: a standalone procedure, a standalone function, a package. */
