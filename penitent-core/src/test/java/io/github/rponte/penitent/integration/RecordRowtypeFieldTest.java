@@ -3,7 +3,6 @@ package io.github.rponte.penitent.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -90,10 +89,16 @@ class RecordRowtypeFieldTest extends OracleIntegrationTest {
 		EntryHolder echoViewHolder(EntryHolder value);
 	}
 
-	/** Only the cursor's field, refused before 18c, so that validate of {@link RowtypeFields} proves the rest there. */
+	/** The cursor's field, apart from {@link RowtypeFields}. */
 	@PlsqlPackage("FIXTURE_ROWTYPE_FIELDS")
 	interface CursorField {
 		EntryHolder echoCursorHolder(EntryHolder value);
+	}
+
+	/** A RECORD with a cursor's field that no routine of its package takes or returns. */
+	interface CursorFieldOnly {
+		@PlsqlBlock("begin :result := :value.note; end;")
+		String noteOf(@PlsqlType("FIXTURE_CURSOR_FIELD_ONLY.HOLDER_T") EntryHolder value);
 	}
 
 	interface Blocks {
@@ -180,27 +185,30 @@ class RecordRowtypeFieldTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("of a cursor, from 18c on, sent and read back (#350)")
+	@DisplayName("of a cursor, sent and read back, on every version (#350)")
 	void of_a_cursor() {
-		assumeTrue(DATABASE_MAJOR_VERSION >= 18, "Oracle 12.2's dictionary does not name a cursor's columns");
 		EntryHolder value = new EntryHolder(new Entry(4L, "d"), "e");
 		assertThat(pkg(CursorField.class).echoCursorHolder(value)).isEqualTo(value);
 		assertThatCode(() -> PlsqlPackages.validate(pkg(CursorField.class))).doesNotThrowAnyException();
 	}
 
 	@Test
-	@DisplayName("of a cursor, before 18c, refused before the call and in validate")
-	void of_a_cursor_refused_before_18c() {
-		assumeTrue(DATABASE_MAJOR_VERSION < 18, "the dictionary names a cursor's columns from 18c on");
+	@DisplayName("of a cursor, of a RECORD only a block names: from 18c on, taken; before, refused before the call")
+	void of_a_cursor_only_a_block_names() {
 		EntryHolder value = new EntryHolder(new Entry(4L, "d"), "e");
-		String refusal = "field ITEM of FIXTURE_ROWTYPE_FIELDS.CURSOR_HOLDER_T is FIXTURE_ROWTYPE_FIELDS.ITEM_IDS%ROWTYPE,"
-				+ " a cursor's %ROWTYPE, whose columns this database's dictionary does not name, as before Oracle 18c:"
-				+ " declare the field as a RECORD of the package, with the cursor's columns as its fields, or as a"
-				+ " table's or a view's %ROWTYPE";
-		assertThatThrownBy(() -> pkg(CursorField.class).echoCursorHolder(value)).isInstanceOf(PlsqlMappingException.class)
+		CursorFieldOnly block = pkg(CursorFieldOnly.class);
+		if (DATABASE_MAJOR_VERSION >= 18) {
+			assertThat(block.noteOf(value)).isEqualTo("e");
+			return;
+		}
+		String refusal = "field ITEM of FIXTURE_CURSOR_FIELD_ONLY.HOLDER_T is FIXTURE_CURSOR_FIELD_ONLY.ITEM_IDS%ROWTYPE,"
+				+ " a cursor's %ROWTYPE, whose columns this database's dictionary does not name, as before Oracle 18c,"
+				+ " nor a routine of its package that takes or returns it: declare the field as a RECORD of the package,"
+				+ " with the cursor's columns as its fields, or as a table's or a view's %ROWTYPE";
+		assertThatThrownBy(() -> block.noteOf(value)).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining(refusal);
-		assertThatThrownBy(() -> PlsqlPackages.validate(pkg(CursorField.class)))
-				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining(refusal);
+		assertThatThrownBy(() -> PlsqlPackages.validate(block)).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(refusal);
 	}
 
 	@Test

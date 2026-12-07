@@ -713,8 +713,8 @@ public final class TypeBinding {
 	/**
 	 * A field of a cursor's {@code %ROWTYPE}, which the dictionary names {@code PACKAGE.CURSOR%ROWTYPE} and which the
 	 * driver binds by that name, both ways, measured on 12.2, 19c and 26ai with drivers 19, 21 and 23 (#350). Before
-	 * 18c, as on Oracle 12.2, the dictionary names the cursor's columns {@code ATTR_1}, {@code ATTR_2}..., so the field
-	 * cannot be read by its columns' names, and is refused, naming the field.
+	 * 18c, as on Oracle 12.2, the dictionary names the cursor's columns {@code ATTR_1}, {@code ATTR_2}..., and their names
+	 * come from a routine of the package that takes or returns the RECORD; without one, the field is refused, naming it.
 	 */
 	private static void requireNamedCursorColumns(TypeDescriptions types, Dictionary dictionary, CompositeType type,
 			Dictionary.Attribute attribute) {
@@ -727,8 +727,9 @@ public final class TypeBinding {
 		if (unnamedColumns(types.composite(cursor, dictionary).attributes())) {
 			throw new PlsqlMappingException("field " + attribute.name() + " of " + type.bindName() + " is "
 					+ attribute.typePackage() + "." + attribute.typeName() + ", a cursor's %ROWTYPE, whose columns this"
-					+ " database's dictionary does not name, as before Oracle 18c: declare the field as a RECORD of the"
-					+ " package, with the cursor's columns as its fields, or as a table's or a view's %ROWTYPE");
+					+ " database's dictionary does not name, as before Oracle 18c, nor a routine of its package that"
+					+ " takes or returns it: declare the field as a RECORD of the package, with the cursor's columns as"
+					+ " its fields, or as a table's or a view's %ROWTYPE");
 		}
 	}
 

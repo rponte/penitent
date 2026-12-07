@@ -1155,10 +1155,10 @@ public final class Dictionary {
 
 	/**
 	 * A cursor's {@code columns}, which {@code ALL_PLSQL_TYPE_ATTRS} names {@code ATTR_1}, {@code ATTR_2}... before 18c,
-	 * as on Oracle 12.2, named as the fields of the arguments of its package that are of its shape and of no table's:
-	 * {@code ALL_ARGUMENTS} lists those fields by their names, one level down (#350). When no argument is of its shape
-	 * alone, as for a cursor a RECORD's field only is of, or two name their fields otherwise, they keep the names the
-	 * dictionary gives, which the binding refuses.
+	 * as on Oracle 12.2, named as the fields of the unnamed RECORDs of its shape and of no table's in the arguments of
+	 * its package, an argument or a RECORD's field at any depth: {@code ALL_ARGUMENTS} lists those fields by their names,
+	 * one level down (#350). When no routine of the package takes or returns one, as for a RECORD only a block names,
+	 * or two name their fields otherwise, they keep the names the dictionary gives, which the binding refuses.
 	 */
 	private List<Attribute> cursorColumnsNamed(String owner, String packageName, List<Attribute> columns) {
 		List<Field> types = columns.stream().map(c -> new Field(null, c.typeName(), c.typeOwner(), null)).toList();
@@ -1194,13 +1194,14 @@ public final class Dictionary {
 	}
 
 	/**
-	 * The fields of each argument of {@code packageName}'s routines that is a RECORD the dictionary does not name, as a
-	 * {@code %ROWTYPE} before 18c, by routine, overload and position: the rows one level down that follow it.
+	 * The fields of each RECORD the dictionary does not name in the arguments of {@code packageName}'s routines, at any
+	 * depth, as a {@code %ROWTYPE} before 18c: an argument, or a RECORD's field, as {@code ALL_ARGUMENTS} expands a
+	 * composite, its attributes one level down (#350). Keyed by routine, overload and sequence.
 	 */
 	private Map<List<String>, List<Field>> unnamedRecordFields(String owner, String packageName) {
 		int database = DriverProfile.of(connection).database();
 		// by the package's object id, as the signatures are (#354): by owner and name, ALL_ARGUMENTS reads every object
-		// of the owner's schema
+		// of the owner's schema; with the id in the same query, the whole dictionary's arguments, measured on 12.2
 		List<Long> found = new ArrayList<>();
 		query("select object_id from all_objects where owner = ? and object_name = ? and object_type = 'PACKAGE'",
 				(rs, n) -> found.add(rs.getLong(1)), owner, packageName);
@@ -1209,27 +1210,28 @@ public final class Dictionary {
 		}
 		long packageId = found.get(0);
 		Map<List<String>, List<Field>> fields = new LinkedHashMap<>();
-		var current = new Object() {
-			List<String> key;
-		};
+		// the unnamed RECORD open at each level, of the routine's version being read: its rows follow it, preorder
+		Map<Integer, List<String>> open = new HashMap<>();
 		query("""
-				select :hint a.object_name, a.overload, a.position, a.data_level, a.argument_name, a.data_type,
+				select :hint a.object_name, a.overload, a.sequence, a.data_level, a.argument_name, a.data_type,
 				       a.type_owner, a.type_name, a.type_subname
 				  from all_arguments a
-				 where a.object_id = ? and a.data_level <= 1
+				 where a.object_id = ?
 				 order by a.object_name, a.overload nulls first, a.sequence
 				""".replace(":hint", database < 18 ? "/*+ " + SERIAL_CDB_VIEWS + " */" : ""), (rs, n) -> {
-					if (rs.getInt("data_level") == 0) {
-						boolean unnamed = "PL/SQL RECORD".equals(rs.getString("data_type"))
-								&& rs.getString("type_name") == null && rs.getString("type_subname") == null;
-						current.key = unnamed ? List.of(rs.getString("object_name"),
-								String.valueOf(rs.getString("overload")), String.valueOf(rs.getInt("position"))) : null;
-						if (current.key != null) {
-							fields.put(current.key, new ArrayList<>());
-						}
-					} else if (current.key != null) {
-						fields.get(current.key).add(new Field(rs.getString("argument_name"), rs.getString("data_type"),
+					int level = rs.getInt("data_level");
+					open.keySet().removeIf(openLevel -> openLevel >= level);
+					List<String> parent = open.get(level - 1);
+					if (parent != null) {
+						fields.get(parent).add(new Field(rs.getString("argument_name"), rs.getString("data_type"),
 								rs.getString("type_owner"), rs.getString("type_name")));
+					}
+					if ("PL/SQL RECORD".equals(rs.getString("data_type")) && rs.getString("type_name") == null
+							&& rs.getString("type_subname") == null) {
+						List<String> key = List.of(rs.getString("object_name"), String.valueOf(rs.getString("overload")),
+								String.valueOf(rs.getInt("sequence")));
+						open.put(level, key);
+						fields.put(key, new ArrayList<>());
 					}
 					return null;
 				}, packageId);

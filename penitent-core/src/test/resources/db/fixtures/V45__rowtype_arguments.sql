@@ -91,3 +91,11 @@ CREATE OR REPLACE PACKAGE BODY FIXTURE_ROWTYPE_TWINS AS
 	FUNCTION text_of(p_value renamed_items%ROWTYPE) RETURN VARCHAR2 IS BEGIN RETURN p_value.TEXT; END;
 END FIXTURE_ROWTYPE_TWINS;
 /
+
+-- a RECORD with a field of a cursor's %ROWTYPE that no routine takes or returns, only a block (#350): before 18c, the
+-- dictionary names the cursor's columns ATTR_1, ATTR_2..., and no argument lists them by their names
+CREATE OR REPLACE PACKAGE FIXTURE_CURSOR_FIELD_ONLY AS
+	CURSOR item_ids IS SELECT ID, DESCRIPTION FROM FIXTURE_ITEM;
+	TYPE holder_t IS RECORD (item item_ids%ROWTYPE, note VARCHAR2(30));
+END FIXTURE_CURSOR_FIELD_ONLY;
+/

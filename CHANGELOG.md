@@ -202,11 +202,12 @@ All notable changes to this project are listed here. The format follows
   returns one, sets one as `OUT` and matches one by value. On Oracle 12.2, whose dictionary names neither the cursor
   of such an argument nor its columns (`ATTR_1`, `ATTR_2`...), it is found by its shape among the package's own
   cursors, after the tables of #351, its columns named as `ALL_ARGUMENTS` lists the fields of the arguments of its
-  shape; one of another package, and a RECORD's field of one, are refused there with a clear error, by `validate` and
-  before the call. On 12.2, these reads of `ALL_ARGUMENTS`, and #351's, go by the package's object id, as the
-  signatures' do since #354, in a fifth of the buffer gets or less, measured on a small schema, and the tables are
-  read for them only when two arguments of the cursor's shape name its columns otherwise
-  ([#350](https://github.com/rponte/penitent/issues/350)).
+  shape, an argument or a RECORD's field at any depth, so that a RECORD's field of one is taken too when a routine of
+  its package takes or returns the RECORD; one of another package, and a RECORD that only a block names, are refused
+  there with a clear error, by `validate` and before the call. On 12.2, these reads of `ALL_ARGUMENTS`, and #351's, go
+  by the package's object id, as the signatures' do since #354, in a fifth of the buffer gets or less, measured on a
+  small schema, and the tables are read for them only when two arguments of the cursor's shape name its columns
+  otherwise ([#350](https://github.com/rponte/penitent/issues/350)).
 - `penitent-test` on Oracle 12.2: a `%ROWTYPE` argument matched by value, with `eq()`, `eqIgnoringFields()` or a
   plain value, was refused as matchable with `any()` only, and `isNull()` for one was not refused as a record's is:
   the mocks tell a `%ROWTYPE` by the `PLS_TYPE` that the dictionary gives it from 18c on, empty on 12.2. The table of
