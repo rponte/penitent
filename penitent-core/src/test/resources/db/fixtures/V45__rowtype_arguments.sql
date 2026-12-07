@@ -72,3 +72,22 @@ CREATE OR REPLACE PACKAGE BODY FIXTURE_ROWTYPE_OTHER AS
 	FUNCTION id_of(p_value FIXTURE_ROWTYPE_ARGS.item_ids%ROWTYPE) RETURN NUMBER IS BEGIN RETURN p_value.ID; END;
 END FIXTURE_ROWTYPE_OTHER;
 /
+
+-- a table and a cursor of the same types, whose columns are named otherwise (#350): before 18c, the dictionary names
+-- neither argument's, a table of its columns' names binds the first, as #351 does, and the cursor the second, its
+-- columns named as the second argument's fields, not as the first's
+CREATE TABLE FIXTURE_ROWTYPE_PAIR (CODE NUMBER(10), LABEL VARCHAR2(60 CHAR))
+/
+
+CREATE OR REPLACE PACKAGE FIXTURE_ROWTYPE_TWINS AS
+	CURSOR renamed_items IS SELECT ID AS NUM, DESCRIPTION AS TEXT FROM FIXTURE_ITEM;
+	FUNCTION code_of(p_value FIXTURE_ROWTYPE_PAIR%ROWTYPE) RETURN NUMBER;
+	FUNCTION text_of(p_value renamed_items%ROWTYPE) RETURN VARCHAR2;
+END FIXTURE_ROWTYPE_TWINS;
+/
+
+CREATE OR REPLACE PACKAGE BODY FIXTURE_ROWTYPE_TWINS AS
+	FUNCTION code_of(p_value FIXTURE_ROWTYPE_PAIR%ROWTYPE) RETURN NUMBER IS BEGIN RETURN p_value.CODE; END;
+	FUNCTION text_of(p_value renamed_items%ROWTYPE) RETURN VARCHAR2 IS BEGIN RETURN p_value.TEXT; END;
+END FIXTURE_ROWTYPE_TWINS;
+/
