@@ -32,6 +32,13 @@ record JavaTarget(String description, Class<?> type, java.lang.reflect.Type gene
 				RoutineMetadata.converterOf(method, parameter, converters));
 	}
 
+	/** A block's {@code PlsqlOut}, which has no argument in the dictionary: its converter is the one it was bound with. */
+	static JavaTarget ofBlockOutput(java.lang.reflect.Parameter parameter, String name, AppliedConverter converter) {
+		return new JavaTarget("parameter " + name, OutParameters.valueClassOf(parameter),
+				OutParameters.valueTypeOf(parameter), ValueConversion.from(parameter.getAnnotation(PlsqlBoolean.class)),
+				converter);
+	}
+
 	/** The literals of a returned boolean: the method's, or the default for the received value. */
 	static ValueConversion returnConversion(Method method) {
 		return ValueConversion.from(method.getAnnotation(PlsqlBoolean.class));
