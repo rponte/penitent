@@ -353,6 +353,7 @@ final class BlockCall {
 			if (!metadata.resultType().isBlank()) {
 				BlockMetadata.DeclaredType declared = sessionTypes.of(metadata.resultType());
 				requireResultToFit(method, metadata, declared);
+				requireIndexByReadable(":result", declared, ReturnType.genericOf(method));
 				bindingsOf(declared, ReturnType.genericOf(method), connection);
 			} else if (resultSqlType(method) == Jdbc.ORACLE_JSON) {
 				requireJsonType(connection, ":result", "declare a String, and assign the JSON text to :result, as in"
@@ -375,10 +376,13 @@ final class BlockCall {
 				// what an output sends, when it holds a value, is checked as it is sent: see bindOutput
 				BlockMetadata.DeclaredType type = sessionTypes.of(declared);
 				requireParameterToFit(name, type, carriedClassOf(parameter), carriedTypeOf(parameter));
+				requireIndexByReadable("parameter " + name, type, carriedTypeOf(parameter));
 				bindingsOf(type, carriedTypeOf(parameter), connection);
 			} else if (declared != null) {
 				BlockMetadata.DeclaredType type = sessionTypes.of(declared);
 				requireParameterToFit(name, type, parameter.getType(), parameter.getParameterizedType());
+				requireKeysCarried("parameter " + name, type);
+				requireNotIndexBy(name, type);
 				DriverProfile driver = DriverProfile.of(connection);
 				// a collection of BOOLEAN, which drivers before 23 send wrong (#224)
 				String refusal = type.collection() != null && type.collection().holdsBooleans()
@@ -786,6 +790,46 @@ final class BlockCall {
 					connection);
 		}
 		statement.registerOutParameter(position, sqlType, "");
+	}
+
+	/**
+	 * An {@code INDEX BY} read as a routine's is (#359): an {@code INDEX BY VARCHAR2} not at all, since JDBC carries
+	 * its values but not its keys, and no {@code ZonedDateTime} element, which the driver reads as {@code null}. Before,
+	 * a block read both without a word.
+	 */
+	private static void requireIndexByReadable(String what, BlockMetadata.DeclaredType type,
+			java.lang.reflect.Type generic) {
+		if (!type.isIndexBy()) {
+			return;
+		}
+		requireKeysCarried(what, type);
+		String refusal = RoutineValidation.indexByRefusal(RoutineMetadata.elementClassOf(generic));
+		if (refusal != null) {
+			throw new PlsqlMappingException(what + ": " + refusal);
+		}
+	}
+
+	/** An {@code INDEX BY VARCHAR2} is its keys: a list of its values would drop them, reading or sending. */
+	private static void requireKeysCarried(String what, BlockMetadata.DeclaredType type) {
+		if (type.isIndexBy() && type.indexBy().contains("CHAR")) {
+			throw new PlsqlMappingException(what + ": " + type.collection().bindName().replace("\"", "")
+					+ " is INDEX BY " + type.indexBy() + ", and JDBC does not carry the keys: copy its keys and values"
+					+ " into TABLE OF collections in the block, or open a cursor over them");
+		}
+	}
+
+	/**
+	 * A block sends no {@code INDEX BY}, as a routine sends none (#359): the driver writes it starting at index 0, not 1,
+	 * so its values arrived shifted, without a word. Whatever the value, {@code null} included: the type is what cannot
+	 * be sent. Reading one is another matter, and works.
+	 */
+	private static void requireNotIndexBy(String name, BlockMetadata.DeclaredType type) {
+		if (type.isIndexBy()) {
+			throw new PlsqlMappingException("parameter " + name + ": " + type.collection().bindName().replace("\"", "")
+					+ " is INDEX BY, and the driver would write it starting at index 0, not 1: send a TABLE OF"
+					+ " collection, and copy it into the INDEX BY in the block, as in for i in 1 .. src.count loop"
+					+ " l(i) := src(i); end loop");
+		}
 	}
 
 	/** What an {@code IN OUT} sends is checked as an {@code IN} parameter's is, before the call. */

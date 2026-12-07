@@ -150,7 +150,10 @@ class IndexByTest extends OracleIntegrationTest {
 		String message = "starting at index 0";
 
 		assertThatThrownBy(() -> indexBy.echoNumbers(List.of(BigDecimal.ONE)))
-				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining(message);
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining(message)
+				// a block alone would send it from index 0 as well (#359): the way out copies a TABLE OF into it
+				.hasMessageEndingWith("Declare the routine with a TABLE OF collection, or call it via @PlsqlBlock, sending"
+						+ " a TABLE OF that the block copies into the INDEX BY");
 		assertThatThrownBy(() -> indexBy.nullAlsoRefused(null))
 				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining(message);
 		assertThatThrownBy(() -> indexBy.changeNumbers(PlsqlOut.of(List.of(BigDecimal.ONE))))

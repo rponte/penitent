@@ -283,7 +283,8 @@ public final class RoutineValidation {
 				if (param.isIn()) {
 					throw new PlsqlMappingException(nameOf(param)
 							+ " is INDEX BY, and the driver would write it starting at index 0, not 1. Declare the"
-							+ " routine with a TABLE OF collection, or call it via @PlsqlBlock");
+							+ " routine with a TABLE OF collection, or call it via @PlsqlBlock, sending a TABLE OF that the"
+							+ " block copies into the INDEX BY");
 				}
 				requireReadableIndexBy(method, param, param.name(), OutParameters.valueTypeOf(javaParameters[i]),
 						RoutineMetadata.converterOf(method, javaParameters[i], converters));

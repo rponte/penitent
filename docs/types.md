@@ -1101,7 +1101,10 @@ customers.cities(List.of(
   list: see [NULL and an empty collection](#null-and-an-empty-collection).
 - **Collections of collections:** `List<List<T>>`, or `T[][]` as a parameter, at any depth.
 - **`INDEX BY` tables** can be read into a `List<T>`, in index order, but the indexes are lost. Sending one is
-  rejected, because the driver numbers the elements from 0. See the [roadmap](roadmap.md#writing-index-by-and-its-keys).
+  rejected, to a routine as from a [block](anonymous-blocks.md), because the driver numbers the elements from 0. The
+  way out is a `TABLE OF` collection, which a block can copy into the `INDEX BY` from index 1:
+  `declare src number_list_t := :numbers; l pkg.numbers; begin for i in 1 .. src.count loop l(i) := src(i); end loop; ... end;`.
+  See the [roadmap](roadmap.md#writing-index-by-and-its-keys).
 
 ### NULL and an empty collection
 
