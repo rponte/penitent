@@ -1163,6 +1163,24 @@ CREATE OR REPLACE PACKAGE BODY freight_alike_args AS
 END freight_alike_args;
 /
 
+-- a cursor's %ROWTYPE, of columns no table has, which a stub returns, sets as OUT and matches by value: the driver
+-- binds it as FREIGHT_CURSOR_ARGS.ITEM_NOTES%ROWTYPE; before 18c, the core finds the cursor by its shape (#350). The
+-- real routines fail
+CREATE OR REPLACE PACKAGE freight_cursor_args AS
+  CURSOR item_notes IS SELECT id, uf, CAST(NULL AS VARCHAR2(10)) AS note FROM freight_item;
+  FUNCTION row_of(p_id NUMBER) RETURN item_notes%ROWTYPE;
+  PROCEDURE load_row(p_id NUMBER, p_row OUT item_notes%ROWTYPE);
+  FUNCTION takes_row(p_row item_notes%ROWTYPE) RETURN NUMBER;
+END freight_cursor_args;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_cursor_args AS
+  FUNCTION row_of(p_id NUMBER) RETURN item_notes%ROWTYPE IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+  PROCEDURE load_row(p_id NUMBER, p_row OUT item_notes%ROWTYPE) IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+  FUNCTION takes_row(p_row item_notes%ROWTYPE) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+END freight_cursor_args;
+/
+
 CREATE OR REPLACE PACKAGE freight_record_calls AS
   FUNCTION quote_from_plsql(p_uf VARCHAR2, p_value NUMBER) RETURN NUMBER;
 END freight_record_calls;

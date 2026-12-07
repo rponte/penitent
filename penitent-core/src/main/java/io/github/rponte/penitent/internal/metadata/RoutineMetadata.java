@@ -147,6 +147,10 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 				if (typeName == null && typeSubname == null) {
 					throw new PlsqlMappingException(unnamedRowtype(name));
 				}
+				if (typeSubname != null && "ROWTYPE".equals(plsType)) {
+					// a cursor's %ROWTYPE: the dictionary names the package and the cursor, from 18c on (#350)
+					return CompositeType.cursorRowtype(owner, typeName, typeSubname);
+				}
 				return typeSubname != null
 						? new CompositeType(CompositeType.Kind.PLSQL_RECORD, owner, typeName, typeSubname,
 								typeName + "." + typeSubname)
@@ -167,7 +171,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		static String unnamedRowtype(String argument) {
 			return (argument == null ? "the return value" : argument) + " is a %ROWTYPE, and this database's dictionary"
 					+ " does not record of which table, view or cursor, as before Oracle 18c, nor has the package a"
-					+ " table or view of the same columns that this user can see, so the driver cannot bind it: declare"
+					+ " table, a view or a cursor of the same columns that this user can see, so the driver cannot bind"
+					+ " it: declare"
 					+ " a RECORD type in the package's spec, with the same fields, or an OBJECT type, and use it for"
 					+ " this parameter. A collection of %ROWTYPE works";
 		}

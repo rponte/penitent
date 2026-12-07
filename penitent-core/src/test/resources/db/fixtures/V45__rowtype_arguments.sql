@@ -13,6 +13,10 @@ CREATE OR REPLACE PACKAGE FIXTURE_ROWTYPE_ARGS AS
 	PROCEDURE out_item(p_value OUT FIXTURE_ITEM%ROWTYPE);
 	PROCEDURE renamed_item(p_value IN OUT FIXTURE_ITEM%ROWTYPE);
 	FUNCTION id_of(p_value item_ids%ROWTYPE) RETURN NUMBER;
+	FUNCTION echo_item_id(p_value item_ids%ROWTYPE) RETURN item_ids%ROWTYPE;
+	FUNCTION new_item_id(p_id NUMBER) RETURN item_ids%ROWTYPE;
+	PROCEDURE out_item_id(p_value OUT item_ids%ROWTYPE);
+	PROCEDURE renamed_item_id(p_value IN OUT item_ids%ROWTYPE);
 END FIXTURE_ROWTYPE_ARGS;
 /
 
@@ -37,5 +41,34 @@ CREATE OR REPLACE PACKAGE BODY FIXTURE_ROWTYPE_ARGS AS
 		p_value.DESCRIPTION := 'renamed ' || p_value.DESCRIPTION;
 	END;
 	FUNCTION id_of(p_value item_ids%ROWTYPE) RETURN NUMBER IS BEGIN RETURN p_value.ID; END;
+	FUNCTION echo_item_id(p_value item_ids%ROWTYPE) RETURN item_ids%ROWTYPE IS BEGIN RETURN p_value; END;
+	FUNCTION new_item_id(p_id NUMBER) RETURN item_ids%ROWTYPE IS
+		l_row item_ids%ROWTYPE;
+	BEGIN
+		l_row.ID := p_id;
+		l_row.DESCRIPTION := 'new';
+		RETURN l_row;
+	END;
+	PROCEDURE out_item_id(p_value OUT item_ids%ROWTYPE) IS
+	BEGIN
+		p_value.ID := 7;
+		p_value.DESCRIPTION := 'out';
+	END;
+	PROCEDURE renamed_item_id(p_value IN OUT item_ids%ROWTYPE) IS
+	BEGIN
+		p_value.DESCRIPTION := 'renamed ' || p_value.DESCRIPTION;
+	END;
 END FIXTURE_ROWTYPE_ARGS;
+/
+
+-- a cursor's %ROWTYPE of another package (#350): from 18c on, the dictionary names its package and cursor; before, it
+-- names neither, and the package that takes it declares no cursor of its shape, nor depends on a table of it
+CREATE OR REPLACE PACKAGE FIXTURE_ROWTYPE_OTHER AS
+	FUNCTION id_of(p_value FIXTURE_ROWTYPE_ARGS.item_ids%ROWTYPE) RETURN NUMBER;
+END FIXTURE_ROWTYPE_OTHER;
+/
+
+CREATE OR REPLACE PACKAGE BODY FIXTURE_ROWTYPE_OTHER AS
+	FUNCTION id_of(p_value FIXTURE_ROWTYPE_ARGS.item_ids%ROWTYPE) RETURN NUMBER IS BEGIN RETURN p_value.ID; END;
+END FIXTURE_ROWTYPE_OTHER;
 /

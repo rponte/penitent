@@ -492,15 +492,15 @@ public final class Dictionary {
 			}, binds.toArray());
 		}
 		Map<ObjectName, ObjectName> behind = throughSynonyms.isEmpty() ? Map.of() : objectsBehind(throughSynonyms);
-		Map<List<String>, ObjectName> shapes = unnamedRowtypes.isEmpty() ? Map.of()
+		Shapes shapes = unnamedRowtypes.isEmpty() ? Shapes.NONE
 				: rowtypesOfTheSameShape(owner, packageName, unnamedRowtypes);
 		Map<String, RoutineSignatures.Listing> routines = new HashMap<>();
 		versions.forEach((routine, byOverload) -> {
 			Map<String, List<Argument>> copied = new LinkedHashMap<>();
 			byOverload.forEach((overload, arguments) -> copied.put(overload, arguments.stream()
 					.map(argument -> behindSynonym(argument, behind))
-					.map(argument -> ofShape(argument,
-							shapes.get(List.of(routine, overload, String.valueOf(argument.position())))))
+					.map(argument -> ofShape(argument, owner, packageName,
+							shapes.of(List.of(routine, overload, String.valueOf(argument.position())))))
 					.toList()));
 			routines.put(routine, new RoutineSignatures.Listing(java.util.Collections.unmodifiableMap(copied), counted.get(routine)));
 		});
@@ -520,16 +520,36 @@ public final class Dictionary {
 	}
 
 	/**
-	 * {@code argument} as the {@code %ROWTYPE} of {@code table}, if there is one for it; else as it is. It is described
-	 * as the dictionary describes a table's {@code %ROWTYPE} from 18c on, with {@code PLS_TYPE} {@code ROWTYPE}, which
-	 * Oracle 12.2 leaves empty, measured: what reads the signature, as the mocks do, tells it as on 18c (#351).
+	 * {@code argument} as the {@code %ROWTYPE} of the table or the cursor of its shape, if there is one for it; else as
+	 * it is. It is described as the dictionary describes either from 18c on, with {@code PLS_TYPE} {@code ROWTYPE},
+	 * which Oracle 12.2 leaves empty, measured: what reads the signature, as the mocks do, tells it as on 18c (#351); a
+	 * cursor's by its package and its name, as {@code TYPE_NAME} and {@code TYPE_SUBNAME} (#350).
 	 */
-	private static Argument ofShape(Argument argument, ObjectName table) {
-		if (table == null) {
+	private static Argument ofShape(Argument argument, String owner, String packageName, Shape shape) {
+		if (shape == null) {
 			return argument;
 		}
-		return new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(), table.owner(),
-				table.name(), null, argument.defaulted(), "ROWTYPE", argument.precision(), argument.scale());
+		return shape.table() != null
+				? new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(),
+						shape.table().owner(), shape.table().name(), null, argument.defaulted(), "ROWTYPE",
+						argument.precision(), argument.scale())
+				: new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(), owner,
+						packageName, shape.cursor(), argument.defaulted(), "ROWTYPE", argument.precision(),
+						argument.scale());
+	}
+
+	/** What a {@code %ROWTYPE} argument is of: a table or a view, or a cursor of the package, without its suffix. */
+	private record Shape(ObjectName table, String cursor) {
+	}
+
+	/** The {@link Shape} of each {@code %ROWTYPE} argument that has one, by routine, overload and position. */
+	private record Shapes(Map<List<String>, Shape> byArgument) {
+
+		static final Shapes NONE = new Shapes(Map.of());
+
+		Shape of(List<String> argument) {
+			return byArgument.get(argument);
+		}
 	}
 
 	/** A field of a {@code %ROWTYPE} argument, or a column of a table or a view, to compare their shapes. */
@@ -541,9 +561,11 @@ public final class Dictionary {
 		 * check, as the routine's own type does. An OBJECT or a collection is named, as a column names it.
 		 */
 		boolean sameAs(Field column) {
-			if (!name.equals(column.name)) {
-				return false;
-			}
+			return name.equals(column.name) && sameTypeAs(column);
+		}
+
+		/** The same type, as {@link #sameAs} compares it, whatever the name. */
+		boolean sameTypeAs(Field column) {
 			if (typeName != null) {
 				return typeName.equals(column.dataType) && java.util.Objects.equals(typeOwner, column.typeOwner);
 			}
@@ -563,11 +585,13 @@ public final class Dictionary {
 	 * table, of the same columns, in the same order and of the same types, makes the same call, its values in and out;
 	 * a column more, another order or another type fails with {@code ORA-06550}. So the argument is bound as the
 	 * {@code %ROWTYPE} of a table or a view the package or the routine depends on, directly or through a synonym,
-	 * whose columns are its fields, name by name: two such tables make the same call. Without one, the argument stays
-	 * without a name, and {@link Argument#compositeType} refuses it (#340).
+	 * whose columns are its fields, name by name: two such tables make the same call. Without one, it is bound as the
+	 * {@code %ROWTYPE} of a cursor of the package whose columns have its fields' types, in their order, the names of
+	 * which the dictionary does not give before 18c (#350); a table first, whose columns' names are checked, so that an
+	 * argument #351 bound as a table's still is. Without either, the argument stays without a name, and
+	 * {@link Argument#compositeType} refuses it (#340).
 	 */
-	private Map<List<String>, ObjectName> rowtypesOfTheSameShape(String owner, String packageName,
-			Set<List<String>> unnamed) {
+	private Shapes rowtypesOfTheSameShape(String owner, String packageName, Set<List<String>> unnamed) {
 		Map<List<String>, List<Field>> fields = rowtypeFields(owner, packageName, unnamed);
 		Set<String> containers = new LinkedHashSet<>();
 		if (packageName != null) {
@@ -575,6 +599,34 @@ public final class Dictionary {
 		} else {
 			unnamed.forEach(key -> containers.add(key.get(0)));
 		}
+		Map<ObjectName, List<Field>> tables = dependedTables(owner, containers);
+		Map<String, List<Field>> cursors = packageName == null ? Map.of() : cursorsOf(owner, packageName);
+		Map<List<String>, Shape> shapes = new HashMap<>();
+		fields.forEach((key, argumentFields) -> {
+			Shape shape = tables.entrySet().stream()
+					.filter(table -> sameShape(argumentFields, table.getValue()))
+					.findFirst()
+					.map(table -> new Shape(table.getKey(), null))
+					.orElseGet(() -> cursors.entrySet().stream()
+							.filter(cursor -> sameTypes(argumentFields, cursor.getValue()))
+							.findFirst()
+							.map(cursor -> new Shape(null, cursor.getKey().substring(0,
+									cursor.getKey().length() - ROWTYPE_SUFFIX.length())))
+							.orElse(null));
+			if (shape != null) {
+				shapes.put(key, shape);
+			}
+		});
+		return new Shapes(shapes);
+	}
+
+	private static final String ROWTYPE_SUFFIX = "%ROWTYPE";
+
+	/**
+	 * The tables and views that {@code containers}, packages or routines of {@code owner}, depend on, directly or
+	 * through a synonym, each with its columns, in their order (#351).
+	 */
+	private Map<ObjectName, List<Field>> dependedTables(String owner, Set<String> containers) {
 		Map<ObjectName, List<Field>> tables = new LinkedHashMap<>();
 		for (String container : containers) {
 			query("""
@@ -596,12 +648,43 @@ public final class Dictionary {
 					k -> new ArrayList<>()).add(new Field(rs.getString(3), rs.getString(4), rs.getString(5), null)),
 					owner, container, owner, container);
 		}
-		Map<List<String>, ObjectName> shapes = new HashMap<>();
-		fields.forEach((key, argumentFields) -> tables.entrySet().stream()
-				.filter(table -> sameShape(argumentFields, table.getValue()))
-				.findFirst()
-				.ifPresent(table -> shapes.put(key, table.getKey())));
-		return shapes;
+		return tables;
+	}
+
+	/**
+	 * The cursors of {@code packageName}, by the name the dictionary gives their row, {@code CURSOR%ROWTYPE}, each with
+	 * its columns' types, in their order (#350). {@code ALL_PLSQL_TYPES} lists a cursor's row, of typecode
+	 * {@code CURSOR ROWTYPE}, on every version, and not a table's; before 18c, as on Oracle 12.2,
+	 * {@code ALL_PLSQL_TYPE_ATTRS} names its columns {@code ATTR_1}, {@code ATTR_2}..., so they go without a name.
+	 */
+	private Map<String, List<Field>> cursorsOf(String owner, String packageName) {
+		Map<String, List<Field>> cursors = new LinkedHashMap<>();
+		query("""
+				select a.type_name, a.attr_type_name, a.attr_type_owner
+				  from all_plsql_types t
+				  join all_plsql_type_attrs a
+				    on a.owner = t.owner and a.package_name = t.package_name and a.type_name = t.type_name
+				 where t.owner = ? and t.package_name = ? and t.typecode = 'CURSOR ROWTYPE'
+				 order by a.type_name, a.attr_no
+				""", (rs, n) -> cursors.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
+				.add(new Field(null, rs.getString(2), rs.getString(3), null)), owner, packageName);
+		return cursors;
+	}
+
+	/**
+	 * Whether {@code fields}, an argument's, have the types of {@code columns}, a cursor's, in their order, whose names
+	 * the dictionary does not give before 18c: PL/SQL binds a RECORD by its shape (#350).
+	 */
+	private static boolean sameTypes(List<Field> fields, List<Field> columns) {
+		if (fields.isEmpty() || fields.size() != columns.size()) {
+			return false;
+		}
+		for (int i = 0; i < fields.size(); i++) {
+			if (!fields.get(i).sameTypeAs(columns.get(i))) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private static boolean sameShape(List<Field> fields, List<Field> columns) {
@@ -1038,7 +1121,79 @@ public final class Dictionary {
 							rs.getString("attr_type_mod"), integerOrNull(rs, "attr_precision"),
 							integerOrNull(rs, "attr_scale"))), binds.toArray());
 		}
+		if (kind == CompositeType.Kind.PLSQL_RECORD && attributes.entrySet().stream()
+				.anyMatch(type -> type.getKey().endsWith(ROWTYPE_SUFFIX) && unnamedColumns(type.getValue()))) {
+			attributes.replaceAll((type, columns) -> type.endsWith(ROWTYPE_SUFFIX) && unnamedColumns(columns)
+					? cursorColumnsNamed(owner, packageName, columns) : columns);
+		}
 		return attributes;
+	}
+
+	/** Whether a cursor's columns are named as Oracle 12.2's dictionary names them: {@code ATTR_1}, {@code ATTR_2}... */
+	private static boolean unnamedColumns(List<Attribute> columns) {
+		return !columns.isEmpty() && columns.stream().allMatch(c -> c.name().equals("ATTR_" + c.position()));
+	}
+
+	/**
+	 * A cursor's {@code columns}, which {@code ALL_PLSQL_TYPE_ATTRS} names {@code ATTR_1}, {@code ATTR_2}... before 18c,
+	 * as on Oracle 12.2, named as the fields of the arguments of its package that are of its shape and of no table's:
+	 * {@code ALL_ARGUMENTS} lists those fields by their names, one level down (#350). When no argument is of its shape
+	 * alone, as for a cursor a RECORD's field only is of, or two name their fields otherwise, they keep the names the
+	 * dictionary gives, which the binding refuses.
+	 */
+	private List<Attribute> cursorColumnsNamed(String owner, String packageName, List<Attribute> columns) {
+		List<Field> types = columns.stream().map(c -> new Field(null, c.typeName(), c.typeOwner(), null)).toList();
+		Map<ObjectName, List<Field>> tables = dependedTables(owner, Set.of(packageName));
+		Set<List<String>> names = new LinkedHashSet<>();
+		unnamedRecordFields(owner, packageName).values().stream()
+				.filter(fields -> sameTypes(fields, types))
+				.filter(fields -> tables.values().stream().noneMatch(table -> sameShape(fields, table)))
+				.forEach(fields -> names.add(fields.stream().map(Field::name).toList()));
+		if (names.size() != 1) {
+			return columns;
+		}
+		List<String> named = names.iterator().next();
+		List<Attribute> renamed = new ArrayList<>();
+		for (int i = 0; i < columns.size(); i++) {
+			Attribute c = columns.get(i);
+			renamed.add(new Attribute(c.position(), named.get(i), c.typeName(), c.typeOwner(), c.typePackage(),
+					c.modifier(), c.precision(), c.scale()));
+		}
+		return renamed;
+	}
+
+	/**
+	 * The fields of each argument of {@code packageName}'s routines that is a RECORD the dictionary does not name, as a
+	 * {@code %ROWTYPE} before 18c, by routine, overload and position: the rows one level down that follow it.
+	 */
+	private Map<List<String>, List<Field>> unnamedRecordFields(String owner, String packageName) {
+		int database = DriverProfile.of(connection).database();
+		Map<List<String>, List<Field>> fields = new LinkedHashMap<>();
+		var current = new Object() {
+			List<String> key;
+		};
+		query("""
+				select :hint a.object_name, a.overload, a.position, a.data_level, a.argument_name, a.data_type,
+				       a.type_owner, a.type_name, a.type_subname
+				  from all_arguments a
+				 where a.owner = ? and a.package_name = ? and a.data_level <= 1
+				 order by a.object_name, a.overload nulls first, a.sequence
+				""".replace(":hint", database < 18 ? "/*+ " + SERIAL_CDB_VIEWS + " */" : ""), (rs, n) -> {
+					if (rs.getInt("data_level") == 0) {
+						boolean unnamed = "PL/SQL RECORD".equals(rs.getString("data_type"))
+								&& rs.getString("type_name") == null && rs.getString("type_subname") == null;
+						current.key = unnamed ? List.of(rs.getString("object_name"),
+								String.valueOf(rs.getString("overload")), String.valueOf(rs.getInt("position"))) : null;
+						if (current.key != null) {
+							fields.put(current.key, new ArrayList<>());
+						}
+					} else if (current.key != null) {
+						fields.get(current.key).add(new Field(rs.getString("argument_name"), rs.getString("data_type"),
+								rs.getString("type_owner"), rs.getString("type_name")));
+					}
+					return null;
+				}, owner, packageName);
+		return fields;
 	}
 
 	/**
