@@ -11,9 +11,12 @@ import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 
 import com.zaxxer.hikari.HikariDataSource;
 
@@ -66,6 +69,7 @@ class JsonTextTest {
 					"TO_TIMESTAMP_TZ('2026-11-18 08:09:10.123456789 -00:30', 'YYYY-MM-DD HH24:MI:SS.FF9 TZH:TZM')",
 					"TIMESTAMP '2026-11-18 08:09:10.5 +05:45'", "TIMESTAMP '2026-11-18 08:09:10 UTC'",
 					"TIMESTAMP '2026-11-18 08:09:10 Europe/London'", "TIMESTAMP '2026-07-18 08:09:10 America/Sao_Paulo'",
+					"TIMESTAMP '2026-07-18 08:09:10 Asia/Kolkata'",
 					"TIMESTAMP '2026-11-18 08:09:10 +14:00'",
 					"TO_TIMESTAMP_TZ('-0100-01-01 00:00:00 -03:00', 'SYYYY-MM-DD HH24:MI:SS TZH:TZM')", "NULL")),
 			new Case("TIMESTAMP WITH LOCAL TIME ZONE", "TIMESTAMP WITH LOCAL TIME ZONE", List.of(
@@ -132,6 +136,52 @@ class JsonTextTest {
 		OffsetDateTime mineAt = OffsetDateTime.parse(mine.substring(2, mine.length() - 2));
 		OffsetDateTime databaseAt = OffsetDateTime.parse(database.substring(2, database.length() - 2));
 		return mineAt.isEqual(databaseAt);
+	}
+
+	/** A value, as a SQL expression, and the very text the library writes for it, on every version. */
+	private record Fixed(String type, String value, String json) {
+	}
+
+	/** What {@code JSON_ARRAY} writes otherwise from one version to another, or takes not at all. */
+	private static final List<Fixed> FIXED = List.of(
+			// as themselves by JSON_ARRAY on 19c and 21c, escaped from 23ai on
+			new Fixed("VARCHAR2", "TO_CHAR(UNISTR('a\\2028b\\2029c'))", "[\"a\\u2028b\\u2029c\"]"),
+			// which 19c's JSON_ARRAY takes not in SQL
+			new Fixed("PLS_INTEGER", "-2147483648", "[-2147483648]"),
+			// an offset given as such, which no time zone file takes part in
+			new Fixed("TIMESTAMP WITH TIME ZONE", "TIMESTAMP '2026-07-18 08:09:10 -03:00'",
+					"[\"2026-07-18T08:09:10.000000-03:00\"]"),
+			// a region with no daylight saving time, whose offset no time zone file of this century changes, which
+			// 21c's JSON_ARRAY writes as UTC
+			new Fixed("TIMESTAMP WITH TIME ZONE", "TIMESTAMP '2026-07-18 08:09:10 Asia/Kolkata'",
+					"[\"2026-07-18T08:09:10.000000+05:30\"]"));
+
+	@TestFactory
+	@DisplayName("what JSON_ARRAY writes otherwise from one version to another, the library writes the same on every"
+			+ " one, 12.2 included")
+	Stream<DynamicTest> the_same_on_every_version() {
+		return FIXED.stream().map(each -> DynamicTest.dynamicTest(each.type() + " " + each.value(), () -> {
+			try (Connection connection = TestDatabase.pool().getConnection()) {
+				// skipped, and so reported, where the database's character set, as 12.2's WE8DEC, holds no such
+				// character: the value is not there to write
+				assumeTrue(!each.value().contains("UNISTR") || holds(connection, each.value()),
+						"the database's character set does not hold the characters of " + each.value());
+				String mine = written(connection, new Case(each.type(), each.type(), List.of(each.value())), false)
+						.get(0)[0];
+				assertThat(mine).isEqualTo(each.json());
+			}
+		}));
+	}
+
+	/** Whether the database's character set holds the text {@code value} builds by {@code UNISTR}, unchanged. */
+	private static boolean holds(Connection connection, String value) throws SQLException {
+		String unistr = value.substring(value.indexOf("UNISTR(") + "UNISTR(".length(), value.lastIndexOf(')') - 1);
+		try (Statement statement = connection.createStatement();
+				java.sql.ResultSet row = statement.executeQuery(
+						"SELECT CASE WHEN ASCIISTR(" + value + ") = " + unistr + " THEN 1 ELSE 0 END FROM DUAL")) {
+			row.next();
+			return row.getInt(1) == 1;
+		}
 	}
 
 	@Test
