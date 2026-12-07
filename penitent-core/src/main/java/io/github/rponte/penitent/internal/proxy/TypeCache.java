@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentMap;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.internal.Caches;
 import io.github.rponte.penitent.internal.binding.CursorBinding;
+import io.github.rponte.penitent.internal.binding.EmptyRecord;
 import io.github.rponte.penitent.internal.binding.TypeBinding;
 import io.github.rponte.penitent.internal.metadata.BlockMetadata;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
@@ -33,6 +34,8 @@ final class TypeCache {
 	private final ConcurrentMap<String, CollectionType> collectionTypes = new ConcurrentHashMap<>();
 	private final ConcurrentMap<String, BlockMetadata.DeclaredType> declaredTypes = new ConcurrentHashMap<>();
 	private final ConcurrentMap<Class<?>, CursorBinding> cursors = new ConcurrentHashMap<>();
+	/** The RECORDs of NULL fields sent for a null element, by type; empty for an OBJECT (#368). */
+	private final ConcurrentMap<String, java.util.Optional<EmptyRecord>> emptyRecords = new ConcurrentHashMap<>();
 	/** The methods whose types were checked all the way down, on a first call or by validate (#178). */
 	private final java.util.Set<java.lang.reflect.Method> checked = ConcurrentHashMap.newKeySet();
 
@@ -54,6 +57,19 @@ final class TypeCache {
 		String key = javaType.getName() + "@" + type.qualifiedBindName();
 		return Caches.get(bindings, key,
 				k -> TypeBinding.of(descriptions, new Dictionary(connection), javaType, type, converters));
+	}
+
+	/**
+	 * The {@code Struct} of {@code type} with every field {@code NULL}, sent for a {@code null} element of a collection
+	 * of RECORDs; {@code null} for no type, a scalar's, and for an OBJECT, which PL/SQL holds as {@code NULL} itself.
+	 */
+	java.sql.Struct emptyRecord(CompositeType type, Connection connection) throws java.sql.SQLException {
+		if (type == null) {
+			return null;
+		}
+		java.util.Optional<EmptyRecord> empty = Caches.get(emptyRecords, type.qualifiedBindName(),
+				k -> java.util.Optional.ofNullable(EmptyRecord.of(descriptions, new Dictionary(connection), type)));
+		return empty.isPresent() ? empty.get().toStruct(connection) : null;
 	}
 
 	/**
@@ -99,6 +115,7 @@ final class TypeCache {
 		collectionTypes.clear();
 		declaredTypes.clear();
 		cursors.clear();
+		emptyRecords.clear();
 	}
 
 	/** How to read a cursor whose rows become {@code elementType}. */

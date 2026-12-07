@@ -14,6 +14,9 @@ All notable changes to this project are listed here. The format follows
 2. A method mapped to a routine that takes a cursor, `IN` or `IN OUT`, is refused by `validate` and before its first
    call. It could never be called: the call failed in the driver. Open the cursor in a `@PlsqlBlock` and hand it to the
    routine, over a query or over rows sent as a `TABLE OF` collection.
+3. A RECORD or `%ROWTYPE` field, or a RECORD element of a collection, sent `null` and handed back by the routine,
+   now reads as a RECORD of null fields, not `null`, as any RECORD built in PL/SQL does. A test that expects `null`
+   there expects the empty RECORD; a record's compact constructor can turn it back into `null`.
 
 ### Added
 
@@ -42,6 +45,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A RECORD or `%ROWTYPE` field, or a RECORD element of a collection, sent `null` lost whatever the routine wrote
+  into it field by field, without an error: sent as a `null` attribute, it reached PL/SQL marked null in a way the
+  code cannot see, and Java read the field back `null`. It goes as a RECORD of `NULL` fields, at any depth, which is
+  what PL/SQL makes of `NULL` assigned to a record, in a routine, a block and a stub of `penitent-test`; an OBJECT and
+  a collection field stay `NULL`. A RECORD sent `null` at the top did not have it, and goes as before
+  ([#368](https://github.com/rponte/penitent/issues/368)).
 - A package RECORD with a field of a table's or a view's `%ROWTYPE` is read and sent, in a routine, a block and a stub
   of `penitent-test`, its field as the table's columns. Before, `validate` and every call refused it with "could not
   find type `TABLE%ROWTYPE`", as if the table did not exist. A field of a cursor's `%ROWTYPE`, which the driver cannot

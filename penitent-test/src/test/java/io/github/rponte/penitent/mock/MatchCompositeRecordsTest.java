@@ -4,6 +4,7 @@ import static io.github.rponte.penitent.mock.PlsqlMocks.any;
 import static io.github.rponte.penitent.mock.PlsqlMocks.doNothing;
 import static io.github.rponte.penitent.mock.PlsqlMocks.eq;
 import static io.github.rponte.penitent.mock.PlsqlMocks.isNull;
+import static io.github.rponte.penitent.mock.PlsqlMocks.times;
 import static io.github.rponte.penitent.mock.PlsqlMocks.verify;
 import static io.github.rponte.penitent.mock.PlsqlMocks.when;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -145,6 +146,20 @@ class MatchCompositeRecordsTest {
 	@DisplayName("a record holding a record")
 	void a_record_holding_a_record() {
 		matches(Args::takesLeg, new Leg("SP", CE), new Leg("SP", SP), new Leg("SP", new Quote(null, null)));
+	}
+
+	@Test
+	@DisplayName("a record holding a record sent null, which PL/SQL holds as one of NULL fields, matches one so (#368)")
+	void a_record_holding_a_null_record() {
+		Args mock = mocks.mock(Args.class);
+		when(mock.takesLeg(new Leg("SP", null))).thenReturn(BigDecimal.ONE);
+
+		assertThat(args.takesLeg(new Leg("SP", null))).isEqualByComparingTo("1");
+		assertThat(args.takesLeg(new Leg("SP", new Quote(null, null)))).isEqualByComparingTo("1");
+		assertThatThrownBy(() -> args.takesLeg(new Leg("SP", CE))).isInstanceOfSatisfying(
+				PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(20999));
+		verify(mock, times(2)).takesLeg(new Leg("SP", null));
+		verify(mock, times(2)).takesLeg(new Leg("SP", new Quote(null, null)));
 	}
 
 	@Test
