@@ -502,7 +502,10 @@ final class RoutineCall {
 		// fresh, the routine is read below on its own, as it is now
 		if (!fresh && packageName != null) {
 			target = RoutineMetadata.target(dictionary, names, schema, packageName, routineName);
-			listed = signaturesOf(target, routineNames, dictionary);
+			Long number = target.objectNumber();
+			listed = signaturesOf(target, routineNames, number == null ? java.util.Map.of()
+					: routineNames.stream().collect(java.util.stream.Collectors.toMap(n -> n, n -> number, (a, b) -> a)),
+					dictionary);
 		} else if (!fresh) {
 			// every routine of the interface resolved at once: each to its owner, and its real name
 			java.util.Map<String, RoutineMetadata.Target> targets = RoutineMetadata.targets(dictionary, names, schema,
@@ -510,8 +513,13 @@ final class RoutineCall {
 			target = targets.get(routineName);
 			if (target != null) {
 				String owner = target.owner();
-				listed = signaturesOf(target, targets.values().stream().filter(t -> t.owner().equals(owner))
-						.map(RoutineMetadata.Target::routine).toList(), dictionary);
+				List<RoutineMetadata.Target> owners = targets.values().stream().filter(t -> t.owner().equals(owner))
+						.toList();
+				java.util.Map<String, Long> numbers = new java.util.HashMap<>();
+				owners.stream().filter(t -> t.objectNumber() != null)
+						.forEach(t -> numbers.put(t.routine(), t.objectNumber()));
+				listed = signaturesOf(target, owners.stream().map(RoutineMetadata.Target::routine).toList(), numbers,
+						dictionary);
 			}
 		}
 		if (listed != null && listed.of(target.routine()).isPresent()) {
@@ -539,17 +547,18 @@ final class RoutineCall {
 	}
 
 	/**
-	 * The signatures of {@code routines}, at {@code target}'s owner and package, read now if they were not: if the
-	 * package now resolves elsewhere, they are another owner's or package's, and read as well.
+	 * The signatures of {@code routines}, at {@code target}'s owner and package, read now if they were not, by the
+	 * numbers of the objects they are in (#378): if the package now resolves elsewhere, they are another owner's or
+	 * package's, and read as well.
 	 */
 	private RoutineSignatures signaturesOf(RoutineMetadata.Target target, List<String> routines,
-			Dictionary dictionary) {
+			java.util.Map<String, Long> objectNumbers, Dictionary dictionary) {
 		SignaturesOf key = new SignaturesOf(target.owner(), target.packageName());
 		RoutineSignatures known = signatures.get(key);
 		if (known != null) {
 			return known;
 		}
-		RoutineSignatures read = dictionary.signatures(target.owner(), target.packageName(), routines);
+		RoutineSignatures read = dictionary.signatures(target.owner(), target.packageName(), routines, objectNumbers);
 		// none found, as before the package is deployed: nothing worth keeping
 		if (read.isEmpty()) {
 			return read;

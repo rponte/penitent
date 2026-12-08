@@ -45,6 +45,13 @@ All notable changes to this project are listed here. The format follows
   a word. `@PlsqlTransient` on the parameter says the block is meant to leave it out, as one it does not use yet; its
   type is then not checked. `@PlsqlTransient` on a parameter the block uses, with another of the library's
   annotations, or on a routine's parameter is refused ([#352](https://github.com/rponte/penitent/issues/352)).
+- Describing a package, or standalone routines, reads their arguments by the object's number, which resolving the
+  name already gave, instead of by the owner and the name ([#378](https://github.com/rponte/penitent/issues/378)). In
+  a PDB, `ALL_ARGUMENTS` by the owner and the name read every object of the owner and the whole of `ARGUMENT$`
+  whenever Oracle's result cache did not hold the answer: about 7,800 buffer gets and 50 ms per package against a
+  dictionary of an ERP's size. By the number, it reads only that object's rows, about 70 buffer gets, whatever the
+  result cache holds. Validating 500 interfaces one after another, on 23ai, went from about 24 s to 3.2 s, and from
+  28–37 s to 9 s with the result cache empty, as after the database starts. Same queries, same round trips.
 
 ### Fixed
 

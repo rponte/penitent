@@ -105,11 +105,12 @@ public final class Dictionary {
 	/**
 	 * What {@code DBMS_UTILITY.NAME_RESOLVE} said of one name, as PL/SQL would resolve it ({@code context => 1}): the
 	 * owner, {@code part1} for a package, {@code part2} for a standalone routine, the type of {@code part1} (7, a
-	 * procedure; 8, a function; 9, a package), or the error of a name that does not resolve, {@code ORA-06564} for
-	 * one, {@code 0} when it resolved. Any other error of Oracle's is raised, as a failure reading the dictionary.
+	 * procedure; 8, a function; 9, a package), and the object's number, {@code OBJECT_ID} in the dictionary's views;
+	 * or the error of a name that does not resolve, {@code ORA-06564} for one, {@code 0} when it resolved. Any other
+	 * error of Oracle's is raised, as a failure reading the dictionary.
 	 */
 	public record Resolution(int error, String message, String schema, String part1, String part2, String dblink,
-			int type) {
+			int type, long objectNumber) {
 
 		/** Whether the name resolved. */
 		public boolean resolved() {
@@ -183,10 +184,10 @@ public final class Dictionary {
 							PlsqlFailure.Phase.DICTIONARY);
 				}
 				resolutions.add(error != 0
-						? new Resolution(error, statement.getString(first + 8), null, null, null, null, 0)
+						? new Resolution(error, statement.getString(first + 8), null, null, null, null, 0, 0)
 						: new Resolution(0, null, statement.getString(first + 1), statement.getString(first + 2),
 								statement.getString(first + 3), statement.getString(first + 4),
-								statement.getInt(first + 5)));
+								statement.getInt(first + 5), statement.getLong(first + 6)));
 			}
 			return new Resolutions(resolutions, statement.getString(currentSchema));
 		} catch (SQLException e) {
@@ -259,6 +260,28 @@ public final class Dictionary {
 	 * took as long, but turns off every transformation, more than the step that fails.
 	 */
 	public RoutineSignatures signatures(String owner, String packageName, Collection<String> routineNames) {
+		return signatures(owner, packageName, routineNames, Map.of());
+	}
+
+	/**
+	 * The signatures of {@code routineNames}, as {@link #signatures(String, String, Collection)}, read by the number
+	 * of the object each is in, from {@code objectNumbers}: the package's for every routine of one, or each standalone
+	 * routine's own, as {@code NAME_RESOLVE} gives them (#378). A chunk of names that are not all in
+	 * {@code objectNumbers} is read by the owner and the names alone.
+	 *
+	 * <p><b>Why the number.</b> In a PDB, {@code ALL_ARGUMENTS} reaches the arguments through a data link, a query of
+	 * Oracle's own on {@code INT$DBA_ARGUMENTS}, which only takes the predicates given as binds or literals. Its
+	 * {@code PACKAGE_NAME} is a {@code DECODE} of the object's name, and its {@code OBJECT_NAME} too, so by the owner
+	 * and the names it reads every object of the owner and joins them to the whole of {@code ARGUMENT$}: about 7,800
+	 * buffer gets a package against a dictionary of an ERP's size, whenever Oracle's result cache, which keeps the data
+	 * link's answers, does not hold this one. By the object's number, bound, it reads only that object's rows: about 70.
+	 * An {@code OBJECT_ID} taken from a join or a subquery is not passed to the data link, and reads the whole of
+	 * {@code ARGUMENT$}. The owner, the package and the names stay in the query, so that a number that now belongs to
+	 * another object, after the object was dropped and created again, lists nothing rather than another's arguments:
+	 * a routine it does not list is read by its name.
+	 */
+	public RoutineSignatures signatures(String owner, String packageName, Collection<String> routineNames,
+			Map<String, Long> objectNumbers) {
 		List<String> names = List.copyOf(new LinkedHashSet<>(routineNames));
 		Map<String, Map<String, List<Argument>>> versions = new LinkedHashMap<>();
 		Map<ObjectName, SynonymOf> throughSynonyms = new LinkedHashMap<>();
@@ -266,7 +289,10 @@ public final class Dictionary {
 		for (int from = 0; from < names.size(); from += RoutineSignatures.NAMES_PER_QUERY) {
 			List<String> chunk = names.subList(from, Math.min(names.size(), from + RoutineSignatures.NAMES_PER_QUERY));
 			String marks = chunk.stream().map(n -> "?").collect(Collectors.joining(", "));
-			// the same binds twice: in the count of versions, then in the arguments
+			List<Long> objects = objectNumbers.keySet().containsAll(chunk)
+					? chunk.stream().map(objectNumbers::get).distinct().toList()
+					: List.of();
+			// the same binds twice: in the count of versions, then in the arguments, after the objects' numbers
 			List<Object> once = new ArrayList<>();
 			once.add(owner);
 			if (packageName != null) {
@@ -274,8 +300,10 @@ public final class Dictionary {
 			}
 			once.addAll(chunk);
 			List<Object> binds = new ArrayList<>(once);
+			binds.addAll(objects);
 			binds.addAll(once);
-			query(signaturesSql(packageName != null, marks), (rs, n) -> {
+			query(signaturesSql(packageName != null, marks, objects.isEmpty() ? null : marks(objects.size())),
+					(rs, n) -> {
 				String routine = rs.getString("object_name");
 				counted.put(routine, rs.getInt("versions"));
 				List<Argument> version = versions.computeIfAbsent(routine, k -> new LinkedHashMap<>())
@@ -392,7 +420,9 @@ public final class Dictionary {
 	/** How many names one call of {@code NAME_RESOLVE}'s block takes, as for the routines' names: 9 binds each. */
 	private static final int NAMES_PER_RESOLVE = 50;
 
-	private static String signaturesSql(boolean inPackage, String marks) {
+	/** {@code objects}, the marks of the objects' numbers, or {@code null} to read by the owner and the names alone. */
+	private static String signaturesSql(boolean inPackage, String marks, String objects) {
+		String byObject = objects == null ? "" : "a.object_id in (" + objects + ") and ";
 		if (inPackage) {
 			return """
 					with versions as (
@@ -410,9 +440,9 @@ public final class Dictionary {
 					         as type_through_synonym
 					  from all_arguments a
 					  join versions v on v.procedure_name = a.object_name
-					 where a.owner = ? and a.package_name = ? and a.object_name in (:names) and a.data_level = 0
+					 where :byObjecta.owner = ? and a.package_name = ? and a.object_name in (:names) and a.data_level = 0
 					 order by a.object_name, a.overload nulls first, a.position
-					""".replace(":names", marks);
+					""".replace(":names", marks).replace(":byObject", byObject);
 		}
 		return """
 				with versions as (
@@ -430,9 +460,9 @@ public final class Dictionary {
 				         as type_through_synonym
 				  from all_arguments a
 				  join versions v on v.object_name = a.object_name
-				 where a.owner = ? and a.package_name is null and a.object_name in (:names) and a.data_level = 0
+				 where :byObjecta.owner = ? and a.package_name is null and a.object_name in (:names) and a.data_level = 0
 				 order by a.object_name, a.overload nulls first, a.position
-				""".replace(":names", marks);
+				""".replace(":names", marks).replace(":byObject", byObject);
 	}
 
 	/**
