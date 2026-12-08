@@ -63,6 +63,8 @@ abstract class OracleIntegrationTest {
 				"CREATE PUBLIC SYNONYM PUB_SYN_ADDRESS FOR penitent_it_core_owner.SYN_ADDRESS_T",
 				"CREATE PUBLIC SYNONYM PUB_SYN_NAMES FOR penitent_it_core_owner.SYN_NAMES_T",
 				"CREATE PUBLIC SYNONYM PUB_SYN_TYPES FOR penitent_it_core_owner.SYN_TYPES_PKG",
+				// a public synonym of a package behind a database link, which Penitent does not follow (#75)
+				"CREATE PUBLIC SYNONYM REMOTE_PUB_SYN FOR remote_owner.some_pkg@penitent_no_such_link",
 				// a package of Oracle's own that is not granted to PUBLIC, with overloads and records (#281, #287)
 				"GRANT EXECUTE ON SYS.DBMS_AQ TO " + OracleUnderTest.USER);
 

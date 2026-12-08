@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import io.github.rponte.penitent.exception.PlsqlFailure;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
 /**
@@ -222,12 +223,82 @@ public final class Dictionary {
 		int context = kinds.contains("TYPE") ? TYPE : kinds.contains("PACKAGE") ? PLSQL : TABLE;
 		String quoted = schemaNamed ? '"' + owner + "\".\"" + name + '"' : '"' + name + '"';
 		Resolution resolution = resolve(List.of(quoted), context).each().get(0);
-		if (!resolution.resolved() || resolution.dblink() != null || !kinds.contains(kindOf(resolution.type()))) {
+		if (resolution.resolved() && resolution.dblink() != null) {
+			// as if it were not there, before (#75)
+			throw new PlsqlMappingException(throughALink("type " + name, resolution) + ": declare the type in this"
+					+ " database; Oracle does not carry an OBJECT type through a database link either, PLS-00453");
+		}
+		if (!resolution.resolved() || !kinds.contains(kindOf(resolution.type()))) {
 			return java.util.Optional.empty();
 		}
 		return java.util.Optional.of(new ObjectName(resolution.schema(),
 				resolution.part2() != null ? resolution.part2() : resolution.part1()));
 	}
+
+	/**
+	 * {@code what}, a name that {@code resolution} says is an object of another database: Oracle resolves the synonym
+	 * here, and the object in the database of its link (#75).
+	 */
+	public static String throughALink(String what, Resolution resolution) {
+		String target = java.util.stream.Stream.of(resolution.schema(), resolution.part1(), resolution.part2())
+				.filter(java.util.Objects::nonNull).collect(Collectors.joining("."));
+		return throughALink(what, new Remote(target, resolution.dblink()));
+	}
+
+	/** {@code what}, a name that is a synonym of {@code remote}, an object of another database (#75). */
+	public static String throughALink(String what, Remote remote) {
+		return what + " is a synonym of " + remote.target() + " in the database of link " + remote.link()
+				+ ", which Penitent does not follow";
+	}
+
+	/** An object of another database: its name, as the synonym gives it, and the link to that database. */
+	public record Remote(String target, String link) {
+	}
+
+	/**
+	 * The object of another database that {@code name} is a synonym of, of {@code owner}'s, or else {@code PUBLIC}'s
+	 * when {@code publicToo}, through synonyms of synonyms; or empty. Only for a name that did not resolve:
+	 * {@code NAME_RESOLVE} resolves a synonym through a link only when it reaches the object in the other database,
+	 * and otherwise says {@code ORA-06564}, as for a name that is not there, measured with a link that does not exist
+	 * and one whose database does not answer (#75). Not on the way of a name that resolves: {@code ALL_SYNONYMS} costs
+	 * about 50 ms a query on 21c.
+	 */
+	public java.util.Optional<Remote> remoteBehind(String owner, String name, boolean publicToo) {
+		String at = owner;
+		String synonym = name;
+		boolean firstStep = true;
+		for (int step = 0; step < SYNONYM_STEPS && synonym != null; step++) {
+			List<String[]> rows = synonymRow(at, synonym);
+			if (rows.isEmpty() && firstStep && publicToo) {
+				rows = synonymRow("PUBLIC", synonym);
+			}
+			if (rows.isEmpty()) {
+				return java.util.Optional.empty();
+			}
+			String[] row = rows.get(0);
+			if (row[2] != null) {
+				String target = row[0] != null ? row[0] + "." + row[1] : row[1];
+				return java.util.Optional.of(new Remote(target, row[2]));
+			}
+			at = row[0];
+			synonym = row[1];
+			firstStep = false;
+		}
+		return java.util.Optional.empty();
+	}
+
+	/** How many synonyms of synonyms {@link #remoteBehind} follows, beyond any chain an application would have. */
+	private static final int SYNONYM_STEPS = 16;
+
+	private List<String[]> synonymRow(String owner, String synonym) {
+		return query("select table_owner, table_name, db_link from all_synonyms where owner = ? and synonym_name = ?",
+				(rs, n) -> new String[] { rs.getString(1), rs.getString(2), rs.getString(3) }, owner, synonym);
+	}
+
+	/** How to call a routine of another database, which {@link #throughALink} refuses. */
+	public static final String THROUGH_A_LINK_WAY_OUT = ": call it from a @PlsqlBlock, as in begin :result :="
+			+ " pkg.routine@link(:value); end;, with scalars; a LOB, an OBJECT type and a cursor do not cross a database"
+			+ " link";
 
 	/** The kind of object {@code NAME_RESOLVE}'s {@code part1_type} names, as the dictionary's object types. */
 	private static String kindOf(int type) {

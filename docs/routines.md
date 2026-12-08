@@ -396,10 +396,14 @@ interface declares `@PlsqlPackage` or `@PlsqlSchema`, never both, and one made o
 ## Other schemas, synonyms and quoted names
 
 - **Another schema:** `@PlsqlPackage(value = "ORDERS_PKG", schema = "SALES")`.
-- **Synonyms:** name the synonym your application already uses. Private, public and chained synonyms are resolved;
-  a synonym that points through a database link is not. The call goes through the synonym, as PL/SQL's does, so a
-  synonym pointed to another package reaches it on the next call: see
-  [Deploying](deploying.md#a-synonym-pointed-elsewhere).
+- **Synonyms:** name the synonym your application already uses. Private, public and chained synonyms are resolved.
+  The call goes through the synonym, as PL/SQL's does, so a synonym pointed to another package reaches it on the
+  next call: see [Deploying](deploying.md#a-synonym-pointed-elsewhere).
+- **A database link is not followed** ([#391](https://github.com/rponte/penitent/issues/391)). A synonym of an
+  object of another database, as `CREATE SYNONYM orders_pkg FOR sales.orders_pkg@erp`, or a name with `@link`, is
+  refused before the call and by `validate`, saying where it points. Call the routine from a
+  [`@PlsqlBlock`](anonymous-blocks.md), as in `begin :result := orders_pkg.total(:id); end;`, with scalars: Oracle
+  does not carry a LOB, an OBJECT type or a cursor through a link.
 - **Types named through synonyms:** a routine may take or return another schema's type as its code names it, through
   a public or private synonym, as `dbms_aq.message_properties_t` or `pub_types.entry_t`: a RECORD, an OBJECT or a
   collection, and inside one, an attribute, a field or an element. The dictionary records the synonym, not the type,

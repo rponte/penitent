@@ -485,6 +485,7 @@ Oracle manages, with `SYS` and the usual network access. Nothing in it is specif
 | A routine named through a synonym is called through it, and described at its target: a private or public synonym, of a package or a standalone function, with the schema declared or not, pointed to another package while the proxy exists, goes there on the next call, and on once the old one is dropped; to a package of another signature, or with a RECORD of its own, the call fails once, saying where the synonym points now, and the next one works | ✅ Validated |
 | Package and types in another schema | ✅ Validated |
 | Package with a quoted name (lower case), with `@PlsqlPackage("\"name\"")`; unquoted, the name is read in upper case | ✅ Validated |
+| A name behind a database link: a private, public or chained synonym of a package, a standalone routine's synonym, a block's `@PlsqlType` of a type or of a package's type through such a synonym, and a name with `@link` in `@PlsqlPackage` or `@PlsqlRoutine` ([#75](https://github.com/rponte/penitent/issues/75)): refused before the call, by `validate` and by a stub alike, saying it is a synonym of `OWNER.NAME` in the database of link `LINK`, and pointing to a `@PlsqlBlock` with scalars, which works, measured through a link to the same database on Oracle Free. A link Oracle reaches is told by `NAME_RESOLVE`; one it does not, absent or not answering, which `NAME_RESOLVE` takes as a name that does not exist, `ORA-06564`, by `ALL_SYNONYMS`, only once the name failed. Before, "does not exist or is not visible to this user". Calling through the link is [#391](https://github.com/rponte/penitent/issues/391) | ❌ Not supported, with a clear error |
 | Standalone function and procedure, with `@PlsqlSchema`: by position and `BY_NAME`, with `OUT`, omitted `DEFAULT`, no parameters, through a synonym, with an explicit schema, and next to `@PlsqlBlock` methods | ✅ Validated |
 | `@PlsqlPackage` and `@PlsqlSchema` on the same interface, or `@PlsqlPackage("")` | ❌ Not supported, with a clear error when the proxy is created |
 
@@ -779,8 +780,8 @@ that text, on every version.
   ([#125](https://github.com/rponte/penitent/issues/125)), and a nested cursor column, `CURSOR(...)`
   ([#121](https://github.com/rponte/penitent/issues/121)), refused clearly until then
   ([#389](https://github.com/rponte/penitent/issues/389)).
-- Synonyms with a `db link`, which are currently ignored during resolution
-  ([#75](https://github.com/rponte/penitent/issues/75)).
+- Calling a routine through a database link ([#391](https://github.com/rponte/penitent/issues/391)), refused clearly
+  until then ([#75](https://github.com/rponte/penitent/issues/75)).
 - A `default` method of a non-public interface on the module path: the package must be open to the library, and
   otherwise the call is a `PlsqlMappingException` saying so ([#77](https://github.com/rponte/penitent/issues/77)).
 - A collection column in a cursor, and a collection of collections as an attribute, beyond the clear error

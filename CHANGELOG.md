@@ -78,6 +78,12 @@ All notable changes to this project are listed here. The format follows
     without a word;
   - an `XMLTYPE` attribute left out with `@PlsqlIgnoreAttributes`, read without Oracle's XML jars, where the driver
     failed with `ORA-17001`: it reads every attribute, the ignored ones too. Sent, it goes `NULL`, as before.
+- A name behind a database link, a synonym of an object of another database or a name with `@link` in
+  `@PlsqlPackage` or `@PlsqlRoutine`, is refused before the call and by `validate`, saying where it points and that
+  Penitent does not follow a link, with a `@PlsqlBlock` as the way out
+  ([#75](https://github.com/rponte/penitent/issues/75)). It failed as if the name were not there. A block's
+  `@PlsqlType` through such a synonym too. Calling through the link is
+  [#391](https://github.com/rponte/penitent/issues/391).
 - A cursor's column that is itself a cursor, from a `CURSOR(...)` expression, which Penitent does not read yet
   ([#121](https://github.com/rponte/penitent/issues/121)), is refused before any row is read, naming the column, in a
   record, a JavaBean or a one-column cursor, of a routine or a block
