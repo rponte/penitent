@@ -172,7 +172,8 @@ class BlockOutputReachTest extends OracleIntegrationTest {
 	}
 
 	interface Works {
-		@PlsqlBlock("begin :value := FIXTURE_RECORD_NULLS.leg_t('SP', null); end;")
+		// a local RECORD, not leg_t('SP', null), a qualified expression, which PL/SQL has from 18c on
+		@PlsqlBlock("declare v FIXTURE_RECORD_NULLS.leg_t; begin v.origin := 'SP'; :value := v; end;")
 		void whole(@PlsqlType("FIXTURE_RECORD_NULLS.LEG_T") PlsqlOut<Leg> value);
 
 		@PlsqlBlock("begin FIXTURE_RECORD_NULLS.fill_in_out(:value); end;")
