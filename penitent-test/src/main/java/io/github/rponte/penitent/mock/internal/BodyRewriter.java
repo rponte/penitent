@@ -33,10 +33,10 @@ final class BodyRewriter {
 	 * for some of its attributes (see {@link Matcher.EqualIgnoring}), or {@code null} when no stub needs it.
 	 */
 	record Subprogram(RoutineMetadata routine, List<StubbedCall> stubs, Map<String, String> serializers,
-			String stripper) {
+			String stripper, String sameDocument) {
 
 		Subprogram(RoutineMetadata routine, List<StubbedCall> stubs) {
-			this(routine, stubs, Map.of(), null);
+			this(routine, stubs, Map.of(), null, JsonDocuments.sameDocument(false));
 		}
 	}
 
@@ -174,7 +174,7 @@ final class BodyRewriter {
 		}
 		code.append(writer.declarations());
 		if (comparesDocuments(subprogram)) {
-			code.append(JsonDocuments.SAME_DOCUMENT);
+			code.append(subprogram.sameDocument());
 		}
 		code.append("  BEGIN\n");
 		// a national text, recorded as the hexadecimal of its AL16UTF16 bytes, in pieces UTL_I18N converts (#215): as
@@ -364,7 +364,7 @@ final class BodyRewriter {
 
 	/**
 	 * Whether a stub of {@code subprogram} matches a text argument by document, given a {@code PlsqlJson} (#325), for
-	 * which the body declares {@link JsonDocuments#SAME_DOCUMENT}: by document, as
+	 * which the body declares {@link JsonDocuments#sameDocument}: by document, as
 	 * Oracle's {@code JSON} is, SQL {@code NULL} no document, and a text that is not JSON none, rather than failing
 	 * the call.
 	 */

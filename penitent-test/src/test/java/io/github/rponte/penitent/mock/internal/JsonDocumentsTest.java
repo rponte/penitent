@@ -28,7 +28,31 @@ class JsonDocumentsTest {
 
 	private static final String CEDILLA = "TO_CHAR(UNISTR('\\00E7'))";
 
-	private static final List<Case> CASES = List.of(
+	/** 32,767 times {@code x}, the most RPAD gives in PL/SQL, as a CLOB to add to. */
+	private static final String X_32767 = "TO_CLOB(RPAD('x', 32767, 'x'))";
+
+	/**
+	 * A long string, the same and another, in an object and in an array: on 12.2 in AL32UTF8, {@code get_Clob} read
+	 * a string past 512 characters whose start is ASCII as empty, without an error, so that any two were the same
+	 * (#381). {@code text} and {@code other} are SQL expressions of the string's characters, as JSON writes them.
+	 */
+	private static List<Case> long_strings(String name, String text, String other) {
+		return List.of(
+				new Case(name + ", the same, in an object", object(text), object(text), true),
+				new Case(name + ", another, in an object", object(text), object(other), false),
+				new Case(name + ", the same, in an array", array(text), array(text), true),
+				new Case(name + ", another, in an array", array(text), array(other), false));
+	}
+
+	private static String object(String text) {
+		return "'{\"a\":\"' || " + text + " || '\"}'";
+	}
+
+	private static String array(String text) {
+		return "'[\"' || " + text + " || '\"]'";
+	}
+
+	private static final List<Case> CASES = java.util.stream.Stream.of(List.of(
 			new Case("member order, spacing and a number's form", "'{\"a\":1,\"b\":[1,2]}'",
 					"'{ \"b\" : [1, 2], \"a\" : 1.0 }'", true),
 			new Case("the order of an array's elements", "'{\"a\":1,\"b\":[1,2]}'", "'{\"a\":1,\"b\":[2,1]}'", false),
@@ -66,7 +90,19 @@ class JsonDocumentsTest {
 					"'[\"' || TO_CLOB(RPAD('x', 32767, 'x')) || RPAD('y', 8000, 'y') || '\"]'", true),
 			new Case("a long text, its last character another",
 					"'[\"' || TO_CLOB(RPAD('x', 32767, 'x')) || RPAD('y', 8000, 'y') || '\"]'",
-					"'[\"' || TO_CLOB(RPAD('x', 32767, 'x')) || RPAD('y', 7999, 'y') || 'z\"]'", false));
+					"'[\"' || TO_CLOB(RPAD('x', 32767, 'x')) || RPAD('y', 7999, 'y') || 'z\"]'", false)),
+			long_strings("512 ASCII characters", "RPAD('x', 512, 'x')", "RPAD('x', 511, 'x') || 'z'"),
+			long_strings("513 ASCII characters", "RPAD('x', 513, 'x')", "RPAD('x', 512, 'x') || 'z'"),
+			long_strings("100,000 ASCII characters",
+					X_32767 + " || RPAD('x', 32767, 'x') || RPAD('x', 32767, 'x') || RPAD('x', 1699, 'x')",
+					X_32767 + " || RPAD('x', 32767, 'x') || RPAD('x', 32767, 'x') || RPAD('x', 1698, 'x') || 'z'"),
+			long_strings("40,000 ASCII characters and one beyond",
+					X_32767 + " || RPAD('x', 7233, 'x') || " + CEDILLA,
+					X_32767 + " || RPAD('x', 7233, 'x') || 'c'"),
+			long_strings("600 ASCII characters escaped",
+					"REPLACE(RPAD('#', 600, '#'), '#', '\\u0041')",
+					"REPLACE(RPAD('#', 599, '#'), '#', '\\u0041') || '\\u0042'"))
+			.flatMap(List::stream).toList();
 
 	@Test
 	@DisplayName("each pair as the library tells it, on every version")
@@ -106,7 +142,9 @@ class JsonDocumentsTest {
 						+ " RETURNING CLOB));\n"
 				: "l_same := CASE WHEN l_penitent_same_document(l_came_in, l_expected) THEN 1 ELSE 0 END;\n";
 		String block = "DECLARE\n  l_came_in CLOB := " + each.cameIn() + ";\n  l_expected CLOB := " + each.expected()
-				+ ";\n  l_same PLS_INTEGER;\n" + JsonDocuments.SAME_DOCUMENT + "BEGIN\n  " + compared + "  ? := l_same;\n"
+				+ ";\n  l_same PLS_INTEGER;\n"
+				+ JsonDocuments.sameDocument(connection.getMetaData().getDatabaseMajorVersion() < 18) + "BEGIN\n  "
+				+ compared + "  ? := l_same;\n"
 				+ (jsonEqual ? "EXCEPTION\n  WHEN OTHERS THEN\n    ? := 0;\n" : "") + "END;";
 		try (CallableStatement call = connection.prepareCall(block)) {
 			call.registerOutParameter(1, Types.INTEGER);
