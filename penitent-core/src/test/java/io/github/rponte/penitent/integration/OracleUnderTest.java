@@ -33,7 +33,14 @@ import com.github.dockerjava.api.model.Device;
  * 26ai on the Autonomous Database (#265). It has no user but {@code ADMIN} and its own.
  * <li>Oracle's own image of Oracle 12c Release 2 (12.2.0.1), published on the Docker Store in 2017 and gone from
  * there, as {@code fabjordan/oracle12c:12.2.0.1-slim}, a copy whose layers match the other copies of Oracle's image
- * byte for byte (#256). Its database comes ready in the image, in the {@code WE8DEC} character set.
+ * byte for byte (#256). Its database comes ready in the image, in the {@code WE8DEC} character set: the way to run
+ * the tests on 12.2 in a character set that is not Unicode.
+ * <li>{@code ghcr.io/rponte/penitent-oracle}, as
+ * {@code ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208}: Oracle 12c Release 2 (12.2.0.1)
+ * Enterprise Edition in the {@code AL32UTF8} character set, built for Penitent's tests from the binaries of Oracle's
+ * image ({@code docker/oracle-12.2}). A container database whose pluggable database is {@code ORCLPDB1}, reached as
+ * gvenzl's images are, since it follows their contract: the passwords and the user from the environment, and the
+ * same line in the log when it is ready.
  * </ul>
  *
  * <p>On any of them, this class creates {@value #USER}, with the grants that gvenzl's Oracle XE gives it.
@@ -61,7 +68,8 @@ abstract class OracleUnderTest {
 
 	static OracleUnderTest start(String image) {
 		OracleUnderTest oracle = image.contains("adb-free") ? new Autonomous(image)
-				: image.contains("12.2.0.1") ? new DockerStore(image) : new Gvenzl(image);
+				: image.contains("12.2.0.1") && !image.contains("penitent-oracle") ? new DockerStore(image)
+				: new Gvenzl(image);
 		oracle.startContainer();
 		oracle.prepare();
 		return oracle;
@@ -172,10 +180,12 @@ abstract class OracleUnderTest {
 
 		Gvenzl(String image) {
 			container = new OracleContainer(DockerImageName.parse(image).asCompatibleSubstituteFor("gvenzl/oracle-free")) {
-				// the Testcontainers module is for Oracle Free, whose database is FREEPDB1; Oracle XE, as 21c, calls it XEPDB1
+				// the Testcontainers module is for Oracle Free, whose database is FREEPDB1; Oracle XE, as 21c, calls it
+				// XEPDB1, and Penitent's own 12.2 image ORCLPDB1
 				@Override
 				public String getDatabaseName() {
-					return image.contains("oracle-xe") ? "XEPDB1" : super.getDatabaseName();
+					return image.contains("oracle-xe") ? "XEPDB1"
+							: image.contains("penitent-oracle") ? "ORCLPDB1" : super.getDatabaseName();
 				}
 			}
 					// the image's own user, the same in every module: a different one would make each module's container
