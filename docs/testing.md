@@ -826,7 +826,8 @@ stubs that do not fit are counted. Use `any()` for a stub that should answer eve
   scalars, object types, collections, records of a package, `%ROWTYPE` records and `INDEX BY` collections. A
   parameter of an object type, a collection or a record is matched by value, except those listed under
   [Match an object type, a record or a collection by value](#stubbing-a-routine), and a stub cannot return a
-  cursor yet ([#63](https://github.com/rponte/penitent/issues/63)). A private routine has no
+  cursor yet ([#63](https://github.com/rponte/penitent/issues/63)), nor a package behind a database link, refused as
+  the call is ([#391](https://github.com/rponte/penitent/issues/391)). A private routine has no
   method to stub it through, and a wrapped body cannot be read. A routine is stubbed through one interface in a
   test: two that bind it differently, by position and by name, are refused
   ([#87](https://github.com/rponte/penitent/issues/87)).

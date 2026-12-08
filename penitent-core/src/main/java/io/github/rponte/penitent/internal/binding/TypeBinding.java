@@ -633,6 +633,16 @@ public final class TypeBinding {
 		}
 
 		if (attributes.isEmpty()) {
+			// a synonym of a type, or of a package, of another database, which Oracle did not reach (#75)
+			boolean inPackage = type.container() != null;
+			dictionary.remoteBehind(type.schema(), inPackage ? type.container() : type.simpleName(), true)
+					.ifPresent(remote -> {
+						throw new PlsqlMappingException(io.github.rponte.penitent.internal.metadata.Dictionary
+								.throughALink((inPackage ? "package " + type.container() : "type " + type.simpleName()),
+										remote)
+								+ ": declare the type in this database; Oracle does not carry an OBJECT type through"
+								+ " a database link either, PLS-00453");
+					});
 			throw new PlsqlMappingException("type " + type + " in " + type.schema()
 					+ " does not exist, has no attributes, or is not visible to this user");
 		}

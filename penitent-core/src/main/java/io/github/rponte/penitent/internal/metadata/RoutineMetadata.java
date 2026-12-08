@@ -699,6 +699,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 
 		private volatile String currentSchema;
 		private final ConcurrentMap<Key, ObjectName> found = new ConcurrentHashMap<>();
+		/** The names Oracle resolved to an object of another database, by the link it named (#75). */
+		private final ConcurrentMap<Key, Dictionary.Resolution> remote = new ConcurrentHashMap<>();
 
 		String currentSchema(Dictionary dictionary) {
 			String schema = currentSchema;
@@ -713,6 +715,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		public void clear() {
 			currentSchema = null;
 			found.clear();
+			remote.clear();
 		}
 	}
 
@@ -733,7 +736,26 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 */
 	private static ObjectName resolve(Dictionary dictionary, Names names, String schema, String objectName,
 			boolean standalone) {
+		String what = standalone ? "standalone routine " : "package ";
+		if (objectName.indexOf('@') >= 0) {
+			// quoted as one name, it would not be found, as if it were not there (#75)
+			throw new PlsqlMappingException(what + objectName + " names a database link, which Penitent does not"
+					+ " follow" + Dictionary.THROUGH_A_LINK_WAY_OUT);
+		}
 		ObjectName found = resolveAll(dictionary, names, schema, List.of(objectName), standalone).get(objectName);
+		if (found == null) {
+			Dictionary.Resolution remote = names.remote.get(new Names.Key(schema, objectName, standalone));
+			if (remote != null) {
+				throw new PlsqlMappingException(Dictionary.throughALink(what + objectName, remote)
+						+ Dictionary.THROUGH_A_LINK_WAY_OUT);
+			}
+			// a link Oracle did not reach, or an object not there, resolves as a name that does not exist
+			dictionary.remoteBehind(schema != null ? schema : names.currentSchema(dictionary), objectName,
+					schema == null).ifPresent(unreached -> {
+						throw new PlsqlMappingException(Dictionary.throughALink(what + objectName, unreached)
+								+ Dictionary.THROUGH_A_LINK_WAY_OUT);
+					});
+		}
 		return found != null ? found : new ObjectName(schema != null ? schema : names.currentSchema(dictionary),
 				objectName);
 	}
@@ -788,7 +810,14 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			// a synonym's target, and the call goes through the synonym, as the interface named it
 			String in = schema != null ? schema : resolutions.currentSchema();
 			for (int k = 0; k < chunk.size(); k++) {
-				ObjectName at = resolved(resolutions.each().get(k), standalone);
+				Dictionary.Resolution resolution = resolutions.each().get(k);
+				Names.Key key = new Names.Key(schema, chunk.get(k), standalone);
+				if (resolution.resolved() && resolution.dblink() != null) {
+					names.remote.put(key, resolution);
+				} else {
+					names.remote.remove(key);
+				}
+				ObjectName at = resolved(resolution, standalone);
 				if (at != null && !(at.owner().equals(in) && at.name().equals(chunk.get(k)))) {
 					at = new ObjectName(at.owner(), at.name(), quoted.get(k), at.number());
 				}
