@@ -80,7 +80,7 @@ remove it with `docker rm -f` when you are done.
 
 ### Measuring how routines are described
 
-Two reports in `penitent-core`'s integration tests measure what describing routines costs. They are reports, not
+Three reports in `penitent-core`'s integration tests measure what describing routines costs. They are reports, not
 checks: time varies with the machine, so they run only when asked, never in the build nor in the CI, and each writes
 its table to `target/`, ready for a pull request. `DictionaryQueriesTest`, which the build runs, pins the number of
 queries.
@@ -88,6 +88,7 @@ queries.
 ```
 ./mvnw -pl penitent-core test -Dtest=DescribeTimingReport -Dpenitent.describe.report=true      # the test database
 ./mvnw -pl penitent-core test -Dtest=DictionaryReport -Dpenitent.dictionary.report=true        # an ERP's dictionary
+./mvnw -pl penitent-core test -Dtest=ValidationAtScaleReport -Dpenitent.scale.report=true      # hundreds of interfaces
 ```
 
 `DescribeTimingReport` times the first call of a method and `validate` against the test database, whose dictionary
@@ -116,6 +117,19 @@ A smaller dictionary is quicker, but it is not the same: on 21c, with 500 packag
 chose another plan for `ALL_PLSQL_TYPE_ATTRS` in the session that compares linguistically, every time, so the sizes
 default to the ERP's. On the 19c image, the Autonomous Database keeps the dictionary's statistics itself and refuses
 to gather them, which the report says.
+
+`ValidationAtScaleReport` builds the same dictionary and validates hundreds of interfaces at once, as validation at
+startup does: one interface per generated package, reached through a private synonym, with 20 to 30 methods, overloads,
+an `OUT`, an OBJECT every package shares and a RECORD of its own. For 100, 300 and 500 interfaces, on new proxies each
+run, it times validating them one after another, as `PlsqlPackagesValidator` does, with each interface's time, the
+dictionary queries by the view they read and the round trips; and validating them on threads, each interface on a task
+of its own over a pool of as many connections, to tell whether validating in parallel would pay. A time that grows
+faster than the number of interfaces is what to look at: the buffer gets and disk reads of each query, from `V$SQL`,
+say which one. The table goes to `target/validation-at-scale-report.md`, and the plans of the largest run's queries to
+`target/validation-at-scale-plans.txt`. The properties `penitent.scale.interfaces`, `penitent.scale.threads` and
+`penitent.scale.runs` change the numbers of interfaces, of threads and of runs; the dictionary's are
+`DictionaryReport`'s. Run it for a change to how a describe reads the dictionary, as #378 was found
+([#377](https://github.com/rponte/penitent/issues/377)).
 
 ### The documentation site
 

@@ -95,3 +95,9 @@ again. An interface costs a few queries to the dictionary, whatever its number o
 composite type: 4 queries for an interface of 38 methods, 3 of them for the routines. A call pays this once, on its
 first run, and validation pays it for every method at once. The count is covered by a test, and reducing it further is on the
 [roadmap](roadmap.md#metadata-cache).
+
+With hundreds of interfaces, the time grows in proportion to their number. Against a dictionary of an ERP's size,
+2,000 packages and about 575,000 arguments, validating 500 interfaces of 20 to 30 methods each, one after another as
+at startup, took about 3 seconds on Oracle Database 23ai, 6 ms an interface, and about 9 seconds the first time,
+before Oracle cached what it reads of its dictionary. If that is too long for your startup,
+validate [in a test](#where-to-call-it) instead: it finds the same mismatches, before the application is deployed.

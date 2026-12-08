@@ -22,12 +22,12 @@ final class SharedPool {
 	}
 
 	/** What a cursor cost so far, or between two snapshots. */
-	record Stats(String sql, long planHash, long executions, long rows, long micros, long bufferGets) {
+	record Stats(String sql, long planHash, long executions, long rows, long micros, long bufferGets, long diskReads) {
 
 		Stats minus(Stats before) {
 			return before == null ? this
 					: new Stats(sql, planHash, executions - before.executions, rows - before.rows,
-							micros - before.micros, bufferGets - before.bufferGets);
+							micros - before.micros, bufferGets - before.bufferGets, diskReads - before.diskReads);
 		}
 	}
 
@@ -47,7 +47,7 @@ final class SharedPool {
 	Map<Cursor, Stats> snapshot() throws SQLException {
 		Map<Cursor, Stats> cursors = new LinkedHashMap<>();
 		try (PreparedStatement statement = admin.prepareStatement("""
-				select sql_id, child_number, plan_hash_value, executions, rows_processed, elapsed_time, buffer_gets,
+				select sql_id, child_number, plan_hash_value, executions, rows_processed, elapsed_time, buffer_gets, disk_reads,
 				       dbms_lob.substr(sql_fulltext, 4000, 1) as sql
 				  from v$sql
 				 where parsing_schema_name = ?
@@ -60,7 +60,7 @@ final class SharedPool {
 					cursors.put(new Cursor(rs.getString("sql_id"), rs.getInt("child_number")),
 							new Stats(rs.getString("sql").replaceAll("\\s+", " ").trim(), rs.getLong("plan_hash_value"),
 									rs.getLong("executions"), rs.getLong("rows_processed"), rs.getLong("elapsed_time"),
-									rs.getLong("buffer_gets")));
+									rs.getLong("buffer_gets"), rs.getLong("disk_reads")));
 				}
 			}
 		}
