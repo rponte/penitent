@@ -261,6 +261,7 @@ class FailedTestEndsMocksTest {
 		}
 	}
 
+	@UsesSpring
 	@Test
 	@DisplayName("Spring: a stub that does not compile fails its test alone, and the next test's mocks answer")
 	void spring_stub() {
@@ -292,6 +293,7 @@ class FailedTestEndsMocksTest {
 		}
 	}
 
+	@UsesSpring
 	@Test
 	@DisplayName("Spring: a @PlsqlMockScript that does not compile fails its test alone, and the next test's mocks"
 			+ " answer")

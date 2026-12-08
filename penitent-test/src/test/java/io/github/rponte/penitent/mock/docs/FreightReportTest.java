@@ -10,10 +10,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import io.github.rponte.penitent.mock.TestKit;
+import io.github.rponte.penitent.mock.UsesSpring;
 
 /** The test without mocks of docs/testing.md: run by DocsTestingTest, through JUnit's test kit. */
 @ExtendWith(TestKit.OnlyThroughTheTestKit.class)
 @TestKit.RunBy(DocsTestingTest.class)
+@UsesSpring
 // snippet: testing/arrange-act-assert
 @SpringBootTest
 @Transactional

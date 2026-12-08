@@ -43,6 +43,7 @@ import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
 import io.github.rponte.penitent.mock.PlsqlMocks;
 import io.github.rponte.penitent.mock.TestDatabase;
 import io.github.rponte.penitent.mock.TestKit;
+import io.github.rponte.penitent.mock.UsesSpring;
 
 /**
  * The examples of docs/testing.md, run against Oracle: each region is a block of the page. The examples that are a
@@ -73,6 +74,7 @@ class DocsTestingTest {
 		// end-snippet
 	}
 
+	@UsesSpring
 	@Test
 	@DisplayName("testing.md: arrange, act, assert, rolled back by Spring")
 	void arrange_act_assert() {
@@ -83,6 +85,7 @@ class DocsTestingTest {
 				.as("rolled back").isZero();
 	}
 
+	@UsesSpring
 	@Test
 	@DisplayName("testing.md: the first mock, with Spring")
 	void first_mock() {
@@ -101,6 +104,7 @@ class DocsTestingTest {
 		// end-snippet
 	}
 
+	@UsesSpring
 	@Test
 	@DisplayName("testing.md: the @PlsqlMockScript example")
 	void script_annotation_example() {
@@ -263,6 +267,7 @@ class DocsTestingTest {
 					.isEqualTo(new FreightItem(1L, "SP"));
 		}
 
+		@UsesSpring
 		@Test
 		@DisplayName("testing.md: a view replaced by a script in the test's edition")
 		void script() {

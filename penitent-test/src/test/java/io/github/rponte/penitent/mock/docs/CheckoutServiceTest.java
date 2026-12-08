@@ -12,11 +12,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 import io.github.rponte.penitent.mock.PlsqlMocks;
 import io.github.rponte.penitent.mock.TestKit;
+import io.github.rponte.penitent.mock.UsesSpring;
 import io.github.rponte.penitent.mock.spring.EnablePlsqlMocks;
 
 /** The first mock of docs/testing.md: run by DocsTestingTest, through JUnit's test kit. */
 @ExtendWith(TestKit.OnlyThroughTheTestKit.class)
 @TestKit.RunBy(DocsTestingTest.class)
+@UsesSpring
 // snippet: testing/spring
 @SpringBootTest
 @EnablePlsqlMocks
