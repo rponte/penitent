@@ -161,6 +161,14 @@ public final class CursorBinding {
 	 */
 	private void requireReadable(ResultSetMetaData metadata, int column, Class<?> type, String what)
 			throws SQLException {
+		if (isXmlType(metadata, column)) {
+			// before, a NoClassDefFoundError without Oracle's XML jars, and an XMLType's toString() with them (#386)
+			String label = metadata.getColumnLabel(column);
+			throw new PlsqlMappingException(what + " is " + io.github.rponte.penitent.internal.metadata
+					.RoutineValidation.XML_TYPE + ": select its text, as in XMLSERIALIZE(DOCUMENT " + label
+					+ " AS CLOB) AS " + label + ", or t." + label + ".getClobVal() AS " + label + ", and read it as a"
+					+ " String");
+		}
 		OracleScalar source = OracleScalar.of(metadata.getColumnTypeName(column));
 		// a type Penitent does not carry, refused by the column's type (#206)
 		String unknown = TextConversions.unknownRefusal(source, type, ConverterLookup.javaTypes(converters));
@@ -171,6 +179,15 @@ public final class CursorBinding {
 		if (refusal != null) {
 			throw new PlsqlMappingException(what + " is " + refusal);
 		}
+	}
+
+	/**
+	 * Whether the column is Oracle's {@code XMLTYPE}, which the driver describes as {@code SYS.XMLTYPE}, of
+	 * {@code OPAQUE}'s type code, 2007.
+	 */
+	private static boolean isXmlType(ResultSetMetaData metadata, int column) throws SQLException {
+		String name = metadata.getColumnTypeName(column);
+		return name != null && (name.equals("SYS.XMLTYPE") || name.equals("XMLTYPE"));
 	}
 
 	private static boolean isJdkScalar(Class<?> type) {

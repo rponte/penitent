@@ -529,6 +529,19 @@ public final class Dictionary {
 		public boolean isRef() {
 			return "REF".equals(modifier);
 		}
+
+		/** Whether it is Oracle's {@code XMLTYPE}, not carried yet (#122). */
+		public boolean isXmlType() {
+			return Dictionary.isXmlType(typeOwner, typePackage, typeName);
+		}
+	}
+
+	/**
+	 * Whether a type is Oracle's {@code XMLTYPE}: {@code SYS}'s, which the dictionary names through its public
+	 * synonym, as {@code PUBLIC}'s.
+	 */
+	static boolean isXmlType(String owner, String container, String name) {
+		return "XMLTYPE".equals(name) && container == null && ("SYS".equals(owner) || "PUBLIC".equals(owner));
 	}
 
 	private static Integer integerOrNull(java.sql.ResultSet rs, String column) throws SQLException {
@@ -548,6 +561,11 @@ public final class Dictionary {
 		/** Whether the collection holds object-relational {@code REF}s, pointers to rows, not the objects. */
 		public boolean isRef() {
 			return "REF".equals(modifier);
+		}
+
+		/** Whether the collection holds Oracle's {@code XMLTYPE}, not carried yet (#122). */
+		public boolean isXmlType() {
+			return Dictionary.isXmlType(owner, packageName, name);
 		}
 	}
 

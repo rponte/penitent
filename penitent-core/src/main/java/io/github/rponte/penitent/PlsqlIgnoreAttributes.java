@@ -22,7 +22,9 @@ import java.lang.annotation.Target;
  *
  * <ul>
  * <li><b>Reading</b>, an {@code OUT}, a return value or an element read, the attributes are skipped: neither read,
- * nor their types checked.</li>
+ * nor their types checked. Except an {@code XMLTYPE}, which Oracle's driver reads all the same, as every attribute of
+ * the value, and cannot read without Oracle's XML jars: without them, such a class is refused for reading, by
+ * {@link PlsqlPackages#validate} and before the first call, where the driver failed with {@code ORA-17001}.</li>
  * <li><b>Writing</b>, an {@code IN}, an {@code IN OUT} or an element sent, the class is refused, since Penitent would
  * have to send {@code NULL} in those attributes, and a routine that writes from the value, as
  * {@code UPDATE ... SET ROW = p_customer}, would empty them, without a word. Declare {@link #writesNull()} when the

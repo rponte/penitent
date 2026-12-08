@@ -170,7 +170,8 @@ public final class TypeDescriptions {
 		Map<TypeName, String> attributeTypes = new LinkedHashMap<>();
 		for (TypeDescription.Composite composite : level.composites()) {
 			for (Dictionary.Attribute attribute : composite.attributes()) {
-				if (attribute.isRef() || attribute.typeOwner() == null && attribute.typePackage() == null) {
+				if (attribute.isRef() || attribute.isXmlType()
+						|| attribute.typeOwner() == null && attribute.typePackage() == null) {
 					continue;
 				}
 				String owner = attribute.typeOwner() != null ? attribute.typeOwner() : composite.type().schema();
@@ -181,7 +182,7 @@ public final class TypeDescriptions {
 		Set<TypeName> elementTypes = new HashSet<>();
 		for (TypeDescription.Collection collection : level.collections()) {
 			Dictionary.Element element = collection.element();
-			if (element == null || element.isRef()) {
+			if (element == null || element.isRef() || element.isXmlType()) {
 				continue;
 			}
 			String schema = collection.name().owner();
@@ -232,7 +233,8 @@ public final class TypeDescriptions {
 	 * {@code %ROWTYPE}, which no synonym names.
 	 */
 	private static TypeName referenceOf(Dictionary.Attribute attribute, String schema) {
-		if (attribute.isRef() || attribute.typeOwner() == null && attribute.typePackage() == null
+		if (attribute.isRef() || attribute.isXmlType()
+				|| attribute.typeOwner() == null && attribute.typePackage() == null
 				|| attribute.typeName() == null || attribute.typeName().endsWith("%ROWTYPE")) {
 			return null;
 		}
@@ -242,7 +244,8 @@ public final class TypeDescriptions {
 
 	/** The type an element is, as the dictionary names it, or {@code null}, as for an attribute. */
 	private static TypeName referenceOf(Dictionary.Element element, String schema) {
-		if (element == null || element.isRef() || element.owner() == null && element.packageName() == null
+		if (element == null || element.isRef() || element.isXmlType() || element.owner() == null
+				&& element.packageName() == null
 				|| element.name() == null || element.name().endsWith("%ROWTYPE")) {
 			return null;
 		}
