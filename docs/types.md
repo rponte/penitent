@@ -1240,6 +1240,11 @@ constant's name, see [enums by code](converters.md#enums-by-code).
 - **An OBJECT column** can be read into a composite property.
 - **An `OUT` cursor** is a `PlsqlOut<List<T>>`.
 - **The cursor is read and closed during the call,** so the list does not depend on the connection.
+- **A column that is itself a cursor,** from a `CURSOR(...)` expression, is not read yet
+  ([#121](https://github.com/rponte/penitent/issues/121)). A property that maps it, of any type, is refused before
+  any row is read, naming the column; one the row type leaves out is not read, as any other column. Return the child
+  rows from a cursor of their own, with their parent's key, or aggregate them into JSON text with `JSON_ARRAYAGG`,
+  read as a `String` or a `PlsqlJson`.
 - **A cursor is read, never sent.** A routine that takes one, `IN` or `IN OUT`, is refused before the call and by
   `validate`; a block opens the cursor for it, over a query or over a collection: see
   [A routine that takes a cursor](anonymous-blocks.md#a-routine-that-takes-a-cursor).

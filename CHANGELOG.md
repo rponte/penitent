@@ -27,6 +27,10 @@ All notable changes to this project are listed here. The format follows
    `validate` and before its first call. It never worked: the call failed in the database or in the driver, or a
    cursor's column came back as an object's `toString()`. Declare a `CLOB` or a `VARCHAR2` in the routine, or call it
    from a `@PlsqlBlock` that converts the text, with `XMLTYPE(:doc)` and `getClobVal()`.
+7. A cursor's column that is itself a cursor, from a `CURSOR(...)` expression, is refused before any row is read
+   when a property maps it, whatever its type. An `Object` or a `ResultSet` there got the driver's `ResultSet`, already
+   closed. Leave the column out of the row type, return the child rows from a cursor of their own, or aggregate them
+   with `JSON_ARRAYAGG` into a `String` or a `PlsqlJson`.
 
 ### Added
 
@@ -74,6 +78,11 @@ All notable changes to this project are listed here. The format follows
     without a word;
   - an `XMLTYPE` attribute left out with `@PlsqlIgnoreAttributes`, read without Oracle's XML jars, where the driver
     failed with `ORA-17001`: it reads every attribute, the ignored ones too. Sent, it goes `NULL`, as before.
+- A cursor's column that is itself a cursor, from a `CURSOR(...)` expression, which Penitent does not read yet
+  ([#121](https://github.com/rponte/penitent/issues/121)), is refused before any row is read, naming the column, in a
+  record, a JavaBean or a one-column cursor, of a routine or a block
+  ([#389](https://github.com/rponte/penitent/issues/389)). An `Object` or a `ResultSet` got the driver's `ResultSet`,
+  closed by the time the call returned, without a word, and any other type was refused naming a JDK proxy.
 - A `@PlsqlBlock` that writes into an input's placeholder, one that is not a `PlsqlOut`, is refused by `validate` and
   before the first call. An input is bound `IN` only, and each occurrence is a bind of its own: an assignment, as in
   `:x := :x + 1`, an `INTO` target and an `OUT` bind of `EXECUTE IMMEDIATE` reached neither the caller nor a later
