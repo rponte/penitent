@@ -131,8 +131,12 @@ class SchemaSizeCostTest extends OracleIntegrationTest {
 		return spec.toString();
 	}
 
-	/** The fewest buffer gets of validating {@code type} on a new proxy, of 3, with the result cache flushed before each. */
+	/**
+	 * The fewest buffer gets of validating {@code type} on a new proxy, of 3, with the result cache flushed before each,
+	 * and the dictionary's statistics of the routines current.
+	 */
 	private static long coldGets(Class<?> type) throws SQLException {
+		currentStatistics();
 		DataSource one = singleConnection();
 		long fewest = Long.MAX_VALUE;
 		for (int run = 0; run < 3; run++) {
@@ -143,6 +147,24 @@ class SchemaSizeCostTest extends OracleIntegrationTest {
 			fewest = Math.min(fewest, logicalReads() - before);
 		}
 		return fewest;
+	}
+
+	/**
+	 * Gathers the optimizer's statistics of {@code PROCEDUREINFO$}, the table under {@code ALL_PROCEDURES}, as a
+	 * database's automatic statistics collection keeps them, which Oracle tells not to disable, as it is "critical for
+	 * the optimizer to generate optimal plans for queries against dictionary and user objects" (SQL Tuning Guide, 12.2).
+	 * Penitent's 12.2 image holds those of a dictionary of 3 rows, gathered when it was built: there 12.2 reads
+	 * {@code ALL_PROCEDURES} by an object's number with a full scan of the table, whose cost grows with every routine of
+	 * the database, where with current statistics it reads the table's index by the number, at the same cost whatever
+	 * the schema holds. Where the administrator may not gather them, as on the Autonomous Database, they are the
+	 * database's own.
+	 */
+	private static void currentStatistics() {
+		try {
+			execute(admin, "BEGIN DBMS_STATS.GATHER_TABLE_STATS('SYS', 'PROCEDUREINFO$', no_invalidate => FALSE); END;");
+		} catch (SQLException e) {
+			// left to the database's own collection
+		}
 	}
 
 	private static boolean canFlushTheResultCache() {
