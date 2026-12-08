@@ -249,6 +249,10 @@ All notable changes to this project are listed here. The format follows
   the mocks compile in the test's edition for each package of types, as Oracle documents giving a record its value
   before 18c; a `NULL` field, a `NULL` element and an empty `INDEX BY` as from 18c on. From 18c on, the PL/SQL written is
   the same as before (#344).
+- `penitent-test` on Oracle 12.2: a session the pool kept from one test to the next, which had called a package that
+  keeps state, failed its next call of it with `ORA-04068`, in the next test's edition or in the default one, the
+  stubs made before the test acted. Before 18c, the session's package state is now reset whenever the mocks change its
+  edition, as Oracle documents that the change discards it (#388).
 
 ## [0.36.0]
 

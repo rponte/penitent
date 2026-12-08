@@ -72,6 +72,9 @@ public final class MockSession implements RowTypes {
 	 */
 	private boolean qualifiedExpressions;
 
+	/** Whether the database is older than 18c, which a few of the mocks' paths take apart (#381, #388). */
+	private boolean before18c;
+
 	/** How the stubs and verify tell two JSON documents apart, on this database's version: see JsonDocuments. */
 	private String sameDocument = JsonDocuments.sameDocument(false);
 
@@ -105,8 +108,9 @@ public final class MockSession implements RowTypes {
 		try (Connection connection = connection()) {
 			Prerequisites.require(connection, SCHEMA_VERSION);
 			schema = single(connection, "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL");
-			qualifiedExpressions = connection.getMetaData().getDatabaseMajorVersion() >= 18;
-			sameDocument = JsonDocuments.sameDocument(!qualifiedExpressions);
+			before18c = connection.getMetaData().getDatabaseMajorVersion() < 18;
+			qualifiedExpressions = !before18c;
+			sameDocument = JsonDocuments.sameDocument(before18c);
 			defaultEdition = single(connection,
 					"SELECT PROPERTY_VALUE FROM DATABASE_PROPERTIES WHERE PROPERTY_NAME = 'DEFAULT_EDITION'");
 			dropLeftovers(connection);
@@ -118,7 +122,7 @@ public final class MockSession implements RowTypes {
 		} catch (SQLException e) {
 			throw new IllegalStateException("failed to create the test's edition: " + e.getMessage(), e);
 		}
-		dataSource.enter(edition, defaultEdition, this);
+		dataSource.enter(edition, defaultEdition, this, before18c);
 	}
 
 	public void end() {
@@ -126,7 +130,7 @@ public final class MockSession implements RowTypes {
 			return;
 		}
 		String ending = edition;
-		dataSource.enter(null, defaultEdition, null);
+		dataSource.enter(null, defaultEdition, null, false);
 		edition = null;
 		stubsByPackage.clear();
 		shownStubs.clear();
