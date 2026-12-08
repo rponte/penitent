@@ -113,14 +113,18 @@ public final class TypeBinding {
 	private final List<String> ignored;
 	/** Whether a value may be written all the same, {@code NULL} in {@link #ignored}. */
 	private final boolean writesNull;
+	/** Those of {@link #ignored} that are an {@code XMLTYPE}, which the driver reads all the same (#386). */
+	private final List<String> ignoredXmlTypes;
 	private final Constructor<?> recordConstructor;
 	/** The type with every field {@code NULL}, sent where Java has {@code null} for it: none for an OBJECT (#368). */
 	private final EmptyRecord empty;
 
 	private TypeBinding(Class<?> javaType, CompositeType type, List<Attribute> attributes, List<String> attributeNames,
-			List<String> ignored, boolean writesNull, Constructor<?> recordConstructor, EmptyRecord empty) {
+			List<String> ignored, List<String> ignoredXmlTypes, boolean writesNull, Constructor<?> recordConstructor,
+			EmptyRecord empty) {
 		this.attributeNames = attributeNames;
 		this.ignored = ignored;
+		this.ignoredXmlTypes = ignoredXmlTypes;
 		this.writesNull = writesNull;
 		this.javaType = javaType;
 		this.type = type;
@@ -250,6 +254,40 @@ public final class TypeBinding {
 				+ " to send NULL there, and a routine that writes from the value, as UPDATE ... SET ROW, would empty "
 				+ (ignored.size() == 1 ? "it" : "them") + ", without a word. If the routines that receive it expect"
 				+ " NULL there, declare @PlsqlIgnoreAttributes(value = { " + names + " }, writesNull = true)");
+	}
+
+	/** {@code SYS}'s {@code XMLTYPE}, as an ignored attribute of it is named, apart from a type of the schema. */
+	private static final String XML_TYPE_NAME = "SYS.XMLTYPE";
+
+	/**
+	 * Whether Oracle's XML jars are on the classpath, with {@code oracle.xdb.XMLType}, which the driver needs to read a
+	 * composite with an {@code XMLTYPE} attribute, even one the class ignores.
+	 */
+	private static final boolean XML_JARS = isPresent("oracle.xdb.XMLType");
+
+	private static boolean isPresent(String className) {
+		try {
+			Class.forName(className, false, TypeBinding.class.getClassLoader());
+			return true;
+		} catch (ClassNotFoundException | LinkageError e) {
+			return false;
+		}
+	}
+
+	/**
+	 * Fails if the class ignores an {@code XMLTYPE} attribute, with {@link PlsqlIgnoreAttributes}, and Oracle's XML
+	 * jars are not on the classpath (#386): the driver reads every attribute of a composite, the ignored ones too, and fails
+	 * with {@code ORA-17001} on an {@code XMLTYPE} without them. Sending leaves the attribute {@code NULL}, and works.
+	 */
+	public void requireReadable() {
+		if (ignoredXmlTypes.isEmpty() || XML_JARS) {
+			return;
+		}
+		throw new PlsqlMappingException(javaType.getSimpleName() + " ignores " + String.join(", ", ignoredXmlTypes)
+				+ " of " + type.bindName() + ", " + (ignoredXmlTypes.size() == 1 ? "an XMLTYPE" : "XMLTYPEs")
+				+ ", with @PlsqlIgnoreAttributes, so it can be sent, but not read: Oracle's driver reads every"
+				+ " attribute of the value, the ignored ones too, and cannot read an XMLTYPE without Oracle's XML jars,"
+				+ " failing with ORA-17001. Declare the attribute a CLOB or a VARCHAR2 in a type of the application");
 	}
 
 	String oracleTypeName() {
@@ -422,6 +460,8 @@ public final class TypeBinding {
 		Constructor<?> ctor = javaType.isRecord() ? JavaProperties.canonicalConstructor(javaType) : null;
 		return new TypeBinding(javaType, type, List.copyOf(nested),
 				oracleAttributes.stream().map(OracleAttribute::name).toList(), List.copyOf(ignored),
+				oracleAttributes.stream().filter(a -> ignored.contains(a.name()) && a.isXmlType())
+						.map(OracleAttribute::name).toList(),
 				ignoring != null && ignoring.writesNull(), ctor, EmptyRecord.of(types, dictionary, type));
 	}
 
@@ -507,6 +547,11 @@ public final class TypeBinding {
 			return "BOOLEAN".equals(typeName) || "PL/SQL BOOLEAN".equals(typeName);
 		}
 
+		/** An ignored {@code XMLTYPE}, the only one there is: any other is refused as the attributes are read. */
+		boolean isXmlType() {
+			return XML_TYPE_NAME.equals(typeName);
+		}
+
 		boolean isNumeric() {
 			return typeName != null && (typeName.equals("NUMBER") || typeName.equals("FLOAT")
 					|| typeName.contains("BINARY_") || typeName.contains("PLS_INTEGER"));
@@ -563,8 +608,9 @@ public final class TypeBinding {
 		for (Dictionary.Attribute attribute : types.composite(type, dictionary).attributes()) {
 			if (toIgnore.contains(JavaProperties.key(attribute.name()))) {
 				// ignored: neither read nor written, so its type is neither described nor checked, a REF's included
-				attributes.add(new OracleAttribute(attribute.position(), attribute.name(), attribute.typeName(), null,
-						attribute.precision(), attribute.scale()));
+				attributes.add(new OracleAttribute(attribute.position(), attribute.name(),
+						attribute.isXmlType() ? XML_TYPE_NAME : attribute.typeName(), null, attribute.precision(),
+						attribute.scale()));
 				continue;
 			}
 			if (attribute.isRef()) {
@@ -572,6 +618,13 @@ public final class TypeBinding {
 				throw new PlsqlMappingException("attribute " + attribute.name() + " of " + type.simpleName()
 						+ " is a REF to " + attribute.typeName() + ", a pointer to a row of an object table, which"
 						+ " Penitent does not map: pass the object itself, or follow the REF in PL/SQL");
+			}
+			if (attribute.isXmlType()) {
+				// not a composite of SYS, which it was looked up as before, and refused as one that does not exist
+				throw new PlsqlMappingException("attribute " + attribute.name() + " of " + type.simpleName() + " is "
+						+ io.github.rponte.penitent.internal.metadata.RoutineValidation.XML_TYPE + ": declare it a CLOB"
+						+ " or a VARCHAR2 in a type of the application; or, to send the value without it, leave it out"
+						+ " with @PlsqlIgnoreAttributes, which sends it NULL");
 			}
 			requireNoCursorRowtype(type, attribute);
 			attributes.add(new OracleAttribute(attribute.position(), attribute.name(), attribute.typeName(),
@@ -813,6 +866,8 @@ public final class TypeBinding {
 
 	/** {@link Struct} → Java. */
 	public Object fromStruct(Struct struct, Connection connection) throws SQLException {
+		// wherever the value comes from, a cursor's column and a block's included, before the driver's ORA-17001
+		requireReadable();
 		Object[] values = attributesOf(struct, connection);
 		// read by the binding's positions, a value of another shape would run past its end, or fill the wrong properties;
 		// a subtype, as a CHILD_T returned as its BASE_T, has more, after its supertype's, which are the ones read

@@ -23,6 +23,10 @@ All notable changes to this project are listed here. The format follows
 5. A `@PlsqlBlock` that writes into an input, as in `:x := :x + 1` or `select ... into :x`, is refused by `validate`
    and before its first call. The write never reached anything: declare the parameter a `PlsqlOut` if the value
    should come back, or write into a variable of the block, as in `declare v number := :x; begin v := v + 1; ...`.
+6. A method whose routine takes or returns an `XMLTYPE`, or a composite or a collection that holds one, is refused by
+   `validate` and before its first call. It never worked: the call failed in the database or in the driver, or a
+   cursor's column came back as an object's `toString()`. Declare a `CLOB` or a `VARCHAR2` in the routine, or call it
+   from a `@PlsqlBlock` that converts the text, with `XMLTYPE(:doc)` and `getClobVal()`.
 
 ### Added
 
@@ -58,6 +62,18 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- Oracle's `XMLTYPE`, which Penitent does not carry yet ([#122](https://github.com/rponte/penitent/issues/122)), is
+  refused clearly in every place, naming where it is and how to get the document's text
+  ([#386](https://github.com/rponte/penitent/issues/386)):
+  - a routine's parameter, `IN`, `OUT` or `IN OUT`, or its return value, by `validate` and before the first call. It
+    passed `validate`, and failed in the database with `PLS-00306` or `PLS-00382`;
+  - an OBJECT's attribute, a RECORD's field and a collection's element, by `validate` and before the first call, where
+    they were refused as a type of `SYS` that does not exist;
+  - a cursor's column, of a routine or a block, before any row is read. It failed with `NoClassDefFoundError`, a JVM
+    `Error`, or, with Oracle's XML jars on the classpath, came back as the `toString()` of an `oracle.xdb.XMLType`,
+    without a word;
+  - an `XMLTYPE` attribute left out with `@PlsqlIgnoreAttributes`, read without Oracle's XML jars, where the driver
+    failed with `ORA-17001`: it reads every attribute, the ignored ones too. Sent, it goes `NULL`, as before.
 - A `@PlsqlBlock` that writes into an input's placeholder, one that is not a `PlsqlOut`, is refused by `validate` and
   before the first call. An input is bound `IN` only, and each occurrence is a bind of its own: an assignment, as in
   `:x := :x + 1`, an `INTO` target and an `OUT` bind of `EXECUTE IMMEDIATE` reached neither the caller nor a later

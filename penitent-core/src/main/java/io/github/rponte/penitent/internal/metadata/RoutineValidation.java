@@ -293,6 +293,29 @@ public final class RoutineValidation {
 		}
 	}
 
+	/**
+	 * Oracle's {@code XMLTYPE}, which Penitent does not carry yet (#122), refused in a parameter or the return value
+	 * (#386): before, {@code validate} passed, and the call failed with {@code PLS-00306} or {@code PLS-00382}, sent
+	 * and asked for as text, whatever the Java type and with Oracle's XML jars too.
+	 */
+	public void requireNoXmlType() {
+		for (Argument argument : routine.parameters()) {
+			if (argument.isXmlType()) {
+				throw new PlsqlMappingException(nameOf(argument) + " is " + XML_TYPE + ": " + XML_TYPE_WAY_OUT);
+			}
+		}
+		routine.returnValue().filter(Argument::isXmlType).ifPresent(value -> {
+			throw new PlsqlMappingException(nameOf(value) + " is " + XML_TYPE + ": " + XML_TYPE_WAY_OUT);
+		});
+	}
+
+	/** What {@code XMLTYPE} is, for every refusal of it. */
+	public static final String XML_TYPE = "Oracle's XMLTYPE, which Penitent does not carry yet";
+
+	private static final String XML_TYPE_WAY_OUT = "declare it a CLOB or a VARCHAR2 in a routine of the application,"
+			+ " or call the routine from a @PlsqlBlock that converts the document's text, with XMLTYPE(:doc) to send it"
+			+ " and getClobVal() to read it, as in :result := pkg.routine(XMLTYPE(:doc)).getClobVal()";
+
 	public void requireCollectionsToBeSupported(Method method, TypeDescriptions types, Dictionary dictionary, PlsqlConverters converters) {
 		Parameter[] javaParameters = method.getParameters();
 		List<Argument> params = routine.parameters();

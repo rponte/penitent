@@ -70,7 +70,7 @@ public final class EmptyRecord {
 	private static CompositeType recordOf(TypeDescriptions types, Dictionary dictionary, CompositeType holder,
 			Dictionary.Attribute attribute) {
 		String name = attribute.typeName();
-		if (attribute.isRef() || name == null) {
+		if (attribute.isRef() || attribute.isXmlType() || name == null) {
 			return null;
 		}
 		String owner = attribute.typeOwner() != null ? attribute.typeOwner() : holder.schema();

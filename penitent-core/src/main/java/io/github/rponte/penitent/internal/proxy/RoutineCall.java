@@ -419,6 +419,8 @@ final class RoutineCall {
 			TypeBinding binding = types.binding(javaType, argument.compositeType(schema), connection);
 			if (sent) {
 				binding.requireSendable(DriverProfile.of(connection));
+			} else {
+				binding.requireReadable();
 			}
 		} else if (argument.isCollection()) {
 			CollectionType collection = types.collectionType(argument, schema, connection);
@@ -453,6 +455,8 @@ final class RoutineCall {
 			TypeBinding binding = types.binding(elementClass, collection.compositeElement(), connection);
 			if (sent) {
 				binding.requireSendable(DriverProfile.of(connection));
+			} else {
+				binding.requireReadable();
 			}
 		} else if (collection.collectionElement() != null) {
 			resolveElements(collection.collectionElement(), RoutineMetadata.elementTypeOf(element), connection, sent);
@@ -535,6 +539,7 @@ final class RoutineCall {
 		if (method.getParameterCount() <= routine.parameters().size()) {
 			RoutineValidation validation = new RoutineValidation(routine);
 			validation.requireCursorsNotSent(method);
+			validation.requireNoXmlType();
 			// an element's type first: a text read into a date is refused whatever else the collection has (#199)
 			validation.requireTemporalElementsToAgree(method, types.descriptions(), dictionary, types.converters());
 			validation.requireCollectionsToBeSupported(method, types.descriptions(), dictionary, types.converters());

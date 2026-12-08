@@ -101,6 +101,11 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			return "REF CURSOR".equals(dataType);
 		}
 
+		/** Oracle's {@code XMLTYPE}, which the dictionary gives as {@code OPAQUE/XMLTYPE}: not carried yet (#122). */
+		public boolean isXmlType() {
+			return "OPAQUE/XMLTYPE".equals(dataType);
+		}
+
 		/**
 		 * The name JDBC addresses the <b>collection</b> by, and the same rule as for a RECORD
 		 * applies: when declared in a package spec, it is qualified with the package.
@@ -1175,6 +1180,11 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			throw new PlsqlMappingException("collection " + (container == null ? typeName : container + "." + typeName)
 					+ " holds REFs to " + element.get().name() + ", pointers to rows of an object table, which"
 					+ " Penitent does not map: pass the objects themselves, or follow the REFs in PL/SQL");
+		}
+		if (element.isPresent() && element.get().isXmlType()) {
+			throw new PlsqlMappingException("collection " + (container == null ? typeName : container + "." + typeName)
+					+ " holds XMLTYPE, which Penitent does not carry yet: declare a collection of CLOB or VARCHAR2 in"
+					+ " the application, filled with each document's text, as getClobVal() gives it");
 		}
 		if (element.isEmpty()) {
 			throw new PlsqlMappingException("collection "

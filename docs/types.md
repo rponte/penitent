@@ -1026,7 +1026,7 @@ What it does depends on the direction:
 
 | The value is | What happens to `ZIP_CODE` |
 |---|---|
-| **read**: a return value, an `OUT`, an element read | skipped: it is neither read nor checked, whatever its type |
+| **read**: a return value, an `OUT`, an element read | skipped: it is neither read nor checked, whatever its type, but an `XMLTYPE` (see below) |
 | **written**: an `IN`, an `IN OUT`, an element sent | **refused**, since Penitent would have to send `NULL` in it |
 
 Writing is refused because the `NULL` is not harmless: a routine that writes from the value, as
@@ -1243,6 +1243,46 @@ constant's name, see [enums by code](converters.md#enums-by-code).
 - **A cursor is read, never sent.** A routine that takes one, `IN` or `IN OUT`, is refused before the call and by
   `validate`; a block opens the cursor for it, over a query or over a collection: see
   [A routine that takes a cursor](anonymous-blocks.md#a-routine-that-takes-a-cursor).
+
+## XMLTYPE
+
+Penitent does not carry Oracle's `XMLTYPE` yet ([#122](https://github.com/rponte/penitent/issues/122)). It is
+refused in every place, with a `PlsqlMappingException` that names where it is and how to get the document's text
+([#386](https://github.com/rponte/penitent/issues/386)):
+
+| Where | When it is refused | The way out |
+|---|---|---|
+| a routine's parameter, `IN`, `OUT` or `IN OUT`, or its return value | by `validate`, and before the first call | a `CLOB` or a `VARCHAR2` in a routine of the application, or a `@PlsqlBlock` that converts |
+| an OBJECT's attribute, a RECORD's field | by `validate`, and before the first call | a `CLOB` or a `VARCHAR2` in a type of the application, or `@PlsqlIgnoreAttributes` to send the value without it |
+| a collection's element, `TABLE OF XMLTYPE` or an `INDEX BY` | by `validate`, and before the first call | a collection of `CLOB` or `VARCHAR2` |
+| a cursor's column, of a routine or a block | before any row is read: a cursor's columns are known only once it is open | the column's text, selected as `XMLSERIALIZE(DOCUMENT doc AS CLOB) AS doc` or `t.doc.getClobVal() AS doc` |
+
+An `XMLTYPE` attribute left out with `@PlsqlIgnoreAttributes` is sent `NULL`, with `writesNull`, as any other. Read,
+it is not skipped as the others are: Oracle's driver reads every attribute of the value, the ignored ones too, and
+cannot read an `XMLTYPE` without Oracle's XML jars, `com.oracle.database.xml:xdb` and `xmlparserv2`, failing with
+`ORA-17001`. Without them, the class is refused for reading, by `validate` and before the first call; with them, the
+attribute is read by the driver and skipped.
+
+A block converts both ways: `XMLTYPE(:doc)` makes a document of a text, and `getClobVal()` gives a document's text.
+
+<!-- snippet: types/xmltype-block -->
+```java
+@PlsqlBlock("begin :result := fixture_xmltype.text_of(XMLTYPE(:doc)); end;")
+String textOf(String doc);
+
+@PlsqlBlock("begin :result := fixture_xmltype.doc().getClobVal(); end;")
+String doc();
+```
+
+The block's own placeholders are its PL/SQL, which Penitent does not read for types: `:result := XMLTYPE(...)`, which
+does not convert itself to text, stays Oracle's error.
+
+Before, nothing worked, with or without Oracle's XML jars (`com.oracle.database.xml:xdb` and `xmlparserv2`):
+
+- a scalar passed `validate` and failed in the database with `PLS-00306` or `PLS-00382`;
+- an attribute, a field or an element was refused as a type that does not exist;
+- a cursor's column failed with `NoClassDefFoundError`, a JVM `Error`, or, with the jars, came back as the
+  `toString()` of an `oracle.xdb.XMLType`.
 
 ## Limits of Oracle's types
 
