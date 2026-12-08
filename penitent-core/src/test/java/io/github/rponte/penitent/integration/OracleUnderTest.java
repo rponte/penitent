@@ -43,6 +43,11 @@ import com.github.dockerjava.api.model.Device;
  * same line in the log when it is ready.
  * </ul>
  *
+ * <p>On 12.2, the two images prove different things, and neither replaces the other: Penitent's own, in
+ * {@code AL32UTF8}, any text, as {@code U+2028}, CJK or an emoji; Oracle's, in {@code WE8DEC}, what the library does
+ * in a character set that is not Unicode, as many 12.2 databases have one. The first is for every day; both run
+ * before a release, as {@code CONTRIBUTING.md} says.
+ *
  * <p>On any of them, this class creates {@value #USER}, with the grants that gvenzl's Oracle XE gives it.
  *
  * <p>Every image is reached the same way: a service name, an administrator for what a regular user cannot do, and
