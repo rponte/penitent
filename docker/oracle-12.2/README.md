@@ -1,0 +1,69 @@
+# Oracle Database 12.2 image for Penitent's tests
+
+`ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim` is an Oracle Database 12.2.0.1 Enterprise Edition with the
+database already created, in AL32UTF8, so that Penitent's tests run on 12.2 with the character set most databases
+use. It exists for those tests only: it is not a general-purpose Oracle image, and it is not supported by Oracle.
+
+| | |
+|---|---|
+| Database | container database `ORCLCDB`, pluggable database and service `ORCLPDB1` |
+| Character sets | AL32UTF8, national AL16UTF16 |
+| Components | CATALOG, CATPROC, XDB and OWM. No Java, Spatial, OLAP, Text, Multimedia, APEX or EM Express ("slim") |
+| Platform | linux/amd64 only; on Apple Silicon it runs under Rosetta |
+| Size | about 720 MB compressed, 2.9 GB unpacked |
+| First login | about 15 s on an Apple Silicon Mac, emulated |
+
+## Using it
+
+It follows the contract of [gvenzl's images](https://github.com/gvenzl/oci-oracle-xe), so Testcontainers'
+`OracleContainer` takes it as a compatible substitute for `gvenzl/oracle-xe`:
+
+- `ORACLE_PASSWORD` sets the password of SYS and SYSTEM;
+- `APP_USER` and `APP_USER_PASSWORD` create a user in `ORCLPDB1`, with the grants gvenzl's images give it;
+- the log says `DATABASE IS READY TO USE!` once `ORCLPDB1` takes logins.
+
+The image already has SYS, SYSTEM and the user `PENITENT_IT` identified by `Penitent_Test_2026`. Asking for those costs
+nothing on start; any other password or user costs a few seconds of DDL on the container's first start.
+
+The password is public: never expose the container outside a test.
+
+Automatic maintenance tasks and AWR snapshots are off, so nothing runs in the background of a test, and the
+dictionary's statistics are gathered at build time.
+
+## Building it
+
+```sh
+docker/oracle-12.2/build.sh
+```
+
+It takes about an hour on x86-64, and several hours on Apple Silicon, where it runs emulated. `BASE` names the image
+whose 12.2.0.1 binaries it uses (`fabjordan/oracle12c:12.2.0.1-slim` by default, Oracle's own slim image of 2017
+republished), and `TAG` the image it builds.
+
+What it does:
+
+1. In a container of `BASE`, unpacks the Oracle home and skips `execemx.sql`, because the slim home has no EM Express
+   files and `catproc.sql` would fail with ORA-00600 registering them.
+2. [`db/create-db.sh`](db/create-db.sh) creates the database with `CREATE DATABASE` and runs the catalog scripts with
+   `catcon.pl`, as `catcdb.pl` would, without DBCA.
+3. [`db/post-db.sh`](db/post-db.sh) locks the default accounts, creates and opens `ORCLPDB1`, turns off automatic
+   maintenance tasks and AWR snapshots, and gathers the dictionary's statistics.
+4. [`db/shrink-db.sh`](db/shrink-db.sh) and [`db/swap-undo.sh`](db/swap-undo.sh) shrink the datafiles to what they use.
+5. [`db/cleanup.sh`](db/cleanup.sh) removes logs, traces and the parts of the home of components the database does not
+   have.
+6. Exports the container's filesystem as one layer, builds [`image/Dockerfile`](image/Dockerfile) on it, starts it
+   once and creates `PENITENT_IT` with [`db/bake-users.sh`](db/bake-users.sh), then exports and builds again.
+
+The container runs with `--init`: without a process that reaps them, the database leaves zombie processes and
+`shutdown immediate` hangs. The image uses [tini](https://github.com/krallin/tini) for the same reason, since
+Testcontainers does not pass `--init`.
+
+[`image/run.sh`](image/run.sh) starts the listener alongside the instance and registers the database with it as soon
+as both are up, instead of waiting for the listener to find it.
+
+## License
+
+The Oracle binaries in this image are under the
+[Oracle Technology Network License](https://www.oracle.com/downloads/licenses/standard-license.html), which allows
+their use for developing and testing applications. They are not covered by Penitent's license. If you are not entitled
+to use them, do not pull this image.
