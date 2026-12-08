@@ -54,6 +54,9 @@ public final class CursorBinding {
 		TypeBinding of(Class<?> javaType, CompositeType type, Connection connection);
 	}
 
+	/** {@code OracleTypes.CURSOR}, the type code of a nested cursor column. */
+	private static final int ORACLE_CURSOR = -10;
+
 	private final Class<?> javaType;
 	private final Map<String, JavaProperty> properties;
 	private final Constructor<?> recordConstructor;
@@ -169,6 +172,12 @@ public final class CursorBinding {
 					+ " AS CLOB) AS " + label + ", or t." + label + ".getClobVal() AS " + label + ", and read it as a"
 					+ " String");
 		}
+		if (isNestedCursor(metadata, column)) {
+			// before, an Object or a ResultSet got the driver's own, closed by the time the call returned (#389)
+			throw new PlsqlMappingException(what + " is a nested cursor, CURSOR(...), which Penitent does not read yet:"
+					+ " return the child rows from a cursor of their own, with their parent's key, or aggregate them,"
+					+ " as with JSON_ARRAYAGG, and read the text as a String or a PlsqlJson");
+		}
 		OracleScalar source = OracleScalar.of(metadata.getColumnTypeName(column));
 		// a type Penitent does not carry, refused by the column's type (#206)
 		String unknown = TextConversions.unknownRefusal(source, type, ConverterLookup.javaTypes(converters));
@@ -188,6 +197,15 @@ public final class CursorBinding {
 	private static boolean isXmlType(ResultSetMetaData metadata, int column) throws SQLException {
 		String name = metadata.getColumnTypeName(column);
 		return name != null && (name.equals("SYS.XMLTYPE") || name.equals("XMLTYPE"));
+	}
+
+	/**
+	 * Whether the column is a cursor, of a {@code CURSOR(...)} expression, which the driver describes as
+	 * {@code REFCURSOR}, of type code -10.
+	 */
+	private static boolean isNestedCursor(ResultSetMetaData metadata, int column) throws SQLException {
+		return metadata.getColumnType(column) == ORACLE_CURSOR
+				|| "REFCURSOR".equals(metadata.getColumnTypeName(column));
 	}
 
 	private static boolean isJdkScalar(Class<?> type) {
