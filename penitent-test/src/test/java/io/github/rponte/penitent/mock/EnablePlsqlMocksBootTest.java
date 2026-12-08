@@ -31,6 +31,7 @@ import io.github.rponte.penitent.mock.spring.EnablePlsqlMocks;
  * {@code @EnablePlsqlMocks} in a Spring Boot test: the DataSource Spring Boot creates, a Hikari pool, is wrapped, and
  * the JdbcTemplate and the transaction manager it configures use the wrapped one.
  */
+@UsesSpring
 class EnablePlsqlMocksBootTest {
 
 	static String url;

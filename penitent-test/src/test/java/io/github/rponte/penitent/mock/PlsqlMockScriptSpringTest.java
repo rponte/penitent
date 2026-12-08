@@ -24,6 +24,7 @@ import io.github.rponte.penitent.mock.spring.EnablePlsqlMocks;
  * {@code @PlsqlMockScript} with {@code @EnablePlsqlMocks}: applied once the test's edition begins, before Spring's test
  * transaction, so it commits nothing of it; and refused without {@code @EnablePlsqlMocks}, rather than ignored.
  */
+@UsesSpring
 class PlsqlMockScriptSpringTest {
 
 	static final String CHECKOUT_999 = """

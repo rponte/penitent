@@ -36,6 +36,7 @@ import io.github.rponte.penitent.spring.SpringPlsqlPackages;
  * wrapped, the edition begins before Spring's test transaction and ends after it, and compiling a stub never commits
  * that transaction.
  */
+@UsesSpring
 class EnablePlsqlMocksTest {
 
 	@PlsqlPackage("FREIGHTS")

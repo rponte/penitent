@@ -213,6 +213,12 @@ and the `Release` workflow fails before publishing when it does not.
   default locale, charset or time zone: pass `Locale.ROOT`, a charset or a zone explicitly.
 - **Assertions on dates with a time zone:** AssertJ compares `ZonedDateTime` and `OffsetDateTime` by instant, so a lost
   region or offset would pass. Compare them with `equals`, as the `assertExactly` helpers do.
+- **Spring is optional in `penitent-test`.** Its build runs the tests a second time with Spring off the classpath, the
+  Surefire execution `without-spring`, as a project without Spring would. A test that needs Spring is annotated
+  `@UsesSpring`, on its class or its method, and left out there: also when a run names its tests, as
+  `-Dtest='io/github/rponte/penitent/mock/**/*Test'`, which then runs them all without Spring. A class must load
+  without Spring to be filtered by its tag, so Spring's types stay out of the signatures of a class that has tests
+  which do not need it, a lambda's included: keep them in a nested class of their own, as `MockFromInstanceTest` does.
 - **Public API and internals:** what is under `io.github.rponte.penitent.internal` may change in any version, and is
   left out of the Javadoc. Everything else is API: it needs Javadoc, and the build fails on any Javadoc problem except
   missing `@param` and `@return` tags.
