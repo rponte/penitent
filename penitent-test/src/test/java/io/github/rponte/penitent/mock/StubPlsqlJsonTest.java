@@ -308,6 +308,32 @@ class StubPlsqlJsonTest {
 	}
 
 	@Test
+	@DisplayName("text: two long strings, the same but for the last character, are two documents, in a stub and in"
+			+ " verify, in an object and in an array (#381)")
+	void text_long_strings() {
+		TextDocs docs = textDocs();
+		TextDocs mock = mocks.mock(TextDocs.class);
+		String text = "x".repeat(600);
+		String other = "x".repeat(599) + "y";
+		when(mock.quoteClob(PlsqlJson.of("{\"a\":\"" + text + "\",\"b\":[\"" + text + "\"]}")))
+				.thenReturn(PlsqlJson.of("\"hit\""));
+
+		assertThat(docs.quoteClob(PlsqlJson.of("{\"b\":[\"" + text + "\"],\"a\":\"" + text + "\"}")).value())
+				.isEqualTo("hit");
+		assertThatThrownBy(() -> docs.quoteClob(PlsqlJson.of("{\"a\":\"" + other + "\",\"b\":[\"" + text + "\"]}")))
+				.isInstanceOf(PlsqlRoutineRaisedException.class)
+				.hasMessageContaining("no stub matches the arguments");
+		assertThatThrownBy(() -> docs.quoteClob(PlsqlJson.of("{\"a\":\"" + text + "\",\"b\":[\"" + other + "\"]}")))
+				.isInstanceOf(PlsqlRoutineRaisedException.class)
+				.hasMessageContaining("no stub matches the arguments");
+
+		verify(mock).quoteClob(PlsqlJson.of("{\"a\":\"" + text + "\",\"b\":[\"" + text + "\"]}"));
+		verify(mock).quoteClob(PlsqlJson.of("{\"a\":\"" + other + "\",\"b\":[\"" + text + "\"]}"));
+		verify(mock).quoteClob(PlsqlJson.of("{\"a\":\"" + text + "\",\"b\":[\"" + other + "\"]}"));
+		verify(mock, never()).quoteClob(PlsqlJson.of("{\"a\":\"" + other + "\",\"b\":[\"" + other + "\"]}"));
+	}
+
+	@Test
 	@DisplayName("text: a text that is not JSON matches no PlsqlJson, in a stub and in verify, rather than failing")
 	void text_not_json_matches_no_document() {
 		TextDocs docs = textDocs();

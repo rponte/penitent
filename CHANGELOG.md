@@ -231,7 +231,9 @@ All notable changes to this project are listed here. The format follows
   library, in a stub and in `verify` alike, on every version, as `JSON_EQUAL` compares them, lax syntax included; a
   composite in `verify` is compared as the stub compares it, as the text its writer wrote. On a database whose
   character set is not Unicode, `eqIgnoringFields` failed on 12.2 with `ORA-40441` for a text beyond ASCII: the
-  JSON is now read and written as its AL32UTF8 bytes (#345).
+  JSON is now read and written as its AL32UTF8 bytes (#345). Before 18c, a document's strings are compared by their
+  UTF-8 bytes: on 12.2 in `AL32UTF8`, Oracle read a string past 512 characters whose start is ASCII as empty, without
+  an error, so that any two such strings were the same (#381).
 - On Oracle 12.2, a method's first call took over a second with a dictionary of an ERP's size, in a session that
   compares in binary: Oracle did not push the list of routine names into the container database's view
   `ALL_ARGUMENTS`, and read every argument of the database through parallel servers, to keep a few. Before 18c, the

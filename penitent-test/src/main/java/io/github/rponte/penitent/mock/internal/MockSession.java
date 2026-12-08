@@ -71,6 +71,10 @@ public final class MockSession implements RowTypes {
 	 * writes them so; below, by their builders (#344).
 	 */
 	private boolean qualifiedExpressions;
+
+	/** How the stubs and verify tell two JSON documents apart, on this database's version: see JsonDocuments. */
+	private String sameDocument = JsonDocuments.sameDocument(false);
+
 	/**
 	 * The function that writes a composite type as JSON, by the type as PL/SQL names it, with an empty function for one
 	 * the mocks do not write so far: see {@link #serializerOf}.
@@ -102,6 +106,7 @@ public final class MockSession implements RowTypes {
 			Prerequisites.require(connection, SCHEMA_VERSION);
 			schema = single(connection, "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL");
 			qualifiedExpressions = connection.getMetaData().getDatabaseMajorVersion() >= 18;
+			sameDocument = JsonDocuments.sameDocument(!qualifiedExpressions);
 			defaultEdition = single(connection,
 					"SELECT PROPERTY_VALUE FROM DATABASE_PROPERTIES WHERE PROPERTY_NAME = 'DEFAULT_EDITION'");
 			dropLeftovers(connection);
@@ -623,7 +628,8 @@ public final class MockSession implements RowTypes {
 		for (Stub stub : stubsByPackage.get(pkg)) {
 			RoutineMetadata routine = routineOf(stub.invocation());
 			subprograms.computeIfAbsent(BodyRewriter.callKey(routine),
-					k -> new BodyRewriter.Subprogram(routine, new ArrayList<>(), serializers(routine), stripper))
+					k -> new BodyRewriter.Subprogram(routine, new ArrayList<>(), serializers(routine), stripper,
+							sameDocument))
 					.stubs().add(new BodyRewriter.StubbedCall(byParameter(routine, stub.invocation()), stub.action(),
 							shownStubs.get(stub)));
 		}
@@ -2138,11 +2144,11 @@ public final class MockSession implements RowTypes {
 	 * Whether {@code cameIn}, a recorded text, is the document {@code expected} is, told as a stub tells it (see
 	 * {@link JsonDocuments}), so that both agree, lax syntax included; SQL {@code NULL} is none.
 	 */
-	private static boolean sameDocument(Connection connection, String cameIn, String expected) throws SQLException {
+	private boolean sameDocument(Connection connection, String cameIn, String expected) throws SQLException {
 		if (cameIn == null) {
 			return false;
 		}
-		try (java.sql.CallableStatement call = connection.prepareCall("DECLARE\n" + JsonDocuments.SAME_DOCUMENT
+		try (java.sql.CallableStatement call = connection.prepareCall("DECLARE\n" + sameDocument
 				+ "BEGIN\n  ? := CASE WHEN l_penitent_same_document(?, ?) THEN 1 ELSE 0 END;\nEND;")) {
 			call.registerOutParameter(1, java.sql.Types.INTEGER);
 			call.setClob(2, new java.io.StringReader(cameIn), cameIn.length());
