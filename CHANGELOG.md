@@ -162,6 +162,10 @@ that moves to Spring. The build measures Oracle AI Database 26ai on the Autonomo
   dictionary query's plan hash, time and buffer gets from the shared pool. Given an earlier run's table, such as
   `main`'s, it also compares the two, with what changed in bold. It runs only when asked, on any database of the
   matrix, and `CONTRIBUTING.md` says when ([#262](https://github.com/rponte/penitent/issues/262)).
+- For development, `ValidationAtScaleReport`, in `penitent-core`'s integration tests, validates hundreds of
+  interfaces at once against `DictionaryReport`'s dictionary, as validation at startup does: one after another, as
+  `PlsqlPackagesValidator` does, and on threads, with each dictionary query's buffer gets and disk reads. It runs only
+  when asked, and `CONTRIBUTING.md` says when ([#377](https://github.com/rponte/penitent/issues/377)).
 - `@PlsqlType` on a routine's parameter, or on a `PlsqlOut`'s, names its argument's Oracle type, as on a block, and
   so chooses between versions that differ only in a collection or a composite, as `DBMS_OUTPUT.GET_LINES`'s package
   `TABLE` and SQL `VARRAY`. On a routine that is not overloaded, a type that is not the argument's is refused
