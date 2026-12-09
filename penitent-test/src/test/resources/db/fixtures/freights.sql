@@ -1286,3 +1286,54 @@ CREATE OR REPLACE PACKAGE BODY freight_archive AS
   END describe_archived;
 END freight_archive;
 /
+
+-- national text in each composite a stub writes, which a database whose character set is not Unicode cannot hold
+-- outside a national literal (#397): an object type, a nested table, a RECORD, an INDEX BY, returned, as the core
+-- sends none, and a %ROWTYPE. The real routines fail
+CREATE OR REPLACE TYPE freight_label_t AS OBJECT (
+  id   NUMBER,
+  name NVARCHAR2(20),
+  code NCHAR(4),
+  note NCLOB
+)
+/
+
+CREATE OR REPLACE TYPE freight_label_list_t AS TABLE OF NVARCHAR2(20)
+/
+
+CREATE TABLE freight_label (
+  id   NUMBER PRIMARY KEY,
+  name NVARCHAR2(20)
+)
+/
+
+CREATE OR REPLACE PACKAGE freight_labels AS
+  TYPE label_rec IS RECORD (id NUMBER, name NVARCHAR2(20), code NCHAR(4));
+  TYPE label_map IS TABLE OF NVARCHAR2(20) INDEX BY PLS_INTEGER;
+  FUNCTION object_id(p_label freight_label_t) RETURN NUMBER;
+  FUNCTION object_of(p_id NUMBER) RETURN freight_label_t;
+  FUNCTION list_count(p_names freight_label_list_t) RETURN NUMBER;
+  FUNCTION list_of(p_id NUMBER) RETURN freight_label_list_t;
+  FUNCTION record_id(p_label label_rec) RETURN NUMBER;
+  FUNCTION record_of(p_id NUMBER) RETURN label_rec;
+  FUNCTION map_of(p_id NUMBER) RETURN label_map;
+  FUNCTION row_id(p_label freight_label%ROWTYPE) RETURN NUMBER;
+  FUNCTION row_of(p_id NUMBER) RETURN freight_label%ROWTYPE;
+END freight_labels;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_labels AS
+  FUNCTION object_id(p_label freight_label_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION object_of(p_id NUMBER) RETURN freight_label_t IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION list_count(p_names freight_label_list_t) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20490, 'real');
+  END;
+  FUNCTION list_of(p_id NUMBER) RETURN freight_label_list_t IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION record_id(p_label label_rec) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION record_of(p_id NUMBER) RETURN label_rec IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION map_of(p_id NUMBER) RETURN label_map IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION row_id(p_label freight_label%ROWTYPE) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION row_of(p_id NUMBER) RETURN freight_label%ROWTYPE IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+END freight_labels;
+/

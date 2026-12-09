@@ -119,6 +119,12 @@ All notable changes to this project are listed here. The format follows
   stub, or answered with the stub of another call, and a converter of the settings was missing
   ([#395](https://github.com/rponte/penitent/issues/395)).
 
+- `penitent-test`: a stub writes the national text of a composite, an `NVARCHAR2`, `NCHAR` or `NCLOB` attribute of an
+  object type, field of a RECORD or `%ROWTYPE`, or element of a collection, as a national literal
+  ([#397](https://github.com/rponte/penitent/issues/397)). Written as a plain one, it went through the database's
+  character set first, which, if not Unicode, turned what it cannot hold into a replacement character: in WE8DEC,
+  `'日本'` became `'¿¿'`, so that no stub matched it, `verify` counted two such values as one, and a stub returned
+  it altered. A national parameter alone already went as a national literal.
 - Oracle's `XMLTYPE`, which Penitent does not carry yet ([#122](https://github.com/rponte/penitent/issues/122)), is
   refused clearly in every place, naming where it is and how to get the document's text
   ([#386](https://github.com/rponte/penitent/issues/386)):

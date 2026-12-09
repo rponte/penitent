@@ -59,8 +59,25 @@ class StubThroughALinkTest {
 			when(mock.answer()).thenReturn(BigDecimal.ONE);
 		});
 		assertThat(thrown).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("STL_REMOTE_SYN is a synonym of REMOTE_OWNER.SOME_PKG in the database of link"
-						+ " PENITENT_NO_SUCH_LINK, which Penitent does not follow")
+				.hasMessageContaining("STL_REMOTE_SYN is a synonym of REMOTE_OWNER.SOME_PKG in the database of link "
+						+ linkAsStored() + ", which Penitent does not follow")
 				.hasMessageNotContaining("does not exist");
+	}
+
+	/**
+	 * PENITENT_NO_SUCH_LINK as the dictionary holds it, named by a synonym without a domain: with the local database's
+	 * domain, which Oracle appends, where the global name has one, as {@code ORCLPDB1.LOCALDOMAIN} (#397).
+	 */
+	private static String linkAsStored() {
+		try (java.sql.Connection connection = TestDatabase.pool().getConnection();
+				java.sql.Statement statement = connection.createStatement();
+				java.sql.ResultSet rows = statement.executeQuery("SELECT GLOBAL_NAME FROM GLOBAL_NAME")) {
+			rows.next();
+			String global = rows.getString(1);
+			int dot = global.indexOf('.');
+			return "PENITENT_NO_SUCH_LINK" + (dot < 0 ? "" : global.substring(dot));
+		} catch (java.sql.SQLException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 }
