@@ -35,6 +35,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.transaction.ConfigurableTransactionManager;
 
 import io.github.rponte.penitent.PlsqlBind;
+import io.github.rponte.penitent.PlsqlFeature;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.PlsqlTransactions;
@@ -164,6 +165,65 @@ class PlsqlAutoConfigurationTest {
 	void bind_default_refused() {
 		runner.withPropertyValues("penitent.bind=DEFAULT").run(context -> assertThat(context).hasFailed()
 				.getFailure().rootCause().hasMessageContaining("penitent.bind must be BY_POSITION or BY_NAME"));
+	}
+
+	@Test
+	@DisplayName("penitent.features.* turns a feature on or off, in kebab-case or as the constant; unset, its default")
+	void feature_property() {
+		runner.run(context -> assertThat(context.getBean(PlsqlSettings.class)
+				.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).isTrue());
+		runner.withPropertyValues("penitent.features.follow-synonyms-on-error=false")
+				.run(context -> assertThat(context.getBean(PlsqlSettings.class)
+						.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).isFalse());
+		runner.withPropertyValues("penitent.features.FOLLOW_SYNONYMS_ON_ERROR=false")
+				.run(context -> assertThat(context.getBean(PlsqlSettings.class)
+						.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).isFalse());
+		runner.withPropertyValues("penitent.features.follow-synonyms-on-error=true")
+				.run(context -> assertThat(context.getBean(PlsqlSettings.class)
+						.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).isTrue());
+	}
+
+	@Test
+	@DisplayName("a feature from an environment variable, PENITENT_FEATURES_FOLLOW_SYNONYMS_ON_ERROR, or a system property")
+	void feature_from_the_environment() {
+		runner.withInitializer(context -> context.getEnvironment().getPropertySources().addFirst(
+				new org.springframework.core.env.SystemEnvironmentPropertySource("test-systemEnvironment",
+						java.util.Map.of("PENITENT_FEATURES_FOLLOW_SYNONYMS_ON_ERROR", "false"))))
+				.run(context -> assertThat(context.getBean(PlsqlSettings.class)
+						.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).isFalse());
+		runner.withSystemProperties("penitent.features.follow-synonyms-on-error=false")
+				.run(context -> assertThat(context.getBean(PlsqlSettings.class)
+						.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).isFalse());
+	}
+
+	@Test
+	@DisplayName("a feature that does not exist, or a value that is not a boolean, is refused at startup")
+	void feature_unknown_refused() {
+		runner.withPropertyValues("penitent.features.follow-synonym-on-error=false")
+				.run(context -> assertThat(context).hasFailed());
+		runner.withPropertyValues("penitent.features.follow-synonyms-on-error=nope")
+				.run(context -> assertThat(context).hasFailed());
+	}
+
+	@Test
+	@DisplayName("customizers apply on top of penitent.features")
+	void feature_then_customizer() {
+		runner.withBean(PlsqlSettingsCustomizer.class,
+				() -> settings -> settings.withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, true))
+				.withPropertyValues("penitent.features.follow-synonyms-on-error=false")
+				.run(context -> assertThat(context.getBean(PlsqlSettings.class)
+						.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).isTrue());
+	}
+
+	@Test
+	@DisplayName("a PlsqlSettings bean of the application wins, and penitent.features set with it is a warning")
+	void own_settings_win_over_features(CapturedOutput output) {
+		runner.withUserConfiguration(OwnSettings.class)
+				.withPropertyValues("penitent.features.follow-synonyms-on-error=false")
+				.run(context -> assertThat(context.getBean(PlsqlSettings.class)
+						.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).isTrue());
+		assertThat(output).contains("penitent.features.follow-synonyms-on-error is set but not applied: a"
+				+ " PlsqlSettings bean is defined");
 	}
 
 	record Tag(String value) {

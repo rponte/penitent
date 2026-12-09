@@ -1,8 +1,12 @@
 package io.github.rponte.penitent.boot;
 
+import java.util.EnumMap;
+import java.util.Map;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import io.github.rponte.penitent.PlsqlBind;
+import io.github.rponte.penitent.PlsqlFeature;
 import io.github.rponte.penitent.PlsqlSettings;
 
 /**
@@ -19,6 +23,13 @@ public class PlsqlProperties {
 	 */
 	private PlsqlBind bind;
 
+	/**
+	 * The features to turn on or off, by name in kebab-case, as
+	 * {@code penitent.features.follow-synonyms-on-error=false}: see {@link PlsqlFeature}. Unset, each keeps its
+	 * default. A name that is no feature, or a value that is not a boolean, stops the context.
+	 */
+	private final Map<PlsqlFeature, Boolean> features = new EnumMap<>(PlsqlFeature.class);
+
 	private final Validation validation = new Validation();
 
 	public PlsqlBind getBind() {
@@ -31,6 +42,10 @@ public class PlsqlProperties {
 			throw new IllegalArgumentException("penitent.bind must be BY_POSITION or BY_NAME, not DEFAULT");
 		}
 		this.bind = bind;
+	}
+
+	public Map<PlsqlFeature, Boolean> getFeatures() {
+		return features;
 	}
 
 	public Validation getValidation() {
