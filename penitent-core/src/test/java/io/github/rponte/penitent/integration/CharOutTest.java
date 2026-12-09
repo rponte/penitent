@@ -140,13 +140,30 @@ class CharOutTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("an OUT CHAR ending in a tab, a line break, a no-break space or a NUL: kept, only U+0020 is padding")
+	@DisplayName("an OUT CHAR ending in a tab, a line break, a no-break space, where the character set holds one, or a"
+			+ " NUL: kept, only U+0020 is padding")
 	void out_char_keeps_other_characters() {
 		assertThat(out("ab\t")).isEqualTo("ab\t");
 		assertThat(out("ab\n")).isEqualTo("ab\n");
 		assertThat(out("ab\r\n  ")).isEqualTo("ab\r\n");
-		assertThat(out("ab ")).isEqualTo("ab ");
+		if (holdsNoBreakSpace()) {
+			assertThat(out("ab ")).isEqualTo("ab ");
+		}
 		assertThat(out("ab\u0000")).isEqualTo("ab\u0000");
+	}
+
+	/**
+	 * Whether the database's character set holds a no-break space: {@code WE8DEC}, as Oracle's 12.2 image has, turns
+	 * it into a blank, {@code U+0020}, which a {@code CHAR} pads with (#341).
+	 */
+	private static boolean holdsNoBreakSpace() {
+		try (Connection c = DATA_SOURCE.getConnection(); Statement s = c.createStatement();
+				java.sql.ResultSet rs = s.executeQuery("select ascii(to_char(unistr('\\00A0'))) from dual")) {
+			rs.next();
+			return rs.getInt(1) != ' ';
+		} catch (SQLException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	@Test

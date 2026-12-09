@@ -97,6 +97,11 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 		return base().equals("RAW") || isLongRaw();
 	}
 
+	/** A {@code LONG}, as a parameter's or a column's type, or as a package type's {@code PL/SQL LONG}. */
+	public boolean isLong() {
+		return base().equals("LONG") || base().equals("PL/SQL LONG");
+	}
+
 	/** A {@code LONG RAW}, as a parameter's or a column's type, or as a package type's {@code PL/SQL LONG RAW}. */
 	public boolean isLongRaw() {
 		return base().equals("LONG RAW") || base().equals("PL/SQL LONG RAW");

@@ -12,6 +12,7 @@ import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlRoutine;
 import io.github.rponte.penitent.PlsqlSchema;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
 
 /**
  * How an {@code @PlsqlSchema} interface's routines resolve their names, each on its own, as Oracle does (#169): an
@@ -140,6 +141,19 @@ class StandaloneResolutionTest extends OracleIntegrationTest {
 		BigDecimal throughSynonym(BigDecimal pA);
 	}
 
+	/** A routine this user may not execute beside two it may, one of them raising ORA-01031 itself. */
+	@PlsqlSchema
+	interface NoExecuteBeside {
+		@PlsqlRoutine("NOEXEC")
+		BigDecimal throughSynonym(BigDecimal pA);
+
+		@PlsqlRoutine("LEG_OWN_01")
+		BigDecimal legOwn01(BigDecimal pA, String pB);
+
+		@PlsqlRoutine("NOEXEC_RAISES")
+		BigDecimal raises(BigDecimal pA);
+	}
+
 	@PlsqlSchema("penitent_it_core_owner")
 	interface NoExecuteInItsSchema {
 		@PlsqlRoutine("NOEXEC_T")
@@ -216,6 +230,24 @@ class StandaloneResolutionTest extends OracleIntegrationTest {
 						+ " is not a function or a procedure this user may use");
 		assertThatThrownBy(() -> PlsqlPackages.create(NoExecuteInItsSchema.class, DATA_SOURCE).direct(BigDecimal.ONE))
 				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("PENITENT_IT_CORE_OWNER.NOEXEC_T does not exist");
+	}
+
+	/**
+	 * Oracle 12.2's {@code NAME_RESOLVE} fails with {@code ORA-01031} for a routine this user sees, through
+	 * {@code DEBUG}, but may not execute, where 18c and later fail with {@code ORA-06564}: the routines of the same
+	 * interface, which resolve in the same round trip, are not taken with it (#341).
+	 */
+	@Test
+	@DisplayName("a function this user may not execute does not keep the interface's others from their calls; an"
+			+ " ORA-01031 a routine raises stays its own")
+	void not_executable_beside_others() {
+		NoExecuteBeside beside = PlsqlPackages.create(NoExecuteBeside.class, DATA_SOURCE);
+
+		assertThat(beside.legOwn01(BigDecimal.TEN, "x")).isNotNull();
+		assertThatThrownBy(() -> beside.throughSynonym(BigDecimal.ONE)).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("NOEXEC").hasMessageContaining("does not exist");
+		assertThatThrownBy(() -> beside.raises(BigDecimal.ONE)).isInstanceOf(PlsqlRoutineRaisedException.class)
+				.hasMessageContaining("ORA-01031");
 	}
 
 	@Test
