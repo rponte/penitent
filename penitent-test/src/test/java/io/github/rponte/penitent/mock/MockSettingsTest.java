@@ -35,6 +35,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import io.github.rponte.penitent.PlsqlBind;
+import io.github.rponte.penitent.PlsqlFeature;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
@@ -785,6 +786,49 @@ public class MockSettingsTest {
 			+ " as the other calls the mocked routine too")
 	void spring_two_beans_different_one_primary() {
 		TestKit.run(PrimaryDifferentSample.class).assertStatistics(stats -> stats.started(1).succeeded(1));
+	}
+
+	/** Two beans of one interface, one following synonyms on error, the other not (#394). */
+	@Configuration
+	static class TwoFeatures {
+
+		@Bean(destroyMethod = "")
+		DataSource dataSource() {
+			return pool;
+		}
+
+		@Bean
+		Codes following(DataSource dataSource) {
+			return SpringPlsqlPackages.create(Codes.class, dataSource, CONVERTERS);
+		}
+
+		@Bean
+		Codes notFollowing(DataSource dataSource) {
+			return SpringPlsqlPackages.create(Codes.class, dataSource,
+					CONVERTERS.withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, false));
+		}
+	}
+
+	@ExtendWith(TestKit.OnlyThroughTheTestKit.class)
+	@SpringJUnitConfig(TwoFeatures.class)
+	@EnablePlsqlMocks
+	static class TwoFeaturesSample {
+
+		@Autowired PlsqlMocks mocks;
+
+		@Test
+		void refused() {
+			assertThatThrownBy(() -> mocks.mock(Codes.class))
+					.isInstanceOf(IllegalStateException.class)
+					.hasMessageStartingWith("the context has 2 beans of " + Codes.class.getName()
+							+ " created with different settings, [following, notFollowing]");
+		}
+	}
+
+	@Test
+	@DisplayName("mock(Class) in Spring, two beans of the interface whose settings differ in a feature only: refused")
+	void spring_two_beans_different_features() {
+		TestKit.run(TwoFeaturesSample.class).assertStatistics(stats -> stats.started(1).succeeded(1));
 	}
 
 	static final AtomicInteger LAZY_CREATED = new AtomicInteger();

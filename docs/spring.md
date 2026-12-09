@@ -97,9 +97,10 @@ PlsqlSettingsCustomizer converters() {
 `PlsqlSettings` is immutable, so a customizer returns the settings to use instead of changing the ones it receives.
 
 **A `PlsqlSettings` bean of the application wins,** as with any Spring Boot autoconfiguration: the starter does not
-build its own, and neither `penitent.bind` nor the customizers apply. That makes it easy to replace the settings in a
-test while the production properties stay in place. Spring Boot would say nothing about the ignored property; here,
-if `penitent.bind` is set, a warning at startup says it is not applied.
+build its own, and neither `penitent.bind`, `penitent.features.*` nor the customizers apply. That makes it easy to
+replace the settings in a test while the production properties stay in place. Spring Boot would say nothing about the
+ignored properties; here, if `penitent.bind` or a `penitent.features.*` is set, a warning at startup names each one not
+applied.
 
 ## Transactions and exceptions
 

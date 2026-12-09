@@ -34,6 +34,47 @@ penitent:
 | How parameters are bound: see [By position or by name](routines.md#by-position-or-by-name) | `withBind(PlsqlBind.BY_NAME)` | `BY_POSITION` |
 | Converters of your types | `withConverters(PlsqlConverters.of(...))` | none |
 | Exception translator | `withExceptionTranslator(translator)` | `DefaultPlsqlExceptionTranslator`, or the Spring translator with `penitent-spring` |
+| A [feature](#features), on or off | `withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, false)` | each feature's own |
+
+## Features
+
+A feature is a behavior you turn on or off with a boolean. Each one carries its default, the one that suits most
+applications, and `withFeature` takes the value itself, so a value read from the environment goes straight in:
+
+<!-- snippet: untested -->
+```java
+PlsqlSettings settings = PlsqlSettings.defaults()
+        .withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, config.followSynonyms());
+```
+
+With Spring Boot, each one is a property under `penitent.features`, in kebab-case, or an environment variable, as
+`PENITENT_FEATURES_FOLLOW_SYNONYMS_ON_ERROR=false`. A name that is not a feature stops the context:
+
+<!-- snippet: untested -->
+```yaml
+penitent:
+  features:
+    follow-synonyms-on-error: false
+```
+
+| Feature | Default | What it does |
+|---|---|---|
+| `FOLLOW_SYNONYMS_ON_ERROR` | on | When a package, a routine or a type is not found, follows the synonyms of its name in `ALL_SYNONYMS` to say where they point: to another database, to a name that is not there, or into a cycle |
+
+**`FOLLOW_SYNONYMS_ON_ERROR`** costs one query per synonym followed, and only when a name fails. A failing name is not
+cached, so each call that meets it pays again. That is a few milliseconds on 19c and 26ai, but about 60 ms per failing
+name on 21c, where `ALL_SYNONYMS` is slow. Turn it off to fail fast with no extra query, as when many instances start
+together and meet the same broken names. The error is then the generic one, with a hint:
+
+<!-- snippet: untested -->
+```
+answer(): package APP.ORDERS_SYN does not exist or is not visible to this user. If it is a synonym, enable
+PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR (penitent.features.follow-synonyms-on-error) to have Penitent say where it points
+```
+
+It applies alike to calls, to `PlsqlPackages.validate` and to the stubs of `penitent-test`, so the first call and the
+validation at startup fail with the same message. A name with `@link` written in it is still refused as behind a
+database link, since that takes no query.
 
 ## What is closer to the call wins
 
