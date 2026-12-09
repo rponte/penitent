@@ -30,8 +30,26 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  */
 class DbLinkRefusalTest extends OracleIntegrationTest {
 
-	private static final String NOT_FOLLOWED = " in the database of link PENITENT_NO_SUCH_LINK, which Penitent does"
-			+ " not follow";
+	private static final String NOT_FOLLOWED = " in the database of link " + linkAsStored("PENITENT_NO_SUCH_LINK")
+			+ ", which Penitent does not follow";
+
+	/**
+	 * {@code link} as the dictionary holds a link a synonym names without a domain: with the local database's domain,
+	 * which Oracle appends, as {@code PENITENT_NO_SUCH_LINK.LOCALDOMAIN} where the global name is
+	 * {@code ORCLPDB1.LOCALDOMAIN} (#397); as it is where the global name has no domain, as in Oracle's Free images.
+	 */
+	static String linkAsStored(String link) {
+		try (java.sql.Connection connection = DATA_SOURCE.getConnection();
+				java.sql.Statement statement = connection.createStatement();
+				java.sql.ResultSet rows = statement.executeQuery("SELECT GLOBAL_NAME FROM GLOBAL_NAME")) {
+			rows.next();
+			String global = rows.getString(1);
+			int dot = global.indexOf('.');
+			return dot < 0 ? link : link + global.substring(dot);
+		} catch (java.sql.SQLException e) {
+			throw new IllegalStateException(e);
+		}
+	}
 
 	@PlsqlPackage("REMOTE_PKG_SYN")
 	interface Remote {

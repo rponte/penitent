@@ -133,9 +133,30 @@ class PlsqlSizeLimitTest extends OracleIntegrationTest {
 
 	private final Sizes sizes = pkg(Sizes.class);
 
-	/** {@code bytes} bytes in AL32UTF8: two-byte 'ã's, and an 'a' for an odd count. */
+	/**
+	 * The bytes of an {@code 'ã'} in the database's character set: two in AL32UTF8, one in a single-byte set such as
+	 * WE8DEC (#397).
+	 */
+	private static int tildeBytes() {
+		try (Connection connection = DATA_SOURCE.getConnection(); Statement statement = connection.createStatement();
+				java.sql.ResultSet rows = statement.executeQuery("SELECT LENGTHB('ã') FROM DUAL")) {
+			rows.next();
+			return rows.getInt(1);
+		} catch (SQLException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	private static final int TILDE_BYTES = tildeBytes();
+
+	/** {@code bytes} bytes in the database's character set: 'ã's, two-byte ones in AL32UTF8, and 'a's for the rest. */
 	private static String multibyte(int bytes) {
-		return "ã".repeat(bytes / 2) + (bytes % 2 == 1 ? "a" : "");
+		return "ã".repeat(bytes / TILDE_BYTES) + "a".repeat(bytes % TILDE_BYTES);
+	}
+
+	/** The bytes of {@code text}, of 'a's and 'ã's, in the database's character set. */
+	private static int databaseBytes(String text) {
+		return text.length() + (TILDE_BYTES - 1) * (int) text.chars().filter(c -> c == 'ã').count();
 	}
 
 	private static byte[] bytes(int length) {
@@ -158,7 +179,7 @@ class PlsqlSizeLimitTest extends OracleIntegrationTest {
 	@DisplayName("a VARCHAR2, a CHAR and a LONG IN: up to 32,767 bytes, one-byte and two-byte characters")
 	void texts_in_up_to_the_limit() {
 		for (String text : new String[] { "a".repeat(LIMIT), multibyte(LIMIT), multibyte(LIMIT - 1) }) {
-			int bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+			int bytes = databaseBytes(text);
 			assertThat(sizes.textBytes(text)).isEqualTo(bytes);
 			assertThat(sizes.charBytes(text)).isEqualTo(bytes);
 			assertThat(sizes.longBytes(text)).isEqualTo(bytes);

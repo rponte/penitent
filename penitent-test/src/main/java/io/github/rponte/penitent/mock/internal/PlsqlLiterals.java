@@ -293,11 +293,23 @@ public final class PlsqlLiterals {
 		}
 		if (value instanceof Struct struct) {
 			Mark mark = marks.of(struct.getSQLTypeName());
-			return arguments(mark, attributesOf(struct, mark, connection), marks, connection);
+			Object[] attributes = attributesOf(struct, mark, connection);
+			int[] types = new int[attributes.length];
+			if (struct instanceof oracle.jdbc.OracleStruct oracle
+					&& oracle.getOracleMetaData() instanceof oracle.jdbc.OracleTypeMetaData.Struct described) {
+				java.sql.ResultSetMetaData metadata = described.getMetaData();
+				for (int i = 0; i < types.length && i < metadata.getColumnCount(); i++) {
+					types[i] = metadata.getColumnType(i + 1);
+				}
+			}
+			return arguments(mark, attributes, types, marks, connection);
 		}
 		if (value instanceof OracleArray array) {
 			// java.sql.Array has the element's type, not its own: the driver's does
-			return arguments(marks.of(array.getSQLTypeName()), (Object[]) array.getArray(), marks, connection);
+			Object[] elements = (Object[]) array.getArray();
+			int[] types = new int[elements.length];
+			java.util.Arrays.fill(types, array.getBaseType());
+			return arguments(marks.of(array.getSQLTypeName()), elements, types, marks, connection);
 		}
 		if (value instanceof Timestamp timestamp) {
 			// how the driver hands back a DATE or a TIMESTAMP: as a TIMESTAMP literal, it converts to either one
@@ -306,13 +318,37 @@ public final class PlsqlLiterals {
 		return of(value);
 	}
 
-	private static String arguments(Mark type, Object[] values, TypeMarks marks, Connection connection)
+	/**
+	 * The constructor or qualified expression of {@code type} with {@code values}, each of the JDBC type in
+	 * {@code types} that the driver describes it as: national text, of an {@code NVARCHAR2}, an {@code NCHAR} or an
+	 * {@code NCLOB}, as a national literal (#397). As a plain literal, it went through the database's character set
+	 * first, which, if not Unicode, turned what it cannot hold into a replacement character: in WE8DEC,
+	 * {@code '日本'} became {@code '¿¿'}, so that no stub matched it. An {@code N'...'} literal keeps it, from drivers
+	 * 19, 21 and 23, measured on Oracle 12.2 in WE8DEC.
+	 */
+	private static String arguments(Mark type, Object[] values, int[] types, TypeMarks marks, Connection connection)
 			throws SQLException {
 		StringJoiner joined = new StringJoiner(", ", (type.list() == null ? type.name() : type.list()) + "(", ")");
 		for (int i = 0; i < values.length; i++) {
-			joined.add((type.indexed() ? (i + 1) + " => " : "") + write(values[i], marks, connection));
+			String national = national(types[i]) ? textOf(values[i]) : null;
+			joined.add((type.indexed() ? (i + 1) + " => " : "") + (national != null
+					? nationalText(national, types[i] == java.sql.Types.NCLOB)
+					: write(values[i], marks, connection)));
 		}
 		return type.list() == null ? joined.toString() : type.name() + "(" + joined + ")";
+	}
+
+	/** Whether a value of the JDBC type {@code type} is national text. */
+	private static boolean national(int type) {
+		return type == java.sql.Types.NVARCHAR || type == java.sql.Types.NCHAR || type == java.sql.Types.NCLOB;
+	}
+
+	/** {@code value} as text, read whole from a {@code Clob}; {@code null} for a value that is not text. */
+	private static String textOf(Object value) throws SQLException {
+		if (value instanceof java.sql.Clob clob) {
+			return clob.getSubString(1, Math.toIntExact(clob.length()));
+		}
+		return value instanceof String text ? text : null;
 	}
 
 	/**
