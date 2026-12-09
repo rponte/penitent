@@ -285,9 +285,9 @@ Which Oracle JDBC driver works with which Oracle Database, as the build tests th
 | **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² |
 | **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ |
 | **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ |
-| **18.x** and older | ❔ | ❔ | ❔ | ❔ | ❔ |
+| **18.x** and older | ❌ | ❌ | ❌ | ❌ | ❌ |
 
-✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ⚠️ the whole suite ran once, by hand, with each artifact of the version · ❔ not measured yet, on the [roadmap](docs/roadmap.md)<br>
+✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ⚠️ the whole suite ran once, by hand, with each artifact of the version · ❔ not measured yet, on the [roadmap](docs/roadmap.md) · ❌ refused when a proxy is created and on each connection: a driver older than 19 failed on cursors, JSON and the mocks' `verify`, and read an `INDEX BY` back as nulls ([#400](https://github.com/rponte/penitent/issues/400))<br>
 ¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose `false` they send as `TRUE`, refused: see [Driver versions](docs/compatibility.md#driver-versions).<br>
 ² except a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result`, which driver 23 reads as `true` or
 `false` before 23ai: Penitent warns, and [Database versions](docs/compatibility.md#database-versions) shows the ways

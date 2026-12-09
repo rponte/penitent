@@ -18,6 +18,7 @@ import io.github.rponte.penitent.internal.binding.StructShapeMismatch;
 import io.github.rponte.penitent.internal.binding.TemporaryLobs;
 import io.github.rponte.penitent.internal.driver.DriverBoundary;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
+import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.metadata.Dictionary.SqlFailure;
 import io.github.rponte.penitent.internal.metadata.ReturnType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
@@ -63,6 +64,8 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 	 *            not declare one, the converters and the translator
 	 */
 	public RoutineInvocationHandler(Class<?> type, DataSource dataSource, PlsqlSettings settings) {
+		// a driver older than the library's minimum fails as the application starts, not on its calls (#400)
+		DriverProfile.requireSupportedDriverOnTheClasspath();
 		this.type = type;
 		this.connections = new Connections.FromDataSource(dataSource);
 		this.settings = settings;

@@ -33,7 +33,7 @@ first one in the table; no difference between the artifacts of a version has eve
 | 23.26.3 | `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ Validated: the whole suite, with `ojdbc17` |
 | 21.24.0.0 | `ojdbc11`, `ojdbc8` | ✅ Validated: the whole suite, with `ojdbc11` and the differences below |
 | 19.33.0.0 | `ojdbc10`, `ojdbc8` | ✅ Validated: the whole suite, with `ojdbc10` and the differences below |
-| 18.x and older | | ⚠️ Not measured |
+| 18.x and older | `ojdbc8`, and older | ❌ Refused, when a proxy is created and on each connection ([#400](https://github.com/rponte/penitent/issues/400)): measured with `ojdbc8` 12.2.0.1 on Oracle 12.2, the library does not compile against it, and, with the library built as usual, it failed on every cursor (`Invalid column type: 2012`), every JSON value and the mocks' `verify` (`NoClassDefFoundError: oracle/sql/json/OracleJsonException`), and read an `INDEX BY` and a `CHAR` output back as nulls, without an error. Driver 18 was not measured, and is refused as older than 19 |
 
 Before driver 23, the driver does some things differently. The library works around them, so that the same code
 gives the same result on every version, except for two cases the driver cannot do at all. These apply to drivers 21
@@ -86,9 +86,9 @@ Which driver works with which database, as every build tests them:
 | **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² | ⚠️ ² ³ |
 | **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ❔ ¹ |
 | **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ✅ ¹ ³ |
-| **18.x** and older | ❔ | ❔ | ❔ | ❔ | ❔ | ❔ |
+| **18.x** and older | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ ⁴ |
 
-✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ⚠️ the whole suite ran once, by hand, with each artifact of the version, over TLS, as [Cloud](#cloud) details · ❔ not measured yet, on the [roadmap](roadmap.md)<br>
+✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ⚠️ the whole suite ran once, by hand, with each artifact of the version, over TLS, as [Cloud](#cloud) details · ❔ not measured yet, on the [roadmap](roadmap.md) · ❌ refused, with a message that says why and what to use<br>
 ¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose
 `false` they send as `TRUE`, refused: see [Driver versions](#driver-versions).<br>
 ² except a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result`, which driver 23 reads as `true` or `false`
@@ -97,7 +97,8 @@ routine's is read right.<br>
 ³ Oracle's [interoperability matrix](https://www.oracle.com/database/technologies/faq-jdbc.html) lists drivers 21
 and 19 as having supported 12.2, and driver 23 as never supporting it. The build runs the whole suite on 12.2 with
 `ojdbc8` of driver 19, and, as an experimental job, with `ojdbc17` of driver 23, which passes it too, without Oracle's
-support. Driver 21, between them, has not run on 12.2 yet.
+support. Driver 21, between them, has not run on 12.2 yet.<br>
+⁴ refused, with a message that names the drivers to use ([#400](https://github.com/rponte/penitent/issues/400)): driver 12.2, which Oracle lists for Database 12.2, failed on cursors, JSON and the mocks' `verify`, and read an `INDEX BY` back as nulls. See [Driver versions](#driver-versions).
 
 Oracle 19c is measured on Oracle's Autonomous Database Free, the 19c image Oracle publishes for anyone to pull. It is
 Enterprise Edition with a recent release update and the same PL/SQL as any other 19c. The tests run as a regular
@@ -785,7 +786,6 @@ that text, on every version.
   `ORA-04036`, the instance's PGA limit, on 23ai Free and on 26ai, after about 23 s. The stub is then refused saying
   that it is too large and what to do, without the body, as a test of that message checks; where the limit lies
   depends on the instance, so no test reaches it ([#130](https://github.com/rponte/penitent/issues/130)).
-- Drivers 18.x and older ([on demand](roadmap.md#on-demand)).
 - Resilience4j's `@Retry` on a `@Transactional` method, `@Bulkhead` and `@RateLimiter`
   ([#72](https://github.com/rponte/penitent/issues/72)).
 - A Jakarta EE container's `DataSource` inside a JTA transaction, with `create` or with `PlsqlPackages.using`
