@@ -90,10 +90,10 @@ public final class PlsqlPackages {
 		}
 		requireOneContainer(type);
 
-		PlsqlExceptionTranslator translator = settings.exceptionTranslator()
-				.orElseGet(DefaultPlsqlExceptionTranslator::new);
+		PlsqlSettings withTranslator = settings.exceptionTranslator().isPresent() ? settings
+				: settings.withExceptionTranslator(new DefaultPlsqlExceptionTranslator());
 		Object proxy = Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type },
-				new RoutineInvocationHandler(type, dataSource, translator, settings.converters(), settings.bind()));
+				new RoutineInvocationHandler(type, dataSource, withTranslator));
 		return type.cast(proxy);
 	}
 
