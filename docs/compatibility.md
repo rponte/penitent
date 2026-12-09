@@ -71,6 +71,7 @@ code from one to another. The whole suite runs against each database below, with
 | Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | ✅ Validated: the whole suite, with the differences below |
 | Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` (19.33) | ✅ Validated: the whole suite, over TLS, with the differences below |
 | Oracle AI Database 26ai on the Autonomous Database | `ghcr.io/oracle/adb-free:26.11.3.1-26ai` (23.26.4.1) | ⚠️ Validated: the whole suite, over TLS, with `ojdbc17` in every build, and with every driver above measured once. See [Cloud](#cloud) |
+| Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208` (12.2.0.1, AL32UTF8), built from Oracle's own binaries (`docker/oracle-12.2`); and Oracle's image of 2017 in WE8DEC | ⚠️ Validated: the whole suite, in AL32UTF8 with drivers 19 and 23, and in WE8DEC with driver 23, with the differences below ([#256](https://github.com/rponte/penitent/issues/256)); on pull requests only |
 
 Oracle AI Database 26ai is the successor of Oracle Database 23ai: the same release, 23, under a new name from its
 release update 23.26 on, reached with no database upgrade. Both report version 23, to the driver and to
@@ -80,19 +81,23 @@ runs the whole suite with every driver too ([#258](https://github.com/rponte/pen
 
 Which driver works with which database, as every build tests them:
 
-| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | 26ai on the Autonomous Database (23.26.4.1) | Oracle Database 23ai (23.9) | Oracle 21c (21.3) | Oracle 19c (19.33) |
-|---|:---:|:---:|:---:|:---:|:---:|
-| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² |
-| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ |
-| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ |
-| **18.x** and older | ❔ | ❔ | ❔ | ❔ | ❔ |
+| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | 26ai on the Autonomous Database (23.26.4.1) | Oracle Database 23ai (23.9) | Oracle 21c (21.3) | Oracle 19c (19.33) | Oracle 12.2 (12.2.0.1) |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² | ⚠️ ² ³ |
+| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ❔ ¹ |
+| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ✅ ¹ ³ |
+| **18.x** and older | ❔ | ❔ | ❔ | ❔ | ❔ | ❔ |
 
 ✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ⚠️ the whole suite ran once, by hand, with each artifact of the version, over TLS, as [Cloud](#cloud) details · ❔ not measured yet, on the [roadmap](roadmap.md)<br>
 ¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose
 `false` they send as `TRUE`, refused: see [Driver versions](#driver-versions).<br>
 ² except a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result`, which driver 23 reads as `true` or `false`
 before 23ai: Penitent warns, and [below](#a-null-boolean-from-driver-23-before-23ai) are the ways around it; a
-routine's is read right.
+routine's is read right.<br>
+³ Oracle's [interoperability matrix](https://www.oracle.com/database/technologies/faq-jdbc.html) lists drivers 21
+and 19 as having supported 12.2, and driver 23 as never supporting it. The build runs the whole suite on 12.2 with
+`ojdbc8` of driver 19, and, as an experimental job, with `ojdbc17` of driver 23, which passes it too, without Oracle's
+support. Driver 21, between them, has not run on 12.2 yet.
 
 Oracle 19c is measured on Oracle's Autonomous Database Free, the 19c image Oracle publishes for anyone to pull. It is
 Enterprise Edition with a recent release update and the same PL/SQL as any other 19c. The tests run as a regular
