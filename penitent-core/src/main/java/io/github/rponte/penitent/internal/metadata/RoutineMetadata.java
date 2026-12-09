@@ -372,7 +372,16 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	/** Reads the signature of one routine, and describes it for {@code method}: see {@link #of}. */
 	public static RoutineMetadata read(Dictionary dictionary, Names names, String schema, String packageName,
 			String routineName, Method method, PlsqlConverters converters, boolean byName) {
-		Target target = target(dictionary, names, schema, packageName, routineName);
+		return read(dictionary, target(dictionary, names, schema, packageName, routineName), method, converters,
+				byName);
+	}
+
+	/**
+	 * Reads the signature of the routine at {@code target}, resolved already, and describes it for {@code method}: a
+	 * name that did not resolve is not resolved again on the way to its error (#75).
+	 */
+	public static RoutineMetadata read(Dictionary dictionary, Target target, Method method, PlsqlConverters converters,
+			boolean byName) {
 		RoutineSignatures signatures = dictionary.signatures(target.owner(), target.packageName(),
 				List.of(target.routine()));
 		return of(dictionary, target, signatures, method, converters, byName);

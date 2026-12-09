@@ -532,8 +532,10 @@ final class RoutineCall {
 		} else {
 			// a routine the signatures do not list is read on its own, as it is now: it may not exist, it may have been
 			// created since they were read, or it may be a procedure without arguments, which has no rows to list
-			routine = RoutineMetadata.read(dictionary, names, schema, packageName, routineName, method,
-					types.converters(), bind == PlsqlBind.BY_NAME);
+			routine = target != null
+					? RoutineMetadata.read(dictionary, target, method, types.converters(), bind == PlsqlBind.BY_NAME)
+					: RoutineMetadata.read(dictionary, names, schema, packageName, routineName, method,
+							types.converters(), bind == PlsqlBind.BY_NAME);
 		}
 		// a wrong arity has its own message, at call time
 		if (method.getParameterCount() <= routine.parameters().size()) {

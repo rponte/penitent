@@ -259,40 +259,45 @@ public final class Dictionary {
 	 * The object of another database that {@code name} is a synonym of, of {@code owner}'s, or else {@code PUBLIC}'s
 	 * when {@code publicToo}, through synonyms of synonyms; or empty. Only for a name that did not resolve:
 	 * {@code NAME_RESOLVE} resolves a synonym through a link only when it reaches the object in the other database,
-	 * and otherwise says {@code ORA-06564}, as for a name that is not there, measured with a link that does not exist
-	 * and one whose database does not answer (#75). Not on the way of a name that resolves: {@code ALL_SYNONYMS} costs
-	 * about 50 ms a query on 21c.
+	 * and otherwise says {@code ORA-06564}, as for a name that is not there, measured with a link that does not exist,
+	 * one whose database does not answer, and an object the other database does not have (#75).
+	 *
+	 * <p>One query a synonym followed, the private and the public one at once, and a cycle of synonyms stops where it
+	 * started. Not on the way of a name that resolves: {@code ALL_SYNONYMS} costs about 60,000 buffer gets and 65 ms a
+	 * query on 21c, whatever its shape, where the view builds its tree of synonyms of synonyms before it filters; under
+	 * a millisecond on 19c and 26ai. A query of the whole chain, {@code CONNECT BY} or recursive {@code WITH}, reads
+	 * every synonym of the database there, measured.
 	 */
 	public java.util.Optional<Remote> remoteBehind(String owner, String name, boolean publicToo) {
 		String at = owner;
 		String synonym = name;
 		boolean firstStep = true;
-		for (int step = 0; step < SYNONYM_STEPS && synonym != null; step++) {
-			List<String[]> rows = synonymRow(at, synonym);
-			if (rows.isEmpty() && firstStep && publicToo) {
-				rows = synonymRow("PUBLIC", synonym);
-			}
-			if (rows.isEmpty()) {
+		java.util.Set<String> followed = new java.util.HashSet<>();
+		while (synonym != null && followed.add(at + '.' + synonym)) {
+			String schema = at;
+			List<String[]> rows = synonymRows(schema, synonym, firstStep && publicToo ? "PUBLIC" : schema);
+			// the private synonym first, as Oracle resolves the name
+			java.util.Optional<String[]> row = rows.stream().filter(r -> schema.equals(r[0])).findFirst()
+					.or(() -> rows.stream().findFirst());
+			if (row.isEmpty()) {
 				return java.util.Optional.empty();
 			}
-			String[] row = rows.get(0);
-			if (row[2] != null) {
-				String target = row[0] != null ? row[0] + "." + row[1] : row[1];
-				return java.util.Optional.of(new Remote(target, row[2]));
+			String[] found = row.get();
+			if (found[3] != null) {
+				String target = found[1] != null ? found[1] + "." + found[2] : found[2];
+				return java.util.Optional.of(new Remote(target, found[3]));
 			}
-			at = row[0];
-			synonym = row[1];
+			at = found[1];
+			synonym = found[2];
 			firstStep = false;
 		}
 		return java.util.Optional.empty();
 	}
 
-	/** How many synonyms of synonyms {@link #remoteBehind} follows, beyond any chain an application would have. */
-	private static final int SYNONYM_STEPS = 16;
-
-	private List<String[]> synonymRow(String owner, String synonym) {
-		return query("select table_owner, table_name, db_link from all_synonyms where owner = ? and synonym_name = ?",
-				(rs, n) -> new String[] { rs.getString(1), rs.getString(2), rs.getString(3) }, owner, synonym);
+	private List<String[]> synonymRows(String owner, String synonym, String orOwner) {
+		return query("select owner, table_owner, table_name, db_link from all_synonyms where synonym_name = ? and owner"
+				+ " in (?, ?)", (rs, n) -> new String[] { rs.getString(1), rs.getString(2), rs.getString(3),
+						rs.getString(4) }, synonym, owner, orOwner);
 	}
 
 	/** How to call a routine of another database, which {@link #throughALink} refuses. */

@@ -169,6 +169,91 @@ class DbLinkRefusalTest extends OracleIntegrationTest {
 	}
 
 	/**
+	 * What the refusal costs: {@code ALL_SYNONYMS} is read only for a name that did not resolve, one query a synonym
+	 * followed, private and public at once, and the name is not resolved twice on the way to its error. Before, a
+	 * package that is not there took four, and a cycle of synonyms sixteen steps of two.
+	 */
+	@Nested
+	@DisplayName("ALL_SYNONYMS read once a synonym followed, only for a name that did not resolve")
+	class Cost {
+
+		@PlsqlPackage("NEVER_THERE_PKG")
+		interface Typo {
+			BigDecimal answer();
+		}
+
+		@PlsqlSchema
+		interface StandaloneTypo {
+			@PlsqlRoutine("NEVER_THERE_FN")
+			BigDecimal answer();
+		}
+
+		@PlsqlPackage("CYCLE_SYN_A")
+		interface Cycle {
+			BigDecimal answer();
+		}
+
+		@PlsqlPackage("FIXTURE_OWNER_PUBLIC")
+		interface Found {
+			BigDecimal constant();
+		}
+
+		@PlsqlType("NEVER_THERE_T")
+		public record Missing(String street) {
+		}
+
+		interface MissingType {
+			@PlsqlBlock("begin :result := :value.street; end;")
+			String streetOf(Missing value);
+		}
+
+		private final QueryCounter counter = new QueryCounter(DATA_SOURCE);
+
+		private long synonymQueries(Class<?> type, java.util.function.Consumer<Object> call) {
+			Object proxy = PlsqlPackages.create(type, counter.dataSource());
+			counter.reset();
+			catchThrowable(() -> call.accept(proxy));
+			return counter.statements().stream().filter(sql -> sql.toLowerCase().contains("all_synonyms")).count();
+		}
+
+		@Test
+		@DisplayName("a package or a standalone routine that is not there: one")
+		void typo() {
+			assertThat(synonymQueries(Typo.class, p -> ((Typo) p).answer())).isEqualTo(1);
+			assertThat(synonymQueries(StandaloneTypo.class, p -> ((StandaloneTypo) p).answer())).isEqualTo(1);
+			assertThat(synonymQueries(Typo.class, p -> PlsqlPackages.validate(p))).isEqualTo(1);
+		}
+
+		@Test
+		@DisplayName("a synonym of another database's object, private or public: one; a synonym of it: two")
+		void through_a_link() {
+			assertThat(synonymQueries(Remote.class, p -> ((Remote) p).answer())).isEqualTo(1);
+			assertThat(synonymQueries(Public.class, p -> ((Public) p).answer())).isEqualTo(1);
+			assertThat(synonymQueries(Chain.class, p -> ((Chain) p).answer())).isEqualTo(2);
+		}
+
+		@Test
+		@DisplayName("a cycle of synonyms: stops where it started, two, and is refused as not there")
+		void cycle() {
+			assertThat(synonymQueries(Cycle.class, p -> ((Cycle) p).answer())).isEqualTo(2);
+			assertThat(refusal(PlsqlPackages.create(Cycle.class, DATA_SOURCE)::answer)).contains("does not exist");
+		}
+
+		@Test
+		@DisplayName("a type a block declares that is not there: one")
+		void type() {
+			assertThat(synonymQueries(MissingType.class, p -> ((MissingType) p).streetOf(new Missing("x"))))
+					.isEqualTo(1);
+		}
+
+		@Test
+		@DisplayName("a name that resolves: none")
+		void found() {
+			assertThat(synonymQueries(Found.class, p -> ((Found) p).constant())).isZero();
+		}
+	}
+
+	/**
 	 * Through a link that exists: one to this same database, as another user, which the Oracle Free and XE images
 	 * allow. Not on the Autonomous images, where a link goes through {@code DBMS_CLOUD_ADMIN}.
 	 */
