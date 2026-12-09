@@ -30,6 +30,9 @@ final class TypeCache {
 	/** The types described, which the bindings, the collections and the validation read (#169). */
 	private final TypeDescriptions descriptions = new TypeDescriptions();
 
+	/** {@code FOLLOW_SYNONYMS_ON_ERROR}, for every dictionary this proxy reads. */
+	private final boolean followSynonyms;
+
 	private final ConcurrentMap<String, TypeBinding> bindings = new ConcurrentHashMap<>();
 	private final ConcurrentMap<String, CollectionType> collectionTypes = new ConcurrentHashMap<>();
 	private final ConcurrentMap<String, BlockMetadata.DeclaredType> declaredTypes = new ConcurrentHashMap<>();
@@ -39,8 +42,14 @@ final class TypeCache {
 	/** The methods whose types were checked all the way down, on a first call or by validate (#178). */
 	private final java.util.Set<java.lang.reflect.Method> checked = ConcurrentHashMap.newKeySet();
 
-	TypeCache(PlsqlConverters converters) {
+	TypeCache(PlsqlConverters converters, boolean followSynonyms) {
 		this.converters = converters;
+		this.followSynonyms = followSynonyms;
+	}
+
+	/** The dictionary, read on {@code connection}, following synonyms on error as the settings say (#394). */
+	Dictionary dictionary(Connection connection) {
+		return new Dictionary(connection, followSynonyms);
 	}
 
 	/** The types this proxy has described. */
@@ -56,7 +65,7 @@ final class TypeCache {
 	TypeBinding binding(Class<?> javaType, CompositeType type, Connection connection) {
 		String key = javaType.getName() + "@" + type.qualifiedBindName();
 		return Caches.get(bindings, key,
-				k -> TypeBinding.of(descriptions, new Dictionary(connection), javaType, type, converters));
+				k -> TypeBinding.of(descriptions, dictionary(connection), javaType, type, converters));
 	}
 
 	/**
@@ -68,7 +77,7 @@ final class TypeCache {
 			return null;
 		}
 		java.util.Optional<EmptyRecord> empty = Caches.get(emptyRecords, type.qualifiedBindName(),
-				k -> java.util.Optional.ofNullable(EmptyRecord.of(descriptions, new Dictionary(connection), type)));
+				k -> java.util.Optional.ofNullable(EmptyRecord.of(descriptions, dictionary(connection), type)));
 		return empty.isPresent() ? empty.get().toStruct(connection) : null;
 	}
 
@@ -83,13 +92,13 @@ final class TypeCache {
 	CollectionType collectionType(Argument collection, String schema, Connection connection) {
 		String key = collection.ownerOr(schema) + "." + collection.typeName() + "." + collection.typeSubname();
 		return Caches.get(collectionTypes, key,
-				k -> RoutineMetadata.collectionTypeOf(descriptions, new Dictionary(connection), collection, schema));
+				k -> RoutineMetadata.collectionTypeOf(descriptions, dictionary(connection), collection, schema));
 	}
 
 	/** A type a block declares, resolved in {@code schema}. */
 	BlockMetadata.DeclaredType declaredType(String schema, String declared, Connection connection) {
 		return Caches.get(declaredTypes, schema + "|" + declared,
-				k -> BlockMetadata.declaredType(descriptions, new Dictionary(connection), schema, declared));
+				k -> BlockMetadata.declaredType(descriptions, dictionary(connection), schema, declared));
 	}
 
 	/** Whether {@code method}'s types were checked, since they were last read. */

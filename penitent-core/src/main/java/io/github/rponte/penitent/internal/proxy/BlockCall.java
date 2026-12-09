@@ -332,7 +332,7 @@ final class BlockCall {
 
 		BlockMetadata.DeclaredType of(String declared) {
 			if (schema == null) {
-				schema = new Dictionary(connection).currentSchema();
+				schema = types.dictionary(connection).currentSchema();
 			}
 			return types.declaredType(schema, declared, connection);
 		}

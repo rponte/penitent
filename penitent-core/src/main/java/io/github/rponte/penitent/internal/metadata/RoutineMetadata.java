@@ -400,7 +400,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		String routine = target.routine();
 		java.util.Optional<RoutineSignatures.Listing> listing = signatures.of(routine);
 		if (listing.isEmpty()) {
-			requireRoutineExists(dictionary, new ObjectName(target.owner(), target.packageName()), routine);
+			requireRoutineExists(dictionary, new ObjectName(target.owner(), target.packageName()), routine,
+					target.objectNumber() == null);
 			RoutineMetadata empty = new RoutineMetadata(target.owner(), target.packageName(), routine, List.of(),
 					false, target.via());
 			return byName ? empty.boundByName(method) : empty;
@@ -759,7 +760,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 						+ Dictionary.THROUGH_A_LINK_WAY_OUT);
 			}
 			// a synonym of a link Oracle did not reach, or of anything not there, resolves as a name that does not
-			// exist: where the synonym leads says more
+			// exist: where the synonym leads says more, unless the application chose to fail fast (#394)
 			dictionary.synonymBehind(schema != null ? schema : names.currentSchema(dictionary), objectName,
 					schema == null).ifPresent(synonym -> {
 						throw new PlsqlMappingException(synonym instanceof Dictionary.Remote unreached
@@ -886,7 +887,10 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		});
 	}
 
-	private static void requireRoutineExists(Dictionary dictionary, ObjectName target, String routineName) {
+	/** {@code unresolved}: the name did not resolve, so its error may be a synonym's, which a hint says (#394). */
+	private static void requireRoutineExists(Dictionary dictionary, ObjectName target, String routineName,
+			boolean unresolved) {
+		String hint = unresolved ? dictionary.unresolvedHint() : "";
 		String owner = target.owner();
 		String packageName = target.name();
 		if (dictionary.versionsOf(owner, packageName, routineName) > 0) {
@@ -896,14 +900,14 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			requireCompiled(dictionary, "standalone routine", owner, routineName, "FUNCTION", "PROCEDURE");
 			throw new PlsqlMappingException("standalone routine " + owner + "." + routineName
 					+ " does not exist or is not visible to this user (@PlsqlSchema maps the functions and"
-					+ " procedures outside a package)");
+					+ " procedures outside a package)" + hint);
 		}
 		List<String> available = dictionary.routinesOf(owner, packageName);
 
 		if (available.isEmpty()) {
 			requireCompiled(dictionary, "package", owner, packageName, "PACKAGE");
 			throw new PlsqlMappingException("package " + owner + "." + packageName
-					+ " does not exist or is not visible to this user");
+					+ " does not exist or is not visible to this user" + hint);
 		}
 		throw new PlsqlMappingException("routine " + owner + "." + packageName + "." + routineName
 				+ " does not exist. Available: " + String.join(", ", available));

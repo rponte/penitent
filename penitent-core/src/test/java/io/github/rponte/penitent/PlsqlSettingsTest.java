@@ -106,4 +106,82 @@ class PlsqlSettingsTest {
 				.isInstanceOf(io.github.rponte.penitent.exception.DefaultPlsqlExceptionTranslator.class);
 		assertThat(io.github.rponte.penitent.internal.proxy.Views.handlerOf(view).settings()).isSameAs(withTranslator);
 	}
+
+	@Test
+	@DisplayName("each feature as its default says, in the defaults")
+	void features_by_default() {
+		assertThat(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR.enabledByDefault()).isTrue();
+		for (PlsqlFeature feature : PlsqlFeature.values()) {
+			assertThat(PlsqlSettings.defaults().isEnabled(feature)).as(feature.name())
+					.isEqualTo(feature.enabledByDefault());
+		}
+	}
+
+	@Test
+	@DisplayName("withFeature takes the value, as one read from the environment, and the original does not change")
+	void with_feature() {
+		PlsqlSettings defaults = PlsqlSettings.defaults();
+		boolean fromTheEnvironment = Boolean.parseBoolean("false");
+
+		PlsqlSettings off = defaults.withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, fromTheEnvironment);
+
+		assertThat(off.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).isFalse();
+		assertThat(defaults.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).isTrue();
+		assertThat(off.withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, true)
+				.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).isTrue();
+		assertThat(off.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).as("off, still").isFalse();
+		assertThat(defaults.withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, true)).as("as it was")
+				.isSameAs(defaults);
+	}
+
+	@Test
+	@DisplayName("a feature is kept by every other with, in any order, and keeps the others")
+	void feature_kept_by_the_other_withs() {
+		PlsqlExceptionTranslator translator = failure -> new IllegalStateException();
+		PlsqlConverters converters = PlsqlConverters
+				.of(PlsqlConverter.ofNullable(Code.class, String.class, Code::value, Code::new));
+
+		PlsqlSettings after = PlsqlSettings.defaults()
+				.withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, false)
+				.withBind(PlsqlBind.BY_NAME)
+				.withConverters(converters)
+				.withExceptionTranslator(translator);
+		PlsqlSettings before = PlsqlSettings.defaults()
+				.withBind(PlsqlBind.BY_NAME)
+				.withConverters(converters)
+				.withExceptionTranslator(translator)
+				.withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, false);
+
+		for (PlsqlSettings settings : java.util.List.of(after, before)) {
+			assertThat(settings.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR)).isFalse();
+			assertThat(settings.bind()).isEqualTo(PlsqlBind.BY_NAME);
+			assertThat(settings.converters()).isSameAs(converters);
+			assertThat(settings.exceptionTranslator()).containsSame(translator);
+		}
+	}
+
+	@Test
+	@DisplayName("a null feature is rejected, naming it")
+	void null_feature() {
+		assertThatThrownBy(() -> PlsqlSettings.defaults().withFeature(null, false))
+				.isInstanceOf(NullPointerException.class).hasMessage("feature");
+		assertThatThrownBy(() -> PlsqlSettings.defaults().isEnabled(null))
+				.isInstanceOf(NullPointerException.class).hasMessage("feature");
+	}
+
+	@Test
+	@DisplayName("toString shows every feature, on or off, so the state is never hidden")
+	void features_in_to_string() {
+		assertThat(PlsqlSettings.defaults()).hasToString("PlsqlSettings[converters=[], bind=BY_POSITION,"
+				+ " exceptionTranslator=creator's default, features={FOLLOW_SYNONYMS_ON_ERROR=true}]");
+		assertThat(PlsqlSettings.defaults().withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, false))
+				.hasToString("PlsqlSettings[converters=[], bind=BY_POSITION, exceptionTranslator=creator's default,"
+						+ " features={FOLLOW_SYNONYMS_ON_ERROR=false}]");
+		assertThat(PlsqlSettings.defaults().withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, false)
+				.withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, true).toString())
+				.contains("features={FOLLOW_SYNONYMS_ON_ERROR=true}");
+		for (PlsqlFeature feature : PlsqlFeature.values()) {
+			assertThat(PlsqlSettings.defaults().toString()).as(feature.name()).contains(feature.name() + "=");
+		}
+	}
 }
