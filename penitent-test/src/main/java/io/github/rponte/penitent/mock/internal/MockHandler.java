@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import io.github.rponte.penitent.PlsqlOut;
+import io.github.rponte.penitent.PlsqlSettings;
 
 /**
  * Behind a mock: a call is only recorded, for {@code when}, stubbed, when a {@code doXxx()} waits for it, or
@@ -16,10 +17,13 @@ public final class MockHandler implements InvocationHandler {
 
 	private final MockSession session;
 	private final Class<?> type;
+	private final PlsqlSettings settings;
 
-	public MockHandler(MockSession session, Class<?> type) {
+	/** @param settings those of the application's proxy the mock stands for, which describe the routines (#395) */
+	public MockHandler(MockSession session, Class<?> type, PlsqlSettings settings) {
 		this.session = session;
 		this.type = type;
+		this.settings = settings;
 	}
 
 	public MockSession session() {
@@ -28,6 +32,10 @@ public final class MockHandler implements InvocationHandler {
 
 	public Class<?> type() {
 		return type;
+	}
+
+	public PlsqlSettings settings() {
+		return settings;
 	}
 
 	@Override

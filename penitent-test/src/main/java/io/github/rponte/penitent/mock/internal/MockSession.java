@@ -19,6 +19,7 @@ import java.util.UUID;
 import javax.sql.DataSource;
 
 import io.github.rponte.penitent.PlsqlPackages;
+import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.metadata.CompositeType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
@@ -45,7 +46,15 @@ public final class MockSession implements RowTypes {
 
 	private final EditionDataSource dataSource;
 	private final DataSource base;
-	private final Map<Class<?>, Object> describers = new HashMap<>();
+	/**
+	 * The proxy that describes an interface's routines and writes a stub's values, one per interface and settings: the
+	 * settings of the application's proxy the mock stands for, so that it binds and converts as that one does (#395).
+	 */
+	private final Map<Described, Object> describers = new HashMap<>();
+
+	/** An interface, with settings compared by identity: equal settings made twice only describe it twice. */
+	private record Described(Class<?> type, PlsqlSettings settings) {
+	}
 	private final Map<String, String> bodies = new HashMap<>();
 	private final Map<String, List<Stub>> stubsByPackage = new LinkedHashMap<>();
 	/** How a call no stub matches shows each stub, as the test wrote it (#320). */
@@ -194,10 +203,11 @@ public final class MockSession implements RowTypes {
 	// ---------------------------------------------------------------- stubbing
 
 	@SuppressWarnings("unchecked")
-	public <T> T mock(Class<T> type) {
+	public <T> T mock(Class<T> type, PlsqlSettings settings) {
 		requireBegun();
-		describerOf(type);
-		return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, new MockHandler(this, type));
+		MockHandler handler = new MockHandler(this, type, settings);
+		describerOf(handler);
+		return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, handler);
 	}
 
 	/**
@@ -282,7 +292,7 @@ public final class MockSession implements RowTypes {
 		if (!returns && outs.isEmpty() && equals.isEmpty() && inOuts.isEmpty() && ignorings.isEmpty()) {
 			return stub;
 		}
-		RoutineInvocationHandler handler = Views.handlerOf(describerOf(invocation.mock().type()));
+		RoutineInvocationHandler handler = Views.handlerOf(describerOf(invocation.mock()));
 		Method method = invocation.method();
 		try (Connection connection = connection()) {
 			if (returns) {
@@ -839,7 +849,7 @@ public final class MockSession implements RowTypes {
 		Map<String, String> serializers = serializers(routine);
 		requireMatchable(routine, byParameter, serializers);
 		Map<String, Integer> javaIndexes = javaIndexes(routine, invocation);
-		RoutineInvocationHandler handler = Views.handlerOf(describerOf(invocation.mock().type()));
+		RoutineInvocationHandler handler = Views.handlerOf(describerOf(invocation.mock()));
 		StringBuilder sql = new StringBuilder(
 				"SELECT COUNT(*) FROM PENITENT_MOCK_CALLS WHERE EDITION_NAME = ? AND ROUTINE = ?");
 		List<Expected> binds = new ArrayList<>();
@@ -1757,7 +1767,7 @@ public final class MockSession implements RowTypes {
 	// ---------------------------------------------------------------- routines
 
 	private RoutineMetadata routineOf(Invocation invocation) {
-		Object describer = describerOf(invocation.mock().type());
+		Object describer = describerOf(invocation.mock());
 		try {
 			return Views.handlerOf(describer).describe(invocation.method());
 		} catch (RuntimeException e) {
@@ -1798,8 +1808,9 @@ public final class MockSession implements RowTypes {
 				cause);
 	}
 
-	private Object describerOf(Class<?> type) {
-		return describers.computeIfAbsent(type, t -> PlsqlPackages.create(t, base));
+	private Object describerOf(MockHandler mock) {
+		return describers.computeIfAbsent(new Described(mock.type(), mock.settings()),
+				described -> PlsqlPackages.create(described.type(), base, described.settings()));
 	}
 
 	/**
