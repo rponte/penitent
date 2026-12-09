@@ -233,10 +233,20 @@ class DbLinkRefusalTest extends OracleIntegrationTest {
 		}
 
 		@Test
-		@DisplayName("a cycle of synonyms: stops where it started, two, and is refused as not there")
+		@DisplayName("a cycle of synonyms: stops where it started, two")
 		void cycle() {
 			assertThat(synonymQueries(Cycle.class, p -> ((Cycle) p).answer())).isEqualTo(2);
-			assertThat(refusal(PlsqlPackages.create(Cycle.class, DATA_SOURCE)::answer)).contains("does not exist");
+		}
+
+		@PlsqlPackage("BROKEN_PKG_SYN")
+		interface Dangling {
+			BigDecimal answer();
+		}
+
+		@Test
+		@DisplayName("a synonym of this database of a name that is not there: two, the synonym and the name it points to")
+		void dangling() {
+			assertThat(synonymQueries(Dangling.class, p -> ((Dangling) p).answer())).isEqualTo(2);
 		}
 
 		@Test

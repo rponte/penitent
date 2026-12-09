@@ -758,11 +758,15 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 				throw new PlsqlMappingException(Dictionary.throughALink(what + objectName, remote)
 						+ Dictionary.THROUGH_A_LINK_WAY_OUT);
 			}
-			// a link Oracle did not reach, or an object not there, resolves as a name that does not exist
-			dictionary.remoteBehind(schema != null ? schema : names.currentSchema(dictionary), objectName,
-					schema == null).ifPresent(unreached -> {
-						throw new PlsqlMappingException(Dictionary.throughALink(what + objectName, unreached)
-								+ Dictionary.THROUGH_A_LINK_WAY_OUT);
+			// a synonym of a link Oracle did not reach, or of anything not there, resolves as a name that does not
+			// exist: where the synonym leads says more
+			dictionary.synonymBehind(schema != null ? schema : names.currentSchema(dictionary), objectName,
+					schema == null).ifPresent(synonym -> {
+						throw new PlsqlMappingException(synonym instanceof Dictionary.Remote unreached
+								? Dictionary.throughALink(what + objectName, unreached)
+										+ Dictionary.THROUGH_A_LINK_WAY_OUT
+								: Dictionary.broken(what + objectName, synonym,
+										standalone ? "a function or a procedure" : "a package"));
 					});
 		}
 		return found != null ? found : new ObjectName(schema != null ? schema : names.currentSchema(dictionary),

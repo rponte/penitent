@@ -404,6 +404,10 @@ interface declares `@PlsqlPackage` or `@PlsqlSchema`, never both, and one made o
   refused before the call and by `validate`, saying where it points. Call the routine from a
   [`@PlsqlBlock`](anonymous-blocks.md), as in `begin :result := orders_pkg.total(:id); end;`, with scalars: Oracle
   does not carry a LOB, an OBJECT type or a cursor through a link.
+- **A synonym that leads nowhere** is refused before the call and by `validate`, saying where it points: to a name
+  that is not there, to another kind of object, to an object not granted to this user, or into a cycle of synonyms,
+  which Oracle refuses as `ORA-01775`. A package dropped behind its synonym while the application runs fails its call
+  as Oracle does; once it is created again, the same proxy calls it.
 - **Types named through synonyms:** a routine may take or return another schema's type as its code names it, through
   a public or private synonym, as `dbms_aq.message_properties_t` or `pub_types.entry_t`: a RECORD, an OBJECT or a
   collection, and inside one, an attribute, a field or an element. The dictionary records the synonym, not the type,

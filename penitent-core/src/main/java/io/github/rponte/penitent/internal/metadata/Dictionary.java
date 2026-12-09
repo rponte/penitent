@@ -251,38 +251,71 @@ public final class Dictionary {
 				+ ", which Penitent does not follow";
 	}
 
+	/**
+	 * {@code what}, a name that is a synonym of this database leading to nothing that can be used as {@code kind}, as
+	 * {@code "a package"}: where it points, or the cycle it leads to (#75).
+	 */
+	public static String broken(String what, Synonym synonym, String kind) {
+		if (synonym instanceof Cycle cycle) {
+			return what + " leads to a cycle of synonyms, " + String.join(" -> ", cycle.path())
+					+ ", which Oracle refuses as resolving to itself, ORA-01775: point one of them to the object";
+		}
+		return what + " is a synonym of " + ((Dangling) synonym).target() + ", which is not " + kind + " this user may"
+				+ " use: it does not exist, it is another kind of object, or it was not granted to this user";
+	}
+
+	/** Where a synonym leads, when the name it is did not resolve (#75). */
+	public sealed interface Synonym permits Remote, Dangling, Cycle {
+	}
+
 	/** An object of another database: its name, as the synonym gives it, and the link to that database. */
-	public record Remote(String target, String link) {
+	public record Remote(String target, String link) implements Synonym {
+	}
+
+	/** A name of this database, {@code OWNER.NAME}, that is not a synonym, at the end of the chain. */
+	public record Dangling(String target) implements Synonym {
+	}
+
+	/** The synonyms followed, {@code OWNER.NAME}, up to the first one met again. */
+	public record Cycle(List<String> path) implements Synonym {
 	}
 
 	/**
-	 * The object of another database that {@code name} is a synonym of, of {@code owner}'s, or else {@code PUBLIC}'s
-	 * when {@code publicToo}, through synonyms of synonyms; or empty. Only for a name that did not resolve:
-	 * {@code NAME_RESOLVE} resolves a synonym through a link only when it reaches the object in the other database,
-	 * and otherwise says {@code ORA-06564}, as for a name that is not there, measured with a link that does not exist,
-	 * one whose database does not answer, and an object the other database does not have (#75).
+	 * Where {@code name} leads, as a synonym of {@code owner}'s, or else {@code PUBLIC}'s when {@code publicToo},
+	 * through synonyms of synonyms: to an object of another database, to a name of this one that is not a synonym, or
+	 * into a cycle; or empty when it is not a synonym. Only for a name that did not resolve: {@code NAME_RESOLVE}
+	 * resolves a synonym through a link only when it reaches the object in the other database, and otherwise says
+	 * {@code ORA-06564}, as for a synonym of a name that is not there, or not granted, and for a name that is not there,
+	 * measured with a link that does not exist, one whose database does not answer, and an object the other database
+	 * does not have.
 	 *
-	 * <p>One query a synonym followed, the private and the public one at once, and a cycle of synonyms stops where it
-	 * started. Not on the way of a name that resolves: {@code ALL_SYNONYMS} costs about 60,000 buffer gets and 65 ms a
-	 * query on 21c, whatever its shape, where the view builds its tree of synonyms of synonyms before it filters; under
-	 * a millisecond on 19c and 26ai. A query of the whole chain, {@code CONNECT BY} or recursive {@code WITH}, reads
-	 * every synonym of the database there, measured.
+	 * <p>One query a synonym followed, the private and the public one at once, and one more to find that the last name
+	 * is not a synonym. Not on the way of a name that resolves: {@code ALL_SYNONYMS} costs about 60,000 buffer gets and
+	 * 65 ms a query on 21c, whatever its shape, where the view builds its tree of synonyms of synonyms before it
+	 * filters; under a millisecond on 19c and 26ai. A query of the whole chain, {@code CONNECT BY} or recursive
+	 * {@code WITH}, reads every synonym of the database there, measured.
 	 */
-	public java.util.Optional<Remote> remoteBehind(String owner, String name, boolean publicToo) {
+	public java.util.Optional<Synonym> synonymBehind(String owner, String name, boolean publicToo) {
 		String at = owner;
 		String synonym = name;
 		boolean firstStep = true;
-		java.util.Set<String> followed = new java.util.HashSet<>();
-		while (synonym != null && followed.add(at + '.' + synonym)) {
+		List<String> path = new java.util.ArrayList<>();
+		while (synonym != null) {
+			String step = at + "." + synonym;
+			if (path.contains(step)) {
+				path.add(step);
+				return java.util.Optional.of(new Cycle(List.copyOf(path)));
+			}
 			String schema = at;
 			List<String[]> rows = synonymRows(schema, synonym, firstStep && publicToo ? "PUBLIC" : schema);
 			// the private synonym first, as Oracle resolves the name
 			java.util.Optional<String[]> row = rows.stream().filter(r -> schema.equals(r[0])).findFirst()
 					.or(() -> rows.stream().findFirst());
 			if (row.isEmpty()) {
-				return java.util.Optional.empty();
+				return firstStep ? java.util.Optional.empty() : java.util.Optional.of(new Dangling(step));
 			}
 			String[] found = row.get();
+			path.add(found[0] + "." + synonym);
 			if (found[3] != null) {
 				String target = found[1] != null ? found[1] + "." + found[2] : found[2];
 				return java.util.Optional.of(new Remote(target, found[3]));
