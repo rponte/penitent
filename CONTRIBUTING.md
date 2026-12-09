@@ -16,8 +16,9 @@ The first run downloads the Oracle image (`gvenzl/oracle-free`, about 1 GB compr
 under a minute. The CI runs the same command. On a pull request, it runs each database once, on Java 21 with its own
 driver, plus Java 17 and the driver 23 on 21c; the whole matrix, every database with every driver, runs on a push
 to `main`. To run the whole matrix on a branch before its pull request is merged, as a change to a dictionary query
-should: `gh workflow run CI --ref <branch>`. A pull request also runs Oracle 12.2, in `AL32UTF8`, while its support is
-under way: an experimental job, which lists the tests that failed in its summary without failing the run.
+should: `gh workflow run CI --ref <branch>`. A pull request also runs Oracle 12.2, in `AL32UTF8` and in `WE8DEC`, while its
+support is under way: two experimental jobs, each of which lists the tests that failed in its summary without failing
+the run.
 
 The build always runs in the `en-US` locale and the `UTC` time zone, whatever your machine uses, so its result does
 not depend on where it runs. The hostile cases are covered on purpose, by tests, as described below.
@@ -70,7 +71,8 @@ binaries of Oracle's image (`docker/oracle-12.2`), holds any text, as `U+2028`, 
 `CLOB`; it is the one to run day to day, and starts in about 15 seconds. Oracle's own image of 2017 is in `WE8DEC`,
 a character set that is not Unicode, as many 12.2 databases have one, such as `WE8ISO8859P1` or `WE8MSWIN1252`: it
 proves what the library does with text it must convert, as the JSON of the mocks, and takes about a minute and a half
-to start. Run the whole build on both before a release, or before a change to 12.2's support is merged. Both are only
+to start. A pull request's CI runs the whole build on both, the second by its digest, `fabjordan/oracle12c@sha256:...`, as it
+is not Penitent's to keep. Both are only
 for `amd64`.
 
 The 21c and 19c images are only for `amd64`: on an Apple Silicon machine they run emulated, slower but fine. The 19c
