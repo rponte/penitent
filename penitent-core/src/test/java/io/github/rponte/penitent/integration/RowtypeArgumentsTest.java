@@ -20,7 +20,8 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * A {@code %ROWTYPE} where the dictionary names its table, and where it does not (#340, #351). Before 18c, as on
  * Oracle 12.2, {@code ALL_ARGUMENTS} leaves the type of a {@code %ROWTYPE} parameter or return value empty, and lists
  * its fields: the library binds it as the {@code %ROWTYPE} of a table the package depends on whose columns are those
- * fields, which makes the same call, so it works on every version. A cursor's {@code %ROWTYPE} binds by the name
+ * fields, which makes the same call, so it works on every version; of two tables of the same columns, the first by
+ * owner and name, which makes the same call too. A cursor's {@code %ROWTYPE} binds by the name
  * {@code PACKAGE.CURSOR%ROWTYPE} (#350): from 18c on, the dictionary names its package and cursor; before, the library
  * finds it by its shape among the package's own cursors, first. Without a cursor or a table of its shape, as for a
  * cursor of another package before 18c, the call and {@code validate} refuse it, saying what to declare instead. As a
@@ -79,6 +80,16 @@ class RowtypeArgumentsTest extends OracleIntegrationTest {
 		String textOf(Renamed value);
 	}
 
+	/** FIXTURE_ROWTYPE_PAIR's %ROWTYPE and FIXTURE_ROWTYPE_PAIR_COPY's, a table of the same columns. */
+	@PlsqlPackage("FIXTURE_ROWTYPE_SAME")
+	interface SameColumns {
+		String labelOf(Pair value);
+
+		Pair copied(Pair value);
+
+		void relabel(PlsqlOut<Pair> value);
+	}
+
 	/** A cursor's %ROWTYPE of FIXTURE_ROWTYPE_ARGS, in another package. */
 	@PlsqlPackage("FIXTURE_ROWTYPE_OTHER")
 	interface OtherCursorRow {
@@ -126,6 +137,18 @@ class RowtypeArgumentsTest extends OracleIntegrationTest {
 		cursorRow.renamedItemId(renamed);
 		assertThat(renamed.get()).isEqualTo(new ItemId(4L, "renamed four"));
 		PlsqlPackages.validate(cursorRow);
+	}
+
+	@Test
+	@DisplayName("the %ROWTYPE of two tables of the same columns, each, in and out (#351)")
+	void two_tables_of_the_same_columns() {
+		SameColumns same = pkg(SameColumns.class);
+		assertThat(same.labelOf(new Pair(1L, "one"))).isEqualTo("one");
+		assertThat(same.copied(new Pair(2L, "two"))).isEqualTo(new Pair(2L, "copy of two"));
+		PlsqlOut<Pair> relabeled = PlsqlOut.of(new Pair(3L, "three"));
+		same.relabel(relabeled);
+		assertThat(relabeled.get()).isEqualTo(new Pair(4L, "relabeled three"));
+		PlsqlPackages.validate(same);
 	}
 
 	@Test

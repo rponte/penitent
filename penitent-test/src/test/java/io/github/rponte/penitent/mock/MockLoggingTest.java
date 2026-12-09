@@ -51,6 +51,14 @@ class MockLoggingTest {
 		String describe(@PlsqlType("freight_item%ROWTYPE") FreightItem row);
 	}
 
+	/** A row of FREIGHT_ITEM and one of FREIGHT_ITEM_ARCHIVE, a table of the same columns. */
+	@PlsqlPackage("FREIGHT_ARCHIVE")
+	interface Archive {
+		String describe(FreightItem pRow);
+
+		String describeArchived(FreightItem pRow);
+	}
+
 	/** QUOTE_T, a RECORD of a package, and UFS_T, an INDEX BY. */
 	@PlsqlPackage("FREIGHT_RECORDS")
 	interface Records {
@@ -73,7 +81,7 @@ class MockLoggingTest {
 	}
 
 	/** A row of PENITENT_IT_MOCKS_REGISTRY.REGION. */
-	record Region(Long id, String uf) {
+	record Region(Long id, String uf, String name) {
 	}
 
 	private static DataSource pool;
@@ -231,9 +239,9 @@ class MockLoggingTest {
 		try (PlsqlMocks mocks = PlsqlMocks.on(dataSource)) {
 			mocks.begin();
 			assertThat(freights.describe(new FreightItem(1L, "SP"))).isEqualTo("1/SP");
-			assertThat(freights.describeRegion(new Region(2L, "CE"))).isEqualTo("2/CE");
+			assertThat(freights.describeRegion(new Region(2L, "CE", "Ceara"))).isEqualTo("2/CE");
 			assertThat(blocks.describe(new FreightItem(3L, "RJ"))).isEqualTo("3/RJ");
-			assertThat(freights.describeRegion(new Region(4L, "BA"))).isEqualTo("4/BA");
+			assertThat(freights.describeRegion(new Region(4L, "BA", "Bahia"))).isEqualTo("4/BA");
 		}
 
 		assertThat(lines()).filteredOn(line -> line.contains("Aliased row type")).satisfiesExactly(
@@ -241,6 +249,37 @@ class MockLoggingTest {
 						+ " PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w{12}_1\\.ROW_T in \\d+ ms"),
 				line -> assertThat(line).matches("DEBUG Aliased row type    : \"PENITENT_IT_MOCKS_REGISTRY\"\\.REGION%ROWTYPE as"
 						+ " PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w{12}_2\\.ROW_T in \\d+ ms"));
+	}
+
+	@Test
+	@DisplayName("two tables of the same columns: a package each, and before 18c, whose dictionary does not name the"
+			+ " table, the first by owner and name for both, which makes the same call (#351)")
+	void row_type_of_tables_of_the_same_columns() throws SQLException {
+		logger().setLevel(Level.DEBUG);
+		Archive archive = PlsqlPackages.create(Archive.class, dataSource);
+		try (PlsqlMocks mocks = PlsqlMocks.on(dataSource)) {
+			mocks.begin();
+			assertThat(archive.describe(new FreightItem(1L, "SP"))).isEqualTo("1/SP");
+			assertThat(archive.describeArchived(new FreightItem(2L, "CE"))).isEqualTo("archived 2/CE");
+		}
+
+		String item = "DEBUG Aliased row type    : \"PENITENT_IT_MOCKS\"\\.FREIGHT_ITEM%ROWTYPE as"
+				+ " PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w{12}_1\\.ROW_T in \\d+ ms";
+		if (databaseMajorVersion() < 18) {
+			assertThat(lines()).filteredOn(line -> line.contains("Aliased row type")).satisfiesExactly(
+					line -> assertThat(line).matches(item));
+		} else {
+			assertThat(lines()).filteredOn(line -> line.contains("Aliased row type")).satisfiesExactly(
+					line -> assertThat(line).matches(item),
+					line -> assertThat(line).matches("DEBUG Aliased row type    : \"PENITENT_IT_MOCKS\"\\.FREIGHT_ITEM_ARCHIVE"
+							+ "%ROWTYPE as PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w{12}_2\\.ROW_T in \\d+ ms"));
+		}
+	}
+
+	private static int databaseMajorVersion() throws SQLException {
+		try (Connection connection = pool.getConnection()) {
+			return connection.getMetaData().getDatabaseMajorVersion();
+		}
 	}
 
 	@Test

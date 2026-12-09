@@ -1258,3 +1258,31 @@ CREATE OR REPLACE PACKAGE BODY freight_batch AS
   END quote;
 END freight_batch;
 /
+
+-- two tables of the same columns, in the same order, of the same types, and a package that takes a row of each: on
+-- Oracle 12.2, whose dictionary does not name a %ROWTYPE argument's table, both bind as the first by owner and name,
+-- FREIGHT_ITEM, which makes the same call (#351)
+CREATE TABLE freight_item_archive (
+  id NUMBER PRIMARY KEY,
+  uf VARCHAR2(2)
+)
+/
+
+CREATE OR REPLACE PACKAGE freight_archive AS
+  FUNCTION describe(p_row freight_item%ROWTYPE) RETURN VARCHAR2;
+  FUNCTION describe_archived(p_row freight_item_archive%ROWTYPE) RETURN VARCHAR2;
+END freight_archive;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_archive AS
+  FUNCTION describe(p_row freight_item%ROWTYPE) RETURN VARCHAR2 IS
+  BEGIN
+    RETURN p_row.id || '/' || p_row.uf;
+  END describe;
+
+  FUNCTION describe_archived(p_row freight_item_archive%ROWTYPE) RETURN VARCHAR2 IS
+  BEGIN
+    RETURN 'archived ' || p_row.id || '/' || p_row.uf;
+  END describe_archived;
+END freight_archive;
+/

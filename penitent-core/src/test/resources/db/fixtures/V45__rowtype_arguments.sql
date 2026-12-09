@@ -92,6 +92,35 @@ CREATE OR REPLACE PACKAGE BODY FIXTURE_ROWTYPE_TWINS AS
 END FIXTURE_ROWTYPE_TWINS;
 /
 
+-- two tables of the same columns, in the same order, of the same types (#351): before 18c, the dictionary names
+-- neither argument's table, and both bind as the first by owner and name, FIXTURE_ROWTYPE_PAIR, which makes the same
+-- call, values in and out
+CREATE TABLE FIXTURE_ROWTYPE_PAIR_COPY (CODE NUMBER(10), LABEL VARCHAR2(60 CHAR))
+/
+
+CREATE OR REPLACE PACKAGE FIXTURE_ROWTYPE_SAME AS
+	FUNCTION label_of(p_value FIXTURE_ROWTYPE_PAIR%ROWTYPE) RETURN VARCHAR2;
+	FUNCTION copied(p_value FIXTURE_ROWTYPE_PAIR_COPY%ROWTYPE) RETURN FIXTURE_ROWTYPE_PAIR_COPY%ROWTYPE;
+	PROCEDURE relabel(p_value IN OUT FIXTURE_ROWTYPE_PAIR_COPY%ROWTYPE);
+END FIXTURE_ROWTYPE_SAME;
+/
+
+CREATE OR REPLACE PACKAGE BODY FIXTURE_ROWTYPE_SAME AS
+	FUNCTION label_of(p_value FIXTURE_ROWTYPE_PAIR%ROWTYPE) RETURN VARCHAR2 IS BEGIN RETURN p_value.LABEL; END;
+	FUNCTION copied(p_value FIXTURE_ROWTYPE_PAIR_COPY%ROWTYPE) RETURN FIXTURE_ROWTYPE_PAIR_COPY%ROWTYPE IS
+		l_copy FIXTURE_ROWTYPE_PAIR_COPY%ROWTYPE := p_value;
+	BEGIN
+		l_copy.LABEL := 'copy of ' || p_value.LABEL;
+		RETURN l_copy;
+	END;
+	PROCEDURE relabel(p_value IN OUT FIXTURE_ROWTYPE_PAIR_COPY%ROWTYPE) IS
+	BEGIN
+		p_value.CODE := p_value.CODE + 1;
+		p_value.LABEL := 'relabeled ' || p_value.LABEL;
+	END;
+END FIXTURE_ROWTYPE_SAME;
+/
+
 -- a RECORD with a field of a cursor's %ROWTYPE that no routine takes or returns, only a block (#350): before 18c, the
 -- dictionary names the cursor's columns ATTR_1, ATTR_2..., and no argument lists them by their names
 CREATE OR REPLACE PACKAGE FIXTURE_CURSOR_FIELD_ONLY AS

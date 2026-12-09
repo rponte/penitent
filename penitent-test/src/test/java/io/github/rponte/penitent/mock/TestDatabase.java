@@ -110,7 +110,9 @@ public final class TestDatabase {
 		oracle.executeAsAdmin(
 				"CREATE USER " + REGISTRY + " IDENTIFIED BY \"" + OracleUnderTest.PASSWORD + "\" QUOTA UNLIMITED ON "
 						+ oracle.defaultTablespace(),
-				"CREATE TABLE " + REGISTRY + ".REGION (ID NUMBER PRIMARY KEY, UF VARCHAR2(2))",
+				// a column more than FREIGHT_ITEM, so that Oracle 12.2, whose dictionary does not name a %ROWTYPE
+				// argument's table, finds this one by its columns (#351)
+				"CREATE TABLE " + REGISTRY + ".REGION (ID NUMBER PRIMARY KEY, UF VARCHAR2(2), NAME VARCHAR2(30))",
 				// directly, not through a role: a package compiles only with direct grants
 				"GRANT SELECT ON " + REGISTRY + ".REGION TO " + OracleUnderTest.USER,
 				// a standalone function of another schema, which the mocks refuse to stub
