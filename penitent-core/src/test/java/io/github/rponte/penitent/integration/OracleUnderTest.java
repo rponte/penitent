@@ -33,7 +33,10 @@ import com.github.dockerjava.api.model.Device;
  * 26ai on the Autonomous Database (#265). It has no user but {@code ADMIN} and its own.
  * <li>Oracle's own image of Oracle 12c Release 2 (12.2.0.1), published on the Docker Store in 2017 and gone from
  * there, as {@code fabjordan/oracle12c:12.2.0.1-slim}, a copy whose layers match the other copies of Oracle's image
- * byte for byte (#256). Its database comes ready in the image, in the {@code WE8DEC} character set: the way to run
+ * byte for byte (#256), or by its digest, {@code fabjordan/oracle12c@sha256:...}, as the CI names it: Testcontainers
+ * takes a tag or a digest, not both, up to 2.0.5 at least
+ * (<a href="https://github.com/testcontainers/testcontainers-java/issues/4762">testcontainers-java#4762</a>), so the
+ * image is told by {@code oracle12c} too. Its database comes ready in the image, in the {@code WE8DEC} character set: the way to run
  * the tests on 12.2 in a character set that is not Unicode.
  * <li>{@code ghcr.io/rponte/penitent-oracle}, as
  * {@code ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208}: Oracle 12c Release 2 (12.2.0.1)
@@ -45,8 +48,8 @@ import com.github.dockerjava.api.model.Device;
  *
  * <p>On 12.2, the two images prove different things, and neither replaces the other: Penitent's own, in
  * {@code AL32UTF8}, any text, as {@code U+2028}, CJK or an emoji; Oracle's, in {@code WE8DEC}, what the library does
- * in a character set that is not Unicode, as many 12.2 databases have one. The first is for every day; both run
- * before a release, as {@code CONTRIBUTING.md} says.
+ * in a character set that is not Unicode, as many 12.2 databases have one. The first is for every day; both run in
+ * the CI of a pull request, as experimental jobs while 12.2's support is under way (#256).
  *
  * <p>On any of them, this class creates {@value #USER}, with the grants that gvenzl's Oracle XE gives it.
  *
@@ -73,7 +76,8 @@ abstract class OracleUnderTest {
 
 	static OracleUnderTest start(String image) {
 		OracleUnderTest oracle = image.contains("adb-free") ? new Autonomous(image)
-				: image.contains("12.2.0.1") && !image.contains("penitent-oracle") ? new DockerStore(image)
+				: (image.contains("12.2.0.1") || image.contains("oracle12c")) && !image.contains("penitent-oracle")
+						? new DockerStore(image)
 				: new Gvenzl(image);
 		oracle.startContainer();
 		oracle.prepare();
