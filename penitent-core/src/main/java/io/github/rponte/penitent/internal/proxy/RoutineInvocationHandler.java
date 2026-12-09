@@ -9,6 +9,7 @@ import java.util.List;
 import javax.sql.DataSource;
 
 import io.github.rponte.penitent.PlsqlBlock;
+import io.github.rponte.penitent.PlsqlFeature;
 import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.exception.PlsqlExceptionTranslator;
 import io.github.rponte.penitent.exception.PlsqlFailure;
@@ -66,7 +67,8 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 		this.connections = new Connections.FromDataSource(dataSource);
 		this.settings = settings;
 		this.translator = settings.exceptionTranslator().orElseThrow();
-		this.types = new TypeCache(settings.converters());
+		this.types = new TypeCache(settings.converters(),
+				settings.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR));
 		this.encoder = new ValueEncoder(types);
 		ValueDecoder decoder = new ValueDecoder(types);
 		this.routines = new RoutineCall(type, settings.bind(), types, encoder, decoder);

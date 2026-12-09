@@ -142,7 +142,7 @@ final class RoutineCall {
 			SQLException cause = e.failure().cause();
 			if (cause.getErrorCode() == UNRESOLVED_TYPE || cause.getErrorCode() == INVALID_NAME_PATTERN) {
 				new RoutineValidation(routine).explainUndescribableJson(method, types.descriptions(),
-						new Dictionary(connection), cause);
+						types.dictionary(connection), cause);
 			}
 			throw StaleTypes.explained(described ? explainChange(method, routine, cause, connection, e) : e);
 		}
@@ -499,7 +499,7 @@ final class RoutineCall {
 		String routineName = routineName(method);
 
 		long start = System.nanoTime();
-		Dictionary dictionary = new Dictionary(connection);
+		Dictionary dictionary = types.dictionary(connection);
 		RoutineMetadata routine;
 		RoutineMetadata.Target target = null;
 		RoutineSignatures listed = null;

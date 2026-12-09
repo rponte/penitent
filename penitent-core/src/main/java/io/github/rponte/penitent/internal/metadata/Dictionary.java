@@ -65,10 +65,33 @@ public final class Dictionary {
 	private static final int FETCH_SIZE = 100;
 
 	private final Connection connection;
+	/** Whether a name that did not resolve is followed through {@code ALL_SYNONYMS}: {@code FOLLOW_SYNONYMS_ON_ERROR}. */
+	private final boolean followSynonyms;
 
 	public Dictionary(Connection connection) {
-		this.connection = connection;
+		this(connection, true);
 	}
+
+	public Dictionary(Connection connection, boolean followSynonyms) {
+		this.connection = connection;
+		this.followSynonyms = followSynonyms;
+	}
+
+	/** Whether {@link #synonymBehind} reads {@code ALL_SYNONYMS}, as {@code FOLLOW_SYNONYMS_ON_ERROR} says (#394). */
+	public boolean followsSynonyms() {
+		return followSynonyms;
+	}
+
+	/**
+	 * What ends the error of a name that did not resolve, when synonyms are not followed: how to have Penitent say
+	 * where a synonym points, since no query told a typo from a synonym (#394). Nothing when they are followed.
+	 */
+	public String unresolvedHint() {
+		return followSynonyms ? "" : HINT;
+	}
+
+	private static final String HINT = ". If it is a synonym, enable PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR"
+			+ " (penitent.features.follow-synonyms-on-error) to have Penitent say where it points";
 
 	private <T> List<T> query(String sql, RowMapper<T> mapper, Object... parameters) {
 		try (PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -294,8 +317,13 @@ public final class Dictionary {
 	 * 65 ms a query on 21c, whatever its shape, where the view builds its tree of synonyms of synonyms before it
 	 * filters; under a millisecond on 19c and 26ai. A query of the whole chain, {@code CONNECT BY} or recursive
 	 * {@code WITH}, reads every synonym of the database there, measured.
+	 *
+	 * <p>Empty, with no query, when synonyms are not followed ({@code FOLLOW_SYNONYMS_ON_ERROR} off, #394).
 	 */
 	public java.util.Optional<Synonym> synonymBehind(String owner, String name, boolean publicToo) {
+		if (!followSynonyms) {
+			return java.util.Optional.empty();
+		}
 		String at = owner;
 		String synonym = name;
 		boolean firstStep = true;

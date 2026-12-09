@@ -1,5 +1,6 @@
 package io.github.rponte.penitent;
 
+import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -11,7 +12,7 @@ import io.github.rponte.penitent.exception.PlsqlExceptionTranslator;
 
 /**
  * What applies to every interface created with it, in one immutable object: the converters, the
- * default {@link PlsqlBind} and the exception translator.
+ * default {@link PlsqlBind}, the exception translator and the {@link PlsqlFeature features}.
  *
  * <p>"Global" means one object passed to every {@code create}, not static state: two contexts, or two
  * tests, can use different settings, and a proxy never changes behavior after it is created.
@@ -30,26 +31,43 @@ import io.github.rponte.penitent.exception.PlsqlExceptionTranslator;
 public final class PlsqlSettings {
 
 	private static final PlsqlSettings DEFAULTS = new PlsqlSettings(PlsqlConverters.of(), PlsqlBind.BY_POSITION,
-			null);
+			null, defaultFeatures());
 
 	private final PlsqlConverters converters;
 	private final PlsqlBind bind;
 	private final PlsqlExceptionTranslator exceptionTranslator;
+	/** The features on: a copy of its own, never changed. */
+	private final EnumSet<PlsqlFeature> enabled;
 
-	private PlsqlSettings(PlsqlConverters converters, PlsqlBind bind, PlsqlExceptionTranslator exceptionTranslator) {
+	private PlsqlSettings(PlsqlConverters converters, PlsqlBind bind, PlsqlExceptionTranslator exceptionTranslator,
+			EnumSet<PlsqlFeature> enabled) {
 		this.converters = converters;
 		this.bind = bind;
 		this.exceptionTranslator = exceptionTranslator;
+		this.enabled = enabled;
 	}
 
-	/** No converters, {@link PlsqlBind#BY_POSITION}, and the creator's exception translator. */
+	private static EnumSet<PlsqlFeature> defaultFeatures() {
+		EnumSet<PlsqlFeature> enabled = EnumSet.noneOf(PlsqlFeature.class);
+		for (PlsqlFeature feature : PlsqlFeature.values()) {
+			if (feature.enabledByDefault()) {
+				enabled.add(feature);
+			}
+		}
+		return enabled;
+	}
+
+	/**
+	 * No converters, {@link PlsqlBind#BY_POSITION}, the creator's exception translator, and each feature as
+	 * {@link PlsqlFeature#enabledByDefault()} says.
+	 */
 	public static PlsqlSettings defaults() {
 		return DEFAULTS;
 	}
 
 	/** Replaces the converters. To add to the current ones, use {@code converters().with(...)}. */
 	public PlsqlSettings withConverters(PlsqlConverters converters) {
-		return new PlsqlSettings(Objects.requireNonNull(converters, "converters"), bind, exceptionTranslator);
+		return new PlsqlSettings(Objects.requireNonNull(converters, "converters"), bind, exceptionTranslator, enabled);
 	}
 
 	/** The bind of the interfaces that do not declare one. {@link PlsqlBind#DEFAULT} is not a choice. */
@@ -59,12 +77,35 @@ public final class PlsqlSettings {
 			throw new IllegalArgumentException("PlsqlBind.DEFAULT means \"use the settings\", so the settings need"
 					+ " BY_POSITION or BY_NAME");
 		}
-		return new PlsqlSettings(converters, bind, exceptionTranslator);
+		return new PlsqlSettings(converters, bind, exceptionTranslator, enabled);
 	}
 
 	public PlsqlSettings withExceptionTranslator(PlsqlExceptionTranslator exceptionTranslator) {
 		return new PlsqlSettings(converters, bind,
-				Objects.requireNonNull(exceptionTranslator, "exceptionTranslator"));
+				Objects.requireNonNull(exceptionTranslator, "exceptionTranslator"), enabled);
+	}
+
+	/**
+	 * Turns {@code feature} on or off: the value goes straight in, as one read from the environment, with no
+	 * {@code if}. Each feature says what it does, and its default.
+	 */
+	public PlsqlSettings withFeature(PlsqlFeature feature, boolean enabled) {
+		Objects.requireNonNull(feature, "feature");
+		if (this.enabled.contains(feature) == enabled) {
+			return this;
+		}
+		EnumSet<PlsqlFeature> changed = EnumSet.copyOf(this.enabled);
+		if (enabled) {
+			changed.add(feature);
+		} else {
+			changed.remove(feature);
+		}
+		return new PlsqlSettings(converters, bind, exceptionTranslator, changed);
+	}
+
+	/** Whether {@code feature} is on: as {@link #withFeature} set it, or else its default. */
+	public boolean isEnabled(PlsqlFeature feature) {
+		return enabled.contains(Objects.requireNonNull(feature, "feature"));
 	}
 
 	public PlsqlConverters converters() {
@@ -87,6 +128,16 @@ public final class PlsqlSettings {
 	@Override
 	public String toString() {
 		return "PlsqlSettings[converters=" + converters + ", bind=" + bind + ", exceptionTranslator="
-				+ (exceptionTranslator == null ? "creator's default" : exceptionTranslator.getClass().getName()) + "]";
+				+ (exceptionTranslator == null ? "creator's default" : exceptionTranslator.getClass().getName())
+				+ ", features=" + features() + "]";
+	}
+
+	/** Every feature, on or off, in declaration order, as {@code {FOLLOW_SYNONYMS_ON_ERROR=true}}: no state hidden. */
+	private String features() {
+		java.util.StringJoiner features = new java.util.StringJoiner(", ", "{", "}");
+		for (PlsqlFeature feature : PlsqlFeature.values()) {
+			features.add(feature + "=" + enabled.contains(feature));
+		}
+		return features.toString();
 	}
 }

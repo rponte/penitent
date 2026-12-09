@@ -645,7 +645,8 @@ public final class TypeBinding {
 								: Dictionary.broken(what, synonym, inPackage ? "a package" : "a type"));
 					});
 			throw new PlsqlMappingException("type " + type + " in " + type.schema()
-					+ " does not exist, has no attributes, or is not visible to this user");
+					+ " does not exist, has no attributes, or is not visible to this user"
+					+ dictionary.unresolvedHint());
 		}
 		return attributes;
 	}
