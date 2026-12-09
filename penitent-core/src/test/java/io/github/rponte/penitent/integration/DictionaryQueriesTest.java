@@ -35,6 +35,12 @@ import io.github.rponte.penitent.internal.metadata.RoutineSignatures;
  * accident is noticed. The round trips are the measured session's own, read on an administrator's connection; where
  * they cannot be read, as on the 19c image, only the queries are checked. Time is not checked here, since it varies:
  * {@link DescribeTimingReport} reports it.
+ *
+ * <p>Before 18c, a routine that takes a composite costs three queries more, as 12.2's dictionary does not name the
+ * table or cursor of a {@code %ROWTYPE}: the package's arguments at every level, which name a cursor's columns (#350);
+ * the tables the package depends on, with their columns, for a table's {@code %ROWTYPE} (#340, #351); and the
+ * package's cursors, by their shape (#350). A {@code RECORD} through a public synonym takes one {@code NAME_RESOLVE}
+ * less there, as the table is found by those dependencies. {@link #before18c} gives those numbers.
  */
 class DictionaryQueriesTest extends OracleIntegrationTest {
 
@@ -71,6 +77,11 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 			assertThat(cost.count() + " queries, " + cost.roundTrips() + " round trips").as("%s", cost)
 					.isEqualTo(queries + " queries, " + roundTrips + " round trips");
 		}
+	}
+
+	/** {@code before18c} on a database before 18c, as 12.2, and {@code otherwise} from 18c on. */
+	private static int before18c(int before18c, int otherwise) {
+		return DATABASE_MAJOR_VERSION < 18 ? before18c : otherwise;
 	}
 
 	private static <T> Object run(T proxy, Function<T, Object> action) {
@@ -116,14 +127,15 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	@DisplayName("the first call of a routine that takes a package RECORD")
 	void record() {
 		assertCost(RecordAndRowtypeTest.Composites.class,
-				s -> s.echoRecord(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE)), 3, 4);
+				s -> s.echoRecord(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE)), before18c(6, 3),
+				before18c(7, 4));
 	}
 
 	@Test
 	@DisplayName("the first call of a routine that takes a %ROWTYPE")
 	void rowtype() {
 		assertCost(RecordAndRowtypeTest.Composites.class, s -> s.echoRowtype(new RecordAndRowtypeTest.Item(1L, "one",
-				BigDecimal.ONE, LocalDate.parse("2018-01-15"))), 3, 4);
+				BigDecimal.ONE, LocalDate.parse("2018-01-15"))), before18c(6, 3), before18c(7, 4));
 	}
 
 	@Test
@@ -133,7 +145,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void record_through_a_synonym() {
 		TypesThroughSynonymsTest.Entry entry = new TypesThroughSynonymsTest.Entry(1, "one");
 		assertCost(TypesThroughSynonymsTest.Synonyms.class,
-				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), 6, 7);
+				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), before18c(8, 6), before18c(9, 7));
 	}
 
 	@Test
@@ -141,14 +153,16 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void attributes_through_synonyms() {
 		TypesThroughSynonymsTest.Address address = new TypesThroughSynonymsTest.Address("A", 1);
 		assertCost(TypesThroughSynonymsTest.Synonyms.class,
-				s -> s.holder(new TypesThroughSynonymsTest.Holder(address, address, List.of("a"))), 12, 13);
+				s -> s.holder(new TypesThroughSynonymsTest.Holder(address, address, List.of("a"))), before18c(14, 12),
+				before18c(15, 13));
 	}
 
 	@Test
 	@DisplayName("the first call of a routine that takes a collection of RECORD")
 	void collection_of_records() {
 		assertCost(RecordAndRowtypeTest.Composites.class,
-				s -> s.echoRecords(List.of(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE))), 5, 6);
+				s -> s.echoRecords(List.of(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE))),
+				before18c(8, 5), before18c(9, 6));
 	}
 
 	@Test
@@ -162,7 +176,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void rich_record() {
 		assertCost(RecordAndRowtypeTest.Composites.class, s -> s.echoRichRecord(new RecordAndRowtypeTest.RichRecord(1L,
 				new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE), new RecordAndRowtypeTest.Address("A", 1),
-				List.of("a"), List.of("b"))), 9, 10);
+				List.of("a"), List.of("b"))), before18c(12, 9), before18c(13, 10));
 	}
 
 	@Test
@@ -188,7 +202,8 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("validating an interface of 33 methods with OUT parameters and composites")
 	void validate_outputs() {
-		assertCost(OutParametersTest.Outputs.class, DictionaryQueriesTest::validate, 9, 9);
+		assertCost(OutParametersTest.Outputs.class, DictionaryQueriesTest::validate, before18c(12, 9),
+				before18c(12, 9));
 	}
 
 	@Test
