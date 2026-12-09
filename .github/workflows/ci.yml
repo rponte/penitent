@@ -31,10 +31,12 @@ jobs:
     # Besides, on both, one job, not one per driver: Oracle AI Database 26ai on the Autonomous Database Free, with
     # ojdbc17, right after 19c, as it takes a minute and a half to start too; every driver was measured on it once, by
     # hand (#265). The Autonomous Database, 19c and 26ai, is reached over TLS, as the cloud only accepts it. And, on a
-    # pull request only, Oracle 12.2 in AL32UTF8, through Penitent's own image (docker/oracle-12.2), and in WE8DEC, a
-    # character set that is not Unicode, through a copy of Oracle's own image of 2017, by its digest, as it is not
-    # Penitent's to keep, while 12.2's support is under way (#256): experimental, so their known failures do not fail
-    # the run
+    # pull request only, Oracle 12.2 in AL32UTF8, through Penitent's own image (docker/oracle-12.2), with ojdbc8 of
+    # driver 19, which Oracle's interoperability matrix lists as having supported 12.2, where driver 23 never did: a job
+    # like any other. Besides, while 12.2's support is under way (#256), two experimental jobs, whose failures do not
+    # fail the run: 12.2 in AL32UTF8 with driver 23, the library's default, which works there without Oracle's
+    # support; and 12.2 in WE8DEC, a character set that is not Unicode, through a copy of Oracle's own image of 2017,
+    # by its digest, as it is not Penitent's to keep
     runs-on: ubuntu-latest
     outputs:
       builds: ${{ steps.builds.outputs.builds }}
@@ -63,7 +65,9 @@ jobs:
             [{"database": "26ai Autonomous", "java": "21", "artifact": "ojdbc17",
               "image": "ghcr.io/oracle/adb-free:26.11.3.1-26ai"}]
           ORACLE_12C: >-
-            [{"database": "12.2", "java": "21", "artifact": "ojdbc17", "experimental": true,
+            [{"database": "12.2", "java": "21", "artifact": "ojdbc8", "version": "19.33.0.0",
+              "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208"},
+             {"database": "12.2", "java": "21", "artifact": "ojdbc17", "experimental": true,
               "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208"},
              {"database": "12.2 WE8DEC", "java": "21", "artifact": "ojdbc17", "experimental": true,
               "image": "fabjordan/oracle12c@sha256:25b0ec7cc3987f86b1e754fc214e7f06761c57bc11910d4be87b0d42ee12d254"}]
@@ -88,7 +92,7 @@ jobs:
     name: >-
       build (Java ${{ matrix.java }}, ${{ matrix.artifact }}${{ matrix.version && format(' {0}', matrix.version) || '' }}${{ matrix.image && format(', Oracle {0}', matrix.database) || '' }})
     runs-on: ubuntu-latest
-    # an experimental database, as 12.2 in either character set while its support is under way, shows its failures without failing the run
+    # an experimental job, as 12.2 with driver 23 or in WE8DEC while its support is under way, shows its failures without failing the run
     continue-on-error: ${{ matrix.experimental == true }}
     # the tests start their own Oracle through Testcontainers; most of the time is pulling its image, and 21c's and
     # 19c's are larger
