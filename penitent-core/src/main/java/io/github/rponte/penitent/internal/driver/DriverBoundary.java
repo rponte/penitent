@@ -85,7 +85,8 @@ public final class DriverBoundary {
 	public static <T> T guarded(String operation, Connection connection, DriverCall<T> call) throws SQLException {
 		try {
 			return call.call();
-		} catch (DriverFailure e) {
+		} catch (DriverFailure | io.github.rponte.penitent.exception.PlsqlMappingException e) {
+			// the boundary's own failures, and a refusal of the library, such as an older driver's (#400), as they are
 			throw e;
 		} catch (RuntimeException | AssertionError e) {
 			throw new DriverFailure(operation, e, rootOf(connection));
@@ -160,6 +161,12 @@ public final class DriverBoundary {
 		private final Object real;
 		private final Class<?> type;
 		private final Connection connection;
+		/**
+		 * Whether the call's connection had its driver checked (#400): once, on its first use, not when it is wrapped,
+		 * since a pool's or Spring's lazy connection reaches the database only then, and a validation whose every
+		 * method fails in Java never uses it.
+		 */
+		private boolean driverChecked;
 
 		Handler(Object real, Class<?> type, Connection connection) {
 			this.real = real;
@@ -175,6 +182,11 @@ public final class DriverBoundary {
 					case "hashCode" -> real.hashCode();
 					default -> real.toString();
 				};
+			}
+			if (!driverChecked && type == Connection.class && real == connection && !method.getName().equals("close")
+					&& !method.getName().equals("isClosed")) {
+				driverChecked = true;
+				DriverProfile.requireSupportedDriver(connection);
 			}
 			Object result;
 			try {

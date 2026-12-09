@@ -95,6 +95,8 @@ public final class PlsqlMocks implements AutoCloseable {
 			throw new IllegalArgumentException("the DataSource has to come from PlsqlMocks.wrap: otherwise its"
 					+ " connections never enter the test's edition, and the code under test never sees the mocks");
 		}
+		// a driver older than the library's minimum, as the test class starts (#400); begin checks the connection's
+		io.github.rponte.penitent.internal.driver.DriverProfile.requireSupportedDriverOnTheClasspath();
 		return new PlsqlMocks(new MockSession(wrapped));
 	}
 

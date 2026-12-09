@@ -40,6 +40,13 @@ All notable changes to this project are listed here. The format follows
    property's type. An `Object` there got the driver's `oracle.sql.ARRAY`. Select its elements as rows of their own,
    with `TABLE()` and their parent's key, or leave the column out of the row type.
 
+9. An Oracle JDBC driver older than 19 is refused when a proxy is created, and on each connection, by a call,
+   `validate` and `PlsqlMocks.begin`, with a message that names the version found and the drivers to use
+   ([#400](https://github.com/rponte/penitent/issues/400)). It was never supported, and measured with `ojdbc8`
+   12.2.0.1 it failed on every cursor, every JSON value and the mocks' `verify`, and read an `INDEX BY` and a `CHAR`
+   output back as nulls, without an error. Use driver 19 or 21 on Oracle 12.2 or 18c, and any of 19, 21 or 23 from 19c
+   on.
+
 ### Added
 
 - A cursor's column that is itself a cursor, from a `CURSOR(...)` expression, is read into a `List` property of a
