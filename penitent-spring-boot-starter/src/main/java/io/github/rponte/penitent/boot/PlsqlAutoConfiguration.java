@@ -1,6 +1,7 @@
 package io.github.rponte.penitent.boot;
 
 import java.util.Arrays;
+import java.util.Map;
 
 import javax.sql.DataSource;
 
@@ -23,6 +24,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.type.MethodMetadata;
 
 import io.github.rponte.penitent.PlsqlPackages;
+import io.github.rponte.penitent.PlsqlFeature;
 import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.PlsqlTransactions;
 import io.github.rponte.penitent.spring.EnablePlsqlPackages;
@@ -76,6 +78,9 @@ public class PlsqlAutoConfiguration implements SmartInitializingSingleton, BeanF
 		if (properties.getBind() != null) {
 			settings = settings.withBind(properties.getBind());
 		}
+		for (Map.Entry<PlsqlFeature, Boolean> feature : properties.getFeatures().entrySet()) {
+			settings = settings.withFeature(feature.getKey(), feature.getValue());
+		}
 		for (PlsqlSettingsCustomizer customizer : customizers.orderedStream().toList()) {
 			settings = java.util.Objects.requireNonNull(customizer.customize(settings),
 					() -> customizer + " returned null; return the settings to use");
@@ -103,16 +108,24 @@ public class PlsqlAutoConfiguration implements SmartInitializingSingleton, BeanF
 
 	/**
 	 * Spring Boot ignores the properties of a bean the application replaced, without a word. Here a
-	 * warning says so, because a {@code penitent.bind} that does not apply changes how values are bound.
-	 * It reads the bean definitions, not the beans, so it holds with lazy initialization.
+	 * warning says so, because a {@code penitent.bind} or a {@code penitent.features.*} that does not apply
+	 * changes how values are bound, or how an error is found. It reads the bean definitions, not the beans,
+	 * so it holds with lazy initialization.
 	 */
 	@Override
 	public void afterSingletonsInstantiated() {
-		if (properties.getBind() == null || settingsFromStarter()) {
+		java.util.List<String> set = new java.util.ArrayList<>();
+		if (properties.getBind() != null) {
+			set.add("penitent.bind");
+		}
+		properties.getFeatures().keySet().forEach(feature -> set.add("penitent.features."
+				+ feature.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-')));
+		if (set.isEmpty() || settingsFromStarter()) {
 			return;
 		}
-		LOG.warn("penitent.bind is set but not applied: a PlsqlSettings bean is defined, and it wins. Set the bind"
-				+ " in that bean, or replace it with a PlsqlSettingsCustomizer to keep the penitent.* properties.");
+		LOG.warn(String.join(", ", set) + (set.size() == 1 ? " is" : " are") + " set but not applied: a"
+				+ " PlsqlSettings bean is defined, and it wins. Set " + (set.size() == 1 ? "it" : "them") + " in that"
+				+ " bean, or replace it with a PlsqlSettingsCustomizer to keep the penitent.* properties.");
 	}
 
 	private boolean settingsFromStarter() {
