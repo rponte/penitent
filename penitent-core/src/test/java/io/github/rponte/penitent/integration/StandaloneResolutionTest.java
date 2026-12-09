@@ -185,26 +185,35 @@ class StandaloneResolutionTest extends OracleIntegrationTest {
 		assertThat(inSchema.precBoth(BigDecimal.TEN)).isEqualByComparingTo("1");
 	}
 
+	private static final String CYCLE = "standalone routine PREC_CYCLE_A leads to a cycle of synonyms,"
+			+ " PENITENT_IT_CORE.PREC_CYCLE_A -> PENITENT_IT_CORE.PREC_CYCLE_B -> PENITENT_IT_CORE.PREC_CYCLE_A";
+
+	private static final String DANGLING = "standalone routine PREC_DANGLING is a synonym of"
+			+ " PENITENT_IT_CORE.PREC_NOTHING_THERE, which is not a function or a procedure this user may use";
+
 	@Test
-	@DisplayName("a cycle of synonyms, a synonym to nothing and a name that does not exist fail as not existing")
+	@DisplayName("a cycle of synonyms and a synonym to nothing are refused saying where they lead (#75), and a name"
+			+ " that does not exist fails as not existing")
 	void cycle_dangling_and_missing() {
 		Precedence precedence = PlsqlPackages.create(Precedence.class, DATA_SOURCE);
 
 		assertThatThrownBy(() -> precedence.precCycleA(BigDecimal.TEN)).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("PREC_CYCLE_A does not exist");
+				.hasMessageContaining(CYCLE);
 		assertThatThrownBy(() -> precedence.precDangling(BigDecimal.TEN)).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("PREC_DANGLING does not exist");
+				.hasMessageContaining(DANGLING);
 		assertThatThrownBy(() -> precedence.precNoSuchName(BigDecimal.TEN)).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("PREC_NO_SUCH_NAME does not exist");
 		assertThat(precedence.precShadowed(BigDecimal.TEN)).isEqualByComparingTo("1");
 	}
 
 	@Test
-	@DisplayName("a function this user sees but may not execute fails as not existing, before any call")
+	@DisplayName("a function this user sees but may not execute is refused before any call: through its synonym,"
+			+ " saying where it points (#75); named in its schema, as not existing")
 	void seen_but_not_executable() {
 		assertThatThrownBy(() -> PlsqlPackages.create(NoExecute.class, DATA_SOURCE).throughSynonym(BigDecimal.ONE))
-				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("NOEXEC")
-				.hasMessageContaining("does not exist");
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("standalone routine NOEXEC is a synonym of PENITENT_IT_CORE_OWNER.NOEXEC_T, which"
+						+ " is not a function or a procedure this user may use");
 		assertThatThrownBy(() -> PlsqlPackages.create(NoExecuteInItsSchema.class, DATA_SOURCE).direct(BigDecimal.ONE))
 				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("PENITENT_IT_CORE_OWNER.NOEXEC_T does not exist");
 	}
@@ -215,8 +224,7 @@ class StandaloneResolutionTest extends OracleIntegrationTest {
 		Precedence precedence = PlsqlPackages.create(Precedence.class, DATA_SOURCE);
 
 		assertThatThrownBy(() -> PlsqlPackages.validate(precedence)).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("3 methods of").hasMessageContaining("PREC_CYCLE_A does not exist")
-				.hasMessageContaining("PREC_DANGLING does not exist")
+				.hasMessageContaining("3 methods of").hasMessageContaining(CYCLE).hasMessageContaining(DANGLING)
 				.hasMessageContaining("PREC_NO_SUCH_NAME does not exist");
 		assertThat(precedence.precShadowed(BigDecimal.TEN)).isEqualByComparingTo("1");
 		assertThat(precedence.precBoth(BigDecimal.TEN)).isEqualByComparingTo("1");

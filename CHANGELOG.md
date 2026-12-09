@@ -84,6 +84,11 @@ All notable changes to this project are listed here. The format follows
   ([#75](https://github.com/rponte/penitent/issues/75)). It failed as if the name were not there. A block's
   `@PlsqlType` through such a synonym too. Calling through the link is
   [#391](https://github.com/rponte/penitent/issues/391).
+- A synonym of this database that leads to nothing a call can use, to a name that is not there, to another kind of
+  object, to an object not granted, or into a cycle of synonyms, is refused saying where it leads, by the call,
+  `validate` and a stub ([#75](https://github.com/rponte/penitent/issues/75)). It failed as if the synonym were not
+  there, "does not exist or is not visible to this user", naming the synonym. A name that is not a synonym fails as
+  before.
 - A cursor's column that is itself a cursor, from a `CURSOR(...)` expression, which Penitent does not read yet
   ([#121](https://github.com/rponte/penitent/issues/121)), is refused before any row is read, naming the column, in a
   record, a JavaBean or a one-column cursor, of a routine or a block
