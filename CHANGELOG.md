@@ -31,6 +31,11 @@ All notable changes to this project are listed here. The format follows
    when a property maps it, whatever its type. An `Object` or a `ResultSet` there got the driver's `ResultSet`, already
    closed. Leave the column out of the row type, return the child rows from a cursor of their own, or aggregate them
    with `JSON_ARRAYAGG` into a `String` or a `PlsqlJson`.
+8. A mock describes the routine with the settings of the application's proxy, not with the defaults. A test that wrote
+   its stubs in the routine's order where the application binds by name, to have them match, writes them as the
+   application calls the method; and `mocks.mock(Class)` with `@EnablePlsqlMocks`, where the context has two beans of
+   the interface with different settings, is refused: mock the bean the test stubs, `mocks.mock(bean)`, or give its
+   settings, `mocks.mock(Type.class, settings)`.
 
 ### Added
 
@@ -65,6 +70,13 @@ All notable changes to this project are listed here. The format follows
   28–37 s to 9 s with the result cache empty, as after the database starts. Same queries, same round trips.
 
 ### Fixed
+
+- A mock binds and converts as the application's proxy does, with the bind and the converters of the
+  `PlsqlSettings` it was created with: `mocks.mock(instance)` takes the instance's, the new
+  `mocks.mock(Class, settings)` the ones given, and `mocks.mock(Class)` with `@EnablePlsqlMocks` those of the context's
+  bean of the interface, or of its `PlsqlSettings` bean. A mock took the defaults, so a call bound by name matched no
+  stub, or answered with the stub of another call, and a converter of the settings was missing
+  ([#395](https://github.com/rponte/penitent/issues/395)).
 
 - Oracle's `XMLTYPE`, which Penitent does not carry yet ([#122](https://github.com/rponte/penitent/issues/122)), is
   refused clearly in every place, naming where it is and how to get the document's text

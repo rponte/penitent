@@ -12,6 +12,8 @@ import java.util.WeakHashMap;
 import javax.sql.DataSource;
 
 import io.github.rponte.penitent.PlsqlOut;
+import io.github.rponte.penitent.PlsqlSettings;
+import io.github.rponte.penitent.internal.proxy.Views;
 import io.github.rponte.penitent.mock.internal.EditionDataSource;
 import io.github.rponte.penitent.mock.internal.Invocation;
 import io.github.rponte.penitent.mock.internal.Matcher;
@@ -20,6 +22,7 @@ import io.github.rponte.penitent.mock.internal.MockSession;
 import io.github.rponte.penitent.mock.internal.MockTypes;
 import io.github.rponte.penitent.mock.internal.Recording;
 import io.github.rponte.penitent.mock.internal.ScriptSources;
+import io.github.rponte.penitent.mock.internal.SettingsLookup;
 import io.github.rponte.penitent.mock.internal.Scripts;
 import io.github.rponte.penitent.mock.internal.Stub;
 
@@ -169,11 +172,33 @@ public final class PlsqlMocks implements AutoCloseable {
 	 * A mock of {@code type}, an interface of Penitent: its calls are only recorded, for {@link #when} and
 	 * {@link #verify}. The class of a proxy that implements one interface of Penitent counts as that interface, as
 	 * {@code mocks.mock(orders.getClass())} with the application's {@code orders}, even a bean Spring wrapped.
+	 *
+	 * <p>The mock describes the routines, and writes a stub's values, with the settings of the application's proxy of
+	 * the interface: with {@code @EnablePlsqlMocks}, those of the context's bean of the interface, or else of its
+	 * {@code PlsqlSettings} bean; without Spring, the defaults. When the application created its proxy with settings,
+	 * prefer {@link #mock(Object)}, with that proxy, or give them with {@link #mock(Class, PlsqlSettings)}: a mock that
+	 * binds or converts otherwise than the call matches other arguments than the test wrote.
+	 *
+	 * @throws IllegalStateException with {@code @EnablePlsqlMocks}, when the context has several beans of the
+	 *             interface with different settings
 	 */
 	@SuppressWarnings("unchecked")
 	public <T> T mock(Class<T> type) {
 		Objects.requireNonNull(type, "type");
-		return (T) session.mock(MockTypes.interfaceOf(type));
+		Class<?> mapped = MockTypes.interfaceOf(type);
+		return (T) session.mock(mapped, SettingsLookup.of(this, mapped));
+	}
+
+	/**
+	 * A mock of {@code type}, as {@link #mock(Class)}, describing its routines with {@code settings}: those the
+	 * application created its proxy with, as {@code PlsqlPackages.create(type, dataSource, settings)}, for a proxy the
+	 * test cannot reach, as one the code under test creates. They win over the ones {@code @EnablePlsqlMocks} would find.
+	 */
+	@SuppressWarnings("unchecked")
+	public <T> T mock(Class<T> type, PlsqlSettings settings) {
+		Objects.requireNonNull(type, "type");
+		Objects.requireNonNull(settings, "settings");
+		return (T) session.mock(MockTypes.interfaceOf(type), settings);
 	}
 
 	/**
@@ -181,12 +206,16 @@ public final class PlsqlMocks implements AutoCloseable {
 	 * proxy, a wrapper of one that a framework such as Spring puts around it, or a view from {@code tx.using} or
 	 * {@code PlsqlPackages.using}. A stub made through it answers {@code instance}, as any stub of the interface does.
 	 *
+	 * <p>The mock describes the routines, and writes a stub's values, with the settings {@code instance} was created
+	 * with, as it binds and converts. This is the way to mock an interface the test can reach.
+	 *
 	 * @throws IllegalArgumentException for a mock, or an object that is not Penitent's
 	 */
 	@SuppressWarnings("unchecked")
 	public <T> T mock(T instance) {
 		Objects.requireNonNull(instance, "instance");
-		return (T) session.mock(MockTypes.interfaceOf((Object) instance));
+		Class<?> mapped = MockTypes.interfaceOf((Object) instance);
+		return (T) session.mock(mapped, Views.handlerOf(instance).settings());
 	}
 
 	/** Stubs the call just made on a mock, which returns a value. */

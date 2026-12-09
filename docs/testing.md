@@ -225,8 +225,8 @@ The examples below stub routines of `freights`, a mock of the interface, as in t
 Freights freights = mocks.mock(Freights.class);
 ```
 
-A test that has the application's own instance, such as the bean it injects, can make the mock from it instead,
-without naming the interface again:
+A test that has the application's own instance, such as the bean it injects, makes the mock from it instead,
+without naming the interface again. This is the way to go whenever the test can reach the instance:
 
 <!-- snippet: untested -->
 ```java
@@ -239,10 +239,37 @@ Freights freights = mocks.mock(realFreights);
 - **The interface is found behind the instance,** through the wrappers a framework puts around it, such as Spring's
   for `@Validated`, `@Transactional` or Resilience4j, and in a view from `tx.using` or `PlsqlPackages.using`, as
   `PlsqlPackages.validate` finds it.
+- **The mock binds and converts as the instance does.** A mock describes the routine, matches a stub's arguments and
+  writes its values with the [`PlsqlSettings`](settings.md) the instance was created with: its bind and its
+  converters, besides what the interface declares. A mock that bound by position where the application binds by
+  name would match other arguments than the test wrote, and a stub could answer the wrong call.
 - **The class of the instance works too,** `mocks.mock(realFreights.getClass())`: the class of a proxy that implements
   one interface of Penitent counts as that interface.
 - **Refused, saying what to pass:** a mock given again, an object that is not Penitent's, a class that is neither an
   interface nor such a proxy, and a proxy of more than one interface of Penitent.
+
+Which form to use, and the settings each mock describes the routine with:
+
+| Form | When | Settings |
+|---|---|---|
+| `mocks.mock(instance)` | the test has the application's proxy or bean: the usual case | the instance's own |
+| `mocks.mock(Freights.class)` | the routine is not called through an interface of Penitent, but from SQL, a `@PlsqlBlock` or another package, so the interface exists in the test only; or, with `@EnablePlsqlMocks`, for convenience | with `@EnablePlsqlMocks`, those of the context's bean of the interface, or else of its `PlsqlSettings` bean; without Spring, the defaults |
+| `mocks.mock(Freights.class, settings)` | the code under test creates its proxy, and the test cannot reach it | the ones given, as `PlsqlPackages.create(type, dataSource, settings)` takes them; they win over the context's |
+
+- **In Spring, the beans are looked for as the startup validation does:** among the singletons already created, in
+  the context and its ancestors. A `@Lazy` bean not created yet is not created for it, and a bean of the interface that
+  is not Penitent's, such as a Mockito mock in its place, is passed over. Two beans of the interface created with
+  different settings are refused, saying to mock the one the test stubs, or to give its settings. Both call the
+  same routine, the mocked one, so picking either would describe it wrongly for the other: `@Primary` does not pick
+  one either, as it decides only which bean is injected. Settings count as the same when they have the same bind,
+  the same `PlsqlConverters` object and a translator of the same class; two `PlsqlConverters` made apart count as
+  different even if they convert alike, as a converter may hold state a mock cannot compare. Sharing one
+  `PlsqlSettings`, as a bean or a constant, avoids that.
+- **There is no `mocks.mock(instance, settings)`:** the instance has settings of its own, the ones the application
+  uses, and other settings could only make the mock describe the routine otherwise than the call does.
+- **A routine is stubbed through one bind in a test.** Two mocks that bind the same routine differently, by name and
+  by position, as two interfaces or one interface with two settings, are refused at the second stub. Mocks of one
+  interface that differ in their converters only work side by side.
 
 **Return a value.** `when(...).thenReturn(...)`, as in the first mock, with the Java types the application calls
 the routine with: numbers, text, dates, enums, `null`, mapped by the same converters.

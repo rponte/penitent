@@ -13,6 +13,7 @@ import org.springframework.test.context.ContextCustomizer;
 import org.springframework.test.context.MergedContextConfiguration;
 
 import io.github.rponte.penitent.mock.PlsqlMocks;
+import io.github.rponte.penitent.mock.internal.SettingsLookup;
 
 /**
  * Wraps every {@code DataSource} bean of the context with {@link PlsqlMocks#wrap}, and adds the {@link PlsqlMocks}
@@ -38,7 +39,11 @@ final class PlsqlMocksContextCustomizer implements ContextCustomizer {
 		registry.registerBeanDefinition(WRAPPER, wrapper);
 
 		ConfigurableListableBeanFactory beans = context.getBeanFactory();
-		RootBeanDefinition mocks = new RootBeanDefinition(PlsqlMocks.class, () -> PlsqlMocks.on(dataSourceOf(beans)));
+		RootBeanDefinition mocks = new RootBeanDefinition(PlsqlMocks.class, () -> {
+			PlsqlMocks created = PlsqlMocks.on(dataSourceOf(beans));
+			SettingsLookup.register(created, new BeanSettings(beans));
+			return created;
+		});
 		registry.registerBeanDefinition(MOCKS, mocks);
 	}
 

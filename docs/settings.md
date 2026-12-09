@@ -82,3 +82,6 @@ The `create` overloads that take converters or a translator directly are shortcu
 A [`PlsqlTransactions`](transactions.md#without-spring-plsqltransactions) takes the same settings, for their
 exception translator only: with `PlsqlTransactions.of(dataSource, settings)`, or `SpringPlsqlTransactions.of` with
 `penitent-spring`, a failed commit arrives as the interfaces' failures do.
+
+A mock of `penitent-test` describes a routine with the settings of the application's proxy it stands for, as it binds
+and converts: see [Stubbing a routine](testing.md#stubbing-a-routine).
