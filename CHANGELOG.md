@@ -253,6 +253,15 @@ All notable changes to this project are listed here. The format follows
   keeps state, failed its next call of it with `ORA-04068`, in the next test's edition or in the default one, the
   stubs made before the test acted. Before 18c, the session's package state is now reset whenever the mocks change its
   edition, as Oracle documents that the change discards it (#388).
+- On Oracle 12.2, an `@PlsqlSchema` interface with a routine this user sees, through `DEBUG`, but may not execute
+  failed every call of every method with `ORA-01031`: 12.2's `NAME_RESOLVE` gives it where 18c and later give
+  `ORA-06564`, and it was read as a failure of the dictionary. It is now that routine's own `PlsqlMappingException`,
+  "does not exist or is not visible to this user", and the interface's other routines are called, as on every other
+  version. Measured never to come for a routine the user may execute; an `ORA-01031` a routine raises stays its own
+  (#341).
+- On Oracle 12.2, a RECORD's `LONG` field past 100 bytes, read, failed with `ORA-00600` on the server, which closed the
+  connection, and sent, with `ORA-17072` in the driver. Before 18c it is refused, by `validate` and before the call,
+  naming a `VARCHAR2(32767)` or a `CLOB`; a collection of `LONG` works there (#341).
 
 ## [0.36.0]
 

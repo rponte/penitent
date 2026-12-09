@@ -414,6 +414,16 @@ public final class TypeBinding {
 						+ "." + property.name() + " maps, is " + (ofCollection ? "a collection whose element is " : "")
 						+ textRefusal);
 			}
+			// a LONG field of a RECORD before 18c (#341): Oracle 12.2 carried 100 bytes, and from 255 on, read, failed
+			// with ORA-00600 [kopp2pic661] and ORA-07445, which closed the connection, and sent, with ORA-17072
+			if (attr.shape() instanceof Shape.Scalar && OracleScalar.of(attr.typeName()).isLong()
+					&& dictionary.database() < 18) {
+				throw new PlsqlMappingException(attr.name() + " of " + type.qualifiedBindName().replace("\"", "")
+						+ ", which " + javaType.getSimpleName() + "." + property.name() + " maps, is a LONG, which"
+						+ " Oracle before 18c does not carry in a RECORD: read, from a few hundred bytes on, it fails"
+						+ " with ORA-00600 on the server, which closes the connection, and sent, with ORA-17072 in the"
+						+ " driver; declare the field a VARCHAR2(32767) or a CLOB");
+			}
 			bound.add(new Attribute(attr.attrNo(), attr.name(), attr.typeName(), property.name(), property.type(),
 					property.elementType(), property.reader(), property.writer(),
 					conversionOf(attr, property.annotation(PlsqlBoolean.class), type.qualifiedBindName().replace("\"", "")),

@@ -124,6 +124,11 @@ public final class Dictionary {
 		return query(sql, (rs, n) -> rs.getInt(1), parameters).get(0);
 	}
 
+	/** The database's major version, such as 12 or 23, which the driver knows without a round trip. */
+	public int database() {
+		return io.github.rponte.penitent.internal.driver.DriverProfile.of(connection).database();
+	}
+
 	public String currentSchema() {
 		return strings("select sys_context('userenv', 'current_schema') from dual").get(0);
 	}
@@ -146,9 +151,13 @@ public final class Dictionary {
 
 	/**
 	 * Oracle's errors for a name that does not resolve: {@code ORA-06564}, not there or not accessible;
-	 * {@code ORA-00980}, a cycle of synonyms; {@code ORA-04047}, not something PL/SQL calls, as a table or a type.
+	 * {@code ORA-00980}, a cycle of synonyms; {@code ORA-04047}, not something PL/SQL calls, as a table or a type;
+	 * {@code ORA-01031}, Oracle 12.2's for what this user sees, through {@code DEBUG}, but may not execute, a routine,
+	 * a package or a type, where 18c and later give {@code ORA-06564} (#341). Measured on 12.2 and 26ai: never for one
+	 * the user may execute, directly, through a role, {@code PUBLIC} or {@code EXECUTE ANY PROCEDURE}; an
+	 * {@code ORA-01031} a routine raises comes at its call, not here, as {@code NAME_RESOLVE} runs nothing.
 	 */
-	private static final java.util.Set<Integer> NOT_RESOLVED = java.util.Set.of(6564, 980, 4047);
+	private static final java.util.Set<Integer> NOT_RESOLVED = java.util.Set.of(6564, 980, 4047, 1031);
 
 	/**
 	 * Each of {@code names}, resolved by Oracle itself, in one round trip (#174): {@code DBMS_UTILITY.NAME_RESOLVE},
