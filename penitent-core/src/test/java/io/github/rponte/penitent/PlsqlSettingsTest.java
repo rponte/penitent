@@ -69,4 +69,41 @@ class PlsqlSettingsTest {
 		assertThat(PlsqlPackage.class.getMethod("bind").getDefaultValue()).isEqualTo(PlsqlBind.DEFAULT);
 		assertThat(PlsqlSchema.class.getMethod("bind").getDefaultValue()).isEqualTo(PlsqlBind.DEFAULT);
 	}
+
+	@PlsqlPackage("ANY")
+	interface Any {
+		void any();
+	}
+
+	/** Never asked for anything: creating a proxy or a view reads nothing. */
+	private static <T> T unused(Class<T> type) {
+		return type.cast(java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type },
+				(proxy, method, args) -> {
+					throw new UnsupportedOperationException(method.getName());
+				}));
+	}
+
+	@Test
+	@DisplayName("a proxy keeps the settings it was created with, its translator set, and a view of it the same (#395)")
+	void kept_by_the_proxy() {
+		javax.sql.DataSource dataSource = unused(javax.sql.DataSource.class);
+		PlsqlExceptionTranslator translator = failure -> new IllegalStateException();
+		PlsqlSettings withTranslator = PlsqlSettings.defaults().withBind(PlsqlBind.BY_NAME)
+				.withExceptionTranslator(translator);
+		PlsqlSettings without = PlsqlSettings.defaults().withBind(PlsqlBind.BY_NAME);
+
+		PlsqlSettings kept = io.github.rponte.penitent.internal.proxy.Views
+				.handlerOf(PlsqlPackages.create(Any.class, dataSource, withTranslator)).settings();
+		PlsqlSettings completed = io.github.rponte.penitent.internal.proxy.Views
+				.handlerOf(PlsqlPackages.create(Any.class, dataSource, without)).settings();
+		Any view = PlsqlPackages.using(PlsqlPackages.create(Any.class, dataSource, withTranslator),
+				unused(java.sql.Connection.class));
+
+		assertThat(kept).isSameAs(withTranslator);
+		assertThat(completed.bind()).isEqualTo(PlsqlBind.BY_NAME);
+		assertThat(completed.converters()).isSameAs(without.converters());
+		assertThat(completed.exceptionTranslator()).get()
+				.isInstanceOf(io.github.rponte.penitent.exception.DefaultPlsqlExceptionTranslator.class);
+		assertThat(io.github.rponte.penitent.internal.proxy.Views.handlerOf(view).settings()).isSameAs(withTranslator);
+	}
 }

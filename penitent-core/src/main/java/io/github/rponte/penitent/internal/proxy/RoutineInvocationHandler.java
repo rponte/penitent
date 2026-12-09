@@ -8,9 +8,8 @@ import java.util.List;
 
 import javax.sql.DataSource;
 
-import io.github.rponte.penitent.PlsqlBind;
 import io.github.rponte.penitent.PlsqlBlock;
-import io.github.rponte.penitent.convert.PlsqlConverters;
+import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.exception.PlsqlExceptionTranslator;
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
@@ -34,6 +33,7 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 
 	private final Class<?> type;
 	private final Connections connections;
+	private final PlsqlSettings settings;
 	private final PlsqlExceptionTranslator translator;
 	/**
 	 * {@code ORA-21700: object does not exist or is marked for deletion}: the session's object of a type the call sent
@@ -57,22 +57,26 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 	private final BlockCall blocks;
 	private final ValueEncoder encoder;
 
-	/** @param defaultBind the bind of an interface that does not declare one */
-	public RoutineInvocationHandler(Class<?> type, DataSource dataSource, PlsqlExceptionTranslator translator,
-			PlsqlConverters converters, PlsqlBind defaultBind) {
+	/**
+	 * @param settings what applies to the interface, its exception translator set: the bind of an interface that does
+	 *            not declare one, the converters and the translator
+	 */
+	public RoutineInvocationHandler(Class<?> type, DataSource dataSource, PlsqlSettings settings) {
 		this.type = type;
 		this.connections = new Connections.FromDataSource(dataSource);
-		this.translator = translator;
-		this.types = new TypeCache(converters);
+		this.settings = settings;
+		this.translator = settings.exceptionTranslator().orElseThrow();
+		this.types = new TypeCache(settings.converters());
 		this.encoder = new ValueEncoder(types);
 		ValueDecoder decoder = new ValueDecoder(types);
-		this.routines = new RoutineCall(type, defaultBind, types, encoder, decoder);
+		this.routines = new RoutineCall(type, settings.bind(), types, encoder, decoder);
 		this.blocks = new BlockCall(types, encoder, decoder);
 	}
 
 	private RoutineInvocationHandler(RoutineInvocationHandler original, Connections connections) {
 		this.type = original.type;
 		this.connections = connections;
+		this.settings = original.settings;
 		this.translator = original.translator;
 		this.routines = original.routines;
 		this.blocks = original.blocks;
@@ -82,6 +86,14 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 
 	public Class<?> type() {
 		return type;
+	}
+
+	/**
+	 * The settings the proxy was created with, its exception translator set: for a tool that has to describe the
+	 * interface as the proxy does, such as the mocks of {@code penitent-test} (#395).
+	 */
+	public PlsqlSettings settings() {
+		return settings;
 	}
 
 	/**
