@@ -72,7 +72,9 @@ class ReadsAsTextTest extends OracleIntegrationTest {
 					"TIMESTAMP '2026-11-28 13:45:07 -03:30'", "2026-11-28T13:45:07-03:30",
 					"TIMESTAMP '2026-11-28 13:45:07 +05:45'", "2026-11-28T13:45:07+05:45",
 					"TIMESTAMP '2026-11-28 13:45:07.123456789 -03:00'", "2026-11-28T13:45:07.123456789-03:00",
-					"TIMESTAMP '2026-11-28 13:45:07 America/Sao_Paulo'", "2026-11-28T13:45:07-03:00[America/Sao_Paulo]",
+					// in June, out of the daylight saving time Brazil kept until 2019, which an older time zone file
+					// still has, as 12.2's
+					"TIMESTAMP '2026-06-15 13:45:07 America/Sao_Paulo'", "2026-06-15T13:45:07-03:00[America/Sao_Paulo]",
 					"TIMESTAMP '2018-01-15 13:45:07 America/Sao_Paulo'", "2018-01-15T13:45:07-02:00[America/Sao_Paulo]",
 					"TIMESTAMP '2026-11-28 13:45:07 UTC'", "2026-11-28T13:45:07Z[UTC]")),
 			new Kind("tsltz", "TIMESTAMP(9) WITH LOCAL TIME ZONE", cases(

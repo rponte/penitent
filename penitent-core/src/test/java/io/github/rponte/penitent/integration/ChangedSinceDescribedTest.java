@@ -194,8 +194,8 @@ class ChangedSinceDescribedTest extends OracleIntegrationTest {
 	private static final Triple TRIPLE = new Triple(BigDecimal.ONE, BigDecimal.TEN, BigDecimal.ZERO);
 
 	@Test
-	@DisplayName("an object type gains an attribute the Java record lacks: said as a new proxy would; on 21c, whose"
-			+ " ORA-00600 closes the connection, at the next call")
+	@DisplayName("an object type gains an attribute the Java record lacks: said as a new proxy would; on 12.2 and 21c,"
+			+ " whose ORA-00600 closes the connection, at the next call")
 	void attribute_added() {
 		pairType();
 		try (HikariDataSource pool = newPool()) {
@@ -204,7 +204,8 @@ class ChangedSinceDescribedTest extends OracleIntegrationTest {
 			ddl("ALTER TYPE chg_pair_t ADD ATTRIBUTE (c NUMBER) CASCADE");
 
 			Throwable first = org.assertj.core.api.Assertions.catchThrowable(() -> pairs.echo(PAIR));
-			if (DATABASE_MAJOR_VERSION == 21) {
+			if (DATABASE_MAJOR_VERSION == 12 || DATABASE_MAJOR_VERSION == 21) {
+				// a bug of the database, as ORA-00600 [kope2_readstr232] on 12.2
 				assertThat(first).isInstanceOfSatisfying(PlsqlExecutionException.class,
 						e -> assertThat(e.getCode()).isEqualTo(600));
 			} else {

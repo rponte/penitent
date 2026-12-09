@@ -370,6 +370,12 @@ Choose the Java type by what the Oracle type stores:
 | `TIMESTAMP WITH TIME ZONE` | an instant and its offset or region | `OffsetDateTime`, `ZonedDateTime`, `Instant` |
 | `TIMESTAMP WITH LOCAL TIME ZONE` | an instant | `OffsetDateTime`, `ZonedDateTime`, `Instant` |
 
+A region's offset, as `America/Sao_Paulo`'s, is computed by the database's time zone file in the database, and by the
+JVM's in Java. Where the two differ, the instant is kept, and the local time is not: Oracle 12.2's file, of 2016, still
+has the daylight saving time Brazil abolished in 2019, so `2026-11-28 13:45 America/Sao_Paulo` written in PL/SQL reads
+in Java as `12:45-03:00`, the same instant. Keep the database's file current, with `DBMS_DST`, as Oracle's
+Globalization Support Guide describes.
+
 <!-- snippet: fixture -->
 ```sql
 FUNCTION delivery_deadline(p_ordered_at TIMESTAMP WITH TIME ZONE) RETURN TIMESTAMP WITH TIME ZONE;
