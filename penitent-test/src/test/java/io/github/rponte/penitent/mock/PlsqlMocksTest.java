@@ -68,7 +68,7 @@ class PlsqlMocksTest {
 	}
 
 	/** A row of PENITENT_IT_MOCKS_REGISTRY.REGION, a table of a schema without editions. */
-	record Region(Long id, String uf) {
+	record Region(Long id, String uf, String name) {
 	}
 
 	/** FREIGHT_ITEM_T, and a row of FREIGHT_ITEM. */
@@ -420,7 +420,7 @@ class PlsqlMocksTest {
 	@DisplayName("in the test's edition, a %ROWTYPE record of a table of a schema without editions binds, and nothing is"
 			+ " created in that schema")
 	void record_of_a_schema_without_editions() throws Exception {
-		assertThat(freights.describeRegion(new Region(4L, "CE"))).isEqualTo("4/CE");
+		assertThat(freights.describeRegion(new Region(4L, "CE", "Ceara"))).isEqualTo("4/CE");
 		try (java.sql.Connection connection = pool.getConnection();
 				java.sql.Statement statement = connection.createStatement();
 				java.sql.ResultSet rows = statement.executeQuery("SELECT COUNT(*) FROM ALL_OBJECTS WHERE OWNER = '"

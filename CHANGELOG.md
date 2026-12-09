@@ -192,8 +192,9 @@ All notable changes to this project are listed here. The format follows
 - On Oracle 12.2, a `%ROWTYPE` parameter, return value, `OUT` or `IN OUT` failed with a `NullPointerException`: before
   18c, `ALL_ARGUMENTS` does not record of which table, view or cursor it is, only its fields. It is now bound as the
   `%ROWTYPE` of a table or view the package depends on whose columns are those fields, which makes the same call,
-  since Oracle binds a RECORD by its shape; this costs two more dictionary queries, once per proxy, on such a
-  database only. Without such a table, as for a cursor's `%ROWTYPE`, the call and `validate` refuse it with a
+  since Oracle binds a RECORD by its shape; of two or more such tables, the first by owner and name, which makes the
+  same call too, so that `penitent-test` gives them one `%ROWTYPE` package there, and logs and messages name that
+  table; this costs two more dictionary queries, once per proxy, on such a database only. Without such a table, as for a cursor's `%ROWTYPE`, the call and `validate` refuse it with a
   `PlsqlMappingException` that says to declare a RECORD or an OBJECT type instead (#340, #351).
 - A cursor's `%ROWTYPE` (`pkg.cursor_name%ROWTYPE`) as a parameter, a return value, an `OUT` or an `IN OUT` failed on
   every version, naming a RECORD `PKG.CURSOR_NAME` that does not exist, and a RECORD's field of one was refused
