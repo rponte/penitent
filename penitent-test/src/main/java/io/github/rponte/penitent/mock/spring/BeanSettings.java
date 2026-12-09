@@ -12,6 +12,7 @@ import org.springframework.beans.factory.HierarchicalBeanFactory;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.context.ConfigurableApplicationContext;
 
+import io.github.rponte.penitent.PlsqlFeature;
 import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.internal.proxy.Views;
 
@@ -89,12 +90,19 @@ final class BeanSettings implements Function<Class<?>, PlsqlSettings> {
 	}
 
 	/**
-	 * Whether a mock describes alike with either: the same bind, the same converters and a translator of the same
-	 * class. Spring gives each bean a translator of its own, of one class, when the settings have none.
+	 * Whether a mock describes alike with either: the same bind, the same converters, a translator of the same
+	 * class and the same features. Spring gives each bean a translator of its own, of one class, when the settings
+	 * have none.
 	 */
 	private static boolean alike(PlsqlSettings one, PlsqlSettings other) {
 		return one == other || one.bind() == other.bind() && one.converters() == other.converters()
-				&& Objects.equals(translatorClass(one), translatorClass(other));
+				&& Objects.equals(translatorClass(one), translatorClass(other)) && sameFeatures(one, other);
+	}
+
+	/** A feature changes how a mock describes a routine too, as how it finds an error (#394). */
+	private static boolean sameFeatures(PlsqlSettings one, PlsqlSettings other) {
+		return Arrays.stream(PlsqlFeature.values())
+				.allMatch(feature -> one.isEnabled(feature) == other.isEnabled(feature));
 	}
 
 	private static Class<?> translatorClass(PlsqlSettings settings) {

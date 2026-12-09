@@ -39,6 +39,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- `PlsqlFeature` and `PlsqlSettings.withFeature(feature, enabled)`, for behaviors an application turns on or off with a
+  boolean, each with its own default; `penitent.features.*` in the starter. The first one,
+  `FOLLOW_SYNONYMS_ON_ERROR`, on by default, follows the synonyms of a name that is not found to say where they point.
+  Off, a name that is not found fails with the generic message and a hint, with no query of `ALL_SYNONYMS`, which costs
+  about 60 ms per failing name on 21c; by calls, `validate` and stubs alike
+  ([#394](https://github.com/rponte/penitent/issues/394)).
 - A `@PlsqlBlock` method takes `PlsqlOut` parameters, for outputs besides `:result`, or instead of it in a `void`
   method. Each one has a single bind position: an empty `PlsqlOut` is an `OUT`, and one made with `PlsqlOut.of(value)`
   an `IN OUT`, which sends its value at the same placeholder. It takes every type `:result` does, with `@PlsqlType` for
