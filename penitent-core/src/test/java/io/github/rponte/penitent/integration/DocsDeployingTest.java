@@ -268,12 +268,20 @@ class DocsDeployingTest extends OracleIntegrationTest {
 		}
 	}
 
-	/** Whether the database is an Autonomous Database, which names its workload, as {@code OLTP}; others name none. */
+	/**
+	 * Whether the database is an Autonomous Database, which names its workload, as {@code OLTP}; others name none, and
+	 * 12.2 knows no such parameter ({@code ORA-02003}).
+	 */
 	private static boolean autonomousDatabase() throws SQLException {
 		try (Connection c = DATA_SOURCE.getConnection(); Statement s = c.createStatement();
 				ResultSet rows = s.executeQuery("SELECT SYS_CONTEXT('USERENV', 'CLOUD_SERVICE') FROM DUAL")) {
 			rows.next();
 			return rows.getString(1) != null;
+		} catch (SQLException e) {
+			if (e.getErrorCode() == 2003) {
+				return false;
+			}
+			throw e;
 		}
 	}
 

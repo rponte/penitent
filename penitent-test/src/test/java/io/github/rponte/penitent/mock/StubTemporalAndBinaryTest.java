@@ -100,7 +100,9 @@ class StubTemporalAndBinaryTest {
 			+ " ZONE from an Instant")
 	void time_zones() {
 		Extras mock = mocks.mock(Extras.class);
-		ZonedDateTime arrives = ZonedDateTime.of(2026, 11, 18, 8, 0, 0, 0, ZoneId.of("America/Sao_Paulo"));
+		// in June, out of the daylight saving time Brazil kept until 2019, which an older time zone file still has,
+		// as 12.2's
+		ZonedDateTime arrives = ZonedDateTime.of(2026, 6, 18, 8, 0, 0, 0, ZoneId.of("America/Sao_Paulo"));
 		Instant logged = Instant.parse("2026-11-17T13:30:15.250Z");
 		when(mock.departsAt(BigDecimal.ONE)).thenReturn(DEPARTS);
 		when(mock.arrivesAt(BigDecimal.ONE)).thenReturn(arrives);

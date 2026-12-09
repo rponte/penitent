@@ -296,8 +296,10 @@ class TextConversionsTest extends OracleIntegrationTest {
 						+ " RETURN TO_TIMESTAMP('2026-11-28 13:45:00.123', 'YYYY-MM-DD HH24:MI:SS.FF3'); END;"
 						+ " FUNCTION tstz_out RETURN TIMESTAMP WITH TIME ZONE IS BEGIN"
 						+ " RETURN TO_TIMESTAMP_TZ('2026-11-28 13:45:00 -03:00', 'YYYY-MM-DD HH24:MI:SS TZH:TZM'); END;"
+						// in June, out of the daylight saving time Brazil kept until 2019, which an older time zone
+						// file still has, as 12.2's
 						+ " FUNCTION tstz_region_out RETURN TIMESTAMP WITH TIME ZONE IS BEGIN"
-						+ " RETURN TO_TIMESTAMP_TZ('2026-11-28 13:45:00 America/Sao_Paulo', 'YYYY-MM-DD HH24:MI:SS TZR'); END;"
+						+ " RETURN TO_TIMESTAMP_TZ('2026-06-15 13:45:00 America/Sao_Paulo', 'YYYY-MM-DD HH24:MI:SS TZR'); END;"
 						+ " FUNCTION tsltz_out RETURN TIMESTAMP WITH LOCAL TIME ZONE IS BEGIN"
 						+ " RETURN TO_TIMESTAMP_TZ('2026-11-28 16:45:00 +00:00', 'YYYY-MM-DD HH24:MI:SS TZH:TZM'); END;"
 						+ " PROCEDURE date_out_param(p_value OUT DATE) IS BEGIN p_value := date_out; END;"
@@ -619,7 +621,7 @@ class TextConversionsTest extends OracleIntegrationTest {
 			assertThat(p.dateOut()).isEqualTo("2026-11-28T13:45:00");
 			assertThat(p.tsOut()).isEqualTo("2026-11-28T13:45:00.123");
 			assertThat(p.tstzOut()).isEqualTo("2026-11-28T13:45:00-03:00");
-			assertThat(p.tstzRegionOut()).isEqualTo("2026-11-28T13:45:00-03:00[America/Sao_Paulo]");
+			assertThat(p.tstzRegionOut()).isEqualTo("2026-06-15T13:45:00-03:00[America/Sao_Paulo]");
 			assertThat(p.tsltzOut()).as("an instant, in UTC, not in the session's zone").isEqualTo("2026-11-28T16:45:00Z");
 			PlsqlOut<String> out = new PlsqlOut<>();
 			p.dateOutParam(out);
@@ -627,7 +629,7 @@ class TextConversionsTest extends OracleIntegrationTest {
 			assertThat(p.objOut().d()).isEqualTo("2026-11-28T13:45:00");
 			assertThat(proxy(DateCursors.class, ds).rows()).containsExactly(new DatesRow("2026-11-28T13:45:00",
 					"2026-11-28T13:45:00.123", "2026-11-28T13:45:00-03:00",
-					"2026-11-28T13:45:00-03:00[America/Sao_Paulo]", "2026-11-28T16:45:00Z"));
+					"2026-06-15T13:45:00-03:00[America/Sao_Paulo]", "2026-11-28T16:45:00Z"));
 		});
 	}
 
