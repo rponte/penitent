@@ -263,6 +263,11 @@ All notable changes to this project are listed here. The format follows
   database, whether the package depends on a synonym or not. The synonyms are now resolved by `NAME_RESOLVE`, under
   1,000 buffer gets in all, and a table's `%ROWTYPE` through a synonym of a synonym, which was refused there, is bound
   ([#414](https://github.com/rponte/penitent/issues/414)).
+- On Oracle 12.2, in a session that compares linguistically, a name that was not found, followed through its synonyms
+  with `FOLLOW_SYNONYMS_ON_ERROR`, read about 660,000 blocks of `ALL_SYNONYMS` per synonym, 1.3 million for a synonym
+  of a name that is not there, on every call. Before 19c, that query is now read with `NLS_COMP` and `NLS_SORT` in
+  binary, about 42,000 blocks, in one round trip that puts the session's own values back, after the read and when it
+  fails; `ALTER SESSION` commits nothing ([#415](https://github.com/rponte/penitent/issues/415)).
 - `penitent-test` on Oracle 12.2: a stub that returned a `RECORD` of a package, a `%ROWTYPE` or an `INDEX BY`, set one
   as an `OUT`, or matched one by value, did not compile, with `PLS-00222` or `PLS-00306`, since their qualified
   expressions exist from 18c on. Below 18c, such a value is now written by builders named as the types, in a package
