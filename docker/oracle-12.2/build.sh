@@ -1,14 +1,19 @@
 #!/bin/bash
-# Builds the image penitent-oracle:12.2.0.1-ee-al32utf8-slim from the 12.2.0.1 binaries of the image in BASE.
+# Builds the image penitent-oracle:12.2.0.1-ee-<charset>-slim from the 12.2.0.1 binaries of the image in BASE, with
+# the database in the character set CHARSET (AL32UTF8 by default; WE8DEC for the single-byte image, #396).
 # Takes about an hour on x86-64 and several on Apple Silicon, where it runs emulated. See README.md.
 set -euo pipefail
 cd "$(dirname "$0")"
 BASE=${BASE:-fabjordan/oracle12c:12.2.0.1-slim}
-TAG=${TAG:-penitent-oracle:12.2.0.1-ee-al32utf8-slim}
-ROOTFS=penitent-oracle-rootfs:12.2.0.1
-B=penitent-oracle-build
+CHARSET=${CHARSET:-AL32UTF8}
+# tr, not ${CHARSET,,}: macOS ships bash 3.2
+charset=$(printf %s "$CHARSET" | tr "[:upper:]" "[:lower:]")
+TAG=${TAG:-penitent-oracle:12.2.0.1-ee-$charset-slim}
+# named after the character set, so that two builds do not take each other's container or root filesystem
+ROOTFS=penitent-oracle-rootfs:12.2.0.1-$charset
+B=penitent-oracle-build-$charset
 H=/u01/app/oracle/product/12.2.0/dbhome_1
-as_oracle() { docker exec -u oracle "$B" bash "/tmp/$1"; }
+as_oracle() { docker exec -u oracle -e CHARSET="$CHARSET" "$B" bash "/tmp/$1"; }
 
 docker rm -f "$B" >/dev/null 2>&1 || true
 # --init: without a process that reaps them, the database leaves zombies behind and shutdown hangs on SMCO.
@@ -32,9 +37,17 @@ docker export "$B" | docker import - "$ROOTFS" >/dev/null
 docker rm -f "$B" >/dev/null
 
 # Second pass: the image's own first start, then the user PENITENT_IT created in it, exported again.
-docker build --platform linux/amd64 --build-arg ROOTFS="$ROOTFS" -t "$TAG" image
+docker build --platform linux/amd64 --build-arg ROOTFS="$ROOTFS" --build-arg CHARSET="$CHARSET" -t "$TAG" image
 docker run -d --name "$B" --platform linux/amd64 "$TAG" >/dev/null
-until docker logs "$B" 2>&1 | grep -q "DATABASE IS READY TO USE!"; do sleep 1; done
+for _ in $(seq 600); do
+  docker logs "$B" 2>&1 | grep -q "DATABASE IS READY TO USE!" && break
+  docker logs "$B" 2>&1 | grep -q "ERROR: the database did not start" && { docker logs "$B" | tail -50; exit 1; }
+  sleep 1
+done
+docker logs "$B" 2>&1 | grep -q "DATABASE IS READY TO USE!" || { echo "the image did not start in 10 minutes"; exit 1; }
+docker exec -u oracle "$B" bash -c 'sqlplus -s / as sysdba <<<"set heading off feedback off
+select value from nls_database_parameters where parameter = '"'"'NLS_CHARACTERSET'"'"';"' | grep -qw "$CHARSET" \
+  || { echo "the database is not in $CHARSET"; exit 1; }
 docker cp db/bake-users.sh "$B:/tmp/bake-users.sh"
 docker exec -u oracle "$B" bash /tmp/bake-users.sh
 docker exec -u root "$B" bash -c 'D=$ORACLE_BASE/diag/rdbms/orclcdb/ORCLCDB
@@ -43,5 +56,5 @@ docker exec -u root "$B" bash -c 'D=$ORACLE_BASE/diag/rdbms/orclcdb/ORCLCDB
     $ORACLE_BASE/.container-initialized /tmp/listener.* /tmp/bake-users.sh /opt/penitent'
 docker export "$B" | docker import - "$ROOTFS" >/dev/null
 docker rm -f "$B" >/dev/null
-docker build --platform linux/amd64 --build-arg ROOTFS="$ROOTFS" -t "$TAG" image
+docker build --platform linux/amd64 --build-arg ROOTFS="$ROOTFS" --build-arg CHARSET="$CHARSET" -t "$TAG" image
 echo "Built $TAG"

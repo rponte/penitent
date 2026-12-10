@@ -1,17 +1,24 @@
-# Oracle Database 12.2 image for Penitent's tests
+# Oracle Database 12.2 images for Penitent's tests
 
-`ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim` is an Oracle Database 12.2.0.1 Enterprise Edition with the
-database already created, in AL32UTF8, so that Penitent's tests run on 12.2 with the character set most databases
-use. It exists for those tests only: it is not a general-purpose Oracle image, and it is not supported by Oracle.
+`ghcr.io/rponte/penitent-oracle` holds Oracle Database 12.2.0.1 Enterprise Edition with the database already
+created, in two character sets, one tag each:
+
+| Tag | Character set | Why |
+|---|---|---|
+| `12.2.0.1-ee-al32utf8-slim` | AL32UTF8 | the character set Oracle creates by default since 12.2 |
+| `12.2.0.1-ee-we8dec-slim` | WE8DEC | the narrowest single-byte set, which loses the most of what Java sends (#396) |
+
+Each also has a tag with the date of its build, `-slim-<yyyymmdd>`, which the CI uses. They exist for Penitent's tests
+only: they are not general-purpose Oracle images, and they are not supported by Oracle.
 
 | | |
 |---|---|
-| Database | container database `ORCLCDB`, pluggable database and service `ORCLPDB1` |
-| Character sets | AL32UTF8, national AL16UTF16 |
+| Database | container database `ORCLCDB`, pluggable database and service `ORCLPDB1`, no `DB_DOMAIN` |
+| Character sets | the tag's, national AL16UTF16 |
 | Components | CATALOG, CATPROC, XDB and OWM. No Java, Spatial, OLAP, Text, Multimedia, APEX or EM Express ("slim") |
 | Platform | linux/amd64 only; on Apple Silicon it runs under Rosetta |
-| Size | about 720 MB compressed, 2.9 GB unpacked |
-| First login | about 15 s on an Apple Silicon Mac, emulated |
+| Size | about 715 MB compressed, 2.9 GB unpacked, in either character set |
+| First login | about 15 s on an Apple Silicon Mac, emulated, in either character set |
 
 ## Using it
 
@@ -33,26 +40,30 @@ dictionary's statistics are gathered at build time.
 ## Building it
 
 ```sh
-docker/oracle-12.2/build.sh
+docker/oracle-12.2/build.sh                  # AL32UTF8
+CHARSET=WE8DEC docker/oracle-12.2/build.sh   # WE8DEC
 ```
 
 It takes about an hour on x86-64, and several hours on Apple Silicon, where it runs emulated. `BASE` names the image
 whose 12.2.0.1 binaries it uses (`fabjordan/oracle12c:12.2.0.1-slim` by default, Oracle's own slim image of 2017
-republished), and `TAG` the image it builds.
+republished), `CHARSET` the database's character set (AL32UTF8 by default), and `TAG` the image it builds
+(`penitent-oracle:12.2.0.1-ee-<charset>-slim` by default). The character set is also in the label
+`io.github.rponte.penitent.oracle.charset`, and in the variable `PENITENT_ORACLE_CHARSET` of the image.
 
 What it does:
 
 1. In a container of `BASE`, unpacks the Oracle home and skips `execemx.sql`, because the slim home has no EM Express
    files and `catproc.sql` would fail with ORA-00600 registering them.
 2. [`db/create-db.sh`](db/create-db.sh) creates the database with `CREATE DATABASE` and runs the catalog scripts with
-   `catcon.pl`, as `catcdb.pl` would, without DBCA.
+   `catcon.pl`, as `catcdb.pl` would, without DBCA. A catalog script whose log has an `ORA-00600` or a lost session
+   fails the build. A script that hangs does not, so watch the logs in `/tmp/catlogs` of the build container.
 3. [`db/post-db.sh`](db/post-db.sh) locks the default accounts, creates and opens `ORCLPDB1`, turns off automatic
    maintenance tasks and AWR snapshots, and gathers the dictionary's statistics.
 4. [`db/shrink-db.sh`](db/shrink-db.sh) and [`db/swap-undo.sh`](db/swap-undo.sh) shrink the datafiles to what they use.
 5. [`db/cleanup.sh`](db/cleanup.sh) removes logs, traces and the parts of the home of components the database does not
    have.
 6. Exports the container's filesystem as one layer, builds [`image/Dockerfile`](image/Dockerfile) on it, starts it
-   once and creates `PENITENT_IT` with [`db/bake-users.sh`](db/bake-users.sh), then exports and builds again.
+   once and creates `PENITENT_IT` with [`db/bake-users.sh`](db/bake-users.sh), checks that the database is in `CHARSET`, then exports and builds again.
 
 The container runs with `--init`: without a process that reaps them, the database leaves zombie processes and
 `shutdown immediate` hangs. The image uses [tini](https://github.com/krallin/tini) for the same reason, since
