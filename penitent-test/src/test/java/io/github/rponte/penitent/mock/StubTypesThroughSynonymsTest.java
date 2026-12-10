@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import javax.sql.DataSource;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,6 +94,17 @@ class StubTypesThroughSynonymsTest {
 	@AfterEach
 	void end() {
 		mocks.end();
+	}
+
+	/**
+	 * The registry's objects and the public synonym dropped, which other tests do not expect: {@code PlsqlMocksTest}
+	 * counts the registry's packages (#405).
+	 */
+	@AfterAll
+	static void dropTypes() {
+		String registry = TestDatabase.REGISTRY;
+		TestDatabase.oracle().executeAsAdmin("DROP PUBLIC SYNONYM PUB_STS_TYPES",
+				"DROP PACKAGE " + registry + ".STS_TYPES", "DROP TYPE " + registry + ".STS_ADDRESS_T FORCE");
 	}
 
 	@Test
