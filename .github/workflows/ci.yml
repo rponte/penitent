@@ -33,7 +33,9 @@ jobs:
     # hand (#265). The Autonomous Database, 19c and 26ai, is reached over TLS, as the cloud only accepts it. And, on a
     # pull request only, an experimental job, whose failures do not fail the run: 19c on premises, 19.19 EE, which is
     # not the Autonomous Database and fails tests that pass there (#416), on a third party's image built for arm64
-    # alone, and so on an arm64 runner; it measures too how long its job takes beside the Autonomous Database's
+    # alone, and so on an arm64 runner; it measures too how long its job takes beside the Autonomous Database's. That
+    # image cannot drop a user (ORA-65047 on SYS.OJDS_CONTEXT, left behind when Java was removed from it), so each
+    # module starts a database of its own, where nothing is left to drop, instead of reusing the first module's
     runs-on: ubuntu-latest
     outputs:
       builds: ${{ steps.builds.outputs.builds }}
@@ -63,7 +65,7 @@ jobs:
               "image": "ghcr.io/oracle/adb-free:26.11.3.1-26ai"}]
           EXPERIMENTAL: >-
             [{"database": "19c on premises", "java": "21", "artifact": "ojdbc10", "version": "19.33.0.0",
-              "experimental": true, "runner": "ubuntu-24.04-arm",
+              "experimental": true, "runner": "ubuntu-24.04-arm", "fresh_database": true,
               "image": "dvtoever/oracle:19.3.0-ee-slim-faststart"}]
         run: |
           builds=$(jq -nc --arg event "$EVENT" --argjson images "$IMAGES" --argjson drivers "$DRIVERS" \
@@ -129,10 +131,11 @@ jobs:
       # the same command as on a developer's machine: the build pins its own locale and time zone. One Oracle for
       # the whole job: each module's tests reuse the container the first one started, instead of starting their own,
       # which on 19c took a minute and a half each time; OracleUnderTest drops what the previous module left (#294).
-      # The runner goes away with the container. On an experimental database, every module runs, even after a
+      # The runner goes away with the container. A database whose image cannot drop what a module left starts anew
+      # for each module, as `fresh_database` says. On an experimental database, every module runs, even after a
       # module's tests failed, and the next step fails the job with the list of them
       - env:
-          TESTCONTAINERS_REUSE_ENABLE: true
+          TESTCONTAINERS_REUSE_ENABLE: ${{ !matrix.fresh_database }}
         run: >-
           ./mvnw -B verify -Doracle.jdbc.artifact=${{ matrix.artifact }}
           ${{ matrix.version && format('-Doracle.jdbc.version={0}', matrix.version) || '' }}
