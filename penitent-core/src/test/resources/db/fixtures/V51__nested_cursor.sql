@@ -9,6 +9,8 @@ CREATE OR REPLACE PACKAGE FIXTURE_NESTED_CURSOR AS
 	FUNCTION items_only RETURN SYS_REFCURSOR;
 	PROCEDURE out_orders(p_orders OUT SYS_REFCURSOR);
 	FUNCTION order_items RETURN SYS_REFCURSOR;
+	FUNCTION many_orders(p_count NUMBER) RETURN SYS_REFCURSOR;
+	PROCEDURE out_many_orders(p_count NUMBER, p_orders OUT SYS_REFCURSOR);
 END FIXTURE_NESTED_CURSOR;
 /
 
@@ -52,6 +54,21 @@ CREATE OR REPLACE PACKAGE BODY FIXTURE_NESTED_CURSOR AS
 			 CROSS JOIN (SELECT LEVEL AS n FROM dual CONNECT BY LEVEL <= 2) i
 			 ORDER BY o.id, i.n;
 		RETURN c;
+	END;
+
+	-- more orders than OPEN_CURSORS: each row opens its items' cursor on the server, read or not
+	FUNCTION many_orders(p_count NUMBER) RETURN SYS_REFCURSOR IS
+		c SYS_REFCURSOR;
+	BEGIN
+		OPEN c FOR
+			SELECT LEVEL AS id, CURSOR(SELECT LEVEL AS n FROM dual CONNECT BY LEVEL <= 2) AS items
+			  FROM dual CONNECT BY LEVEL <= p_count;
+		RETURN c;
+	END;
+
+	PROCEDURE out_many_orders(p_count NUMBER, p_orders OUT SYS_REFCURSOR) IS
+	BEGIN
+		p_orders := many_orders(p_count);
 	END;
 END FIXTURE_NESTED_CURSOR;
 /
