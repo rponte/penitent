@@ -637,31 +637,72 @@ public final class Dictionary {
 
 	/**
 	 * The tables and views that {@code containers}, packages or routines of {@code owner}, depend on, directly or
-	 * through a synonym, each with its columns, in their order (#351).
+	 * through a synonym, each with its columns, in their order, by owner and name (#351).
+	 *
+	 * <p>The synonyms are resolved by {@code NAME_RESOLVE}, through a synonym of a synonym too, all in one round trip,
+	 * as {@link #objectsBehind} resolves types' (#414). Not {@code ALL_SYNONYMS}: on 12.2 it cost about 42,000 buffer
+	 * gets a query in a session that compares in binary, and about 660,000 in one that compares linguistically, 41 s
+	 * on an emulated database, whatever the query's shape, and whether the package depends on a synonym or not (#393).
+	 * These ways cost under 1,000 together.
 	 */
 	private Map<ObjectName, List<Field>> dependedTables(String owner, Set<String> containers) {
-		Map<ObjectName, List<Field>> tables = new LinkedHashMap<>();
+		Map<ObjectName, List<Field>> tables = new java.util.TreeMap<>(TABLE_ORDER);
+		Map<ObjectName, SynonymOf> synonyms = new LinkedHashMap<>();
 		for (String container : containers) {
 			query("""
-					select t.owner, t.table_name, c.column_name, c.data_type, c.data_type_owner
-					  from (select d.referenced_owner as owner, d.referenced_name as table_name
-					          from all_dependencies d
-					         where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
-					           and d.referenced_type in ('TABLE', 'VIEW')
-					        union
-					        select s.table_owner, s.table_name
-					          from all_dependencies d
-					          join all_synonyms s on s.owner = d.referenced_owner and s.synonym_name = d.referenced_name
-					         where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
-					           and d.referenced_type = 'SYNONYM') t
-					  join all_tab_columns c on c.owner = t.owner and c.table_name = t.table_name
-					 where c.column_id is not null
-					 order by t.owner, t.table_name, c.column_id
-					""", (rs, n) -> tables.computeIfAbsent(new ObjectName(rs.getString(1), rs.getString(2)),
-					k -> new ArrayList<>()).add(new Field(rs.getString(3), rs.getString(4), rs.getString(5), null)),
-					owner, container, owner, container);
+					select d.referenced_owner, d.referenced_name, d.referenced_type,
+					       c.column_name, c.data_type, c.data_type_owner
+					  from all_dependencies d
+					  left join all_tab_columns c
+					    on c.owner = d.referenced_owner and c.table_name = d.referenced_name and c.column_id is not null
+					 where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
+					   and d.referenced_type in ('TABLE', 'VIEW', 'SYNONYM')
+					 order by d.referenced_owner, d.referenced_name, c.column_id
+					""", (rs, n) -> {
+				ObjectName name = new ObjectName(rs.getString(1), rs.getString(2));
+				if ("SYNONYM".equals(rs.getString(3))) {
+					synonyms.put(name, SynonymOf.TABLE);
+				} else if (rs.getString(4) != null) {
+					tables.computeIfAbsent(name, k -> new ArrayList<>())
+							.add(new Field(rs.getString(4), rs.getString(5), rs.getString(6), null));
+				}
+				return null;
+			}, owner, container);
+		}
+		if (!synonyms.isEmpty()) {
+			List<ObjectName> behind = objectsBehind(synonyms).values().stream().distinct()
+					.filter(table -> !tables.containsKey(table)).toList();
+			tables.putAll(columnsOf(behind));
 		}
 		return tables;
+	}
+
+	/** The tables in the order {@link #rowtypesOfTheSameShape} takes the first of: by owner, then by name (#351). */
+	private static final java.util.Comparator<ObjectName> TABLE_ORDER = java.util.Comparator
+			.comparing(ObjectName::owner).thenComparing(ObjectName::name);
+
+	/** The columns of each of {@code tables}, in their order; a table the user cannot see is left out. */
+	private Map<ObjectName, List<Field>> columnsOf(List<ObjectName> tables) {
+		Map<ObjectName, List<Field>> columns = new LinkedHashMap<>();
+		for (int from = 0; from < tables.size(); from += NAMES_PER_RESOLVE) {
+			List<ObjectName> chunk = tables.subList(from, Math.min(tables.size(), from + NAMES_PER_RESOLVE));
+			List<Object> binds = new ArrayList<>();
+			chunk.forEach(table -> {
+				binds.add(table.owner());
+				binds.add(table.name());
+			});
+			query("""
+					select owner, table_name, column_name, data_type, data_type_owner
+					  from all_tab_columns
+					 where (owner, table_name) in (:pairs) and column_id is not null
+					 order by owner, table_name, column_id
+					""".replace(":pairs", String.join(", ", java.util.Collections.nCopies(chunk.size(), "(?, ?)"))),
+					(rs, n) -> columns.computeIfAbsent(new ObjectName(rs.getString(1), rs.getString(2)),
+							k -> new ArrayList<>()).add(new Field(rs.getString(3), rs.getString(4), rs.getString(5),
+									null)),
+					binds.toArray());
+		}
+		return columns;
 	}
 
 	/**

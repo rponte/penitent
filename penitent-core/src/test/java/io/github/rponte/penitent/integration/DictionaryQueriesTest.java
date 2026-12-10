@@ -39,8 +39,9 @@ import io.github.rponte.penitent.internal.metadata.RoutineSignatures;
  * <p>Before 18c, a routine that takes a composite costs three queries more, as 12.2's dictionary does not name the
  * table or cursor of a {@code %ROWTYPE}: the package's arguments at every level, which name a cursor's columns (#350);
  * the tables the package depends on, with their columns, for a table's {@code %ROWTYPE} (#340, #351); and the
- * package's cursors, by their shape (#350). A {@code RECORD} through a public synonym takes one {@code NAME_RESOLVE}
- * less there, as the table is found by those dependencies. {@link #before18c} gives those numbers.
+ * package's cursors, by their shape (#350). A package that depends on synonyms takes two more there, the
+ * {@code NAME_RESOLVE} of those synonyms and the columns of the tables behind them (#414). {@link #before18c} gives
+ * those numbers.
  */
 class DictionaryQueriesTest extends OracleIntegrationTest {
 
@@ -138,6 +139,26 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 				BigDecimal.ONE, LocalDate.parse("2018-01-15"))), before18c(6, 3), before18c(7, 4));
 	}
 
+	/**
+	 * {@code ALL_SYNONYMS} costs about 42,000 buffer gets a query on 12.2 in a session that compares in binary, and
+	 * about 660,000 in one that compares linguistically, 41 s on an emulated database, whatever the query's shape;
+	 * under a millisecond on 19c and 26ai (#393). Before 18c, the tables a package depends on are read for its {@code %ROWTYPE} arguments, and
+	 * the synonyms among them resolved by {@code NAME_RESOLVE} (#414).
+	 */
+	@Test
+	@DisplayName("the first call of a routine that takes a table's %ROWTYPE through a synonym reads no ALL_SYNONYMS")
+	void rowtype_through_a_synonym() {
+		TypesThroughSynonymsTest.Item item = new TypesThroughSynonymsTest.Item(3, "three");
+		run(PlsqlPackages.create(TypesThroughSynonymsTest.Synonyms.class, profiler.dataSource()), s -> s.item(item));
+		TypesThroughSynonymsTest.Synonyms proxy = PlsqlPackages.create(TypesThroughSynonymsTest.Synonyms.class,
+				profiler.dataSource());
+
+		DictionaryProfiler.Cost cost = profiler.measure(() -> proxy.item(item));
+
+		assertThat(cost.queries()).extracting(DictionaryProfiler.Query::sql)
+				.noneMatch(sql -> sql.toLowerCase(Locale.ROOT).contains("all_synonyms"));
+	}
+
 	@Test
 	@DisplayName("the first call of a routine that takes a RECORD named through a public synonym: NAME_RESOLVE too,"
 			+ " a round trip for each kind of the package's synonyms, of packages, of types and of a table, a synonym of a"
@@ -145,7 +166,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void record_through_a_synonym() {
 		TypesThroughSynonymsTest.Entry entry = new TypesThroughSynonymsTest.Entry(1, "one");
 		assertCost(TypesThroughSynonymsTest.Synonyms.class,
-				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), before18c(8, 6), before18c(9, 7));
+				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), before18c(10, 6), before18c(11, 7));
 	}
 
 	@Test
@@ -153,8 +174,8 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void attributes_through_synonyms() {
 		TypesThroughSynonymsTest.Address address = new TypesThroughSynonymsTest.Address("A", 1);
 		assertCost(TypesThroughSynonymsTest.Synonyms.class,
-				s -> s.holder(new TypesThroughSynonymsTest.Holder(address, address, List.of("a"))), before18c(14, 12),
-				before18c(15, 13));
+				s -> s.holder(new TypesThroughSynonymsTest.Holder(address, address, List.of("a"))), before18c(16, 12),
+				before18c(17, 13));
 	}
 
 	@Test

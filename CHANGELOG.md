@@ -257,6 +257,12 @@ All notable changes to this project are listed here. The format follows
   12.2, the first call of a scalar went from 1,186 to 3.8 ms in binary, and from 281 to 4.5 ms linguistically;
   `validate` of 30 methods of a package takes 20 to 27 ms, and of 30 standalone routines 115 to 120 ms, where it took
   up to 4 s (#354).
+- On Oracle 12.2, the first call of a routine that takes a `RECORD` or a `%ROWTYPE`, and `validate`, read the tables
+  its package depends on through `ALL_SYNONYMS`, which 12.2 builds whole before it filters: about 42,000 buffer gets in
+  a session that compares in binary, and about 660,000 in one that compares linguistically, 41 s on an emulated
+  database, whether the package depends on a synonym or not. The synonyms are now resolved by `NAME_RESOLVE`, under
+  1,000 buffer gets in all, and a table's `%ROWTYPE` through a synonym of a synonym, which was refused there, is bound
+  ([#414](https://github.com/rponte/penitent/issues/414)).
 - `penitent-test` on Oracle 12.2: a stub that returned a `RECORD` of a package, a `%ROWTYPE` or an `INDEX BY`, set one
   as an `OUT`, or matched one by value, did not compile, with `PLS-00222` or `PLS-00306`, since their qualified
   expressions exist from 18c on. Below 18c, such a value is now written by builders named as the types, in a package
