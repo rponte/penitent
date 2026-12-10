@@ -48,10 +48,13 @@ public final class EditionDataSource implements DataSource {
 	 * <p>{@code resetsPackageState}, before 18c (#388): after each change of edition, the session's package state is
 	 * reset. Oracle documents that the change discards the state of the editionable packages, but on 12.2 a session
 	 * that called a package keeping state in one test's edition failed its next call of it, in the next test's edition
-	 * or in the default one, with {@code ORA-04068}, the stubs made before the test acted. {@code RESET_PACKAGE} resets
-	 * every package's state, the database's own included, as {@code DBMS_OUTPUT}'s buffer: state that would otherwise
-	 * cross from one test to another through the pool. One more round trip each time, as {@code ALTER SESSION SET
-	 * EDITION} cannot run in PL/SQL.
+	 * or in the default one, with {@code ORA-04068}, the stubs made before the test acted. It failed once, a retry
+	 * passing, and only in the first minute or so after the database opened, as when a test suite starts its own
+	 * container: measured on 12.2.0.1, without the library, it never failed later, nor on 26ai. {@code RESET_PACKAGE}
+	 * resets every package's state, the database's own included, as {@code DBMS_OUTPUT}'s buffer: state that would
+	 * otherwise cross from one test to another through the pool. {@code MODIFY_PACKAGE_STATE(REINITIALIZE)} also
+	 * prevents it, resetting the same packages. One more round trip each time, as {@code ALTER SESSION SET EDITION}
+	 * cannot run in PL/SQL.
 	 */
 	public void enter(String edition, String defaultEdition, RowTypes rowTypes, boolean resetsPackageState) {
 		recompiled.clear();
