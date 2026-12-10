@@ -27,10 +27,10 @@ All notable changes to this project are listed here. The format follows
    `validate` and before its first call. It never worked: the call failed in the database or in the driver, or a
    cursor's column came back as an object's `toString()`. Declare a `CLOB` or a `VARCHAR2` in the routine, or call it
    from a `@PlsqlBlock` that converts the text, with `XMLTYPE(:doc)` and `getClobVal()`.
-7. A cursor's column that is itself a cursor, from a `CURSOR(...)` expression, is refused before any row is read
-   when a property maps it, whatever its type. An `Object` or a `ResultSet` there got the driver's `ResultSet`, already
-   closed. Leave the column out of the row type, return the child rows from a cursor of their own, or aggregate them
-   with `JSON_ARRAYAGG` into a `String` or a `PlsqlJson`.
+7. A cursor's column that is itself a cursor, from a `CURSOR(...)` expression, is read only into a `List` property,
+   and refused before any row is read when a property of any other type maps it. An `Object` or a `ResultSet` there
+   got the driver's `ResultSet`, already closed. Declare it a `List` of the child rows' type, or leave it out of the
+   row type.
 8. A mock describes the routine with the settings of the application's proxy, not with the defaults. A test that wrote
    its stubs in the routine's order where the application binds by name, to have them match, writes them as the
    application calls the method; and `mocks.mock(Class)` with `@EnablePlsqlMocks`, where the context has two beans of
@@ -39,6 +39,13 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- A cursor's column that is itself a cursor, from a `CURSOR(...)` expression, is read into a `List` property of a
+  record or a JavaBean, each child row mapped as a cursor's rows are, at any depth, of a routine's return value, an
+  `OUT` or a block's ([#121](https://github.com/rponte/penitent/issues/121)). Each child is read while its row is
+  current and closed once read, and the cursor's fetch size is bounded as for a cursor column no property reads, so
+  1200 rows read with `OPEN_CURSORS` at 50. A row without children has an empty list. Each child costs about a round
+  trip: [A column that is a cursor](docs/types.md#a-column-that-is-a-cursor) says when to prefer a cursor of its own
+  or `JSON_ARRAYAGG`.
 - `PlsqlFeature` and `PlsqlSettings.withFeature(feature, enabled)`, for behaviors an application turns on or off with a
   boolean, each with its own default; `penitent.features.*` in the starter. The first one,
   `FOLLOW_SYNONYMS_ON_ERROR`, on by default, follows the synonyms of a name that is not found to say where they point.
@@ -121,9 +128,9 @@ All notable changes to this project are listed here. The format follows
   `validate` and a stub ([#75](https://github.com/rponte/penitent/issues/75)). It failed as if the synonym were not
   there, "does not exist or is not visible to this user", naming the synonym. A name that is not a synonym fails as
   before.
-- A cursor's column that is itself a cursor, from a `CURSOR(...)` expression, which Penitent does not read yet
-  ([#121](https://github.com/rponte/penitent/issues/121)), is refused before any row is read, naming the column, in a
-  record, a JavaBean or a one-column cursor, of a routine or a block
+- A cursor's column that is itself a cursor, from a `CURSOR(...)` expression, into any other type than a `List`, is
+  refused before any row is read, naming the column, in a record, a JavaBean or a one-column cursor, of a routine or a
+  block
   ([#389](https://github.com/rponte/penitent/issues/389)). An `Object` or a `ResultSet` got the driver's `ResultSet`,
   closed by the time the call returned, without a word, and any other type was refused naming a JDK proxy.
 - A `@PlsqlBlock` that writes into an input's placeholder, one that is not a `PlsqlOut`, is refused by `validate` and

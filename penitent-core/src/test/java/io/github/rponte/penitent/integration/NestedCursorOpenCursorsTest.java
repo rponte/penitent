@@ -66,6 +66,22 @@ class NestedCursorOpenCursorsTest extends OracleIntegrationTest {
 		List<OrderId> twoColumns(int count);
 	}
 
+	public record Item(BigDecimal n) {
+	}
+
+	public record Order(BigDecimal id, List<Item> items) {
+	}
+
+	/** The nested cursors read into a List (#121). */
+	@PlsqlPackage("FIXTURE_NESTED_LISTS")
+	interface Lists {
+		List<Order> manyOrders(int pCount);
+
+		@PlsqlBlock("begin open :result for select level as id, cursor(select level as n from dual connect by level"
+				+ " <= 2) as items, cursor(select 1 as m from dual) as more from dual connect by level <= :count; end;")
+		List<Order> oneReadOneNot(int count);
+	}
+
 	@BeforeAll
 	static void lowerTheLimit() throws SQLException {
 		try (Connection admin = adminConnection(); Statement statement = admin.createStatement()) {
@@ -135,6 +151,37 @@ class NestedCursorOpenCursorsTest extends OracleIntegrationTest {
 							+ " column out of the cursor, aggregate its rows, as with JSON_ARRAYAGG, and read the text"
 							+ " as a String or a PlsqlJson, or fetch fewer rows at a time, as with a lower"
 							+ " oracle.jdbc.defaultRowPrefetch");
+		}
+	}
+
+	@Test
+	@DisplayName("nested cursors read into a List, 1200 rows: each read and closed; one read, one not, in a row")
+	void read() {
+		Lists lists = PlsqlPackages.create(Lists.class, pool);
+
+		assertThat(lists.manyOrders(1200)).hasSize(1200).last().isEqualTo(new Order(BigDecimal.valueOf(1200),
+				List.of(new Item(BigDecimal.valueOf(12001)), new Item(BigDecimal.valueOf(12002)))));
+		assertThat(lists.oneReadOneNot(1200)).hasSize(1200).last().isEqualTo(new Order(BigDecimal.valueOf(1200),
+				List.of(new Item(BigDecimal.ONE), new Item(BigDecimal.valueOf(2)))));
+	}
+
+	@Test
+	@DisplayName("nested cursors read into a List, a pool that fetches 100 rows at a time: refused at the first fetch,"
+			+ " saying so")
+	void read_prefetch_past_the_limit() {
+		try (HikariDataSource prefetching = newPool()) {
+			prefetching.addDataSourceProperty("oracle.jdbc.defaultRowPrefetch", "100");
+			Lists lists = PlsqlPackages.create(Lists.class, prefetching);
+
+			assertThatThrownBy(() -> lists.manyOrders(1200))
+					.isInstanceOf(PlsqlMappingException.class)
+					.hasMessage("manyOrders(int): a cursor of Order has a column that is a nested cursor, [ITEMS],"
+							+ " CURSOR(...): the database opens one for each row it sends, and this cursor fetches 100"
+							+ " rows at a time, so about 100 open at once, past the session's OPEN_CURSORS, the"
+							+ " database's limit, ORA-01000, after 0 rows. Fetch fewer rows at a time, as with a lower"
+							+ " oracle.jdbc.defaultRowPrefetch, or return the child rows from a cursor of their own,"
+							+ " with their parent's key, or aggregate them, as with JSON_ARRAYAGG, and read the text"
+							+ " as a String or a PlsqlJson");
 		}
 	}
 

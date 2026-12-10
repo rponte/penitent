@@ -22,21 +22,15 @@ import io.github.rponte.penitent.PlsqlRoutine;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
- * A cursor's column that is itself a cursor, built with a {@code CURSOR(...)} expression, which Penitent does not read
- * yet (#121), refused clearly in every place a cursor is read, before any row (#389). Before, an {@code Object} or a
- * {@code ResultSet} got the driver's own {@code ResultSet}, closed by the time the call returned, and any other type
- * was refused naming a JDK proxy, not the nested cursor.
+ * A cursor's column that is itself a cursor, built with a {@code CURSOR(...)} expression, into any other type than a
+ * {@code List}, which {@link NestedCursorListTest} reads (#121), refused clearly in every place a cursor is read, before
+ * any row (#389). Before, an {@code Object} or a {@code ResultSet} got the driver's own {@code ResultSet}, closed by the
+ * time the call returned, and any other type was refused naming a JDK proxy, not the nested cursor.
  */
 class NestedCursorRefusalTest extends OracleIntegrationTest {
 
 	private static final BigDecimal ONE = BigDecimal.ONE;
 	private static final BigDecimal TWO = BigDecimal.valueOf(2);
-
-	public record Item(BigDecimal n) {
-	}
-
-	public record Order(BigDecimal id, List<Item> items) {
-	}
 
 	public record OrderAsObject(BigDecimal id, Object items) {
 	}
@@ -101,11 +95,6 @@ class NestedCursorRefusalTest extends OracleIntegrationTest {
 		List<OrderId> fromBlock(int count);
 	}
 
-	@PlsqlPackage("FIXTURE_NESTED_CURSOR")
-	interface Orders {
-		List<Order> orders();
-	}
-
 	interface Blocks {
 		@PlsqlBlock("begin open :result for select 1 as id, cursor(select 1 as n from dual) as items from dual; end;")
 		List<OrderAsObject> orders();
@@ -131,8 +120,7 @@ class NestedCursorRefusalTest extends OracleIntegrationTest {
 
 	private static void refusedNamingItems(String message, String what) {
 		assertThat(message)
-				.contains(what + " is a nested cursor, CURSOR(...), which Penitent does not read yet")
-				.contains("a cursor of their own")
+				.contains(what + " is a nested cursor, CURSOR(...), which Penitent reads only into")
 				.doesNotContain("Proxy")
 				.doesNotContain("ResultSet@");
 	}
@@ -201,10 +189,8 @@ class NestedCursorRefusalTest extends OracleIntegrationTest {
 		}
 
 		@Test
-		@DisplayName("a List and a String, refused naming a JDK proxy")
+		@DisplayName("a String, refused naming a JDK proxy")
 		void unclear() {
-			refusedNamingItems(refusal(PlsqlPackages.create(Orders.class, DATA_SOURCE)::orders),
-					"Order.items: cursor column ITEMS");
 			refusedNamingItems(refusal(PlsqlPackages.create(AsText.class, DATA_SOURCE)::orders),
 					"OrderAsText.items: cursor column ITEMS");
 		}

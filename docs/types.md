@@ -1240,33 +1240,80 @@ constant's name, see [enums by code](converters.md#enums-by-code).
 - **An OBJECT column** can be read into a composite property.
 - **An `OUT` cursor** is a `PlsqlOut<List<T>>`.
 - **The cursor is read and closed during the call,** so the list does not depend on the connection.
-- **A column that is itself a cursor,** from a `CURSOR(...)` expression, is not read yet
-  ([#121](https://github.com/rponte/penitent/issues/121)), and costs more than it looks: see
-  [A column that is a cursor](#a-column-that-is-a-cursor).
+- **A column that is itself a cursor,** from a `CURSOR(...)` expression, is read into a `List` property, and costs
+  more than it looks: see [A column that is a cursor](#a-column-that-is-a-cursor).
 - **A cursor is read, never sent.** A routine that takes one, `IN` or `IN OUT`, is refused before the call and by
   `validate`; a block opens the cursor for it, over a query or over a collection: see
   [A routine that takes a cursor](anonymous-blocks.md#a-routine-that-takes-a-cursor).
 
 ### A column that is a cursor
 
-A query can return, for each row, a cursor of its child rows, as `CURSOR(SELECT ... FROM items i WHERE i.order_id =
-o.id) AS items`. Penitent does not read such a column yet ([#121](https://github.com/rponte/penitent/issues/121)). A
-property that maps it, of any type, is refused before any row is read, naming the column. One the row type leaves
-out is not read, as any other column, but it still costs, because the database opens that cursor for every row
-fetched, read or not:
+A query can return, for each row, a cursor of its child rows, as `CURSOR(SELECT ... FROM orders o WHERE
+o.customer_id = c.id) AS orders`. A `List` property reads it, each child row mapped as a cursor's rows are: a `record`
+or a JavaBean matched by column name, or a scalar for a one-column child
+([#121](https://github.com/rponte/penitent/issues/121)):
 
+<!-- snippet: types/nested-cursor -->
+```java
+public record OrderLine(Long id, BigDecimal total, String status) {
+}
+
+public record CustomerWithOrders(Long id, String name, List<OrderLine> orders) {
+}
+
+@PlsqlBlock("""
+        BEGIN
+          OPEN :result FOR
+            SELECT c.id, c.name,
+                   CURSOR(SELECT o.id, o.total, o.status
+                            FROM orders o
+                           WHERE o.customer_id = c.id
+                           ORDER BY o.id) AS orders
+              FROM customers c
+             WHERE c.id BETWEEN :fromId AND :toId
+             ORDER BY c.id;
+        END;""")
+List<CustomerWithOrders> withOrders(long fromId, long toId);
+```
+
+<!-- snippet: types/nested-cursor-call -->
+```java
+customers.withOrders(411, 412);
+// [CustomerWithOrders[id=411, name=Carla Dias, orders=[OrderLine[id=1, total=100, status=OPEN],
+//                                                      OrderLine[id=2, total=40, status=OPEN]]],
+//  CustomerWithOrders[id=412, name=Davi Melo, orders=[]]]
+```
+
+- **A row without children has an empty list.** Oracle never hands a `NULL` cursor there: a `CASE`, a `DECODE` or an
+  `NVL` around `CURSOR(...)` fails with `ORA-22902`.
+- **A child can have a cursor column of its own,** read the same way, as `List<Order>` where each `Order` has a
+  `List<Item>`.
+- **Each child is read while its row is current, and closed once read,** on success and on failure.
+- **Only a `List` reads it.** A property of any other type, `Object` and `ResultSet` included, is refused before any
+  row is read, naming the column: Penitent never hands out the driver's cursor. A child whose rows do not fit their
+  type is refused naming the parent's column and the child's, as soon as the first child is read.
+- **A failure inside a child,** such as `ORA-01476` from a division in its `SELECT`, fails the call: the database
+  reports it only when the child's rows are fetched.
+
+A cursor column the row type leaves out is not read, as any other column. Read or not, it costs, because the
+database opens that cursor for every row fetched:
+
+- **Reading a child takes a round trip,** about one per row, whatever the fetch size. Measured in plain JDBC, 1,000
+  rows with their children took 1,011 round trips, against 31 for the same rows as one flat cursor fetching 100 at a
+  time.
 - **Each one counts against the session's `OPEN_CURSORS`,** 50 by Oracle's default, until it is closed. Penitent
   closes each one as its row is read, which costs no round trip.
 - **How many are open at once is about the fetch size times the cursor columns,** since each row the driver fetches
   ahead opens its own. Measured: about 13 with the default fetch size of 10, and about 102 with 100. A fetch size
   large enough against `OPEN_CURSORS`, as a pool's `defaultRowPrefetch` of 100 against 50, runs out all the same:
-  Penitent then refuses the cursor, naming its cursor columns, rather than leaving the `ORA-01000` unexplained.
+  Penitent then refuses the cursor, naming its cursor columns and the fetch size, rather than leaving the
+  `ORA-01000` unexplained.
 - **The rows come at the connection's fetch size,** 10 by default. Oracle's driver 23 tunes the fetch size up, to
   250 rows a round trip, which would open about 250 of these cursors at once; Penitent turns that tuning off for
   such a cursor only, at the fetch size it has
   ([#401](https://github.com/rponte/penitent/issues/401)). Every other cursor keeps it.
 
-What that costs, measured with driver 23 on 26ai, the cursor opened in PL/SQL:
+What the fetch size costs, measured with driver 23 on 26ai, the cursor opened in PL/SQL, its cursor column left out:
 
 | Rows | Cursor | Round trips | Cursors open at most |
 |---|---|---|---|
@@ -1279,9 +1326,10 @@ Each round trip costs the network's latency: at 1 ms, the 10,000 rows take about
 driver 23 did not tune the fetch size, both cursors took the same round trips. The tuning came with driver 23: with
 an older driver, every cursor comes at the connection's fetch size.
 
-So leave a cursor column out of the query when the application does not need it. When it does, return the child rows
-from a cursor of their own, with their parent's key, ordered by it, or aggregate them into JSON text with
-`JSON_ARRAYAGG`, read as a `String` or a `PlsqlJson`: one cursor, and the driver's tuning on.
+So leave a cursor column out of the query when the application does not need it. When it does, a `CURSOR(...)` read
+into a `List` suits a few rows, as a screen's page. For many, return the child rows from a cursor of their own, with
+their parent's key, ordered by it, or aggregate them into JSON text with `JSON_ARRAYAGG`, read as a `String` or a
+`PlsqlJson`: one cursor, and the driver's tuning on.
 
 ## XMLTYPE
 

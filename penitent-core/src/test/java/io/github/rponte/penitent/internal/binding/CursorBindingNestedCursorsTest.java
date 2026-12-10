@@ -69,11 +69,28 @@ class CursorBindingNestedCursorsTest {
 					yield BigDecimal.valueOf(row[0]);
 				}
 				int at = row[0];
-				yield proxy(ResultSet.class, (child, childArgs) -> {
-					if (child.equals("close")) {
+				ResultSetMetaData childMetadata = proxy(ResultSetMetaData.class, (method2, args2) -> switch (method2) {
+					case "getColumnCount" -> 1;
+					case "getColumnLabel", "getColumnName" -> "N";
+					case "getColumnType" -> java.sql.Types.NUMERIC;
+					case "getColumnTypeName" -> "NUMBER";
+					default -> 0;
+				});
+				int[] childRow = { 0 };
+				yield proxy(ResultSet.class, (child, childArgs) -> switch (child) {
+					case "close" -> {
 						calls.add("close:" + labels.get(column - 1) + "@" + at);
+						yield null;
 					}
-					return null;
+					case "getMetaData" -> childMetadata;
+					case "next" -> {
+						calls.add("next:" + labels.get(column - 1) + "@" + at);
+						yield ++childRow[0] <= 1;
+					}
+					case "getBigDecimal", "getObject" -> BigDecimal.valueOf(at * 10L);
+					case "getFetchSize" -> 10;
+					case "wasNull" -> false;
+					default -> null;
 				});
 			}
 			case "wasNull" -> false;
@@ -91,9 +108,48 @@ class CursorBindingNestedCursorsTest {
 				(self, method, args) -> answer.answer(method.getName(), args)));
 	}
 
+	public record Item(BigDecimal n) {
+	}
+
+	public record OrderWithItems(BigDecimal id, List<Item> items) {
+	}
+
 	private List<Object> read(ResultSet rs) throws SQLException {
-		return CursorBinding.of(OrderId.class, PlsqlConverters.of(), null).readAll(rs, null, ValueConversion.DEFAULT,
-				null);
+		return read(OrderId.class, rs);
+	}
+
+	private List<Object> read(Class<?> type, ResultSet rs) throws SQLException {
+		return CursorBinding.of(type, PlsqlConverters.of(), null).readAll(rs, null, ValueConversion.DEFAULT, null);
+	}
+
+	@Test
+	@DisplayName("a nested cursor read into a List (#121): bounded as one no property reads, each child read while its"
+			+ " row is current and closed once read, the one no property reads closed too")
+	void read_and_closed() throws SQLException {
+		List<Object> rows = read(OrderWithItems.class, cursor(2, List.of("ITEMS", "MORE"), null, 0));
+
+		assertThat(rows).containsExactly(new OrderWithItems(BigDecimal.ONE, List.of(new Item(BigDecimal.TEN))),
+				new OrderWithItems(BigDecimal.valueOf(2), List.of(new Item(BigDecimal.valueOf(20)))));
+		assertThat(calls).containsExactly("statement.setFetchSize:10", "next:ITEMS@1", "next:ITEMS@1",
+				"close:ITEMS@1", "close:MORE@1", "next:ITEMS@2", "next:ITEMS@2", "close:ITEMS@2", "close:MORE@2");
+	}
+
+	@Test
+	@DisplayName("ORA-01000 with a nested cursor read into a List: the fetch size, and the ways out but leaving it out")
+	void out_of_cursors_read() {
+		SQLException failure = new SQLException("ORA-01000: maximum open cursors exceeded", "60000", 1000);
+
+		Throwable thrown = catchThrowable(() -> read(OrderWithItems.class, cursor(100, List.of("ITEMS"), failure,
+				0)));
+
+		assertThat(thrown).isInstanceOf(PlsqlMappingException.class).hasCause(failure)
+				.hasMessage("a cursor of OrderWithItems has a column that is a nested cursor, [ITEMS], CURSOR(...):"
+						+ " the database opens one for each row it sends, and this cursor fetches 10 rows at a time,"
+						+ " so about 10 open at once, past the session's OPEN_CURSORS, the database's limit,"
+						+ " ORA-01000, after 0 rows. Fetch fewer rows at a time, as with a lower"
+						+ " oracle.jdbc.defaultRowPrefetch, or return the child rows from a cursor of their own, with"
+						+ " their parent's key, or aggregate them, as with JSON_ARRAYAGG, and read the text as a"
+						+ " String or a PlsqlJson");
 	}
 
 	@Test
