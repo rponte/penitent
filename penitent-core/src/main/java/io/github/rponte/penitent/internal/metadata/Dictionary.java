@@ -504,6 +504,7 @@ public final class Dictionary {
 			}, binds.toArray());
 		}
 		Map<ObjectName, ObjectName> behind = throughSynonyms.isEmpty() ? Map.of() : objectsBehind(throughSynonyms);
+		// only before 18c, as on 12.2: from 18c on, ALL_ARGUMENTS names a %ROWTYPE's table, and none is unnamed
 		Shapes shapes = unnamedRowtypes.isEmpty() ? Shapes.NONE
 				: rowtypesOfTheSameShape(owner, packageName, unnamedRowtypes, objectIds);
 		Map<String, RoutineSignatures.Listing> routines = new HashMap<>();
@@ -599,8 +600,8 @@ public final class Dictionary {
 	 * {@code %ROWTYPE} of a table or a view the package or the routine depends on, directly or through a synonym,
 	 * whose columns are its fields, name by name: two such tables make the same call. Without one, it is bound as the
 	 * {@code %ROWTYPE} of a cursor of the package whose columns have its fields' types, in their order, the names of
-	 * which the dictionary does not give before 18c (#350); a table first, whose columns' names are checked, so that an
-	 * argument #351 bound as a table's still is. Without either, the argument stays without a name, and
+	 * which the dictionary does not give before 19c (#350, #347); a table first, whose columns' names are checked, so
+	 * that an argument #351 bound as a table's still is. Without either, the argument stays without a name, and
 	 * {@link Argument#compositeType} refuses it (#340).
 	 */
 	private Shapes rowtypesOfTheSameShape(String owner, String packageName, Set<List<String>> unnamed,
@@ -638,6 +639,11 @@ public final class Dictionary {
 	/**
 	 * The tables and views that {@code containers}, packages or routines of {@code owner}, depend on, directly or
 	 * through a synonym, each with its columns, in their order, by owner and name (#351).
+	 *
+	 * <p>Only before 18c, as on Oracle 12.2, where the dictionary names neither the table of a {@code %ROWTYPE}
+	 * argument nor a cursor's columns: for {@link #rowtypesOfTheSameShape}, and for {@link #cursorColumnsNamed} when
+	 * two shapes could name a cursor's columns. From 18c on, {@code ALL_ARGUMENTS} names the table; on 18c, a cursor's
+	 * columns are not named here, as its {@code ALL_ARGUMENTS} lists no fields (#347).
 	 *
 	 * <p>The synonyms are resolved by {@code NAME_RESOLVE}, through a synonym of a synonym too, all in one round trip,
 	 * as {@link #objectsBehind} resolves types' (#414). Not {@code ALL_SYNONYMS}: on 12.2 it cost about 42,000 buffer
@@ -1190,6 +1196,7 @@ public final class Dictionary {
 							rs.getString("attr_type_mod"), integerOrNull(rs, "attr_precision"),
 							integerOrNull(rs, "attr_scale"))), binds.toArray());
 		}
+		// only before 19c, as on 12.2 and 18c, ALL_PLSQL_TYPE_ATTRS names a cursor's columns ATTR_1, ATTR_2... (#347)
 		if (kind == CompositeType.Kind.PLSQL_RECORD && attributes.entrySet().stream()
 				.anyMatch(type -> type.getKey().endsWith(ROWTYPE_SUFFIX) && unnamedColumns(type.getValue()))) {
 			attributes.replaceAll((type, columns) -> type.endsWith(ROWTYPE_SUFFIX) && unnamedColumns(columns)
@@ -1208,8 +1215,9 @@ public final class Dictionary {
 	 * as on Oracle 12.2 and 18c (#347), named as the fields of the unnamed RECORDs of its shape and of no table's in the
 	 * arguments of its package, an argument or a RECORD's field at any depth: {@code ALL_ARGUMENTS} lists those fields
 	 * by their names, one level down, on 12.2 (#350). On 18c, it lists a composite argument in one row, without its
-	 * fields, so the columns keep their names there (#347). When no routine of the package takes or returns one, as for a RECORD only a block names,
-	 * or two name their fields otherwise, they keep the names the dictionary gives, which the binding refuses.
+	 * fields, so the columns keep their names there (#347). When no routine of the package takes or returns one, as
+	 * for a RECORD only a block names, or two name their fields otherwise, they keep the names the dictionary gives,
+	 * which the binding refuses.
 	 */
 	private List<Attribute> cursorColumnsNamed(String owner, String packageName, List<Attribute> columns) {
 		List<Field> types = columns.stream().map(c -> new Field(null, c.typeName(), c.typeOwner(), null)).toList();
