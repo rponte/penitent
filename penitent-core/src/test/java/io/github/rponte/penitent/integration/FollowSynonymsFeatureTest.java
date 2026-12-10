@@ -2,10 +2,16 @@ package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.function.Consumer;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -19,6 +25,8 @@ import io.github.rponte.penitent.PlsqlSchema;
 import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+
+import com.zaxxer.hikari.HikariDataSource;
 
 /**
  * {@link PlsqlFeature#FOLLOW_SYNONYMS_ON_ERROR} off (#394): a name that does not resolve fails with the generic
@@ -298,6 +306,92 @@ class FollowSynonymsFeatureTest extends OracleIntegrationTest {
 			Outcome outcome = outcome(Blocks.class, ON, b -> b.missing(new Missing("x")));
 			assertThat(outcome.message()).endsWith("does not exist, has no attributes, or is not visible to this user");
 			assertThat(outcome.synonymQueries()).isEqualTo(1);
+		}
+	}
+
+	/** Connections that compare linguistically, as {@code NLS_LANGUAGE} sets of its own (#253). */
+	private static final HikariDataSource LINGUISTIC = linguistic();
+
+	private static HikariDataSource linguistic() {
+		HikariDataSource pool = newPool();
+		pool.setConnectionInitSql("ALTER SESSION SET NLS_COMP = LINGUISTIC NLS_SORT = WEST_EUROPEAN");
+		return pool;
+	}
+
+	@AfterAll
+	static void closeLinguistic() {
+		LINGUISTIC.close();
+	}
+
+	private static String nls(Connection connection) throws SQLException {
+		try (Statement statement = connection.createStatement();
+				ResultSet rs = statement.executeQuery("select listagg(parameter || '=' || value, ' ')"
+						+ " within group (order by parameter) from nls_session_parameters")) {
+			rs.next();
+			return rs.getString(1);
+		}
+	}
+
+	/**
+	 * Before 19c, {@code ALL_SYNONYMS} read about 660,000 blocks a query on 12.2 in a session that compares
+	 * linguistically, against about 42,000 in binary (#393); it is read in binary there, the session's NLS put back
+	 * (#415). {@code ALTER SESSION} commits nothing, as Oracle documents it.
+	 */
+	@Nested
+	@DisplayName("On, in a session that compares linguistically (#415)")
+	class Linguistic {
+
+		@Test
+		@DisplayName("a synonym of a name that is not there: the message of a binary session, the session's NLS as it was")
+		void same_message() throws SQLException {
+			String binary = outcome(Dangling.class, ON, Dangling::answer).message();
+			try (Connection connection = LINGUISTIC.getConnection()) {
+				String before = nls(connection);
+				Dangling proxy = PlsqlPackages.using(PlsqlPackages.create(Dangling.class, LINGUISTIC, ON), connection);
+
+				assertThat(catchThrowable(proxy::answer)).isInstanceOf(PlsqlMappingException.class).hasMessage(binary);
+				assertThat(nls(connection)).isEqualTo(before);
+			}
+		}
+
+		@Test
+		@DisplayName("the failing call commits nothing: a row inserted before it is gone after a rollback")
+		void commits_nothing() throws SQLException {
+			try (Connection connection = LINGUISTIC.getConnection()) {
+				connection.setAutoCommit(false);
+				try {
+					try (Statement insert = connection.createStatement()) {
+						insert.executeUpdate("insert into broken_a_table (id) values (415)");
+					}
+					Dangling proxy = PlsqlPackages.using(PlsqlPackages.create(Dangling.class, LINGUISTIC, ON),
+							connection);
+					assertThat(catchThrowable(proxy::answer)).isInstanceOf(PlsqlMappingException.class);
+				} finally {
+					connection.rollback();
+					connection.setAutoCommit(true);
+				}
+				try (Statement count = connection.createStatement();
+						ResultSet rs = count.executeQuery("select count(*) from broken_a_table where id = 415")) {
+					rs.next();
+					assertThat(rs.getInt(1)).isZero();
+				}
+			}
+		}
+
+		@Test
+		@DisplayName("following the synonym reads under 200,000 blocks, where 12.2 read about 1.3 million for its two"
+				+ " queries")
+		void cost() throws SQLException {
+			try (DictionaryProfiler profiler = new DictionaryProfiler(LINGUISTIC, adminConnection())) {
+				long before = profiler.statistic("session logical reads");
+				assumeTrue(before >= 0, "the session's statistics cannot be read here");
+				Dangling proxy = PlsqlPackages.create(Dangling.class, profiler.dataSource(), ON);
+
+				assertThat(catchThrowable(proxy::answer)).isInstanceOf(PlsqlMappingException.class)
+						.hasMessageContaining("is a synonym of");
+				assertThat(profiler.statistic("session logical reads") - before).as("blocks read")
+						.isLessThan(200_000);
+			}
 		}
 	}
 }

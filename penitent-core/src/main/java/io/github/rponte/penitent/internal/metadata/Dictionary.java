@@ -327,7 +327,8 @@ public final class Dictionary {
 	 * is not a synonym. Not on the way of a name that resolves: {@code ALL_SYNONYMS} costs about 60,000 buffer gets and
 	 * 65 ms a query on 21c, whatever its shape, where the view builds its tree of synonyms of synonyms before it
 	 * filters; under a millisecond on 19c and 26ai. A query of the whole chain, {@code CONNECT BY} or recursive
-	 * {@code WITH}, reads every synonym of the database there, measured.
+	 * {@code WITH}, reads every synonym of the database there, measured. Before 19c, each query is read in binary, the
+	 * session's NLS put back: see {@link #synonymRowsInBinary} (#415).
 	 *
 	 * <p>Empty, with no query, when synonyms are not followed ({@code FOLLOW_SYNONYMS_ON_ERROR} off, #394).
 	 */
@@ -367,9 +368,84 @@ public final class Dictionary {
 	}
 
 	private List<String[]> synonymRows(String owner, String synonym, String orOwner) {
+		if (DriverProfile.of(connection).database() < 19) {
+			return synonymRowsInBinary(owner, synonym, orOwner);
+		}
 		return query("select owner, table_owner, table_name, db_link from all_synonyms where synonym_name = ? and owner"
 				+ " in (?, ?)", (rs, n) -> new String[] { rs.getString(1), rs.getString(2), rs.getString(3),
 						rs.getString(4) }, synonym, owner, orOwner);
+	}
+
+	/**
+	 * {@link #synonymRows} before 19c, read with {@code NLS_COMP} and {@code NLS_SORT} in binary, in one round trip
+	 * that puts the session's own values back, after the read and when it fails (#415). Before 19c, in a session that
+	 * compares linguistically, {@code ALL_SYNONYMS} read about 660,000 blocks a query on 12.2, and about 3,000,000 on
+	 * 18c, against about 42,000 and 56,000 in binary, whatever the query's shape (#393). {@code ALTER SESSION} commits
+	 * nothing: "Session control statements ... do not implicitly commit the current transaction" (Oracle Database SQL
+	 * Language Reference). Two rows at most: the owner's synonym and {@code PUBLIC}'s.
+	 */
+	private List<String[]> synonymRowsInBinary(String owner, String synonym, String orOwner) {
+		String sql = """
+				declare
+				  synonym_in varchar2(128) := ?;
+				  owner_in varchar2(128) := ?;
+				  or_owner_in varchar2(128) := ?;
+				  comp varchar2(64);
+				  sort varchar2(64);
+				  n pls_integer := 0;
+				  type texts is table of varchar2(128) index by pls_integer;
+				  owners texts;
+				  table_owners texts;
+				  table_names texts;
+				  links texts;
+				  procedure restore is
+				  begin
+				    execute immediate 'alter session set nls_comp = ' || dbms_assert.simple_sql_name(comp)
+				      || ' nls_sort = ' || dbms_assert.simple_sql_name(sort);
+				  end;
+				begin
+				  select max(decode(parameter, 'NLS_COMP', value)), max(decode(parameter, 'NLS_SORT', value))
+				    into comp, sort from nls_session_parameters where parameter in ('NLS_COMP', 'NLS_SORT');
+				  execute immediate 'alter session set nls_comp = binary nls_sort = binary';
+				  begin
+				    for s in (select owner, table_owner, table_name, db_link from all_synonyms
+				               where synonym_name = synonym_in and owner in (owner_in, or_owner_in)) loop
+				      n := n + 1;
+				      owners(n) := s.owner;
+				      table_owners(n) := s.table_owner;
+				      table_names(n) := s.table_name;
+				      links(n) := s.db_link;
+				    end loop;
+				  exception when others then
+				    restore;
+				    raise;
+				  end;
+				  restore;
+				  ? := n;
+				  if n >= 1 then ? := owners(1); ? := table_owners(1); ? := table_names(1); ? := links(1); end if;
+				  if n >= 2 then ? := owners(2); ? := table_owners(2); ? := table_names(2); ? := links(2); end if;
+				end;""";
+		try (CallableStatement statement = connection.prepareCall(sql)) {
+			statement.setString(1, synonym);
+			statement.setString(2, owner);
+			statement.setString(3, orOwner);
+			statement.registerOutParameter(4, Types.NUMERIC);
+			for (int out = 5; out <= 12; out++) {
+				statement.registerOutParameter(out, Types.VARCHAR);
+			}
+			statement.execute();
+			List<String[]> rows = new ArrayList<>();
+			for (int row = 0; row < statement.getInt(4); row++) {
+				int first = 5 + row * 4;
+				rows.add(new String[] { statement.getString(first), statement.getString(first + 1),
+						statement.getString(first + 2), statement.getString(first + 3) });
+			}
+			return rows;
+		} catch (SQLException e) {
+			throw new SqlFailure(sql, e, PlsqlFailure.Phase.DICTIONARY);
+		} catch (io.github.rponte.penitent.internal.driver.DriverFailure e) {
+			throw e.ofCall("reading the dictionary", sql, PlsqlFailure.Phase.DICTIONARY);
+		}
 	}
 
 	/** How to call a routine of another database, which {@link #throughALink} refuses. */

@@ -23,7 +23,9 @@ public enum PlsqlFeature {
 	 *
 	 * <p>It costs one query a synonym followed, on the error path only, and a failing name is not cached, so each call
 	 * pays it again: a few milliseconds on 19c and 26ai, but about 60 ms a failing name on 21c, where
-	 * {@code ALL_SYNONYMS} is slow. Off, the error is the generic one, "does not exist or is not visible to this user",
+	 * {@code ALL_SYNONYMS} is slow, and about 42,000 blocks a synonym on 12.2. Before 19c it is read with
+	 * {@code NLS_COMP} and {@code NLS_SORT} in binary, the session's own values put back, as a session that compares
+	 * linguistically read about 660,000 there (#415). Off, the error is the generic one, "does not exist or is not visible to this user",
 	 * with a hint to turn this on, and no query is made: for calls and for {@link PlsqlPackages#validate(Object)} alike.
 	 * A name with {@code @link} written in it, or a synonym whose link Oracle reached, is still refused as behind a
 	 * database link, which takes no query of {@code ALL_SYNONYMS}.
