@@ -202,7 +202,7 @@ class RecordRowtypeFieldTest extends OracleIntegrationTest {
 			return;
 		}
 		String refusal = "field ITEM of FIXTURE_CURSOR_FIELD_ONLY.HOLDER_T is FIXTURE_CURSOR_FIELD_ONLY.ITEM_IDS%ROWTYPE,"
-				+ " a cursor's %ROWTYPE, whose columns this database's dictionary does not name, as before Oracle 18c,"
+				+ " a cursor's %ROWTYPE, whose columns this database's dictionary does not name, as before Oracle 19c,"
 				+ " nor a routine of its package that takes or returns it: declare the field as a RECORD of the package,"
 				+ " with the cursor's columns as its fields, or as a table's or a view's %ROWTYPE";
 		assertThatThrownBy(() -> block.noteOf(value)).isInstanceOf(PlsqlMappingException.class)
