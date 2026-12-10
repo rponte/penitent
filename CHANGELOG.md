@@ -55,6 +55,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- The refusal of a cursor whose nested cursor columns, `CURSOR(...)`, ran the session out of cursors, `ORA-01000`,
+  says how many rows the cursor fetches at a time and so about how many nested cursors were open at once, and adds
+  fetching fewer rows, a lower `oracle.jdbc.defaultRowPrefetch`, as a way out. Before, it said only how many rows were
+  read, often 0, since a fetch size large against `OPEN_CURSORS` fails at the first fetch
+  ([#407](https://github.com/rponte/penitent/issues/407)).
 - A routine's cursor parameter, `IN` or `IN OUT`, weak or strong, is refused by `validate` and before the first call,
   whatever the Java type, a stub of `penitent-test` included: Penitent reads a cursor whole and never sends one. The
   message points to a `@PlsqlBlock` that opens the cursor, over a query or over rows sent as a `TABLE OF` collection.

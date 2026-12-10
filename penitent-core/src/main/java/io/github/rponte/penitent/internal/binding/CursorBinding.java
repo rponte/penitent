@@ -189,8 +189,10 @@ public final class CursorBinding {
 
 	/**
 	 * The next row; or, where the cursor has nested cursors no property reads and the session ran out of cursors
-	 * all the same, {@code ORA-01000}, a refusal naming them and the way out (#401): should a driver or a setting
-	 * hold them, as driver 23's fetch size tuning did before {@link #boundNestedCursors}.
+	 * all the same, {@code ORA-01000}, a refusal naming them and the way out (#401): about the fetch size times the
+	 * nested cursor columns are open at once, each row fetched ahead opening its own, so a fetch size large against
+	 * {@code OPEN_CURSORS} fails at the first fetch. Measured with {@code OPEN_CURSORS} at 50: one column passes at
+	 * 47 rows a fetch and fails at 48, two pass at 20 and fail at 30. The refusal says the fetch size (#407).
 	 */
 	private boolean next(ResultSet rs, List<Integer> nestedCursors, ResultSetMetaData metadata, int read)
 			throws SQLException {
@@ -204,12 +206,18 @@ public final class CursorBinding {
 			for (int column : nestedCursors) {
 				labels.add(metadata.getColumnLabel(column));
 			}
-			throw new PlsqlMappingException("a cursor of " + javaType.getSimpleName() + " has " + (labels.size() == 1
+			// what Penitent knows for sure: OPEN_CURSORS itself takes privileges an application seldom has (#407)
+			int fetchSize = rs.getFetchSize() > 0 ? rs.getFetchSize() : DEFAULT_ROW_PREFETCH;
+			boolean one = labels.size() == 1;
+			throw new PlsqlMappingException("a cursor of " + javaType.getSimpleName() + " has " + (one
 					? "a column that is a nested cursor, " : "columns that are nested cursors, ") + labels
-					+ ", CURSOR(...), which no property reads: the database opens one for each row, and the session"
-					+ " ran out of cursors after " + read + " rows, ORA-01000, a limit the database's OPEN_CURSORS"
-					+ " sets. Leave the column out of the cursor, or aggregate its rows, as with JSON_ARRAYAGG, and"
-					+ " read the text as a String or a PlsqlJson", e);
+					+ ", CURSOR(...), which no property reads: the database opens one " + (one ? "" : "of each ")
+					+ "for each row it sends, and this cursor fetches " + fetchSize + " rows at a time, so about "
+					+ fetchSize * labels.size() + " open at once, past the session's OPEN_CURSORS, the database's"
+					+ " limit, ORA-01000, after " + read + " rows. Leave the " + (one ? "column" : "columns")
+					+ " out of the cursor, aggregate " + (one ? "its" : "their") + " rows, as with JSON_ARRAYAGG,"
+					+ " and read the text as a String or a PlsqlJson, or fetch fewer rows at a time, as with a lower"
+					+ " oracle.jdbc.defaultRowPrefetch", e);
 		}
 	}
 

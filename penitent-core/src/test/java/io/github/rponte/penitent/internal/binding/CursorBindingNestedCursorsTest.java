@@ -114,7 +114,8 @@ class CursorBindingNestedCursorsTest {
 	}
 
 	@Test
-	@DisplayName("ORA-01000 while reading, alone or under ORA-00604: refused naming the columns, the rows, the way out")
+	@DisplayName("ORA-01000 while reading, alone or under ORA-00604: refused naming the columns, the fetch size, how"
+			+ " many open at once, the way out")
 	void out_of_cursors() {
 		SQLException alone = new SQLException("ORA-01000: maximum open cursors exceeded", "60000", 1000);
 		SQLException recursive = new SQLException("ORA-00604: error occurred at recursive SQL level 1\n"
@@ -124,11 +125,29 @@ class CursorBindingNestedCursorsTest {
 
 			assertThat(thrown).isInstanceOf(PlsqlMappingException.class).hasCause(failure)
 					.hasMessage("a cursor of OrderId has columns that are nested cursors, [ITEMS, MORE], CURSOR(...),"
-							+ " which no property reads: the database opens one for each row, and the session ran out"
-							+ " of cursors after 30 rows, ORA-01000, a limit the database's OPEN_CURSORS sets. Leave"
-							+ " the column out of the cursor, or aggregate its rows, as with JSON_ARRAYAGG, and read"
-							+ " the text as a String or a PlsqlJson");
+							+ " which no property reads: the database opens one of each for each row it sends, and"
+							+ " this cursor fetches 10 rows at a time, so about 20 open at once, past the session's"
+							+ " OPEN_CURSORS, the database's limit, ORA-01000, after 30 rows. Leave the columns out of"
+							+ " the cursor, aggregate their rows, as with JSON_ARRAYAGG, and read the text as a String"
+							+ " or a PlsqlJson, or fetch fewer rows at a time, as with a lower"
+							+ " oracle.jdbc.defaultRowPrefetch");
 		}
+	}
+
+	@Test
+	@DisplayName("ORA-01000 with one nested cursor column: one for each row, as many open as the fetch size")
+	void out_of_cursors_one_column() {
+		SQLException failure = new SQLException("ORA-01000: maximum open cursors exceeded", "60000", 1000);
+
+		Throwable thrown = catchThrowable(() -> read(cursor(100, List.of("ITEMS"), failure, 0)));
+
+		assertThat(thrown).isInstanceOf(PlsqlMappingException.class)
+				.hasMessage("a cursor of OrderId has a column that is a nested cursor, [ITEMS], CURSOR(...), which no"
+						+ " property reads: the database opens one for each row it sends, and this cursor fetches 10"
+						+ " rows at a time, so about 10 open at once, past the session's OPEN_CURSORS, the database's"
+						+ " limit, ORA-01000, after 0 rows. Leave the column out of the cursor, aggregate its rows, as"
+						+ " with JSON_ARRAYAGG, and read the text as a String or a PlsqlJson, or fetch fewer rows at a"
+						+ " time, as with a lower oracle.jdbc.defaultRowPrefetch");
 	}
 
 	@Test

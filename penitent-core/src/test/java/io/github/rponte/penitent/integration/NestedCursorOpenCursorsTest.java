@@ -1,6 +1,7 @@
 package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
@@ -22,6 +23,7 @@ import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlRoutine;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * A cursor with nested cursor columns no property reads, of more rows than Oracle's default {@code OPEN_CURSORS}, 50,
@@ -115,6 +117,25 @@ class NestedCursorOpenCursorsTest extends OracleIntegrationTest {
 
 		assertThat(out.get()).hasSize(1200);
 		assertThat(orders.twoColumns(1200)).hasSize(1200);
+	}
+
+	@Test
+	@DisplayName("a pool that fetches 100 rows at a time: refused at the first fetch, saying so (#407)")
+	void prefetch_past_the_limit() {
+		try (HikariDataSource prefetching = newPool()) {
+			prefetching.addDataSourceProperty("oracle.jdbc.defaultRowPrefetch", "100");
+			Orders orders = PlsqlPackages.create(Orders.class, prefetching);
+
+			assertThatThrownBy(() -> orders.manyOrders(1200))
+					.isInstanceOf(PlsqlMappingException.class)
+					.hasMessage("manyOrders(int): a cursor of OrderId has a column that is a nested cursor, [ITEMS],"
+							+ " CURSOR(...), which no property reads: the database opens one for each row it sends,"
+							+ " and this cursor fetches 100 rows at a time, so about 100 open at once, past the"
+							+ " session's OPEN_CURSORS, the database's limit, ORA-01000, after 0 rows. Leave the"
+							+ " column out of the cursor, aggregate its rows, as with JSON_ARRAYAGG, and read the text"
+							+ " as a String or a PlsqlJson, or fetch fewer rows at a time, as with a lower"
+							+ " oracle.jdbc.defaultRowPrefetch");
+		}
 	}
 
 	@Test

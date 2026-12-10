@@ -290,18 +290,23 @@ connection each time, such as a plain `OracleDataSource`, can exhaust the Oracle
 <!-- snippet: untested -->
 ```text
 orders(): a cursor of OrderId has a column that is a nested cursor, [ITEMS], CURSOR(...), which no property reads:
-the database opens one for each row, and the session ran out of cursors after 30 rows, ORA-01000, a limit the
-database's OPEN_CURSORS sets. Leave the column out of the cursor, or aggregate its rows, as with JSON_ARRAYAGG, and
-read the text as a String or a PlsqlJson
+the database opens one for each row it sends, and this cursor fetches 100 rows at a time, so about 100 open at once,
+past the session's OPEN_CURSORS, the database's limit, ORA-01000, after 0 rows. Leave the column out of the cursor,
+aggregate its rows, as with JSON_ARRAYAGG, and read the text as a String or a PlsqlJson, or fetch fewer rows at a
+time, as with a lower oracle.jdbc.defaultRowPrefetch
 ```
 
 The cursor has a column built with `CURSOR(...)`, which the row type leaves out. The database opens that cursor for
 every row fetched, read or not, and Penitent closes each one as the row is read; how many are open at once is about
-the fetch size times the cursor columns. The session ran out all the same: the fetch size is large against the
-database's `OPEN_CURSORS`, as a pool's `defaultRowPrefetch` of 100 against 50, or the session holds many other cursors.
+the fetch size, which the message gives, times the cursor columns, plus what the session holds besides. The session
+ran out all the same: the fetch size is large against the database's `OPEN_CURSORS`, as a pool's
+`defaultRowPrefetch` of 100 against Oracle's default of 50. Measured with 50: one such column reads at 47 rows a
+fetch and fails at 48, two read at 20 and fail at 30, at the first fetch. Penitent cannot read `OPEN_CURSORS`
+itself: it takes privileges an application's user seldom has, so ask the DBA.
 
 Leave the column out of the query, return the child rows from a cursor of their own, or aggregate them with
-`JSON_ARRAYAGG`. A lower `defaultRowPrefetch`, or a higher `OPEN_CURSORS`, which is the DBA's, only moves the limit.
+`JSON_ARRAYAGG`. A lower `defaultRowPrefetch` fixes it too, but for every cursor of the connection, each then taking
+more round trips; a higher `OPEN_CURSORS`, which is the DBA's, moves the limit.
 See [A column that is a cursor](types.md#a-column-that-is-a-cursor) for what such a cursor costs.
 
 ## With Spring
