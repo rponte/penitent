@@ -52,7 +52,7 @@ SQL
 touch "$MARKER"
 
 until lsnrctl status 2>/dev/null | grep -qi 'Service "orclpdb1"'; do sleep 0.1; done
-echo "Started in ${SECONDS}s (Oracle Database 12.2.0.1 EE, AL32UTF8; service ORCLPDB1)"
+echo "Started in ${SECONDS}s (Oracle Database 12.2.0.1 EE, ${PENITENT_ORACLE_CHARSET:-AL32UTF8}; service ORCLPDB1)"
 echo "#########################"
 echo "DATABASE IS READY TO USE!"
 echo "#########################"
