@@ -35,8 +35,7 @@ jobs:
     # driver 19, which Oracle's interoperability matrix lists as having supported 12.2, where driver 23 never did: a job
     # like any other. Besides, while 12.2's support is under way (#256), two experimental jobs, whose failures do not
     # fail the run: 12.2 in AL32UTF8 with driver 23, the library's default, which works there without Oracle's
-    # support; and 12.2 in WE8DEC, a character set that is not Unicode, through a copy of Oracle's own image of 2017,
-    # by its digest, as it is not Penitent's to keep
+    # support; and 12.2 in WE8DEC, a character set that is not Unicode, through Penitent's own image in it (#396)
     runs-on: ubuntu-latest
     outputs:
       builds: ${{ steps.builds.outputs.builds }}
@@ -70,7 +69,7 @@ jobs:
              {"database": "12.2", "java": "21", "artifact": "ojdbc17", "experimental": true,
               "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208"},
              {"database": "12.2 WE8DEC", "java": "21", "artifact": "ojdbc17", "experimental": true,
-              "image": "fabjordan/oracle12c@sha256:25b0ec7cc3987f86b1e754fc214e7f06761c57bc11910d4be87b0d42ee12d254"}]
+              "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261210"}]
         run: |
           builds=$(jq -nc --arg event "$EVENT" --argjson images "$IMAGES" --argjson drivers "$DRIVERS" \
             --argjson pull_request "$PULL_REQUEST" --argjson autonomous "$AUTONOMOUS" --argjson oracle12c "$ORACLE_12C" '

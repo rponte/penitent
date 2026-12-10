@@ -64,17 +64,15 @@ driver:
 ./mvnw verify -Doracle.database.image=ghcr.io/oracle/adb-free:26.11.3.1-26ai                         # Oracle 26ai, Autonomous
 ./mvnw verify -Doracle.database.image=gvenzl/oracle-free:23.9-slim-faststart                         # Oracle 23ai, 23.9
 ./mvnw verify -Doracle.database.image=ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208 # Oracle 12.2, AL32UTF8
-./mvnw verify -Doracle.database.image=fabjordan/oracle12c:12.2.0.1-slim                              # Oracle 12.2, WE8DEC
+./mvnw verify -Doracle.database.image=ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261210   # Oracle 12.2, WE8DEC
 ```
 
-Oracle 12.2 has two images, as each proves what the other cannot. Penitent's own, in `AL32UTF8`, built from the
-binaries of Oracle's image (`docker/oracle-12.2`), holds any text, as `U+2028`, CJK or an emoji in a `VARCHAR2` or a
-`CLOB`; it is the one to run day to day, and starts in about 15 seconds. Oracle's own image of 2017 is in `WE8DEC`,
-a character set that is not Unicode, as many 12.2 databases have one, such as `WE8ISO8859P1` or `WE8MSWIN1252`: it
-proves what the library does with text it must convert, as the JSON of the mocks, and takes about a minute and a half
-to start. A pull request's CI runs the whole build on both, the second by its digest, `fabjordan/oracle12c@sha256:...`, as it
-is not Penitent's to keep. Both are only
-for `amd64`.
+Oracle 12.2 has two images, as each proves what the other cannot, both Penitent's own, built from the binaries of
+Oracle's image of 2017 (`docker/oracle-12.2`). The one in `AL32UTF8` holds any text, as `U+2028`, CJK or an emoji in
+a `VARCHAR2` or a `CLOB`; it is the one to run day to day. The one in `WE8DEC`, a character set that is not Unicode,
+as many 12.2 databases have one, such as `WE8ISO8859P1` or `WE8MSWIN1252`, proves what the library does with text it
+must convert, as the JSON of the mocks; of the single-byte sets, it is the one that loses the most (#396). Both start
+in about 15 seconds, and a pull request's CI runs the whole build on both. Both are only for `amd64`.
 
 The 21c and 19c images are only for `amd64`: on an Apple Silicon machine they run emulated, slower but fine. The 19c
 image is Oracle's Autonomous Database Free: it asks for 4 CPUs and 8 GB of memory, so give Docker at least that, and
