@@ -618,7 +618,7 @@ public final class TypeBinding {
 		List<Dictionary.Attribute> described = types.composite(type, dictionary).attributes();
 		if (type.isCursorRowtype() && unnamedColumns(described)) {
 			throw new PlsqlMappingException(type.bindName() + " is a cursor's %ROWTYPE, whose columns this database's"
-					+ " dictionary does not name, as before Oracle 18c, nor does a routine of the package take one of"
+					+ " dictionary does not name, as before Oracle 19c, nor does a routine of the package take one of"
 					+ " its shape alone: declare a RECORD type in the package's spec, with the cursor's columns as its"
 					+ " fields, or use a table's or a view's %ROWTYPE");
 		}
@@ -723,8 +723,9 @@ public final class TypeBinding {
 	/**
 	 * A field of a cursor's {@code %ROWTYPE}, which the dictionary names {@code PACKAGE.CURSOR%ROWTYPE} and which the
 	 * driver binds by that name, both ways, measured on 12.2, 19c and 26ai with drivers 19, 21 and 23 (#350). Before
-	 * 18c, as on Oracle 12.2, the dictionary names the cursor's columns {@code ATTR_1}, {@code ATTR_2}..., and their names
-	 * come from a routine of the package that takes or returns the RECORD; without one, the field is refused, naming it.
+	 * 19c, as on Oracle 12.2 and 18c (#347), the dictionary names the cursor's columns {@code ATTR_1},
+	 * {@code ATTR_2}..., and their names come from a routine of the package that takes or returns the RECORD, on 12.2;
+	 * without one, or on 18c, whose {@code ALL_ARGUMENTS} lists no fields, the field is refused, naming it.
 	 */
 	private static void requireNamedCursorColumns(TypeDescriptions types, Dictionary dictionary, CompositeType type,
 			Dictionary.Attribute attribute) {
@@ -737,7 +738,7 @@ public final class TypeBinding {
 		if (unnamedColumns(types.composite(cursor, dictionary).attributes())) {
 			throw new PlsqlMappingException("field " + attribute.name() + " of " + type.bindName() + " is "
 					+ attribute.typePackage() + "." + attribute.typeName() + ", a cursor's %ROWTYPE, whose columns this"
-					+ " database's dictionary does not name, as before Oracle 18c, nor a routine of its package that"
+					+ " database's dictionary does not name, as before Oracle 19c, nor a routine of its package that"
 					+ " takes or returns it: declare the field as a RECORD of the package, with the cursor's columns as"
 					+ " its fields, or as a table's or a view's %ROWTYPE");
 		}

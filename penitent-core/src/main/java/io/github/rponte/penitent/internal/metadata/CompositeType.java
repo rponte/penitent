@@ -14,7 +14,7 @@ package io.github.rponte.penitent.internal.metadata;
  *   <tr><td>package RECORD</td><td>{@code PACKAGE.RECORD}</td><td>{@code ALL_PLSQL_TYPE_ATTRS}</td></tr>
  *   <tr><td>{@code %ROWTYPE}</td><td>{@code TABLE%ROWTYPE}, after the owner in quotes</td><td>{@code ALL_TAB_COLUMNS}</td></tr>
  *   <tr><td>a cursor's {@code %ROWTYPE}, a package RECORD</td><td>{@code PACKAGE.CURSOR%ROWTYPE}, after the owner in
- *   quotes</td><td>{@code ALL_PLSQL_TYPE_ATTRS}, which names its columns {@code ATTR_n} before 18c (#350)</td></tr>
+ *   quotes</td><td>{@code ALL_PLSQL_TYPE_ATTRS}, which names its columns {@code ATTR_n} before 19c (#350, #347)</td></tr>
  * </table>
  *
  * <p>The last two work since Oracle 12.1. Table A-5 of the JDBC guide says

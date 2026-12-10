@@ -667,7 +667,7 @@ public final class Dictionary {
 	/**
 	 * The cursors of {@code packageName}, by the name the dictionary gives their row, {@code CURSOR%ROWTYPE}, each with
 	 * its columns' types, in their order (#350). {@code ALL_PLSQL_TYPES} lists a cursor's row, of typecode
-	 * {@code CURSOR ROWTYPE}, on every version, and not a table's; before 18c, as on Oracle 12.2,
+	 * {@code CURSOR ROWTYPE}, on every version, and not a table's; before 19c, as on Oracle 12.2 and 18c (#347),
 	 * {@code ALL_PLSQL_TYPE_ATTRS} names its columns {@code ATTR_1}, {@code ATTR_2}..., so they go without a name.
 	 */
 	private Map<String, List<Field>> cursorsOf(String owner, String packageName) {
@@ -686,7 +686,7 @@ public final class Dictionary {
 
 	/**
 	 * Whether {@code fields}, an argument's, have the types of {@code columns}, a cursor's, in their order, whose names
-	 * the dictionary does not give before 18c: PL/SQL binds a RECORD by its shape (#350).
+	 * the dictionary does not give before 19c: PL/SQL binds a RECORD by its shape (#350).
 	 */
 	private static boolean sameTypes(List<Field> fields, List<Field> columns) {
 		if (fields.isEmpty() || fields.size() != columns.size()) {
@@ -1163,10 +1163,11 @@ public final class Dictionary {
 	}
 
 	/**
-	 * A cursor's {@code columns}, which {@code ALL_PLSQL_TYPE_ATTRS} names {@code ATTR_1}, {@code ATTR_2}... before 18c,
-	 * as on Oracle 12.2, named as the fields of the unnamed RECORDs of its shape and of no table's in the arguments of
-	 * its package, an argument or a RECORD's field at any depth: {@code ALL_ARGUMENTS} lists those fields by their names,
-	 * one level down (#350). When no routine of the package takes or returns one, as for a RECORD only a block names,
+	 * A cursor's {@code columns}, which {@code ALL_PLSQL_TYPE_ATTRS} names {@code ATTR_1}, {@code ATTR_2}... before 19c,
+	 * as on Oracle 12.2 and 18c (#347), named as the fields of the unnamed RECORDs of its shape and of no table's in the
+	 * arguments of its package, an argument or a RECORD's field at any depth: {@code ALL_ARGUMENTS} lists those fields
+	 * by their names, one level down, on 12.2 (#350). On 18c, it lists a composite argument in one row, without its
+	 * fields, so the columns keep their names there (#347). When no routine of the package takes or returns one, as for a RECORD only a block names,
 	 * or two name their fields otherwise, they keep the names the dictionary gives, which the binding refuses.
 	 */
 	private List<Attribute> cursorColumnsNamed(String owner, String packageName, List<Attribute> columns) {
