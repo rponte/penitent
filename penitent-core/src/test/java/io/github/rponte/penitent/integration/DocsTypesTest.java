@@ -448,6 +448,61 @@ class DocsTypesTest extends OracleIntegrationTest {
 		// end-snippet
 	}
 
+	interface CustomerOrders {
+
+		// snippet: types/nested-cursor
+		public record OrderLine(Long id, BigDecimal total, String status) {
+		}
+
+		public record CustomerWithOrders(Long id, String name, List<OrderLine> orders) {
+		}
+
+		@PlsqlBlock("""
+				BEGIN
+				  OPEN :result FOR
+				    SELECT c.id, c.name,
+				           CURSOR(SELECT o.id, o.total, o.status
+				                    FROM orders o
+				                   WHERE o.customer_id = c.id
+				                   ORDER BY o.id) AS orders
+				      FROM customers c
+				     WHERE c.id BETWEEN :fromId AND :toId
+				     ORDER BY c.id;
+				END;""")
+		List<CustomerWithOrders> withOrders(long fromId, long toId);
+		// end-snippet
+
+		@PlsqlBlock("BEGIN INSERT INTO customers (id, name) VALUES (:id, :name); END;")
+		void register(long id, String name);
+	}
+
+	@Test
+	@DisplayName("a column that is a cursor, read into a List")
+	void nested_cursor() {
+		CustomerOrders customerOrders = PlsqlPackages.create(CustomerOrders.class, DATA_SOURCE);
+		Orders orders = PlsqlPackages.create(Orders.class, DATA_SOURCE);
+		customerOrders.register(411, "Carla Dias");
+		customerOrders.register(412, "Davi Melo");
+		PlsqlOut<Long> first = new PlsqlOut<>();
+		PlsqlOut<Long> second = new PlsqlOut<>();
+		orders.placeOrder(411, new BigDecimal("100.00"), first);
+		orders.placeOrder(411, new BigDecimal("40.00"), second);
+		CustomerOrders customers = customerOrders;
+
+		// snippet: types/nested-cursor-call
+		customers.withOrders(411, 412);
+		// [CustomerWithOrders[id=411, name=Carla Dias, orders=[OrderLine[id=1, total=100, status=OPEN],
+		//                                                      OrderLine[id=2, total=40, status=OPEN]]],
+		//  CustomerWithOrders[id=412, name=Davi Melo, orders=[]]]
+		// end-snippet
+
+		assertThat(customers.withOrders(411, 412)).containsExactly(
+				new CustomerOrders.CustomerWithOrders(411L, "Carla Dias", List.of(
+						new CustomerOrders.OrderLine(first.get(), new BigDecimal("100"), "OPEN"),
+						new CustomerOrders.OrderLine(second.get(), new BigDecimal("40"), "OPEN"))),
+				new CustomerOrders.CustomerWithOrders(412L, "Davi Melo", List.of()));
+	}
+
 	interface SurveyBlocks {
 
 		// snippet: types/boolean-collection-block

@@ -41,7 +41,9 @@ import io.github.rponte.penitent.internal.metadata.CompositeType;
  * names.
  *
  * <p>An OBJECT column lands in a {@code record} or JavaBean property through {@link TypeBinding}, and a
- * cursor of a scalar, such as {@code List<String>}, is read from its only column.
+ * cursor of a scalar, such as {@code List<String>}, is read from its only column. A nested cursor column, of a
+ * {@code CURSOR(...)} expression, lands in a {@code List} property, its rows read by a binding of the element type,
+ * while the parent's row is current, and closed once read (#121).
  */
 public final class CursorBinding {
 
@@ -124,13 +126,21 @@ public final class CursorBinding {
 					+ ". Available properties: " + properties.keySet()
 					+ ". Use @PlsqlAttr to declare the column name.");
 		}
+		// nested cursors a List property reads, each with the binding of its element type (#121)
+		Map<Integer, CursorBinding> children = new java.util.HashMap<>();
 		for (Column column : columns) {
 			JavaProperty property = column.property();
 			AppliedConverter applied = ConverterLookup.find(converters, property.annotation(PlsqlConvert.class),
 					property.type(), property.elementType(), javaType.getSimpleName() + "." + property.name());
+			String what = javaType.getSimpleName() + "." + property.name() + ": cursor column "
+					+ metadata.getColumnLabel(column.index());
+			if (isNestedCursor(metadata, column.index())) {
+				requireList(property, applied, what);
+				children.put(column.index(), CursorBinding.of(property.elementType(), converters, bindings));
+				continue;
+			}
 			requireReadable(metadata, column.index(), applied == null || applied.elementWise() ? property.type()
-					: applied.databaseType(), javaType.getSimpleName() + "." + property.name() + ": cursor column "
-							+ metadata.getColumnLabel(column.index()));
+					: applied.databaseType(), what);
 		}
 		java.util.Set<String> claimed = new java.util.HashSet<>();
 		columns.forEach(column -> claimed.add(column.property().name()));
@@ -144,19 +154,26 @@ public final class CursorBinding {
 					+ " @PlsqlTransient if it is the application's own. Columns: " + columnLabels(metadata));
 		}
 
-		if (!unclaimedCursors.isEmpty()) {
+		List<Integer> nestedCursors = new ArrayList<>(children.keySet());
+		nestedCursors.addAll(unclaimedCursors);
+		java.util.Collections.sort(nestedCursors);
+		if (!nestedCursors.isEmpty()) {
 			boundNestedCursors(rs);
 		}
 		List<Object> rows = new ArrayList<>();
-		while (next(rs, unclaimedCursors, metadata, rows.size())) {
+		while (next(rs, nestedCursors, !children.isEmpty(), metadata, rows.size())) {
 			List<Assignment> assignments = new ArrayList<>(columns.size());
 			for (Column column : columns) {
 				JavaProperty property = column.property();
 				ValueConversion propertyConversion = ValueConversion.from(property.annotation(PlsqlBoolean.class));
 				String label = metadata.getColumnLabel(column.index());
+				CursorBinding child = children.get(column.index());
 				try {
 					assignments.add(new JavaProperties.SimpleAssignment(property.name(), property.writer(),
-							decode(rs, column.index(), label, property, propertyConversion, connection)));
+							child != null
+									? readNested(rs, column.index(), label, property, child, propertyConversion,
+											connection)
+									: decode(rs, column.index(), label, property, propertyConversion, connection)));
 				} catch (ScalarCodec.ConversionException e) {
 					throw new ScalarCodec.ConversionException("cursor column " + label + ": " + e.getMessage(), e);
 				}
@@ -165,6 +182,45 @@ public final class CursorBinding {
 			closeNestedCursors(rs, unclaimedCursors);
 		}
 		return rows;
+	}
+
+	/**
+	 * A {@code List} property's nested cursor, read while the parent's row is current, and closed once read, on success
+	 * and on failure: the server opens one for each row, read or not, until it is closed (#121). Oracle never hands a
+	 * {@code NULL} one, measured: a {@code CASE} or an {@code NVL} around {@code CURSOR(...)} fails with
+	 * {@code ORA-22902}, and a function's {@code NULL} cursor in the select list with {@code ORA-01001}. A child with no
+	 * rows is an empty list. A refusal of the child's rows names the parent's column first.
+	 */
+	private Object readNested(ResultSet rs, int column, String label, JavaProperty property, CursorBinding child,
+			ValueConversion conversion, Connection connection) throws SQLException {
+		if (!(rs.getObject(column) instanceof ResultSet nested)) {
+			return new ArrayList<>();
+		}
+		AppliedConverter applied = ConverterLookup.find(converters, property.annotation(PlsqlConvert.class),
+				property.type(), property.elementType(), javaType.getSimpleName() + "." + property.name());
+		try (ResultSet rows = nested) {
+			return child.readAll(rows, connection, conversion, applied);
+		} catch (ScalarCodec.ConversionException e) {
+			// the loop names the column, as for any other
+			throw e;
+		} catch (PlsqlMappingException e) {
+			throw new PlsqlMappingException(javaType.getSimpleName() + "." + property.name() + ": cursor column "
+					+ label + ": " + e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * A nested cursor's property: a {@code List} of a type, its rows mapped as a cursor's are, with a converter of its
+	 * elements if any. Anything else is refused before any row is read: an {@code Object} or a {@code ResultSet} got the
+	 * driver's own, closed by the time the call returned (#389).
+	 */
+	private static void requireList(JavaProperty property, AppliedConverter applied, String what) {
+		if (property.type() != List.class || property.elementType() == null
+				|| (applied != null && !applied.elementWise())) {
+			throw new PlsqlMappingException(what + " is a nested cursor, CURSOR(...), which Penitent reads only into a"
+					+ " List: declare it as a List of a record, a JavaBean or a scalar, its rows mapped as a cursor's"
+					+ " are");
+		}
 	}
 
 	/**
@@ -194,8 +250,8 @@ public final class CursorBinding {
 	 * {@code OPEN_CURSORS} fails at the first fetch. Measured with {@code OPEN_CURSORS} at 50: one column passes at
 	 * 47 rows a fetch and fails at 48, two pass at 20 and fail at 30. The refusal says the fetch size (#407).
 	 */
-	private boolean next(ResultSet rs, List<Integer> nestedCursors, ResultSetMetaData metadata, int read)
-			throws SQLException {
+	private boolean next(ResultSet rs, List<Integer> nestedCursors, boolean anyRead, ResultSetMetaData metadata,
+			int read) throws SQLException {
 		try {
 			return rs.next();
 		} catch (SQLException e) {
@@ -209,6 +265,18 @@ public final class CursorBinding {
 			// what Penitent knows for sure: OPEN_CURSORS itself takes privileges an application seldom has (#407)
 			int fetchSize = rs.getFetchSize() > 0 ? rs.getFetchSize() : DEFAULT_ROW_PREFETCH;
 			boolean one = labels.size() == 1;
+			if (anyRead) {
+				// a column read into a List cannot be left out: the ways out are fewer rows a fetch, or other SQL
+				throw new PlsqlMappingException("a cursor of " + javaType.getSimpleName() + " has " + (one
+						? "a column that is a nested cursor, " : "columns that are nested cursors, ") + labels
+						+ ", CURSOR(...): the database opens one " + (one ? "" : "of each ") + "for each row it sends,"
+						+ " and this cursor fetches " + fetchSize + " rows at a time, so about "
+						+ fetchSize * labels.size() + " open at once, past the session's OPEN_CURSORS, the database's"
+						+ " limit, ORA-01000, after " + read + " rows. Fetch fewer rows at a time, as with a lower"
+						+ " oracle.jdbc.defaultRowPrefetch, or return the child rows from a cursor of their own, with"
+						+ " their parent's key, or aggregate them, as with JSON_ARRAYAGG, and read the text as a String"
+						+ " or a PlsqlJson", e);
+			}
 			throw new PlsqlMappingException("a cursor of " + javaType.getSimpleName() + " has " + (one
 					? "a column that is a nested cursor, " : "columns that are nested cursors, ") + labels
 					+ ", CURSOR(...), which no property reads: the database opens one " + (one ? "" : "of each ")
@@ -261,10 +329,11 @@ public final class CursorBinding {
 					+ " String");
 		}
 		if (isNestedCursor(metadata, column)) {
-			// before, an Object or a ResultSet got the driver's own, closed by the time the call returned (#389)
-			throw new PlsqlMappingException(what + " is a nested cursor, CURSOR(...), which Penitent does not read yet:"
-					+ " return the child rows from a cursor of their own, with their parent's key, or aggregate them,"
-					+ " as with JSON_ARRAYAGG, and read the text as a String or a PlsqlJson");
+			// a one-column cursor's element: before, an Object or a ResultSet got the driver's own, closed by the time
+			// the call returned (#389)
+			throw new PlsqlMappingException(what + " is a nested cursor, CURSOR(...), which Penitent reads only into a"
+					+ " List property of a record or a JavaBean: declare the cursor's rows as one, with a List of the"
+					+ " child rows' type");
 		}
 		OracleScalar source = OracleScalar.of(metadata.getColumnTypeName(column));
 		// a type Penitent does not carry, refused by the column's type (#206)

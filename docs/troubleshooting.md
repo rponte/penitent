@@ -305,7 +305,8 @@ fetch and fails at 48, two read at 20 and fail at 30, at the first fetch. Penite
 itself: it takes privileges an application's user seldom has, so ask the DBA.
 
 Leave the column out of the query, return the child rows from a cursor of their own, or aggregate them with
-`JSON_ARRAYAGG`. A lower `defaultRowPrefetch` fixes it too, but for every cursor of the connection, each then taking
+`JSON_ARRAYAGG`. When a `List` property reads the column, the message says so, without "which no property reads", and
+leaves out the first way: fetch fewer rows at a time, or return the child rows another way. A lower `defaultRowPrefetch` fixes it too, but for every cursor of the connection, each then taking
 more round trips; a higher `OPEN_CURSORS`, which is the DBA's, moves the limit.
 See [A column that is a cursor](types.md#a-column-that-is-a-cursor) for what such a cursor costs.
 

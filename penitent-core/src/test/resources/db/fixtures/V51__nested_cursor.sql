@@ -1,6 +1,7 @@
 --
--- A cursor with a nested cursor column, CURSOR(...), which Penitent does not read yet (#121), refused clearly in
--- every place a cursor is read (#389): a return value, an OUT, a block's, a one-column cursor, and an empty one.
+-- A cursor with a nested cursor column, CURSOR(...), which Penitent reads only into a List (#121), any other type
+-- refused clearly in every place a cursor is read (#389): a return value, an OUT, a block's, a one-column cursor, and
+-- an empty one.
 --
 
 CREATE OR REPLACE PACKAGE FIXTURE_NESTED_CURSOR AS
