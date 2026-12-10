@@ -31,25 +31,18 @@ import com.github.dockerjava.api.model.Device;
  * for Oracle 19c, the only 19c image that Oracle publishes without a login: a versioned tag, since {@code latest}
  * moves to each new build (#269); and as {@code ghcr.io/oracle/adb-free:26.11.3.1-26ai} for Oracle AI Database
  * 26ai on the Autonomous Database (#265). It has no user but {@code ADMIN} and its own.
- * <li>Oracle's own image of Oracle 12c Release 2 (12.2.0.1), published on the Docker Store in 2017 and gone from
- * there, as {@code fabjordan/oracle12c:12.2.0.1-slim}, a copy whose layers match the other copies of Oracle's image
- * byte for byte (#256), or by its digest, {@code fabjordan/oracle12c@sha256:...}, as the CI names it: Testcontainers
- * takes a tag or a digest, not both, up to 2.0.5 at least
- * (<a href="https://github.com/testcontainers/testcontainers-java/issues/4762">testcontainers-java#4762</a>), so the
- * image is told by {@code oracle12c} too. Its database comes ready in the image, in the {@code WE8DEC} character set: the way to run
- * the tests on 12.2 in a character set that is not Unicode.
- * <li>{@code ghcr.io/rponte/penitent-oracle}, as
- * {@code ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208}: Oracle 12c Release 2 (12.2.0.1)
- * Enterprise Edition in the {@code AL32UTF8} character set, built for Penitent's tests from the binaries of Oracle's
- * image ({@code docker/oracle-12.2}). A container database whose pluggable database is {@code ORCLPDB1}, reached as
- * gvenzl's images are, since it follows their contract: the passwords and the user from the environment, and the
- * same line in the log when it is ready.
+ * <li>{@code ghcr.io/rponte/penitent-oracle}, Oracle 12c Release 2 (12.2.0.1) Enterprise Edition built for
+ * Penitent's tests from the binaries of Oracle's own image of 2017 ({@code docker/oracle-12.2}), in two character
+ * sets: {@code ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208} and
+ * {@code ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261210}. A container database whose pluggable
+ * database is {@code ORCLPDB1}, reached as gvenzl's images are, since it follows their contract: the passwords and
+ * the user from the environment, and the same line in the log when it is ready.
  * </ul>
  *
- * <p>On 12.2, the two images prove different things, and neither replaces the other: Penitent's own, in
- * {@code AL32UTF8}, any text, as {@code U+2028}, CJK or an emoji; Oracle's, in {@code WE8DEC}, what the library does
- * in a character set that is not Unicode, as many 12.2 databases have one. The first is for every day; both run in
- * the CI of a pull request, as experimental jobs while 12.2's support is under way (#256).
+ * <p>On 12.2, the two character sets prove different things, and neither replaces the other: {@code AL32UTF8} any
+ * text, as {@code U+2028}, CJK or an emoji; {@code WE8DEC}, the narrowest single-byte set (#396), what the library
+ * does in a character set that is not Unicode, as many 12.2 databases have one. The first is for every day; both run
+ * in the CI of a pull request while 12.2's support is under way (#256).
  *
  * <p>On any of them, this class creates {@value #USER}, with the grants that gvenzl's Oracle XE gives it.
  *
@@ -78,10 +71,7 @@ abstract class OracleUnderTest {
 	abstract String adminUser();
 
 	static OracleUnderTest start(String image) {
-		OracleUnderTest oracle = image.contains("adb-free") ? new Autonomous(image)
-				: (image.contains("12.2.0.1") || image.contains("oracle12c")) && !image.contains("penitent-oracle")
-						? new DockerStore(image)
-				: new Gvenzl(image);
+		OracleUnderTest oracle = image.contains("adb-free") ? new Autonomous(image) : new Gvenzl(image);
 		oracle.startContainer();
 		oracle.prepare();
 		return oracle;
@@ -211,65 +201,6 @@ abstract class OracleUnderTest {
 		@Override
 		String jdbcUrl() {
 			return container.getJdbcUrl();
-		}
-
-		@Override
-		String adminUser() {
-			return "system";
-		}
-	}
-
-	/**
-	 * Oracle's image of Oracle 12c Release 2 (12.2.0.1), from the Docker Store of 2017: a container database,
-	 * {@code ORCLCDB}, whose pluggable database, {@code ORCLPDB1}, the container creates on its first start, from the
-	 * files the image carries, in about 40 seconds. Its domain, {@code localdomain}, is part of the service name.
-	 * {@code DB_PASSWD} is the password of {@code SYS} and {@code SYSTEM}. For {@code linux/amd64} only.
-	 */
-	private static final class DockerStore extends OracleUnderTest {
-
-		private static final int PORT = 1521;
-		private static final String SERVICE = "ORCLPDB1.localdomain";
-
-		private final GenericContainer<?> container;
-
-		@SuppressWarnings("resource") // no stop: Testcontainers tears the container down when the JVM exits, unless it is reused
-		DockerStore(String image) {
-			container = new GenericContainer<>(DockerImageName.parse(image))
-					.withEnv("DB_PASSWD", PASSWORD)
-					.withExposedPorts(PORT)
-					.waitingFor(Wait.forLogMessage(".*Done ! The database is ready for use.*\\n", 1)
-							.withStartupTimeout(Duration.ofMinutes(10)))
-					.withReuse(true);
-		}
-
-		/**
-		 * The log says the database is ready before the listener knows the pluggable database's service, which until
-		 * then refuses a connection with ORA-12514: it is tried again for a while.
-		 */
-		@Override
-		void startContainer() {
-			container.start();
-			long deadline = System.nanoTime() + Duration.ofMinutes(3).toNanos();
-			while (true) {
-				try (Connection connection = DriverManager.getConnection(jdbcUrl(), adminUser(), PASSWORD)) {
-					return;
-				} catch (SQLException e) {
-					if (e.getErrorCode() != 12514 || System.nanoTime() > deadline) {
-						throw new IllegalStateException("the test database did not accept the administrator's login", e);
-					}
-				}
-				try {
-					Thread.sleep(1000);
-				} catch (InterruptedException e) {
-					Thread.currentThread().interrupt();
-					throw new IllegalStateException("interrupted while waiting for the test database", e);
-				}
-			}
-		}
-
-		@Override
-		String jdbcUrl() {
-			return "jdbc:oracle:thin:@//" + container.getHost() + ":" + container.getMappedPort(PORT) + "/" + SERVICE;
 		}
 
 		@Override
