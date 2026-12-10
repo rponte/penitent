@@ -102,12 +102,17 @@ public final class CursorBinding {
 		ResultSetMetaData metadata = rs.getMetaData();
 		List<Column> columns = new ArrayList<>();
 		List<String> ignored = new ArrayList<>();
+		// nested cursors no property claims: the server opens one for every row, read or not, until it is closed
+		List<Integer> unclaimedCursors = new ArrayList<>();
 
 		for (int i = 1; i <= metadata.getColumnCount(); i++) {
 			String label = metadata.getColumnLabel(i);
 			JavaProperty property = properties.get(JavaProperties.key(label));
 			if (property == null) {
 				ignored.add(label);
+				if (isNestedCursor(metadata, i)) {
+					unclaimedCursors.add(i);
+				}
 			} else {
 				columns.add(new Column(i, property));
 			}
@@ -139,8 +144,11 @@ public final class CursorBinding {
 					+ " @PlsqlTransient if it is the application's own. Columns: " + columnLabels(metadata));
 		}
 
+		if (!unclaimedCursors.isEmpty()) {
+			boundNestedCursors(rs);
+		}
 		List<Object> rows = new ArrayList<>();
-		while (rs.next()) {
+		while (next(rs, unclaimedCursors, metadata, rows.size())) {
 			List<Assignment> assignments = new ArrayList<>(columns.size());
 			for (Column column : columns) {
 				JavaProperty property = column.property();
@@ -154,8 +162,80 @@ public final class CursorBinding {
 				}
 			}
 			rows.add(JavaProperties.instantiate(javaType, recordConstructor, assignments));
+			closeNestedCursors(rs, unclaimedCursors);
 		}
 		return rows;
+	}
+
+	/**
+	 * Turns driver 23's fetch size tuning off for this cursor, at the fetch size it has, before its first row (#401).
+	 * Tuning on, the default since driver 23, a cursor PL/SQL opened held its nested cursors past their close against
+	 * 21c, 23ai and 26ai: {@code ORA-01000} after about 30 rows with Oracle's default {@code OPEN_CURSORS}, 50, or with
+	 * two cursor columns at 300. A fetch size set on the cursor's statement turns the tuning off, as Oracle's
+	 * {@code OracleConnection} says for {@code oracle.jdbc.fetchSizeTuning}; set on the {@code ResultSet}, it does not.
+	 * Measured: 1200 rows, at most 13 cursors open with one cursor column and 23 with two. Other cursors keep the
+	 * tuning; drivers before 23 have none.
+	 */
+	private static void boundNestedCursors(ResultSet rs) throws SQLException {
+		java.sql.Statement statement = rs.getStatement();
+		if (statement != null) {
+			int fetchSize = rs.getFetchSize();
+			statement.setFetchSize(fetchSize > 0 ? fetchSize : DEFAULT_ROW_PREFETCH);
+		}
+	}
+
+	/** The driver's {@code defaultRowPrefetch}, for a cursor that tells no fetch size of its own. */
+	private static final int DEFAULT_ROW_PREFETCH = 10;
+
+	/**
+	 * The next row; or, where the cursor has nested cursors no property reads and the session ran out of cursors
+	 * all the same, {@code ORA-01000}, a refusal naming them and the way out (#401): should a driver or a setting
+	 * hold them, as driver 23's fetch size tuning did before {@link #boundNestedCursors}.
+	 */
+	private boolean next(ResultSet rs, List<Integer> nestedCursors, ResultSetMetaData metadata, int read)
+			throws SQLException {
+		try {
+			return rs.next();
+		} catch (SQLException e) {
+			if (nestedCursors.isEmpty() || !outOfCursors(e)) {
+				throw e;
+			}
+			List<String> labels = new ArrayList<>();
+			for (int column : nestedCursors) {
+				labels.add(metadata.getColumnLabel(column));
+			}
+			throw new PlsqlMappingException("a cursor of " + javaType.getSimpleName() + " has " + (labels.size() == 1
+					? "a column that is a nested cursor, " : "columns that are nested cursors, ") + labels
+					+ ", CURSOR(...), which no property reads: the database opens one for each row, and the session"
+					+ " ran out of cursors after " + read + " rows, ORA-01000, a limit the database's OPEN_CURSORS"
+					+ " sets. Leave the column out of the cursor, or aggregate its rows, as with JSON_ARRAYAGG, and"
+					+ " read the text as a String or a PlsqlJson", e);
+		}
+	}
+
+	/** Whether the failure is {@code ORA-01000}, alone or under {@code ORA-00604}, as recursive SQL reports it. */
+	private static boolean outOfCursors(SQLException failure) {
+		for (Throwable t = failure; t != null; t = t.getCause()) {
+			if (t instanceof SQLException sql && (sql.getErrorCode() == 1000
+					|| String.valueOf(sql.getMessage()).contains("ORA-01000"))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Closes the row's nested cursors of {@code columns}, which no property reads. The server opens each one as the
+	 * row is fetched, read or not, until it is closed or its parent is: left open, a cursor of more rows than the
+	 * session's {@code OPEN_CURSORS} failed with {@code ORA-01000}. Closing costs no round trip: the driver sends it
+	 * with the next fetch (#401).
+	 */
+	private static void closeNestedCursors(ResultSet rs, List<Integer> columns) throws SQLException {
+		for (int column : columns) {
+			if (rs.getObject(column) instanceof ResultSet child) {
+				child.close();
+			}
+		}
 	}
 
 	/**

@@ -1242,7 +1242,9 @@ constant's name, see [enums by code](converters.md#enums-by-code).
 - **The cursor is read and closed during the call,** so the list does not depend on the connection.
 - **A column that is itself a cursor,** from a `CURSOR(...)` expression, is not read yet
   ([#121](https://github.com/rponte/penitent/issues/121)). A property that maps it, of any type, is refused before
-  any row is read, naming the column; one the row type leaves out is not read, as any other column. Return the child
+  any row is read, naming the column; one the row type leaves out is not read, as any other column, and each row's
+  nested cursor is closed as the row is read, since the database opens it anyway and holds it until then, up to the
+  session's `OPEN_CURSORS`. Return the child
   rows from a cursor of their own, with their parent's key, or aggregate them into JSON text with `JSON_ARRAYAGG`,
   read as a `String` or a `PlsqlJson`.
 - **A cursor is read, never sent.** A routine that takes one, `IN` or `IN OUT`, is refused before the call and by

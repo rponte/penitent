@@ -75,6 +75,32 @@ class NestedCursorRefusalTest extends OracleIntegrationTest {
 	public record OrderItem(BigDecimal orderId, BigDecimal n) {
 	}
 
+	/** A JavaBean of the order without its items. */
+	public static class OrderIdBean {
+		private BigDecimal id;
+
+		public BigDecimal getId() {
+			return id;
+		}
+
+		public void setId(BigDecimal id) {
+			this.id = id;
+		}
+	}
+
+	/** More orders than OPEN_CURSORS, the items left out, in every place a cursor is read (#401). */
+	@PlsqlPackage("FIXTURE_NESTED_CURSOR")
+	interface ManyIds {
+		@PlsqlRoutine("MANY_ORDERS")
+		List<OrderIdBean> asBeans(int pCount);
+
+		void outManyOrders(int pCount, PlsqlOut<List<OrderId>> pOrders);
+
+		@PlsqlBlock("begin open :result for select level as id, cursor(select level as n from dual connect by level"
+				+ " <= 2) as items, cursor(select 1 as m from dual) as more from dual connect by level <= :count; end;")
+		List<OrderId> fromBlock(int count);
+	}
+
 	@PlsqlPackage("FIXTURE_NESTED_CURSOR")
 	interface Orders {
 		List<Order> orders();
@@ -134,6 +160,8 @@ class NestedCursorRefusalTest extends OracleIntegrationTest {
 	@PlsqlPackage("FIXTURE_NESTED_CURSOR")
 	interface AsIds {
 		List<OrderId> orders();
+
+		List<OrderId> manyOrders(int pCount);
 	}
 
 	@PlsqlPackage("FIXTURE_NESTED_CURSOR")
@@ -187,6 +215,49 @@ class NestedCursorRefusalTest extends OracleIntegrationTest {
 			assertThat(PlsqlPackages.create(AsIds.class, DATA_SOURCE).orders())
 					.containsExactly(new OrderId(ONE), new OrderId(TWO));
 		}
+		/**
+		 * Each row opens its nested cursor on the server, read or not, and it stays open until it is closed or the
+		 * parent is: left alone, more rows than {@code OPEN_CURSORS}, 300 on the gvenzl images, 1000 on adb-free and 50
+		 * by Oracle's default, failed with {@code ORA-01000} (#121).
+		 */
+		@Test
+		@DisplayName("a column no property claims, over more rows than OPEN_CURSORS: each row's cursor is closed")
+		void unclaimed_many() {
+			List<OrderId> ids = PlsqlPackages.create(AsIds.class, DATA_SOURCE).manyOrders(1200);
+
+			assertThat(ids).hasSize(1200);
+			assertThat(ids.get(1199)).isEqualTo(new OrderId(BigDecimal.valueOf(1200)));
+		}
+
+		@Test
+		@DisplayName("a column no property claims, over more rows than OPEN_CURSORS: a JavaBean, an OUT, a block's"
+				+ " with two such columns")
+		void unclaimed_many_everywhere() {
+			ManyIds many = PlsqlPackages.create(ManyIds.class, DATA_SOURCE);
+
+			List<OrderIdBean> beans = many.asBeans(1200);
+			PlsqlOut<List<OrderId>> out = new PlsqlOut<>();
+			many.outManyOrders(1200, out);
+			List<OrderId> fromBlock = many.fromBlock(1200);
+
+			assertThat(beans).hasSize(1200);
+			assertThat(beans.get(1199).getId()).isEqualByComparingTo("1200");
+			assertThat(out.get()).hasSize(1200);
+			assertThat(fromBlock).hasSize(1200).last().isEqualTo(new OrderId(BigDecimal.valueOf(1200)));
+		}
+
+		@Test
+		@DisplayName("after more rows than OPEN_CURSORS, the connection goes on: the session's cursors were closed")
+		void unclaimed_many_then_again() throws Exception {
+			try (java.sql.Connection connection = DATA_SOURCE.getConnection()) {
+				AsIds ids = PlsqlPackages.using(PlsqlPackages.create(AsIds.class, DATA_SOURCE), connection);
+				for (int i = 0; i < 3; i++) {
+					assertThat(ids.manyOrders(1200)).hasSize(1200);
+				}
+				assertThat(ids.orders()).containsExactly(new OrderId(ONE), new OrderId(TWO));
+			}
+		}
+
 	}
 
 	@Nested
