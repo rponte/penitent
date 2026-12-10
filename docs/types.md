@@ -1241,15 +1241,47 @@ constant's name, see [enums by code](converters.md#enums-by-code).
 - **An `OUT` cursor** is a `PlsqlOut<List<T>>`.
 - **The cursor is read and closed during the call,** so the list does not depend on the connection.
 - **A column that is itself a cursor,** from a `CURSOR(...)` expression, is not read yet
-  ([#121](https://github.com/rponte/penitent/issues/121)). A property that maps it, of any type, is refused before
-  any row is read, naming the column; one the row type leaves out is not read, as any other column, and each row's
-  nested cursor is closed as the row is read, since the database opens it anyway and holds it until then, up to the
-  session's `OPEN_CURSORS`. Return the child
-  rows from a cursor of their own, with their parent's key, or aggregate them into JSON text with `JSON_ARRAYAGG`,
-  read as a `String` or a `PlsqlJson`.
+  ([#121](https://github.com/rponte/penitent/issues/121)), and costs more than it looks: see
+  [A column that is a cursor](#a-column-that-is-a-cursor).
 - **A cursor is read, never sent.** A routine that takes one, `IN` or `IN OUT`, is refused before the call and by
   `validate`; a block opens the cursor for it, over a query or over a collection: see
   [A routine that takes a cursor](anonymous-blocks.md#a-routine-that-takes-a-cursor).
+
+### A column that is a cursor
+
+A query can return, for each row, a cursor of its child rows, as `CURSOR(SELECT ... FROM items i WHERE i.order_id =
+o.id) AS items`. Penitent does not read such a column yet ([#121](https://github.com/rponte/penitent/issues/121)). A
+property that maps it, of any type, is refused before any row is read, naming the column. One the row type leaves
+out is not read, as any other column, but it still costs, because the database opens that cursor for every row
+fetched, read or not:
+
+- **Each one counts against the session's `OPEN_CURSORS`,** 50 by Oracle's default, until it is closed. Penitent
+  closes each one as its row is read, which costs no round trip.
+- **How many are open at once is about the fetch size times the cursor columns,** since each row the driver fetches
+  ahead opens its own. Measured: about 13 with the default fetch size of 10, and about 102 with 100. A fetch size
+  large enough against `OPEN_CURSORS`, as a pool's `defaultRowPrefetch` of 100 against 50, runs out all the same:
+  Penitent then refuses the cursor, naming its cursor columns, rather than leaving the `ORA-01000` unexplained.
+- **The rows come at the connection's fetch size,** 10 by default. Oracle's driver 23 tunes the fetch size up, to
+  250 rows a round trip, which would open about 250 of these cursors at once; Penitent turns that tuning off for
+  such a cursor only, at the fetch size it has
+  ([#401](https://github.com/rponte/penitent/issues/401)). Every other cursor keeps it.
+
+What that costs, measured with driver 23 on 26ai, the cursor opened in PL/SQL:
+
+| Rows | Cursor | Round trips | Cursors open at most |
+|---|---|---|---|
+| 1,200 | without a cursor column, the driver's tuning on | 9 | — |
+| 1,200 | with a cursor column, the tuning off | 122 | 13 |
+| 10,000 | without a cursor column, the driver's tuning on | 44 | — |
+| 10,000 | with a cursor column, the tuning off | 1,002 | 13 |
+
+Each round trip costs the network's latency: at 1 ms, the 10,000 rows take about a second more. Against 19c, where
+driver 23 did not tune the fetch size, both cursors took the same round trips. The tuning came with driver 23: with
+an older driver, every cursor comes at the connection's fetch size.
+
+So leave a cursor column out of the query when the application does not need it. When it does, return the child rows
+from a cursor of their own, with their parent's key, ordered by it, or aggregate them into JSON text with
+`JSON_ARRAYAGG`, read as a `String` or a `PlsqlJson`: one cursor, and the driver's tuning on.
 
 ## XMLTYPE
 

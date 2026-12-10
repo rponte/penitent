@@ -82,7 +82,10 @@ All notable changes to this project are listed here. The format follows
   and holds it until it is closed: Penitent now closes each one as the row is read, and turns driver 23's fetch size
   tuning off for that cursor alone, which held them even closed against 21c, 23ai and 26ai. An `ORA-01000` while
   reading such a cursor all the same is refused naming the columns and the way out
-  ([#401](https://github.com/rponte/penitent/issues/401)).
+  ([#401](https://github.com/rponte/penitent/issues/401)). Such a cursor's rows come at the connection's fetch size,
+  10 by default, rather than the driver's tuned 250: what that costs is in
+  [A column that is a cursor](docs/types.md#a-column-that-is-a-cursor)
+  ([#403](https://github.com/rponte/penitent/issues/403)).
 - A mock binds and converts as the application's proxy does, with the bind and the converters of the
   `PlsqlSettings` it was created with: `mocks.mock(instance)` takes the instance's, the new
   `mocks.mock(Class, settings)` the ones given, and `mocks.mock(Class)` with `@EnablePlsqlMocks` those of the context's

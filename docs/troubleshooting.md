@@ -22,6 +22,7 @@ so you can tell overloads apart, and then says what was looked up and what exist
 | a wrong result after a deploy, with no error | [A call returns a wrong value after a deploy](#a-call-returns-a-wrong-value-after-a-deploy-with-no-error) |
 | the first call takes long | [The first call is slow](#the-first-call-is-slow) |
 | `ORA-12516` under load | [Connections run out](#connections-run-out) |
+| `nested cursor`, `ran out of cursors`, `ORA-01000` | [Cursors run out](#cursors-run-out) |
 
 ## The routine or package is not found
 
@@ -283,6 +284,25 @@ nested composites, each a round trip to the database. Later calls use the cache.
 Each call takes a connection from the `DataSource` and gives it back. A `DataSource` that opens a new physical
 connection each time, such as a plain `OracleDataSource`, can exhaust the Oracle listener under load, with
 `ORA-12516`.
+
+## Cursors run out
+
+<!-- snippet: untested -->
+```text
+orders(): a cursor of OrderId has a column that is a nested cursor, [ITEMS], CURSOR(...), which no property reads:
+the database opens one for each row, and the session ran out of cursors after 30 rows, ORA-01000, a limit the
+database's OPEN_CURSORS sets. Leave the column out of the cursor, or aggregate its rows, as with JSON_ARRAYAGG, and
+read the text as a String or a PlsqlJson
+```
+
+The cursor has a column built with `CURSOR(...)`, which the row type leaves out. The database opens that cursor for
+every row fetched, read or not, and Penitent closes each one as the row is read; how many are open at once is about
+the fetch size times the cursor columns. The session ran out all the same: the fetch size is large against the
+database's `OPEN_CURSORS`, as a pool's `defaultRowPrefetch` of 100 against 50, or the session holds many other cursors.
+
+Leave the column out of the query, return the child rows from a cursor of their own, or aggregate them with
+`JSON_ARRAYAGG`. A lower `defaultRowPrefetch`, or a higher `OPEN_CURSORS`, which is the DBA's, only moves the limit.
+See [A column that is a cursor](types.md#a-column-that-is-a-cursor) for what such a cursor costs.
 
 ## With Spring
 
