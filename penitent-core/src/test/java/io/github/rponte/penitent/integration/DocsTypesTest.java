@@ -503,6 +503,32 @@ class DocsTypesTest extends OracleIntegrationTest {
 				new CustomerOrders.CustomerWithOrders(412L, "Davi Melo", List.of()));
 	}
 
+	@PlsqlPackage("CUSTOMER_API")
+	interface CustomerApi {
+
+		List<CustomerOrders.CustomerWithOrders> withOrders(long pFromId, long pToId);
+	}
+
+	@Test
+	@DisplayName("a column that is a cursor, read into a List from a package function's cursor")
+	void nested_cursor_from_a_package_function() {
+		CustomerOrders customerOrders = PlsqlPackages.create(CustomerOrders.class, DATA_SOURCE);
+		Orders orders = PlsqlPackages.create(Orders.class, DATA_SOURCE);
+		customerOrders.register(413, "Carla Dias");
+		customerOrders.register(414, "Davi Melo");
+		PlsqlOut<Long> first = new PlsqlOut<>();
+		PlsqlOut<Long> second = new PlsqlOut<>();
+		orders.placeOrder(413, new BigDecimal("100.00"), first);
+		orders.placeOrder(413, new BigDecimal("40.00"), second);
+		CustomerApi customerApi = PlsqlPackages.create(CustomerApi.class, DATA_SOURCE);
+
+		assertThat(customerApi.withOrders(413, 414)).containsExactly(
+				new CustomerOrders.CustomerWithOrders(413L, "Carla Dias", List.of(
+						new CustomerOrders.OrderLine(first.get(), new BigDecimal("100"), "OPEN"),
+						new CustomerOrders.OrderLine(second.get(), new BigDecimal("40"), "OPEN"))),
+				new CustomerOrders.CustomerWithOrders(414L, "Davi Melo", List.of()));
+	}
+
 	interface SurveyBlocks {
 
 		// snippet: types/boolean-collection-block
