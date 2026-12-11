@@ -677,7 +677,8 @@ public final class Dictionary {
 	 * whose columns are its fields, name by name: two such tables make the same call. Without one, it is bound as the
 	 * {@code %ROWTYPE} of a cursor of the package whose columns have its fields' types, in their order, the names of
 	 * which the dictionary does not give before 19c (#350, #347); a table first, whose columns' names are checked, so
-	 * that an argument #351 bound as a table's still is. Without either, the argument stays without a name, and
+	 * that an argument #351 bound as a table's still is, and the cursors read only for an argument no table fits (#393).
+	 * Without either, the argument stays without a name, and
 	 * {@link Argument#compositeType} refuses it (#340).
 	 */
 	private Shapes rowtypesOfTheSameShape(String owner, String packageName, Set<List<String>> unnamed,
@@ -690,23 +691,24 @@ public final class Dictionary {
 			unnamed.forEach(key -> containers.add(key.get(0)));
 		}
 		Map<ObjectName, List<Field>> tables = dependedTables(owner, containers);
-		Map<String, List<Field>> cursors = packageName == null ? Map.of() : cursorsOf(owner, packageName);
 		Map<List<String>, Shape> shapes = new HashMap<>();
-		fields.forEach((key, argumentFields) -> {
-			Shape shape = tables.entrySet().stream()
-					.filter(table -> sameShape(argumentFields, table.getValue()))
-					.findFirst()
-					.map(table -> new Shape(table.getKey(), null))
-					.orElseGet(() -> cursors.entrySet().stream()
-							.filter(cursor -> sameTypes(argumentFields, cursor.getValue()))
-							.findFirst()
-							.map(cursor -> new Shape(null, cursor.getKey().substring(0,
-									cursor.getKey().length() - ROWTYPE_SUFFIX.length())))
-							.orElse(null));
-			if (shape != null) {
-				shapes.put(key, shape);
-			}
-		});
+		Map<List<String>, List<Field>> noTable = new LinkedHashMap<>();
+		fields.forEach((key, argumentFields) -> tables.entrySet().stream()
+				.filter(table -> sameShape(argumentFields, table.getValue()))
+				.findFirst()
+				.ifPresentOrElse(table -> shapes.put(key, new Shape(table.getKey(), null)),
+						() -> noTable.put(key, argumentFields)));
+		// the cursors only for an argument that no table fits: they cost about 32,000 buffer gets on 12.2, even when
+		// the package has none (#393)
+		if (noTable.isEmpty() || packageName == null) {
+			return new Shapes(shapes);
+		}
+		Map<String, List<Field>> cursors = cursorsOf(owner, packageName);
+		noTable.forEach((key, argumentFields) -> cursors.entrySet().stream()
+				.filter(cursor -> sameTypes(argumentFields, cursor.getValue()))
+				.findFirst()
+				.ifPresent(cursor -> shapes.put(key, new Shape(null, cursor.getKey().substring(0,
+						cursor.getKey().length() - ROWTYPE_SUFFIX.length())))));
 		return new Shapes(shapes);
 	}
 
