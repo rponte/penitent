@@ -1181,6 +1181,28 @@ CREATE OR REPLACE PACKAGE BODY freight_cursor_args AS
 END freight_cursor_args;
 /
 
+-- a cursor's %ROWTYPE beside a cursor of the same bare types, another scale and fraction, read first (#429): before
+-- 18c, the core binds it as the cursor whose types are its exactly, so a stub's NUMBER(10,2) and TIMESTAMP(6) come
+-- and go whole. The real routines fail
+CREATE TABLE freight_exact_src (a_amount NUMBER(10), b_amount NUMBER(10,2), a_placed TIMESTAMP(0), b_placed TIMESTAMP(6))
+/
+
+CREATE OR REPLACE PACKAGE freight_exact_args AS
+  CURSOR a_rows IS SELECT a_amount AS amount, a_placed AS placed FROM freight_exact_src;
+  CURSOR b_rows IS SELECT b_amount AS amount, b_placed AS placed FROM freight_exact_src;
+  FUNCTION row_of(p_id NUMBER) RETURN b_rows%ROWTYPE;
+  PROCEDURE load_row(p_id NUMBER, p_row OUT b_rows%ROWTYPE);
+  FUNCTION takes_row(p_row b_rows%ROWTYPE) RETURN NUMBER;
+END freight_exact_args;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_exact_args AS
+  FUNCTION row_of(p_id NUMBER) RETURN b_rows%ROWTYPE IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+  PROCEDURE load_row(p_id NUMBER, p_row OUT b_rows%ROWTYPE) IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+  FUNCTION takes_row(p_row b_rows%ROWTYPE) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+END freight_exact_args;
+/
+
 CREATE OR REPLACE PACKAGE freight_record_calls AS
   FUNCTION quote_from_plsql(p_uf VARCHAR2, p_value NUMBER) RETURN NUMBER;
 END freight_record_calls;

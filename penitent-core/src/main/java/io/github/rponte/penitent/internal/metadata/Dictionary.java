@@ -641,29 +641,66 @@ public final class Dictionary {
 		}
 	}
 
-	/** A field of a {@code %ROWTYPE} argument, or a column of a table or a view, to compare their shapes. */
-	private record Field(String name, String dataType, String typeOwner, String typeName) {
+	/**
+	 * A field of a {@code %ROWTYPE} argument, or a column of a table, a view or a cursor, to compare their shapes: by
+	 * its name, where it has one, and by its type, precision, scale and length, as {@link FieldType} compares them
+	 * (#429).
+	 */
+	private record Field(String name, FieldType type) {
+	}
 
-		/**
-		 * The same field, as PL/SQL binds a RECORD: by the name, and by the type, without its length, precision or
-		 * scale, which {@code ALL_ARGUMENTS} leaves out of a {@code %ROWTYPE}'s fields and which a bind does not
-		 * check, as the routine's own type does. An OBJECT or a collection is named, as a column names it.
-		 */
-		boolean sameAs(Field column) {
-			return name.equals(column.name) && sameTypeAs(column);
+	/** The types of {@code fields}, in their order. */
+	private static List<FieldType> types(List<Field> fields) {
+		return fields.stream().map(Field::type).toList();
+	}
+
+	/** How {@code fields}, an argument's, compare with {@code columns}, a table's: name by name, and type by type. */
+	private static FieldType.Match shapeMatch(List<Field> fields, List<Field> columns) {
+		if (fields.size() != columns.size()) {
+			return FieldType.Match.DIFFERENT;
 		}
-
-		/** The same type, as {@link #sameAs} compares it, whatever the name. */
-		boolean sameTypeAs(Field column) {
-			if (typeName != null) {
-				return typeName.equals(column.dataType) && java.util.Objects.equals(typeOwner, column.typeOwner);
+		for (int i = 0; i < fields.size(); i++) {
+			if (!fields.get(i).name().equals(columns.get(i).name())) {
+				return FieldType.Match.DIFFERENT;
 			}
-			return bare(dataType).equals(bare(column.dataType));
 		}
+		return FieldType.Match.of(types(fields), types(columns));
+	}
 
-		private static String bare(String type) {
-			return type == null ? "" : type.replaceAll("\\(\\d+\\)", "");
+	/**
+	 * How {@code fields}, an argument's, compare with {@code columns}, a cursor's, type by type, in their order: the
+	 * dictionary does not name a cursor's columns before 19c (#350, #347).
+	 */
+	private static FieldType.Match typesMatch(List<Field> fields, List<Field> columns) {
+		return FieldType.Match.of(types(fields), types(columns));
+	}
+
+	/**
+	 * Which of {@code candidates}, in their order, an argument of {@code fields} binds as, by {@code match} (#429): the
+	 * first whose types are its exactly; else, of those that may be, the only one, or the first when they are all of
+	 * the same types, which the dictionary gives in full, as they bind alike. Else {@code null}: none, or several that
+	 * the dictionary cannot tell apart, as two cursors of {@code NUMBER}s cast to another scale, which bound as the
+	 * wrong one would round a value without an error.
+	 */
+	private static <K> K chosen(List<Field> fields, Map<K, List<Field>> candidates,
+			java.util.function.BiFunction<List<Field>, List<Field>, FieldType.Match> match) {
+		List<Map.Entry<K, List<Field>>> maybe = new ArrayList<>();
+		for (Map.Entry<K, List<Field>> candidate : candidates.entrySet()) {
+			FieldType.Match result = match.apply(fields, candidate.getValue());
+			if (result == FieldType.Match.SAME) {
+				return candidate.getKey();
+			}
+			if (result == FieldType.Match.MAYBE) {
+				maybe.add(candidate);
+			}
 		}
+		if (maybe.size() == 1) {
+			return maybe.get(0).getKey();
+		}
+		List<FieldType> first = maybe.isEmpty() ? null : types(maybe.get(0).getValue());
+		boolean alike = first != null && first.stream().allMatch(FieldType::known)
+				&& maybe.stream().allMatch(candidate -> types(candidate.getValue()).equals(first));
+		return alike ? maybe.get(0).getKey() : null;
 	}
 
 	/**
@@ -678,8 +715,16 @@ public final class Dictionary {
 	 * {@code %ROWTYPE} of a cursor of the package whose columns have its fields' types, in their order, the names of
 	 * which the dictionary does not give before 19c (#350, #347); a table first, whose columns' names are checked, so
 	 * that an argument #351 bound as a table's still is, and the cursors read only for an argument no table fits (#393).
-	 * Without either, the argument stays without a name, and
-	 * {@link Argument#compositeType} refuses it (#340).
+	 *
+	 * <p>The types compare in full, precision, scale and length included, as {@link FieldType} does (#429): the driver
+	 * passes the RECORD by position, in the precision of the type it is bound as, so a table or a cursor of the same
+	 * bare types and another precision, read first, rounded a {@code NUMBER(10,2)} to an integer on its way out, cut
+	 * a {@code TIMESTAMP(6)}'s fraction on its way in and out, padded a {@code CHAR(5)} to 10, and refused values the
+	 * routine takes, measured on 12.2. Where the dictionary does not give a type's precision, as for a cursor's column
+	 * of an expression, the one table or cursor that may be the argument's is taken, as two of them may differ in it;
+	 * see {@link #chosen}.
+	 *
+	 * <p>Without either, the argument stays without a name, and {@link Argument#compositeType} refuses it (#340).
 	 */
 	private Shapes rowtypesOfTheSameShape(String owner, String packageName, Set<List<String>> unnamed,
 			Map<String, Long> objectIds) {
@@ -693,22 +738,26 @@ public final class Dictionary {
 		Map<ObjectName, List<Field>> tables = dependedTables(owner, containers);
 		Map<List<String>, Shape> shapes = new HashMap<>();
 		Map<List<String>, List<Field>> noTable = new LinkedHashMap<>();
-		fields.forEach((key, argumentFields) -> tables.entrySet().stream()
-				.filter(table -> sameShape(argumentFields, table.getValue()))
-				.findFirst()
-				.ifPresentOrElse(table -> shapes.put(key, new Shape(table.getKey(), null)),
-						() -> noTable.put(key, argumentFields)));
+		fields.forEach((key, argumentFields) -> {
+			ObjectName table = chosen(argumentFields, tables, Dictionary::shapeMatch);
+			if (table != null) {
+				shapes.put(key, new Shape(table, null));
+			} else {
+				noTable.put(key, argumentFields);
+			}
+		});
 		// the cursors only for an argument that no table fits: they cost about 32,000 buffer gets on 12.2, even when
 		// the package has none (#393)
 		if (noTable.isEmpty() || packageName == null) {
 			return new Shapes(shapes);
 		}
 		Map<String, List<Field>> cursors = cursorsOf(owner, packageName);
-		noTable.forEach((key, argumentFields) -> cursors.entrySet().stream()
-				.filter(cursor -> sameTypes(argumentFields, cursor.getValue()))
-				.findFirst()
-				.ifPresent(cursor -> shapes.put(key, new Shape(null, cursor.getKey().substring(0,
-						cursor.getKey().length() - ROWTYPE_SUFFIX.length())))));
+		noTable.forEach((key, argumentFields) -> {
+			String cursor = chosen(argumentFields, cursors, Dictionary::typesMatch);
+			if (cursor != null) {
+				shapes.put(key, new Shape(null, cursor.substring(0, cursor.length() - ROWTYPE_SUFFIX.length())));
+			}
+		});
 		return new Shapes(shapes);
 	}
 
@@ -735,7 +784,8 @@ public final class Dictionary {
 		for (String container : containers) {
 			query("""
 					select d.referenced_owner, d.referenced_name, d.referenced_type,
-					       c.column_name, c.data_type, c.data_type_owner
+					       c.column_name, c.data_type, c.data_type_owner, c.data_length, c.data_precision, c.data_scale,
+					       c.char_length, c.char_used
 					  from all_dependencies d
 					  left join all_tab_columns c
 					    on c.owner = d.referenced_owner and c.table_name = d.referenced_name and c.column_id is not null
@@ -748,7 +798,7 @@ public final class Dictionary {
 					synonyms.put(name, SynonymOf.TABLE);
 				} else if (rs.getString(4) != null) {
 					tables.computeIfAbsent(name, k -> new ArrayList<>())
-							.add(new Field(rs.getString(4), rs.getString(5), rs.getString(6), null));
+							.add(new Field(rs.getString(4), columnType(rs)));
 				}
 				return null;
 			}, owner, container);
@@ -776,14 +826,14 @@ public final class Dictionary {
 				binds.add(table.name());
 			});
 			query("""
-					select owner, table_name, column_name, data_type, data_type_owner
+					select owner, table_name, column_name, data_type, data_type_owner, data_length, data_precision,
+					       data_scale, char_length, char_used
 					  from all_tab_columns
 					 where (owner, table_name) in (:pairs) and column_id is not null
 					 order by owner, table_name, column_id
 					""".replace(":pairs", String.join(", ", java.util.Collections.nCopies(chunk.size(), "(?, ?)"))),
 					(rs, n) -> columns.computeIfAbsent(new ObjectName(rs.getString(1), rs.getString(2)),
-							k -> new ArrayList<>()).add(new Field(rs.getString(3), rs.getString(4), rs.getString(5),
-									null)),
+							k -> new ArrayList<>()).add(new Field(rs.getString(3), columnType(rs))),
 					binds.toArray());
 		}
 		return columns;
@@ -803,7 +853,8 @@ public final class Dictionary {
 		// of both views as 12.2 numbers them in this query, so a change to its text has them found again, see
 		// CURSOR_TYPES_BY_PACKAGE
 		query("""
-				select :hint a.type_name, a.attr_type_name, a.attr_type_owner
+				select :hint a.type_name, a.attr_type_name, a.attr_type_owner, a.length, a.precision, a.scale,
+				       a.char_used
 				  from all_plsql_types t
 				  join all_plsql_type_attrs a
 				    on a.owner = t.owner and a.package_name = t.package_name and a.type_name = t.type_name
@@ -811,37 +862,25 @@ public final class Dictionary {
 				 order by a.type_name, a.attr_no
 				""".replace(":hint", before18c(CURSOR_TYPES_BY_PACKAGE)),
 				(rs, n) -> cursors.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
-						.add(new Field(null, rs.getString(2), rs.getString(3), null)),
+						.add(new Field(null, FieldType.ofAttribute(rs.getString(2), rs.getString(3),
+								integerOrNull(rs, "length"), integerOrNull(rs, "precision"), integerOrNull(rs, "scale"),
+								rs.getString("char_used")))),
 				owner, packageName);
 		return cursors;
 	}
 
-	/**
-	 * Whether {@code fields}, an argument's, have the types of {@code columns}, a cursor's, in their order, whose names
-	 * the dictionary does not give before 19c: PL/SQL binds a RECORD by its shape (#350).
-	 */
-	private static boolean sameTypes(List<Field> fields, List<Field> columns) {
-		if (fields.isEmpty() || fields.size() != columns.size()) {
-			return false;
-		}
-		for (int i = 0; i < fields.size(); i++) {
-			if (!fields.get(i).sameTypeAs(columns.get(i))) {
-				return false;
-			}
-		}
-		return true;
+	/** A column's type, from a row of {@code ALL_TAB_COLUMNS} (#429). */
+	private static FieldType columnType(java.sql.ResultSet rs) throws SQLException {
+		return FieldType.ofColumn(rs.getString("data_type"), rs.getString("data_type_owner"),
+				integerOrNull(rs, "data_length"), integerOrNull(rs, "data_precision"), integerOrNull(rs, "data_scale"),
+				integerOrNull(rs, "char_length"), rs.getString("char_used"));
 	}
 
-	private static boolean sameShape(List<Field> fields, List<Field> columns) {
-		if (fields.isEmpty() || fields.size() != columns.size()) {
-			return false;
-		}
-		for (int i = 0; i < fields.size(); i++) {
-			if (!fields.get(i).sameAs(columns.get(i))) {
-				return false;
-			}
-		}
-		return true;
+	/** An argument's field's type, from a row of {@code ALL_ARGUMENTS} one level down (#429). */
+	private static FieldType argumentType(java.sql.ResultSet rs) throws SQLException {
+		return FieldType.ofArgument(rs.getString("data_type"), integerOrNull(rs, "data_length"),
+				integerOrNull(rs, "data_precision"), integerOrNull(rs, "data_scale"), integerOrNull(rs, "char_length"),
+				rs.getString("char_used"), rs.getString("type_owner"), rs.getString("type_name"));
 	}
 
 	/**
@@ -873,7 +912,8 @@ public final class Dictionary {
 		};
 		query("""
 				select :hint a.object_name, a.overload, a.position, a.data_level, a.argument_name, a.data_type,
-				       a.type_owner, a.type_name
+				       a.type_owner, a.type_name, a.data_length, a.data_precision, a.data_scale, a.char_length,
+				       a.char_used
 				  from all_arguments a
 				 where :object and a.object_name in (:names) and a.data_level <= 1
 				 order by a.object_name, a.overload nulls first, a.sequence
@@ -890,8 +930,7 @@ public final class Dictionary {
 							fields.put(key, new ArrayList<>());
 						}
 					} else if (current.key != null) {
-						fields.get(current.key).add(new Field(rs.getString("argument_name"), rs.getString("data_type"),
-								rs.getString("type_owner"), rs.getString("type_name")));
+						fields.get(current.key).add(new Field(rs.getString("argument_name"), argumentType(rs)));
 					}
 					return null;
 				}, binds.toArray());
@@ -1206,7 +1245,16 @@ public final class Dictionary {
 	 * {@code NUMBER(5,0)}, or null (#199).
 	 */
 	public record Attribute(int position, String name, String typeName, String typeOwner, String typePackage,
-			String modifier, Integer precision, Integer scale) {
+			String modifier, Integer precision, Integer scale, Integer length, String charUsed) {
+
+		/**
+		 * Without the length and its semantics, which only a package RECORD's, or a cursor's row's, carry, to tell a
+		 * cursor's columns by their exact types (#429).
+		 */
+		public Attribute(int position, String name, String typeName, String typeOwner, String typePackage,
+				String modifier, Integer precision, Integer scale) {
+			this(position, name, typeName, typeOwner, typePackage, modifier, precision, scale, null, null);
+		}
 
 		/** Whether it is an object-relational {@code REF}, a pointer to a row of an object table, not the object. */
 		public boolean isRef() {
@@ -1313,7 +1361,8 @@ public final class Dictionary {
 			String sql = switch (kind) {
 				case OBJECT -> """
 						select type_name, attr_no, attr_name, attr_type_name, attr_type_owner,
-						       null as attr_type_package, attr_type_mod, precision as attr_precision, scale as attr_scale
+						       null as attr_type_package, attr_type_mod, precision as attr_precision, scale as attr_scale,
+						       null as attr_length, null as attr_char_used
 						  from all_type_attrs
 						 where owner = ? and type_name in (:names)
 						 order by type_name, attr_no
@@ -1322,7 +1371,8 @@ public final class Dictionary {
 				// name blocks of the view as 12.2 numbers them in this query, see TYPE_ATTRS_BY_PACKAGE
 				case PLSQL_RECORD -> """
 						select :hint type_name, attr_no, attr_name, attr_type_name, attr_type_owner, attr_type_package,
-						       attr_type_mod, precision as attr_precision, scale as attr_scale
+						       attr_type_mod, precision as attr_precision, scale as attr_scale, length as attr_length,
+						       char_used as attr_char_used
 						  from all_plsql_type_attrs
 						 where owner = ? and package_name = ? and type_name in (:names)
 						 order by type_name, attr_no
@@ -1331,7 +1381,8 @@ public final class Dictionary {
 						select table_name as type_name, column_id as attr_no, column_name as attr_name,
 						       data_type as attr_type_name, data_type_owner as attr_type_owner,
 						       null as attr_type_package, data_type_mod as attr_type_mod,
-						       data_precision as attr_precision, data_scale as attr_scale
+						       data_precision as attr_precision, data_scale as attr_scale, null as attr_length,
+						       null as attr_char_used
 						  from all_tab_columns
 						 where owner = ? and table_name in (:names) and column_id is not null
 						 order by table_name, column_id
@@ -1342,7 +1393,8 @@ public final class Dictionary {
 					.add(new Attribute(rs.getInt("attr_no"), rs.getString("attr_name"), rs.getString("attr_type_name"),
 							rs.getString("attr_type_owner"), rs.getString("attr_type_package"),
 							rs.getString("attr_type_mod"), integerOrNull(rs, "attr_precision"),
-							integerOrNull(rs, "attr_scale"))), binds.toArray());
+							integerOrNull(rs, "attr_scale"), integerOrNull(rs, "attr_length"),
+							rs.getString("attr_char_used"))), binds.toArray());
 		}
 		// only before 19c, as on 12.2 and 18c, ALL_PLSQL_TYPE_ATTRS names a cursor's columns ATTR_1, ATTR_2... (#347)
 		if (kind == CompositeType.Kind.PLSQL_RECORD && attributes.entrySet().stream()
@@ -1368,17 +1420,23 @@ public final class Dictionary {
 	 * which the binding refuses.
 	 */
 	private List<Attribute> cursorColumnsNamed(String owner, String packageName, List<Attribute> columns) {
-		List<Field> types = columns.stream().map(c -> new Field(null, c.typeName(), c.typeOwner(), null)).toList();
-		List<List<Field>> ofItsShape = unnamedRecordFields(owner, packageName).values().stream()
-				.filter(fields -> sameTypes(fields, types)).toList();
+		List<Field> types = columns.stream().map(c -> new Field(null, FieldType.ofAttribute(c.typeName(), c.typeOwner(),
+				c.length(), c.precision(), c.scale(), c.charUsed()))).toList();
+		Collection<List<Field>> records = unnamedRecordFields(owner, packageName).values();
+		// of its types exactly, if any is; else of those that may be (#429)
+		List<List<Field>> ofItsShape = records.stream()
+				.filter(fields -> typesMatch(fields, types) == FieldType.Match.SAME).toList();
+		if (ofItsShape.isEmpty()) {
+			ofItsShape = records.stream().filter(fields -> typesMatch(fields, types) == FieldType.Match.MAYBE).toList();
+		}
 		Set<List<String>> names = namesOf(ofItsShape);
 		if (names.size() > 1) {
 			// a table's %ROWTYPE of the same types, which #351 binds as the table, names its fields otherwise: the
 			// tables are read only then, as they cost a query that, measured on 12.2, takes 156 ms parsed and 33 ms
 			// after (#350)
 			Map<ObjectName, List<Field>> tables = dependedTables(owner, Set.of(packageName));
-			names = namesOf(ofItsShape.stream()
-					.filter(fields -> tables.values().stream().noneMatch(table -> sameShape(fields, table))).toList());
+			names = namesOf(ofItsShape.stream().filter(fields -> tables.values().stream()
+					.allMatch(table -> shapeMatch(fields, table) == FieldType.Match.DIFFERENT)).toList());
 		}
 		if (names.size() != 1) {
 			return columns;
@@ -1388,7 +1446,7 @@ public final class Dictionary {
 		for (int i = 0; i < columns.size(); i++) {
 			Attribute c = columns.get(i);
 			renamed.add(new Attribute(c.position(), named.get(i), c.typeName(), c.typeOwner(), c.typePackage(),
-					c.modifier(), c.precision(), c.scale()));
+					c.modifier(), c.precision(), c.scale(), c.length(), c.charUsed()));
 		}
 		return renamed;
 	}
@@ -1421,7 +1479,8 @@ public final class Dictionary {
 		Map<Integer, List<String>> open = new HashMap<>();
 		query("""
 				select :hint a.object_name, a.overload, a.sequence, a.data_level, a.argument_name, a.data_type,
-				       a.type_owner, a.type_name, a.type_subname
+				       a.type_owner, a.type_name, a.type_subname, a.data_length, a.data_precision, a.data_scale,
+				       a.char_length, a.char_used
 				  from all_arguments a
 				 where a.object_id = ?
 				 order by a.object_name, a.overload nulls first, a.sequence
@@ -1430,8 +1489,7 @@ public final class Dictionary {
 					open.keySet().removeIf(openLevel -> openLevel >= level);
 					List<String> parent = open.get(level - 1);
 					if (parent != null) {
-						fields.get(parent).add(new Field(rs.getString("argument_name"), rs.getString("data_type"),
-								rs.getString("type_owner"), rs.getString("type_name")));
+						fields.get(parent).add(new Field(rs.getString("argument_name"), argumentType(rs)));
 					}
 					if ("PL/SQL RECORD".equals(rs.getString("data_type")) && rs.getString("type_name") == null
 							&& rs.getString("type_subname") == null) {

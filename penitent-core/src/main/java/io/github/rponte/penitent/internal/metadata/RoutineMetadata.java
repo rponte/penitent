@@ -164,17 +164,19 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		 * Why a {@code %ROWTYPE} argument whose table the dictionary does not name is refused: before 18c, as on Oracle
 		 * 12.2, {@code ALL_ARGUMENTS} leaves {@code TYPE_OWNER} and {@code TYPE_NAME} empty for a parameter or a return
 		 * value of a table's, a view's or a cursor's {@code %ROWTYPE}, and lists only its columns, while the driver
-		 * binds a RECORD by the name of its type (#340). The dictionary names, for such an argument, a table of the same
-		 * columns when it finds one (#351); without it, nothing tells the table, so it is not guessed. A collection of
-		 * {@code %ROWTYPE} is named, in {@code ALL_PLSQL_COLL_TYPES}, and works.
+		 * binds a RECORD by the name of its type (#340). The dictionary names, for such an argument, a table or a
+		 * cursor of its columns' exact types, precision, scale and length included, when it finds one (#351, #350,
+		 * #429); without it, or with several the dictionary cannot tell apart, which bound as the wrong one would
+		 * round a value without an error, nothing tells which, so it is not guessed. A collection of {@code %ROWTYPE}
+		 * is named, in {@code ALL_PLSQL_COLL_TYPES}, and works.
 		 */
 		static String unnamedRowtype(String argument) {
 			return (argument == null ? "the return value" : argument) + " is a %ROWTYPE, and this database's dictionary"
 					+ " does not record of which table, view or cursor, as before Oracle 18c, nor has the package a"
-					+ " table, a view or a cursor of the same columns that this user can see, so the driver cannot bind"
-					+ " it: declare"
-					+ " a RECORD type in the package's spec, with the same fields, or an OBJECT type, and use it for"
-					+ " this parameter. A collection of %ROWTYPE works";
+					+ " table, a view or a cursor of the same columns, of the same precision, scale and length, that"
+					+ " this user can see, or it has several that the dictionary cannot tell apart, so the driver cannot"
+					+ " bind it: declare a RECORD type in the package's spec, with the same fields, or an OBJECT type,"
+					+ " and use it for this parameter. A collection of %ROWTYPE works";
 		}
 
 		public boolean isBoolean() {

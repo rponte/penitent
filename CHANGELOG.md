@@ -281,6 +281,21 @@ All notable changes to this project are listed here. The format follows
   in binary and from 14,400 to 340 linguistically; the first call of a routine with a RECORD from 15.3 to 5.5 ms and
   from 23.0 to 8.2 ms at the median, and `validate` of 30 methods of a package from 16.0 to 5.7 ms and from 24.2 to
   9.1 ms ([#360](https://github.com/rponte/penitent/issues/360)).
+- On Oracle 12.2, a `%ROWTYPE` argument whose table or cursor the dictionary does not name was bound as the first
+  table or cursor of the same bare types, without their precision, scale or length (#350, #351). The driver passes a
+  RECORD by position, in the precision of the type it is bound as, so one of another precision read first changed
+  values without an error. Measured on 12.2, in a routine and a stub of `penitent-test`:
+  - a `NUMBER(10,2)` came back as an integer;
+  - a `TIMESTAMP(6)` and an `INTERVAL DAY TO SECOND(6)` lost their fraction of a second;
+  - a `CHAR(5)` came back padded to 10;
+  - values the routine takes were refused, as 1.55 for a `NUMBER(10)` or 150 years for a `YEAR(2)`.
+
+  A `TIMESTAMP WITH TIME ZONE` or `WITH LOCAL TIME ZONE`, and a `FLOAT`, were never found, as `ALL_PLSQL_TYPE_ATTRS`
+  spells them otherwise. The types now compare in full, as each view of the dictionary spells them. Where the
+  dictionary does not give a type's precision, as for a cursor's column of an expression, the one table or cursor
+  that may be the argument's is taken. Two that it cannot tell apart are refused, by `validate` and before the call,
+  rather than bound as the wrong one. From 18c on, the dictionary names the argument's table or cursor, and nothing
+  changes ([#429](https://github.com/rponte/penitent/issues/429)).
 - `penitent-test` on Oracle 12.2: a stub that returned a `RECORD` of a package, a `%ROWTYPE` or an `INDEX BY`, set one
   as an `OUT`, or matched one by value, did not compile, with `PLS-00222` or `PLS-00306`, since their qualified
   expressions exist from 18c on. Below 18c, such a value is now written by builders named as the types, in a package
