@@ -3,6 +3,7 @@ package io.github.rponte.penitent.mock;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 
 import javax.sql.DataSource;
 
@@ -23,6 +24,8 @@ public final class TestDatabase {
 
 	private static HikariDataSource pool;
 
+	private static HikariDataSource adminPool;
+
 	private TestDatabase() {
 	}
 
@@ -34,7 +37,8 @@ public final class TestDatabase {
 		if (pool == null) {
 			oracle = OracleUnderTest.start(IMAGE);
 			pool = newPool(OracleUnderTest.USER);
-			PlsqlMocks.prepare(newPool(oracle.adminUser()), pool, OracleUnderTest.USER);
+			adminPool = newPool(oracle.adminUser());
+			PlsqlMocks.prepare(adminPool, pool, OracleUnderTest.USER);
 			createRegistry();
 			createFixtures();
 		}
@@ -63,12 +67,18 @@ public final class TestDatabase {
 				});
 	}
 
+	/**
+	 * A pool of its own for {@code user}, which its test closes. It waits for the listener when it starts, as a running
+	 * pool does: after a burst of connections the listener refuses new ones with ORA-12516 for a few seconds, and a
+	 * pool tries its first connection only once by default (#418).
+	 */
 	public static HikariDataSource newPool(String user) {
 		HikariDataSource dataSource = new HikariDataSource();
 		dataSource.setJdbcUrl(oracle.jdbcUrl());
 		dataSource.setUsername(user);
 		dataSource.setPassword(OracleUnderTest.PASSWORD);
 		dataSource.setMaximumPoolSize(3);
+		dataSource.setInitializationFailTimeout(Duration.ofSeconds(30).toMillis());
 		return dataSource;
 	}
 
@@ -82,9 +92,13 @@ public final class TestDatabase {
 		}
 	}
 
-	/** A pool of the database's administrator, for what only a DBA may run. */
-	public static HikariDataSource adminPool() {
-		return newPool(oracle().adminUser());
+	/**
+	 * The pool of the database's administrator, for what only a DBA may run: one, kept for every test, which none closes
+	 * or changes. A test that needs it otherwise takes {@link #newPool} of the administrator.
+	 */
+	public static DataSource adminPool() {
+		pool();
+		return adminPool;
 	}
 
 	static OracleUnderTest oracle() {
