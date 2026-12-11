@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 
 import javax.sql.DataSource;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +64,11 @@ class ApplyScriptSynonymTest {
 				"CREATE PACKAGE BODY quotes AS FUNCTION total RETURN NUMBER IS BEGIN RETURN rates.rate * 10; END;"
 						+ " END quotes;");
 		dataSource = PlsqlMocks.wrap(pool);
+	}
+
+	@AfterAll
+	static void closePool() {
+		pool.close();
 	}
 
 	@BeforeEach

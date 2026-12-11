@@ -259,7 +259,7 @@ class PlsqlMocksLifecycleTest {
 	@Test
 	@DisplayName("prepare again, on a schema already prepared, is harmless")
 	void prepare_again() {
-		PlsqlMocks.prepare(TestDatabase.newPool(TestDatabase.oracle().adminUser()), pool, OracleUnderTest.USER);
+		PlsqlMocks.prepare(TestDatabase.adminPool(), pool, OracleUnderTest.USER);
 
 		try (PlsqlMocks mocks = PlsqlMocks.on(dataSource)) {
 			mocks.begin();
@@ -269,17 +269,19 @@ class PlsqlMocksLifecycleTest {
 	@Test
 	@DisplayName("a schema without the prerequisites is refused at begin, naming what is missing and the scripts")
 	void missing_prerequisites() {
-		TestDatabase.execute(TestDatabase.newPool(TestDatabase.oracle().adminUser()),
+		TestDatabase.execute(TestDatabase.adminPool(),
 				"CREATE USER PENITENT_IT_MOCKS_UNPREPARED IDENTIFIED BY \"" + OracleUnderTest.PASSWORD + "\"",
 				"GRANT CREATE SESSION TO PENITENT_IT_MOCKS_UNPREPARED");
-		DataSource unprepared = PlsqlMocks.wrap(TestDatabase.newPool("PENITENT_IT_MOCKS_UNPREPARED"));
+		try (com.zaxxer.hikari.HikariDataSource unpreparedPool = TestDatabase.newPool("PENITENT_IT_MOCKS_UNPREPARED")) {
+			DataSource unprepared = PlsqlMocks.wrap(unpreparedPool);
 
-		assertThatThrownBy(() -> PlsqlMocks.on(unprepared).begin())
-				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("editions are not enabled for PENITENT_IT_MOCKS_UNPREPARED")
-				.hasMessageContaining("CREATE ANY EDITION")
-				.hasMessageContaining("PENITENT_MOCK")
-				.hasMessageContaining("penitent-mock-admin.sql")
-				.hasMessageContaining("penitent-mock-schema.sql");
+			assertThatThrownBy(() -> PlsqlMocks.on(unprepared).begin())
+					.isInstanceOf(IllegalStateException.class)
+					.hasMessageContaining("editions are not enabled for PENITENT_IT_MOCKS_UNPREPARED")
+					.hasMessageContaining("CREATE ANY EDITION")
+					.hasMessageContaining("PENITENT_MOCK")
+					.hasMessageContaining("penitent-mock-admin.sql")
+					.hasMessageContaining("penitent-mock-schema.sql");
+		}
 	}
 }

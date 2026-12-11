@@ -83,7 +83,7 @@ class SchemaVersionTest {
 	void applied_by_another_user_with_the_current_schema() throws Exception {
 		DataSource pool = TestDatabase.pool();
 		version1(pool);
-		try (com.zaxxer.hikari.HikariDataSource asAdmin = TestDatabase.adminPool()) {
+		try (com.zaxxer.hikari.HikariDataSource asAdmin = TestDatabase.newPool(TestDatabase.oracle().adminUser())) {
 			asAdmin.setConnectionInitSql("ALTER SESSION SET CURRENT_SCHEMA = " + OracleUnderTest.USER);
 			PlsqlMocks.prepare(TestDatabase.adminPool(), asAdmin, OracleUnderTest.USER);
 		}

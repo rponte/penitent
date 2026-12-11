@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.sql.DataSource;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +37,15 @@ import io.github.rponte.penitent.PlsqlPackages;
 class PrepareEditionsTest {
 
 	private static final AtomicInteger SCHEMAS = new AtomicInteger();
+
+	/** The pools of the schemas a test created, closed after it, so that their sessions do not pile up (#418). */
+	private static final List<HikariDataSource> POOLS = new ArrayList<>();
+
+	@AfterEach
+	void closePools() {
+		POOLS.forEach(HikariDataSource::close);
+		POOLS.clear();
+	}
 
 	@PlsqlPackage("RATES_PKG")
 	interface RatesPkg {
@@ -248,7 +258,9 @@ class PrepareEditionsTest {
 					"CREATE USER " + name + " IDENTIFIED BY \"" + OracleUnderTest.PASSWORD + "\" QUOTA UNLIMITED ON "
 							+ oracle.defaultTablespace(),
 					"GRANT CONNECT, RESOURCE, CREATE VIEW, CREATE SYNONYM TO " + name);
-			return new Schema(name, TestDatabase.newPool(name));
+			HikariDataSource pool = TestDatabase.newPool(name);
+			POOLS.add(pool);
+			return new Schema(name, pool);
 		}
 
 		void execute(String... statements) {

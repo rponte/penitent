@@ -126,13 +126,18 @@ abstract class OracleIntegrationTest {
 		return newPool(OracleUnderTest.USER);
 	}
 
-	/** A pool of {@code user}'s connections, a user created with {@link #createUser}. */
+	/**
+	 * A pool of {@code user}'s connections, a user created with {@link #createUser}. It waits for the listener when it
+	 * starts, as a running pool does: after a burst of connections the listener refuses new ones with ORA-12516 for a
+	 * few seconds, and a pool tries its first connection only once by default (#418).
+	 */
 	protected static HikariDataSource newPool(String user) {
 		HikariDataSource dataSource = new HikariDataSource();
 		dataSource.setJdbcUrl(ORACLE.jdbcUrl());
 		dataSource.setUsername(user);
 		dataSource.setPassword(OracleUnderTest.PASSWORD);
 		dataSource.setMaximumPoolSize(5);
+		dataSource.setInitializationFailTimeout(java.time.Duration.ofSeconds(30).toMillis());
 		return dataSource;
 	}
 
