@@ -909,6 +909,14 @@ parameter, a return value, an `OUT` and an `IN OUT`. On Oracle 12.2, whose dicti
 a parameter is of, Penitent finds it by its shape among the cursors of the routine's own package; one of another
 package is refused there, by `validate` and before the first call.
 
+On 12.2, a table's or a cursor's `%ROWTYPE` is found only when its types match exactly: the same precision, scale and
+length, in the same length semantics. The driver passes the row by position, in the precision of the type it is bound
+as, so a table or a cursor of the same columns of another precision would round a `NUMBER(10,2)`, cut a timestamp's
+fraction or pad a `CHAR`, without an error. A cursor's `FLOAT` is refused there: the dictionary does not give its
+precision, so a `FLOAT` of another precision could lose digits. Declare a RECORD type in the package's spec, or an
+OBJECT type, for such a parameter. From 18c on, the dictionary names the table or the cursor, and none of this
+applies.
+
 ### RECORD, with nested types
 
 A RECORD is PL/SQL's own composite: a type declared in a package spec, with named fields of any type, objects and
