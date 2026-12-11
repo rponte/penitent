@@ -33,8 +33,8 @@ import com.github.dockerjava.api.model.Device;
  * 26ai on the Autonomous Database (#265). It has no user but {@code ADMIN} and its own.
  * <li>{@code ghcr.io/rponte/penitent-oracle}, Oracle 12c Release 2 (12.2.0.1) Enterprise Edition built for
  * Penitent's tests from the binaries of Oracle's own image of 2017 ({@code docker/oracle-12.2}), in two character
- * sets: {@code ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208} and
- * {@code ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261210}. A container database whose pluggable
+ * sets: {@code ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211} and
+ * {@code ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211}. A container database whose pluggable
  * database is {@code ORCLPDB1}, reached as gvenzl's images are, since it follows their contract: the passwords and
  * the user from the environment, and the same line in the log when it is ready.
  * </ul>

@@ -63,8 +63,8 @@ driver:
 ./mvnw verify -Doracle.database.image=ghcr.io/oracle/adb-free:26.11.3.1                              # Oracle 19c
 ./mvnw verify -Doracle.database.image=ghcr.io/oracle/adb-free:26.11.3.1-26ai                         # Oracle 26ai, Autonomous
 ./mvnw verify -Doracle.database.image=gvenzl/oracle-free:23.9-slim-faststart                         # Oracle 23ai, 23.9
-./mvnw verify -Doracle.database.image=ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208 # Oracle 12.2, AL32UTF8
-./mvnw verify -Doracle.database.image=ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261210   # Oracle 12.2, WE8DEC
+./mvnw verify -Doracle.database.image=ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211 # Oracle 12.2, AL32UTF8
+./mvnw verify -Doracle.database.image=ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211   # Oracle 12.2, WE8DEC
 ```
 
 Oracle 12.2 has two images, as each proves what the other cannot, both Penitent's own, built from the binaries of

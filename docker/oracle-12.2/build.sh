@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the image penitent-oracle:12.2.0.1-ee-<charset>-slim from the 12.2.0.1 binaries of the image in BASE, with
 # the database in the character set CHARSET (AL32UTF8 by default; WE8DEC for the single-byte image, #396).
-# Takes about an hour on x86-64 and several on Apple Silicon, where it runs emulated. See README.md.
+# Took about 20 minutes on Apple Silicon, emulated (#420). See README.md.
 set -euo pipefail
 cd "$(dirname "$0")"
 BASE=${BASE:-fabjordan/oracle12c:12.2.0.1-slim}
