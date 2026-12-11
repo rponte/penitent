@@ -526,6 +526,11 @@ final class RoutineCall {
 						dictionary);
 			}
 		}
+		if (target != null) {
+			// its arguments may name the columns of another package's cursor it takes, before 19c (#382)
+			types.namedAlsoBy(target.owner(), target.packageName());
+			dictionary.namedAlsoBy(target.owner(), target.packageName());
+		}
 		if (listed != null && listed.of(target.routine()).isPresent()) {
 			routine = RoutineMetadata.of(dictionary, target, listed, method, types.converters(),
 					bind == PlsqlBind.BY_NAME);

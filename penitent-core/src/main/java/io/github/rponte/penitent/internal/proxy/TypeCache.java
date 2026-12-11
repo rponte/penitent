@@ -39,6 +39,11 @@ final class TypeCache {
 	private final ConcurrentMap<Class<?>, CursorBinding> cursors = new ConcurrentHashMap<>();
 	/** The RECORDs of NULL fields sent for a null element, by type; empty for an OBJECT (#368). */
 	private final ConcurrentMap<String, java.util.Optional<EmptyRecord>> emptyRecords = new ConcurrentHashMap<>();
+	/**
+	 * The packages whose routines this proxy read, whose arguments may name the columns of another package's cursor
+	 * before 19c (#382): see {@link Dictionary#namedAlsoBy}.
+	 */
+	private final java.util.Set<Dictionary.ObjectName> namers = ConcurrentHashMap.newKeySet();
 	/** The methods whose types were checked all the way down, on a first call or by validate (#178). */
 	private final java.util.Set<java.lang.reflect.Method> checked = ConcurrentHashMap.newKeySet();
 
@@ -49,7 +54,19 @@ final class TypeCache {
 
 	/** The dictionary, read on {@code connection}, following synonyms on error as the settings say (#394). */
 	Dictionary dictionary(Connection connection) {
-		return new Dictionary(connection, followSynonyms);
+		Dictionary dictionary = new Dictionary(connection, followSynonyms);
+		namers.forEach(namer -> dictionary.namedAlsoBy(namer.owner(), namer.name()));
+		return dictionary;
+	}
+
+	/**
+	 * Lets the arguments of {@code packageName}'s routines name another package's cursor's columns in what this proxy
+	 * describes from now on (#382).
+	 */
+	void namedAlsoBy(String owner, String packageName) {
+		if (owner != null && packageName != null) {
+			namers.add(new Dictionary.ObjectName(owner, packageName));
+		}
 	}
 
 	/** The types this proxy has described. */

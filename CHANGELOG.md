@@ -217,8 +217,8 @@ All notable changes to this project are listed here. The format follows
   of such an argument nor its columns (`ATTR_1`, `ATTR_2`...), it is found by its shape among the package's own
   cursors, after the tables of #351, its columns named as `ALL_ARGUMENTS` lists the fields of the arguments of its
   shape, an argument or a RECORD's field at any depth, so that a RECORD's field of one is taken too when a routine of
-  its package takes or returns the RECORD; one of another package, and a RECORD that only a block names, are refused
-  there with a clear error, by `validate` and before the call. On 12.2, these reads of `ALL_ARGUMENTS`, and #351's, go
+  its package takes or returns the RECORD; one of another package is found as #382 says, and a RECORD that only a
+  block names is refused there with a clear error, by `validate` and before the call. On 12.2, these reads of `ALL_ARGUMENTS`, and #351's, go
   by the package's object id, as the signatures' do since #354, in a fifth of the buffer gets or less, measured on a
   small schema, and the tables are read for them only when two arguments of the cursor's shape name its columns
   otherwise ([#350](https://github.com/rponte/penitent/issues/350)).
@@ -300,6 +300,18 @@ All notable changes to this project are listed here. The format follows
 
   From 18c on, the dictionary names the argument's table or cursor, and nothing changes
   ([#429](https://github.com/rponte/penitent/issues/429)).
+- On Oracle 12.2, a cursor's `%ROWTYPE` of another package (`other_pkg.cursor_name%ROWTYPE`) as a parameter, a return
+  value, an `OUT` or an `IN OUT` was refused, as the dictionary names neither that package nor its cursor there. It
+  is now found among the cursors of the packages the spec depends on, which `ALL_DEPENDENCIES` lists, directly or
+  through a synonym, of another schema too, with exactly the argument's types (#429). Its columns are named as the
+  argument's fields, which `ALL_ARGUMENTS` lists, in a routine and in a stub of `penitent-test`, which returns one,
+  sets one as `OUT` and matches one by value. A cursor of a package the user cannot see is still refused, by
+  `validate` and before the call.
+  - **Cost:** only for an argument that no table and no cursor of its own package fits, which was refused before.
+    One query reads the cursors of all those packages, through #360's indexes, about 600 buffer gets a package with
+    an ERP's dictionary. `SYS`'s packages, as `STANDARD`, are left out.
+  - From 18c on, the dictionary names the package and the cursor, and nothing changes
+    ([#382](https://github.com/rponte/penitent/issues/382)).
 - `penitent-test` on Oracle 12.2: a stub that returned a `RECORD` of a package, a `%ROWTYPE` or an `INDEX BY`, set one
   as an `OUT`, or matched one by value, did not compile, with `PLS-00222` or `PLS-00306`, since their qualified
   expressions exist from 18c on. Below 18c, such a value is now written by builders named as the types, in a package

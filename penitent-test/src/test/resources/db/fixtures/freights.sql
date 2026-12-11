@@ -1203,6 +1203,32 @@ CREATE OR REPLACE PACKAGE BODY freight_exact_args AS
 END freight_exact_args;
 /
 
+-- a cursor's %ROWTYPE of another package, FREIGHT_CURSOR_ARGS.ITEM_NOTES, which a stub returns, sets as OUT and
+-- matches by value (#382): before 18c, the core finds it among the cursors of the packages the spec depends on, and
+-- names its columns as the argument's fields. The real routines fail
+CREATE OR REPLACE PACKAGE freight_other_cursor_args AS
+  FUNCTION row_of(p_id NUMBER) RETURN freight_cursor_args.item_notes%ROWTYPE;
+  PROCEDURE load_row(p_id NUMBER, p_row OUT freight_cursor_args.item_notes%ROWTYPE);
+  FUNCTION takes_row(p_row freight_cursor_args.item_notes%ROWTYPE) RETURN NUMBER;
+END freight_other_cursor_args;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_other_cursor_args AS
+  FUNCTION row_of(p_id NUMBER) RETURN freight_cursor_args.item_notes%ROWTYPE IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+  PROCEDURE load_row(p_id NUMBER, p_row OUT freight_cursor_args.item_notes%ROWTYPE) IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+  FUNCTION takes_row(p_row freight_cursor_args.item_notes%ROWTYPE) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+END freight_other_cursor_args;
+/
+
 CREATE OR REPLACE PACKAGE freight_record_calls AS
   FUNCTION quote_from_plsql(p_uf VARCHAR2, p_value NUMBER) RETURN NUMBER;
 END freight_record_calls;
