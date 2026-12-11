@@ -52,6 +52,10 @@ alter session set container = cdb\$root;
 
 alter system set local_listener = '(ADDRESS=(PROTOCOL=IPC)(KEY=EXTPROC1521))' scope = spfile;
 alter system set sga_target = 1G scope = spfile;
+-- a minimum under sga_target: left alone, Oracle gave the shared pool 268 MB and the buffer cache 716 MB, too little
+-- for the CDB views' cursors, which aged out and were parsed again within one call; 600 MB cut the library cache's
+-- reloads about 20 times (#420)
+alter system set shared_pool_size = 600M scope = spfile;
 alter system set pga_aggregate_target = 384M scope = spfile;
 exit
 SQL

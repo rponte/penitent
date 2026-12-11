@@ -19,6 +19,7 @@ only: they are not general-purpose Oracle images, and they are not supported by 
 | Platform | linux/amd64 only; on Apple Silicon it runs under Rosetta |
 | Size | about 715 MB compressed, 2.9 GB unpacked, in either character set |
 | First login | about 15 s on an Apple Silicon Mac, emulated, in either character set |
+| Memory | `sga_target` 1 GB, of which at least 600 MB for the shared pool (`shared_pool_size`), so that the dictionary's cursors stay in it (#420); `pga_aggregate_target` 384 MB |
 
 ## Using it
 
@@ -44,7 +45,7 @@ docker/oracle-12.2/build.sh                  # AL32UTF8
 CHARSET=WE8DEC docker/oracle-12.2/build.sh   # WE8DEC
 ```
 
-It takes about an hour on x86-64, and several hours on Apple Silicon, where it runs emulated. `BASE` names the image
+It took about 20 minutes on an Apple Silicon Mac, emulated, in either character set (#420). `BASE` names the image
 whose 12.2.0.1 binaries it uses (`fabjordan/oracle12c:12.2.0.1-slim` by default, Oracle's own slim image of 2017
 republished), `CHARSET` the database's character set (AL32UTF8 by default), and `TAG` the image it builds
 (`penitent-oracle:12.2.0.1-ee-<charset>-slim` by default). The character set is also in the label
@@ -58,7 +59,7 @@ What it does:
    `catcon.pl`, as `catcdb.pl` would, without DBCA. A catalog script whose log has an `ORA-00600` or a lost session
    fails the build. A script that hangs does not, so watch the logs in `/tmp/catlogs` of the build container.
 3. [`db/post-db.sh`](db/post-db.sh) locks the default accounts, creates and opens `ORCLPDB1`, turns off automatic
-   maintenance tasks and AWR snapshots, and gathers the dictionary's statistics.
+   maintenance tasks and AWR snapshots, gathers the dictionary's statistics, and sets the memory.
 4. [`db/shrink-db.sh`](db/shrink-db.sh) and [`db/swap-undo.sh`](db/swap-undo.sh) shrink the datafiles to what they use.
 5. [`db/cleanup.sh`](db/cleanup.sh) removes logs, traces and the parts of the home of components the database does not
    have.

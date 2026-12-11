@@ -71,7 +71,7 @@ code from one to another. The whole suite runs against each database below, with
 | Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | ✅ Validated: the whole suite, with the differences below |
 | Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` (19.33) | ✅ Validated: the whole suite, over TLS, with the differences below |
 | Oracle AI Database 26ai on the Autonomous Database | `ghcr.io/oracle/adb-free:26.11.3.1-26ai` (23.26.4.1) | ⚠️ Validated: the whole suite, over TLS, with `ojdbc17` in every build, and with every driver above measured once. See [Cloud](#cloud) |
-| Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208` (12.2.0.1, AL32UTF8), built from Oracle's own binaries (`docker/oracle-12.2`); and Oracle's image of 2017 in WE8DEC | ⚠️ Validated: the whole suite, in AL32UTF8 with drivers 19 and 23, and in WE8DEC with driver 23, with the differences below ([#256](https://github.com/rponte/penitent/issues/256)); on pull requests only |
+| Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211` (12.2.0.1, AL32UTF8) and `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211` (12.2.0.1, WE8DEC), built from Oracle's own binaries (`docker/oracle-12.2`) | ⚠️ Validated: the whole suite, in AL32UTF8 with drivers 19 and 23, and in WE8DEC with driver 23, with the differences below ([#256](https://github.com/rponte/penitent/issues/256)); on pull requests only |
 
 Oracle AI Database 26ai is the successor of Oracle Database 23ai: the same release, 23, under a new name from its
 release update 23.26 on, reached with no database upgrade. Both report version 23, to the driver and to

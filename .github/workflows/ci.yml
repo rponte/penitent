@@ -65,11 +65,11 @@ jobs:
               "image": "ghcr.io/oracle/adb-free:26.11.3.1-26ai"}]
           ORACLE_12C: >-
             [{"database": "12.2", "java": "21", "artifact": "ojdbc8", "version": "19.33.0.0",
-              "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208"},
+              "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211"},
              {"database": "12.2", "java": "21", "artifact": "ojdbc17", "experimental": true,
-              "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261208"},
+              "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211"},
              {"database": "12.2 WE8DEC", "java": "21", "artifact": "ojdbc17", "experimental": true,
-              "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261210"}]
+              "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211"}]
         run: |
           builds=$(jq -nc --arg event "$EVENT" --argjson images "$IMAGES" --argjson drivers "$DRIVERS" \
             --argjson pull_request "$PULL_REQUEST" --argjson autonomous "$AUTONOMOUS" --argjson oracle12c "$ORACLE_12C" '
