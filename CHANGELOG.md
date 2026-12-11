@@ -268,6 +268,10 @@ All notable changes to this project are listed here. The format follows
   of a name that is not there, on every call. Before 19c, that query is now read with `NLS_COMP` and `NLS_SORT` in
   binary, about 42,000 blocks, in one round trip that puts the session's own values back, after the read and when it
   fails; `ALTER SESSION` commits nothing ([#415](https://github.com/rponte/penitent/issues/415)).
+- On Oracle 12.2, the first call of a routine whose package takes a table's `%ROWTYPE` read the package's cursors too,
+  about 32,000 buffer gets, even when a table fit every such argument or the package had no cursor. The cursors are now
+  read only for an argument that no table fits: one query less for a `%ROWTYPE` or a RECORD of such a package
+  ([#393](https://github.com/rponte/penitent/issues/393)).
 - `penitent-test` on Oracle 12.2: a stub that returned a `RECORD` of a package, a `%ROWTYPE` or an `INDEX BY`, set one
   as an `OUT`, or matched one by value, did not compile, with `PLS-00222` or `PLS-00306`, since their qualified
   expressions exist from 18c on. Below 18c, such a value is now written by builders named as the types, in a package

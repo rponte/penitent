@@ -36,10 +36,10 @@ import io.github.rponte.penitent.internal.metadata.RoutineSignatures;
  * they cannot be read, as on the 19c image, only the queries are checked. Time is not checked here, since it varies:
  * {@link DescribeTimingReport} reports it.
  *
- * <p>Before 18c, a routine that takes a composite costs three queries more, as 12.2's dictionary does not name the
+ * <p>Before 18c, a routine that takes a composite costs up to three queries more, as 12.2's dictionary does not name the
  * table or cursor of a {@code %ROWTYPE}: the package's arguments at every level, which name a cursor's columns (#350);
  * the tables the package depends on, with their columns, for a table's {@code %ROWTYPE} (#340, #351); and the
- * package's cursors, by their shape (#350). A package that depends on synonyms takes two more there, the
+ * package's cursors, by their shape (#350), only when an argument fits no table (#393). A package that depends on synonyms takes two more there, the
  * {@code NAME_RESOLVE} of those synonyms and the columns of the tables behind them (#414). {@link #before18c} gives
  * those numbers.
  */
@@ -128,15 +128,35 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	@DisplayName("the first call of a routine that takes a package RECORD")
 	void record() {
 		assertCost(RecordAndRowtypeTest.Composites.class,
-				s -> s.echoRecord(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE)), before18c(6, 3),
-				before18c(7, 4));
+				s -> s.echoRecord(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE)), before18c(5, 3),
+				before18c(6, 4));
 	}
 
 	@Test
 	@DisplayName("the first call of a routine that takes a %ROWTYPE")
 	void rowtype() {
 		assertCost(RecordAndRowtypeTest.Composites.class, s -> s.echoRowtype(new RecordAndRowtypeTest.Item(1L, "one",
-				BigDecimal.ONE, LocalDate.parse("2018-01-15"))), before18c(6, 3), before18c(7, 4));
+				BigDecimal.ONE, LocalDate.parse("2018-01-15"))), before18c(5, 3), before18c(6, 4));
+	}
+
+	/**
+	 * Before 18c, an unnamed {@code %ROWTYPE} is bound as a table's of its shape, else as a cursor's of the package
+	 * (#350, #351). The cursors cost about 32,000 buffer gets on 12.2, even when there are none (#393), so they are
+	 * read only for an argument that no table fits.
+	 */
+	@Test
+	@DisplayName("the first call of a routine that takes a table's %ROWTYPE reads no cursors")
+	void rowtype_reads_no_cursors() {
+		RecordAndRowtypeTest.Item item = new RecordAndRowtypeTest.Item(1L, "one", BigDecimal.ONE,
+				LocalDate.parse("2018-01-15"));
+		run(PlsqlPackages.create(RecordAndRowtypeTest.Composites.class, profiler.dataSource()), s -> s.echoRowtype(item));
+		RecordAndRowtypeTest.Composites proxy = PlsqlPackages.create(RecordAndRowtypeTest.Composites.class,
+				profiler.dataSource());
+
+		DictionaryProfiler.Cost cost = profiler.measure(() -> proxy.echoRowtype(item));
+
+		assertThat(cost.queries()).extracting(DictionaryProfiler.Query::sql)
+				.noneMatch(sql -> sql.toUpperCase(Locale.ROOT).contains("'CURSOR ROWTYPE'"));
 	}
 
 	/**
@@ -166,7 +186,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void record_through_a_synonym() {
 		TypesThroughSynonymsTest.Entry entry = new TypesThroughSynonymsTest.Entry(1, "one");
 		assertCost(TypesThroughSynonymsTest.Synonyms.class,
-				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), before18c(10, 6), before18c(11, 7));
+				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), before18c(9, 6), before18c(10, 7));
 	}
 
 	@Test
@@ -174,8 +194,8 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void attributes_through_synonyms() {
 		TypesThroughSynonymsTest.Address address = new TypesThroughSynonymsTest.Address("A", 1);
 		assertCost(TypesThroughSynonymsTest.Synonyms.class,
-				s -> s.holder(new TypesThroughSynonymsTest.Holder(address, address, List.of("a"))), before18c(16, 12),
-				before18c(17, 13));
+				s -> s.holder(new TypesThroughSynonymsTest.Holder(address, address, List.of("a"))), before18c(15, 12),
+				before18c(16, 13));
 	}
 
 	@Test
@@ -183,7 +203,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void collection_of_records() {
 		assertCost(RecordAndRowtypeTest.Composites.class,
 				s -> s.echoRecords(List.of(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE))),
-				before18c(8, 5), before18c(9, 6));
+				before18c(7, 5), before18c(8, 6));
 	}
 
 	@Test
@@ -197,7 +217,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void rich_record() {
 		assertCost(RecordAndRowtypeTest.Composites.class, s -> s.echoRichRecord(new RecordAndRowtypeTest.RichRecord(1L,
 				new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE), new RecordAndRowtypeTest.Address("A", 1),
-				List.of("a"), List.of("b"))), before18c(12, 9), before18c(13, 10));
+				List.of("a"), List.of("b"))), before18c(11, 9), before18c(12, 10));
 	}
 
 	@Test
@@ -223,8 +243,8 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("validating an interface of 33 methods with OUT parameters and composites")
 	void validate_outputs() {
-		assertCost(OutParametersTest.Outputs.class, DictionaryQueriesTest::validate, before18c(12, 9),
-				before18c(12, 9));
+		assertCost(OutParametersTest.Outputs.class, DictionaryQueriesTest::validate, before18c(11, 9),
+				before18c(11, 9));
 	}
 
 	@Test
