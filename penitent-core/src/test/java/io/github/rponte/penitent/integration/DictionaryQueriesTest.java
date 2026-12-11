@@ -391,6 +391,41 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 		}
 	}
 
+	/**
+	 * The packages a spec depends on, whose cursors another package's cursor's {@code %ROWTYPE} is found among before
+	 * 18c (#382), listed by the package's object id, in {@code PUBLIC_DEPENDENCY}, which Oracle 12.2 reaches by an
+	 * index: by owner and name, {@code ALL_DEPENDENCIES} read about 470 buffer gets with an ERP's dictionary, 490 in a
+	 * session that compares linguistically, where by object id it read 55 in both, the same packages, but one the user
+	 * cannot see, which has no cursor it can see either.
+	 */
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = { "binary", "linguistic" })
+	@DisplayName("the packages a spec depends on are listed by its object id, in few buffer gets")
+	void depended_packages_by_object_id(String comparison) throws SQLException {
+		Runnable firstCall = () -> PlsqlPackages.create(RowtypeOfAnotherPackageTest.Others.class, profiler.dataSource())
+				.labelOf(new RowtypeOfAnotherPackageTest.OwnerRow(1L, "one", BigDecimal.ONE));
+		try {
+			if (comparison.equals("linguistic")) {
+				session("ALTER SESSION SET NLS_COMP = LINGUISTIC NLS_SORT = WEST_EUROPEAN");
+			}
+			firstCall.run();
+
+			DictionaryProfiler.Gets[] listed = new DictionaryProfiler.Gets[2];
+			listed[0] = profiler.gets("%referenced_type in ('package')%", () -> listed[1] = profiler
+					.gets("%from public_dependency%", () -> repeat(firstCall, 5)));
+			assumeTrue(listed[0].bufferGets() >= 0 && listed[1].bufferGets() >= 0, "V$SQL cannot be read here");
+			assumeTrue(DATABASE_MAJOR_VERSION < 18, "from 18c on, the dictionary names the argument's cursor");
+
+			long gets = listed[0].bufferGets() + listed[1].bufferGets();
+			long executions = listed[0].executions() + listed[1].executions();
+			assertThat(executions).as("queries listing the packages").isPositive();
+			assertThat(gets / executions).as("buffer gets a query listing the packages, %s and %s", listed[0],
+					listed[1]).isLessThan(200);
+		} finally {
+			session("ALTER SESSION SET NLS_COMP = BINARY NLS_SORT = BINARY");
+		}
+	}
+
 	private static final int EXECUTIONS = 20;
 
 	private static void repeat(Runnable action, int times) {

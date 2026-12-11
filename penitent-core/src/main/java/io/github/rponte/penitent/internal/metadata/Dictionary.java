@@ -766,7 +766,7 @@ public final class Dictionary {
 		// then another package's, for an argument that none of its own fits: of a package the spec depends on, directly
 		// or through a synonym, as one that takes another's %ROWTYPE does, measured on 12.2 (#382)
 		if (!left.isEmpty()) {
-			List<ObjectName> packages = packagesOf(owner, containers, depended);
+			List<ObjectName> packages = packagesOf(owner, packageName, containers, objectIds, depended);
 			if (!packages.isEmpty()) {
 				bindToCursors(left, shapes, cursorsOf(packages));
 			}
@@ -793,20 +793,37 @@ public final class Dictionary {
 	 * its types, if one were, would bind as it does. A synonym of a package resolves as Oracle resolves it, as a
 	 * table's does; one that does not resolve to a package, as one of a table, is left out.
 	 */
-	private List<ObjectName> packagesOf(String owner, Set<String> containers, Depended depended) {
+	private List<ObjectName> packagesOf(String owner, String packageName, Set<String> containers,
+			Map<String, Long> objectIds, Depended depended) {
 		Set<ObjectName> packages = new LinkedHashSet<>();
 		// in a query of their own, only for an argument that needs them: in the tables' query, each package joined to
 		// ALL_TAB_COLUMNS, and every %ROWTYPE argument paid for it, up to 650 buffer gets and 27 ms more a first call in
-		// a session that compares linguistically, measured on 12.2 with an ERP's dictionary. This one reads about 470
-		// buffer gets in binary and 490 linguistically there; with = for the IN lists, 4,100 linguistically, on another
-		// plan, so the lists stay
+		// a session that compares linguistically, measured on 12.2 with an ERP's dictionary. By the object id of the
+		// package or the routine, as the signatures are read since #354: PUBLIC_DEPENDENCY lists dependencies by object
+		// number, and ALL_OBJECTS leaves out what the user cannot see, about 55 buffer gets and 1 ms there, in both
+		// sessions, where ALL_DEPENDENCIES by owner and name read about 470 and 490
 		for (String container : containers) {
-			query("""
-					select d.referenced_owner, d.referenced_name
-					  from all_dependencies d
-					 where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
-					   and d.referenced_type in ('PACKAGE')
-					""", (rs, n) -> packages.add(new ObjectName(rs.getString(1), rs.getString(2))), owner, container);
+			Long id = packageName != null
+					? objectIds.values().stream().filter(n -> n != null && n != 0L).findFirst().orElse(null)
+					: objectIds.get(container);
+			if (id != null && id != 0L) {
+				query("""
+						select o.owner, o.object_name
+						  from public_dependency d
+						  join all_objects o on o.object_id = d.referenced_object_id
+						 where d.object_id = ? and o.object_type = 'PACKAGE'
+						""", (rs, n) -> packages.add(new ObjectName(rs.getString(1), rs.getString(2))), id);
+			} else {
+				// without its object id: by owner and name, with IN lists, as with = Oracle takes another plan, of
+				// about 4,100 buffer gets linguistically, measured on 12.2 with an ERP's dictionary
+				query("""
+						select d.referenced_owner, d.referenced_name
+						  from all_dependencies d
+						 where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
+						   and d.referenced_type in ('PACKAGE')
+						""", (rs, n) -> packages.add(new ObjectName(rs.getString(1), rs.getString(2))), owner,
+						container);
+			}
 		}
 		if (!depended.synonyms().isEmpty()) {
 			Map<ObjectName, SynonymOf> synonyms = new LinkedHashMap<>();
