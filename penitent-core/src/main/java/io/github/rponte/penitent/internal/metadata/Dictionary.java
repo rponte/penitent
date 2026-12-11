@@ -766,7 +766,7 @@ public final class Dictionary {
 		// then another package's, for an argument that none of its own fits: of a package the spec depends on, directly
 		// or through a synonym, as one that takes another's %ROWTYPE does, measured on 12.2 (#382)
 		if (!left.isEmpty()) {
-			List<ObjectName> packages = packagesOf(depended);
+			List<ObjectName> packages = packagesOf(owner, containers, depended);
 			if (!packages.isEmpty()) {
 				bindToCursors(left, shapes, cursorsOf(packages));
 			}
@@ -788,13 +788,26 @@ public final class Dictionary {
 	}
 
 	/**
-	 * The packages {@code depended} lists, directly and through a synonym, for their cursors (#382), but SYS's, as
+	 * The packages {@code containers} depend on, directly and through a synonym, for their cursors (#382), but SYS's, as
 	 * {@code STANDARD}, which every spec depends on: a cursor of one is never the argument's, and a cursor of exactly
 	 * its types, if one were, would bind as it does. A synonym of a package resolves as Oracle resolves it, as a
 	 * table's does; one that does not resolve to a package, as one of a table, is left out.
 	 */
-	private List<ObjectName> packagesOf(Depended depended) {
-		Set<ObjectName> packages = new LinkedHashSet<>(depended.packages());
+	private List<ObjectName> packagesOf(String owner, Set<String> containers, Depended depended) {
+		Set<ObjectName> packages = new LinkedHashSet<>();
+		// in a query of their own, only for an argument that needs them: in the tables' query, each package joined to
+		// ALL_TAB_COLUMNS, and every %ROWTYPE argument paid for it, up to 650 buffer gets and 27 ms more a first call in
+		// a session that compares linguistically, measured on 12.2 with an ERP's dictionary. This one reads about 470
+		// buffer gets in binary and 490 linguistically there; with = for the IN lists, 4,100 linguistically, on another
+		// plan, so the lists stay
+		for (String container : containers) {
+			query("""
+					select d.referenced_owner, d.referenced_name
+					  from all_dependencies d
+					 where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
+					   and d.referenced_type in ('PACKAGE')
+					""", (rs, n) -> packages.add(new ObjectName(rs.getString(1), rs.getString(2))), owner, container);
+		}
 		if (!depended.synonyms().isEmpty()) {
 			Map<ObjectName, SynonymOf> synonyms = new LinkedHashMap<>();
 			depended.synonyms().forEach(synonym -> synonyms.put(synonym, SynonymOf.PACKAGE));
@@ -827,15 +840,14 @@ public final class Dictionary {
 
 	/**
 	 * What {@code containers}, packages or routines of {@code owner}, depend on, as {@link #dependedTables} reads it:
-	 * the tables and views, each with its columns; the packages; and the synonyms that resolve to no table, which may
-	 * be a package's (#382).
+	 * the tables and views, each with its columns, and the synonyms that resolve to no table, which may be a
+	 * package's (#382).
 	 */
-	private record Depended(Map<ObjectName, List<Field>> tables, List<ObjectName> packages, List<ObjectName> synonyms) {
+	private record Depended(Map<ObjectName, List<Field>> tables, List<ObjectName> synonyms) {
 	}
 
 	private Depended depended(String owner, Set<String> containers) {
 		Map<ObjectName, List<Field>> tables = new java.util.TreeMap<>(TABLE_ORDER);
-		Set<ObjectName> packages = new LinkedHashSet<>();
 		Map<ObjectName, SynonymOf> synonyms = new LinkedHashMap<>();
 		for (String container : containers) {
 			query("""
@@ -846,14 +858,12 @@ public final class Dictionary {
 					  left join all_tab_columns c
 					    on c.owner = d.referenced_owner and c.table_name = d.referenced_name and c.column_id is not null
 					 where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
-					   and d.referenced_type in ('TABLE', 'VIEW', 'SYNONYM', 'PACKAGE')
+					   and d.referenced_type in ('TABLE', 'VIEW', 'SYNONYM')
 					 order by d.referenced_owner, d.referenced_name, c.column_id
 					""", (rs, n) -> {
 				ObjectName name = new ObjectName(rs.getString(1), rs.getString(2));
 				if ("SYNONYM".equals(rs.getString(3))) {
 					synonyms.put(name, SynonymOf.TABLE);
-				} else if ("PACKAGE".equals(rs.getString(3))) {
-					packages.add(name);
 				} else if (rs.getString(4) != null) {
 					tables.computeIfAbsent(name, k -> new ArrayList<>())
 							.add(new Field(rs.getString(4), columnType(rs)));
@@ -869,7 +879,7 @@ public final class Dictionary {
 			tables.putAll(columnsOf(behind));
 			synonyms.keySet().stream().filter(synonym -> !resolved.containsKey(synonym)).forEach(notTables::add);
 		}
-		return new Depended(tables, List.copyOf(packages), notTables);
+		return new Depended(tables, notTables);
 	}
 
 	/** The tables in the order {@link #rowtypesOfTheSameShape} takes the first of: by owner, then by name (#351). */
