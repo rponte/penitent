@@ -36,6 +36,9 @@ All notable changes to this project are listed here. The format follows
    application calls the method; and `mocks.mock(Class)` with `@EnablePlsqlMocks`, where the context has two beans of
    the interface with different settings, is refused: mock the bean the test stubs, `mocks.mock(bean)`, or give its
    settings, `mocks.mock(Type.class, settings)`.
+9. A cursor's column that is a collection, a nested table or a `VARRAY`, is refused before any row whatever the
+   property's type. An `Object` there got the driver's `oracle.sql.ARRAY`. Select its elements as rows of their own,
+   with `TABLE()` and their parent's key, or leave the column out of the row type.
 
 ### Added
 
@@ -89,6 +92,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A cursor's column that is a collection, a nested table or a `VARRAY`, is refused before any row, whatever the
+  property's type, in every place a cursor is read, naming the property, the column and the collection's type, with
+  `TABLE()` as the way out ([#409](https://github.com/rponte/penitent/issues/409)). An `Object` got the driver's
+  `oracle.sql.ARRAY`, a JDBC resource, another type was refused naming a JDK proxy, and a `List` was refused only at
+  the first row, so a cursor of no rows passed. Reading it into a `List` is
+  [#408](https://github.com/rponte/penitent/issues/408).
 - A stub that gives rows to a cursor, returned or set as an `OUT`, with `thenReturn` or `out(...)`, is refused at the
   stub naming the routine and the parameter, saying that a stub cannot write a cursor yet
   ([#63](https://github.com/rponte/penitent/issues/63)) and what it can do instead: leave it `NULL`, read as an empty

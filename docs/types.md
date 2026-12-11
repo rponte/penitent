@@ -1238,6 +1238,10 @@ constant's name, see [enums by code](converters.md#enums-by-code).
   back `null` as if read: mark it `@PlsqlTransient` if it is the application's own.
 - **A single-column cursor** can be read into a list of a scalar, as in `List<String> names()`.
 - **An OBJECT column** can be read into a composite property.
+- **A collection column,** a nested table or a `VARRAY`, is not read yet
+  ([#408](https://github.com/rponte/penitent/issues/408)), and is refused before any row: select its elements as rows
+  of their own, with `TABLE()` and their parent's key, or return it inside an OBJECT column, whose attributes may be
+  collections.
 - **An `OUT` cursor** is a `PlsqlOut<List<T>>`.
 - **The cursor is read and closed during the call,** so the list does not depend on the connection.
 - **A column that is itself a cursor,** from a `CURSOR(...)` expression, is read into a `List` property, and costs

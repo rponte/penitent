@@ -1,7 +1,6 @@
 package io.github.rponte.penitent.internal.binding;
 
 import java.lang.reflect.Constructor;
-import java.sql.Array;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -315,8 +314,9 @@ public final class CursorBinding {
 	}
 
 	/**
-	 * A text column read into a date or a time, refused by the column's type, as the cursor opens, with rows or none
-	 * (#199): its format is the developer's to know.
+	 * A column Penitent does not read into {@code type}, refused by the column's type, as the cursor opens, with rows or
+	 * none: an {@code XMLTYPE} (#386), a collection (#409), a nested cursor outside a {@code List} (#389), and a text
+	 * column read into a date or a time (#199), whose format is the developer's to know.
 	 */
 	private void requireReadable(ResultSetMetaData metadata, int column, Class<?> type, String what)
 			throws SQLException {
@@ -327,6 +327,14 @@ public final class CursorBinding {
 					.RoutineValidation.XML_TYPE + ": select its text, as in XMLSERIALIZE(DOCUMENT " + label
 					+ " AS CLOB) AS " + label + ", or t." + label + ".getClobVal() AS " + label + ", and read it as a"
 					+ " String");
+		}
+		if (metadata.getColumnType(column) == java.sql.Types.ARRAY) {
+			// a nested table or a VARRAY, which #408 would read: before, an Object got the driver's oracle.sql.ARRAY,
+			// another type was refused naming a JDK proxy, and a List at the first row only, an empty cursor passing
+			// (#409)
+			throw new PlsqlMappingException(what + " is a collection, " + metadata.getColumnTypeName(column)
+					+ ", which Penitent does not read from a cursor yet: select its elements as rows of their own, with"
+					+ " TABLE() and their parent's key, or return it as an attribute of an OBJECT column");
 		}
 		if (isNestedCursor(metadata, column)) {
 			// a one-column cursor's element: before, an Object or a ResultSet got the driver's own, closed by the time
@@ -428,12 +436,6 @@ public final class CursorBinding {
 				applied == null || applied.elementWise() ? property.type() : applied.databaseType());
 		if (applied == null && raw instanceof Struct struct && JavaProperties.isComposite(property.type())) {
 			return bindings.of(property.type(), objectTypeOf(struct), connection).fromStruct(struct, connection);
-		}
-		if (applied == null && raw instanceof Array array && property.elementType() != null) {
-			throw new PlsqlMappingException(javaType.getSimpleName() + "." + property.name() + ": cursor column "
-					+ label + " is a collection (" + array.getBaseTypeName() + "), and a cursor column does not"
-					+ " map to a List; select its elements with TABLE(), or return it as an attribute of an OBJECT"
-					+ " column");
 		}
 		if (applied == null || applied.elementWise()) {
 			return ScalarCodec.decode(raw, property.type(), conversion, connection);
