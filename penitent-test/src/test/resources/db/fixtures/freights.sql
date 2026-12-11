@@ -1113,6 +1113,36 @@ CREATE OR REPLACE PACKAGE BODY freight_record_args AS
 END freight_record_args;
 /
 
+-- routines that hand back a cursor, weak and strong, which a stub cannot write yet (#63, #421)
+CREATE OR REPLACE PACKAGE freight_cursors AS
+  TYPE quote_t IS RECORD (value NUMBER, uf VARCHAR2(2));
+  TYPE quotes_cursor_t IS REF CURSOR RETURN quote_t;
+  FUNCTION quotes(p_uf VARCHAR2) RETURN SYS_REFCURSOR;
+  FUNCTION typed_quotes(p_uf VARCHAR2) RETURN quotes_cursor_t;
+  PROCEDURE find_quotes(p_uf VARCHAR2, p_rows OUT SYS_REFCURSOR);
+END freight_cursors;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_cursors AS
+  FUNCTION quotes(p_uf VARCHAR2) RETURN SYS_REFCURSOR IS
+    c SYS_REFCURSOR;
+  BEGIN
+    OPEN c FOR SELECT 10 AS value, p_uf AS uf FROM dual;
+    RETURN c;
+  END;
+  FUNCTION typed_quotes(p_uf VARCHAR2) RETURN quotes_cursor_t IS
+    c quotes_cursor_t;
+  BEGIN
+    OPEN c FOR SELECT 10 AS value, p_uf AS uf FROM dual;
+    RETURN c;
+  END;
+  PROCEDURE find_quotes(p_uf VARCHAR2, p_rows OUT SYS_REFCURSOR) IS
+  BEGIN
+    p_rows := quotes(p_uf);
+  END;
+END freight_cursors;
+/
+
 CREATE OR REPLACE PACKAGE freight_record_calls AS
   FUNCTION quote_from_plsql(p_uf VARCHAR2, p_value NUMBER) RETURN NUMBER;
 END freight_record_calls;
