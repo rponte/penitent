@@ -308,10 +308,10 @@ All notable changes to this project are listed here. The format follows
   sets one as `OUT` and matches one by value. A cursor of a package the user cannot see is still refused, by
   `validate` and before the call.
   - **Cost:** only for an argument that no table and no cursor of its own package fits, which was refused before.
-    One query lists the packages the spec depends on, about 470 buffer gets, and one reads the cursors of all of
-    them, through #360's indexes, about 670 a package, measured on 12.2 with an ERP's dictionary: the first call of
-    such a routine took 27, 34 and 63 ms with 1, 5 and 20 packages, in binary, and 46, 87 and 199 ms in a session
-    that compares linguistically. `SYS`'s packages, as `STANDARD`, are left out. The other `%ROWTYPE` arguments read
+    One query lists the packages the spec depends on, by its object id in `PUBLIC_DEPENDENCY`, about 55 buffer
+    gets. Another reads the cursors of all of them, through #360's indexes, about 670 a package. Measured on 12.2
+    with an ERP's dictionary, the first call of such a routine took 25, 32 and 64 ms with 1, 5 and 20 packages in
+    binary, and 42, 81 and 193 ms in a session that compares linguistically. `SYS`'s packages, as `STANDARD`, are left out. The other `%ROWTYPE` arguments read
     the dictionary as before.
   - From 18c on, the dictionary names the package and the cursor, and nothing changes
     ([#382](https://github.com/rponte/penitent/issues/382)).
