@@ -166,17 +166,18 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		 * value of a table's, a view's or a cursor's {@code %ROWTYPE}, and lists only its columns, while the driver
 		 * binds a RECORD by the name of its type (#340). The dictionary names, for such an argument, a table or a
 		 * cursor of its columns' exact types, precision, scale and length included, when it finds one (#351, #350,
-		 * #429); without it, or with several the dictionary cannot tell apart, which bound as the wrong one would
-		 * round a value without an error, nothing tells which, so it is not guessed. A collection of {@code %ROWTYPE}
-		 * is named, in {@code ALL_PLSQL_COLL_TYPES}, and works.
+		 * #429); without it, or with one whose precision the dictionary does not give, as a cursor's {@code FLOAT},
+		 * which bound as one of another precision would lose digits without an error, nothing tells which, so it is
+		 * not guessed. A collection of {@code %ROWTYPE} is named, in {@code ALL_PLSQL_COLL_TYPES}, and works.
 		 */
 		static String unnamedRowtype(String argument) {
 			return (argument == null ? "the return value" : argument) + " is a %ROWTYPE, and this database's dictionary"
 					+ " does not record of which table, view or cursor, as before Oracle 18c, nor has the package a"
 					+ " table, a view or a cursor of the same columns, of the same precision, scale and length, that"
-					+ " this user can see, or it has several that the dictionary cannot tell apart, so the driver cannot"
-					+ " bind it: declare a RECORD type in the package's spec, with the same fields, or an OBJECT type,"
-					+ " and use it for this parameter. A collection of %ROWTYPE works";
+					+ " this user can see, or only one whose precision the dictionary does not give, as a cursor's FLOAT,"
+					+ " which bound as another would lose digits, so the driver cannot bind it: declare a RECORD type in"
+					+ " the package's spec, with the same fields, or an OBJECT type, and use it for this parameter. A"
+					+ " collection of %ROWTYPE works";
 		}
 
 		public boolean isBoolean() {

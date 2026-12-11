@@ -290,12 +290,16 @@ All notable changes to this project are listed here. The format follows
   - a `CHAR(5)` came back padded to 10;
   - values the routine takes were refused, as 1.55 for a `NUMBER(10)` or 150 years for a `YEAR(2)`.
 
-  A `TIMESTAMP WITH TIME ZONE` or `WITH LOCAL TIME ZONE`, and a `FLOAT`, were never found, as `ALL_PLSQL_TYPE_ATTRS`
-  spells them otherwise. The types now compare in full, as each view of the dictionary spells them. Where the
-  dictionary does not give a type's precision, as for a cursor's column of an expression, the one table or cursor
-  that may be the argument's is taken. Two that it cannot tell apart are refused, by `validate` and before the call,
-  rather than bound as the wrong one. From 18c on, the dictionary names the argument's table or cursor, and nothing
-  changes ([#429](https://github.com/rponte/penitent/issues/429)).
+  A `TIMESTAMP WITH TIME ZONE` or `WITH LOCAL TIME ZONE` was never found, as `ALL_PLSQL_TYPE_ATTRS` spells it
+  otherwise. The types now compare in full, as each view of the dictionary spells them, and only a table or a cursor
+  of exactly the argument's types is taken.
+  - **A `NUMBER` without a precision:** a cursor's column of an expression or of a table's `INTEGER` is one, and holds
+    any number in the cursor's `%ROWTYPE`, measured on 12.2, as the dictionary says.
+  - **A cursor's `FLOAT`:** the dictionary does not give its precision, and one of another precision would lose
+    digits, so it is refused, by `validate` and before the call, rather than possibly bound as the wrong one.
+
+  From 18c on, the dictionary names the argument's table or cursor, and nothing changes
+  ([#429](https://github.com/rponte/penitent/issues/429)).
 - `penitent-test` on Oracle 12.2: a stub that returned a `RECORD` of a package, a `%ROWTYPE` or an `INDEX BY`, set one
   as an `OUT`, or matched one by value, did not compile, with `PLS-00222` or `PLS-00306`, since their qualified
   expressions exist from 18c on. Below 18c, such a value is now written by builders named as the types, in a package

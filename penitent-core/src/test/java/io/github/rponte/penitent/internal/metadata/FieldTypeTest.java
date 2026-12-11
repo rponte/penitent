@@ -62,23 +62,31 @@ class FieldTypeTest {
 	}
 
 	@Test
-	@DisplayName("a NUMBER without a precision may be any: a cursor's column of an expression loses it")
+	@DisplayName("a NUMBER without a precision holds any number, as a cursor's column of INTEGER or of an expression does")
 	void number_without_a_precision() {
-		FieldType expression = argument("NUMBER", 22, null, null, 0, "0");
-		assertThat(expression.known()).isFalse();
-		assertThat(expression.compare(attribute("NUMBER", null, null, null, "B"))).isEqualTo(MAYBE);
-		assertThat(expression.compare(attribute("NUMBER", null, 10, 2, "B"))).isEqualTo(MAYBE);
-		assertThat(attribute("NUMBER", null, null, null, "B").known()).isFalse();
-		// a table's column of NUMBER holds any number: known
-		assertThat(column("NUMBER", 22, null, null, 0, null).known()).isTrue();
+		// measured on 12.2: such a cursor's %ROWTYPE field keeps 1.23456789 whole, the table's rounds it
+		FieldType ofCursor = argument("NUMBER", 22, null, null, 0, "0");
+		assertThat(ofCursor.known()).isTrue();
+		assertThat(ofCursor.compare(attribute("NUMBER", null, null, null, "B"))).isEqualTo(SAME);
+		assertThat(ofCursor.compare(column("NUMBER", 22, null, null, 0, null))).isEqualTo(SAME);
+		assertThat(ofCursor.compare(attribute("NUMBER", null, 10, 2, "B"))).isEqualTo(DIFFERENT);
+		// a table's INTEGER is NUMBER(38), which rounds: not a cursor's column of it
+		assertThat(column("NUMBER", 22, null, 0, 0, null).compare(attribute("NUMBER", null, null, null, "B")))
+				.isEqualTo(DIFFERENT);
+		assertThat(argument("NUMBER", 22, 38, null, 0, "0").compare(attribute("NUMBER", null, null, null, "B")))
+				.isEqualTo(DIFFERENT);
 	}
 
 	@Test
-	@DisplayName("a FLOAT's precision is not known: REAL without one in ALL_PLSQL_TYPE_ATTRS, 13 for 10 in ALL_ARGUMENTS")
+	@DisplayName("a FLOAT's precision: known in ALL_ARGUMENTS and ALL_TAB_COLUMNS, not in ALL_PLSQL_TYPE_ATTRS (REAL)")
 	void float_precision() {
+		FieldType throughTable = argument("FLOAT", 22, 10, -127, 0, "0");
 		FieldType throughCursor = argument("FLOAT", 22, 13, -127, 0, "0");
+		assertThat(throughTable.compare(column("FLOAT", 22, 10, null, 0, null))).isEqualTo(SAME);
+		assertThat(throughTable.compare(column("FLOAT", 22, 126, null, 0, null))).isEqualTo(DIFFERENT);
+		assertThat(throughCursor.compare(column("FLOAT", 22, 10, null, 0, null))).isEqualTo(DIFFERENT);
 		assertThat(throughCursor.compare(attribute("REAL", null, null, null, "B"))).isEqualTo(MAYBE);
-		assertThat(throughCursor.compare(column("FLOAT", 22, 10, null, 0, null))).isEqualTo(MAYBE);
+		assertThat(attribute("REAL", null, null, null, "B").known()).isFalse();
 		assertThat(throughCursor.compare(argument("NUMBER", 22, 10, null, 0, "0"))).isEqualTo(DIFFERENT);
 	}
 
@@ -171,11 +179,12 @@ class FieldTypeTest {
 	@DisplayName("fields in order: DIFFERENT if one is, MAYBE if one may be, SAME if all are, and of the same count")
 	void fields() {
 		FieldType number = argument("NUMBER", 22, 10, 2, 0, "0");
-		FieldType unknown = argument("NUMBER", 22, null, null, 0, "0");
+		FieldType floating = argument("FLOAT", 22, 126, -127, 0, "0");
+		FieldType real = attribute("REAL", null, null, null, "B");
 		FieldType date = argument("DATE", null, null, null, 0, "0");
 		assertThat(FieldType.Match.of(List.of(number, date), List.of(number, date))).isEqualTo(SAME);
-		assertThat(FieldType.Match.of(List.of(number, date), List.of(unknown, date))).isEqualTo(MAYBE);
-		assertThat(FieldType.Match.of(List.of(unknown, date), List.of(date, unknown))).isEqualTo(DIFFERENT);
+		assertThat(FieldType.Match.of(List.of(floating, date), List.of(real, date))).isEqualTo(MAYBE);
+		assertThat(FieldType.Match.of(List.of(floating, date), List.of(date, real))).isEqualTo(DIFFERENT);
 		assertThat(FieldType.Match.of(List.of(number), List.of(number, date))).isEqualTo(DIFFERENT);
 		assertThat(FieldType.Match.of(List.of(), List.of())).isEqualTo(DIFFERENT);
 	}
