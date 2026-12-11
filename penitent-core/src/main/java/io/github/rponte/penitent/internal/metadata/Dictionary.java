@@ -79,6 +79,24 @@ public final class Dictionary {
 		this.followSynonyms = followSynonyms;
 	}
 
+	/**
+	 * The packages whose arguments may name the columns of another package's cursor, besides that package's own, before
+	 * 19c, where the dictionary names them {@code ATTR_1}, {@code ATTR_2}... (#382): a package that takes a cursor's
+	 * {@code %ROWTYPE} of another, as the proxy calling it reads it.
+	 */
+	private final Set<ObjectName> namers = new LinkedHashSet<>();
+
+	/**
+	 * Lets the arguments of {@code packageName}'s routines name the columns of a cursor of another package, of exactly
+	 * their types, as {@code ALL_ARGUMENTS} lists an argument of one with its fields, by their names (#382).
+	 */
+	public Dictionary namedAlsoBy(String owner, String packageName) {
+		if (owner != null && packageName != null) {
+			namers.add(new ObjectName(owner, packageName));
+		}
+		return this;
+	}
+
 	/** Whether {@link #synonymBehind} reads {@code ALL_SYNONYMS}, as {@code FOLLOW_SYNONYMS_ON_ERROR} says (#394). */
 	public boolean followsSynonyms() {
 		return followSynonyms;
@@ -622,13 +640,20 @@ public final class Dictionary {
 				? new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(),
 						shape.table().owner(), shape.table().name(), null, argument.defaulted(), "ROWTYPE",
 						argument.precision(), argument.scale())
-				: new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(), owner,
-						packageName, shape.cursor(), argument.defaulted(), "ROWTYPE", argument.precision(),
-						argument.scale());
+				: new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(),
+						shape.cursor().container().owner(), shape.cursor().container().name(), shape.cursor().name(),
+						argument.defaulted(), "ROWTYPE", argument.precision(), argument.scale());
 	}
 
-	/** What a {@code %ROWTYPE} argument is of: a table or a view, or a cursor of the package, without its suffix. */
-	private record Shape(ObjectName table, String cursor) {
+	/**
+	 * What a {@code %ROWTYPE} argument is of: a table or a view, or a cursor, of the routine's package or of another
+	 * (#382).
+	 */
+	private record Shape(ObjectName table, CursorOf cursor) {
+	}
+
+	/** A cursor of a package, by its name, without the {@code %ROWTYPE} the dictionary lists its row with. */
+	private record CursorOf(ObjectName container, String name) {
 	}
 
 	/** The {@link Shape} of each {@code %ROWTYPE} argument that has one, by routine, overload and position. */
@@ -722,30 +747,61 @@ public final class Dictionary {
 		} else {
 			unnamed.forEach(key -> containers.add(key.get(0)));
 		}
-		Map<ObjectName, List<Field>> tables = dependedTables(owner, containers);
+		Depended depended = depended(owner, containers);
 		Map<List<String>, Shape> shapes = new HashMap<>();
-		Map<List<String>, List<Field>> noTable = new LinkedHashMap<>();
+		Map<List<String>, List<Field>> left = new LinkedHashMap<>();
 		fields.forEach((key, argumentFields) -> {
-			ObjectName table = chosen(argumentFields, tables, Dictionary::shapeMatch);
+			ObjectName table = chosen(argumentFields, depended.tables(), Dictionary::shapeMatch);
 			if (table != null) {
 				shapes.put(key, new Shape(table, null));
 			} else {
-				noTable.put(key, argumentFields);
+				left.put(key, argumentFields);
 			}
 		});
 		// the cursors only for an argument that no table fits: they cost about 32,000 buffer gets on 12.2, even when
-		// the package has none (#393)
-		if (noTable.isEmpty() || packageName == null) {
-			return new Shapes(shapes);
+		// the package has none (#393), about 600 a package since #360
+		if (!left.isEmpty() && packageName != null) {
+			bindToCursors(left, shapes, cursorsOf(List.of(new ObjectName(owner, packageName))));
 		}
-		Map<String, List<Field>> cursors = cursorsOf(owner, packageName);
-		noTable.forEach((key, argumentFields) -> {
-			String cursor = chosen(argumentFields, cursors, Dictionary::typesMatch);
-			if (cursor != null) {
-				shapes.put(key, new Shape(null, cursor.substring(0, cursor.length() - ROWTYPE_SUFFIX.length())));
+		// then another package's, for an argument that none of its own fits: of a package the spec depends on, directly
+		// or through a synonym, as one that takes another's %ROWTYPE does, measured on 12.2 (#382)
+		if (!left.isEmpty()) {
+			List<ObjectName> packages = packagesOf(depended);
+			if (!packages.isEmpty()) {
+				bindToCursors(left, shapes, cursorsOf(packages));
 			}
-		});
+		}
 		return new Shapes(shapes);
+	}
+
+	/** Binds each of {@code left} that one of {@code cursors} fits as it, and takes it out of {@code left}. */
+	private static void bindToCursors(Map<List<String>, List<Field>> left, Map<List<String>, Shape> shapes,
+			Map<CursorOf, List<Field>> cursors) {
+		left.entrySet().removeIf(argument -> {
+			CursorOf cursor = chosen(argument.getValue(), cursors, Dictionary::typesMatch);
+			if (cursor == null) {
+				return false;
+			}
+			shapes.put(argument.getKey(), new Shape(null, cursor));
+			return true;
+		});
+	}
+
+	/**
+	 * The packages {@code depended} lists, directly and through a synonym, for their cursors (#382), but SYS's, as
+	 * {@code STANDARD}, which every spec depends on: a cursor of one is never the argument's, and a cursor of exactly
+	 * its types, if one were, would bind as it does. A synonym of a package resolves as Oracle resolves it, as a
+	 * table's does; one that does not resolve to a package, as one of a table, is left out.
+	 */
+	private List<ObjectName> packagesOf(Depended depended) {
+		Set<ObjectName> packages = new LinkedHashSet<>(depended.packages());
+		if (!depended.synonyms().isEmpty()) {
+			Map<ObjectName, SynonymOf> synonyms = new LinkedHashMap<>();
+			depended.synonyms().forEach(synonym -> synonyms.put(synonym, SynonymOf.PACKAGE));
+			packages.addAll(objectsBehind(synonyms).values());
+		}
+		packages.removeIf(container -> "SYS".equals(container.owner()));
+		return List.copyOf(packages);
 	}
 
 	private static final String ROWTYPE_SUFFIX = "%ROWTYPE";
@@ -766,7 +822,20 @@ public final class Dictionary {
 	 * These ways cost under 1,000 together.
 	 */
 	private Map<ObjectName, List<Field>> dependedTables(String owner, Set<String> containers) {
+		return depended(owner, containers).tables();
+	}
+
+	/**
+	 * What {@code containers}, packages or routines of {@code owner}, depend on, as {@link #dependedTables} reads it:
+	 * the tables and views, each with its columns; the packages; and the synonyms that resolve to no table, which may
+	 * be a package's (#382).
+	 */
+	private record Depended(Map<ObjectName, List<Field>> tables, List<ObjectName> packages, List<ObjectName> synonyms) {
+	}
+
+	private Depended depended(String owner, Set<String> containers) {
 		Map<ObjectName, List<Field>> tables = new java.util.TreeMap<>(TABLE_ORDER);
+		Set<ObjectName> packages = new LinkedHashSet<>();
 		Map<ObjectName, SynonymOf> synonyms = new LinkedHashMap<>();
 		for (String container : containers) {
 			query("""
@@ -777,12 +846,14 @@ public final class Dictionary {
 					  left join all_tab_columns c
 					    on c.owner = d.referenced_owner and c.table_name = d.referenced_name and c.column_id is not null
 					 where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
-					   and d.referenced_type in ('TABLE', 'VIEW', 'SYNONYM')
+					   and d.referenced_type in ('TABLE', 'VIEW', 'SYNONYM', 'PACKAGE')
 					 order by d.referenced_owner, d.referenced_name, c.column_id
 					""", (rs, n) -> {
 				ObjectName name = new ObjectName(rs.getString(1), rs.getString(2));
 				if ("SYNONYM".equals(rs.getString(3))) {
 					synonyms.put(name, SynonymOf.TABLE);
+				} else if ("PACKAGE".equals(rs.getString(3))) {
+					packages.add(name);
 				} else if (rs.getString(4) != null) {
 					tables.computeIfAbsent(name, k -> new ArrayList<>())
 							.add(new Field(rs.getString(4), columnType(rs)));
@@ -790,12 +861,15 @@ public final class Dictionary {
 				return null;
 			}, owner, container);
 		}
+		List<ObjectName> notTables = new ArrayList<>();
 		if (!synonyms.isEmpty()) {
-			List<ObjectName> behind = objectsBehind(synonyms).values().stream().distinct()
+			Map<ObjectName, ObjectName> resolved = objectsBehind(synonyms);
+			List<ObjectName> behind = resolved.values().stream().distinct()
 					.filter(table -> !tables.containsKey(table)).toList();
 			tables.putAll(columnsOf(behind));
+			synonyms.keySet().stream().filter(synonym -> !resolved.containsKey(synonym)).forEach(notTables::add);
 		}
-		return tables;
+		return new Depended(tables, List.copyOf(packages), notTables);
 	}
 
 	/** The tables in the order {@link #rowtypesOfTheSameShape} takes the first of: by owner, then by name (#351). */
@@ -834,25 +908,41 @@ public final class Dictionary {
 	 * Before 18c, the views are read through the indexes of the package's types, not the whole of {@code TYPE$}
 	 * (#360), by hints that depend on the text of 12.2's views and of this query: see {@code TYPES_BY_PACKAGE}.
 	 */
-	private Map<String, List<Field>> cursorsOf(String owner, String packageName) {
-		Map<String, List<Field>> cursors = new LinkedHashMap<>();
-		// before 18c, through the indexes of the package's types, not the whole of TYPE$ (#360): the hints name blocks
-		// of both views as 12.2 numbers them in this query, so a change to its text has them found again, see
-		// CURSOR_TYPES_BY_PACKAGE
-		query("""
-				select :hint a.type_name, a.attr_type_name, a.attr_type_owner, a.length, a.precision, a.scale,
-				       a.char_used
-				  from all_plsql_types t
-				  join all_plsql_type_attrs a
-				    on a.owner = t.owner and a.package_name = t.package_name and a.type_name = t.type_name
-				 where t.owner = ? and t.package_name = ? and t.typecode = 'CURSOR ROWTYPE'
-				 order by a.type_name, a.attr_no
-				""".replace(":hint", before18c(CURSOR_TYPES_BY_PACKAGE)),
-				(rs, n) -> cursors.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
-						.add(new Field(null, FieldType.ofAttribute(rs.getString(2), rs.getString(3),
-								integerOrNull(rs, "length"), integerOrNull(rs, "precision"), integerOrNull(rs, "scale"),
-								rs.getString("char_used")))),
-				owner, packageName);
+	private Map<CursorOf, List<Field>> cursorsOf(List<ObjectName> packages) {
+		Map<CursorOf, List<Field>> cursors = new LinkedHashMap<>();
+		for (int from = 0; from < packages.size(); from += NAMES_PER_RESOLVE) {
+			List<ObjectName> chunk = packages.subList(from, Math.min(packages.size(), from + NAMES_PER_RESOLVE));
+			List<Object> binds = new ArrayList<>();
+			chunk.forEach(container -> {
+				binds.add(container.owner());
+				binds.add(container.name());
+			});
+			// before 18c, through the indexes of the package's types, not the whole of TYPE$ (#360): the hints name
+			// blocks of both views as 12.2 numbers them in this query, so a change to its text has them found again,
+			// see CURSOR_TYPES_BY_PACKAGE; they apply to a list of packages too, about 600 buffer gets a package,
+			// measured on 12.2 with an ERP's dictionary, and 30 times that without them (#382)
+			query("""
+					select :hint a.owner, a.package_name, a.type_name, a.attr_type_name, a.attr_type_owner, a.length,
+					       a.precision, a.scale, a.char_used
+					  from all_plsql_types t
+					  join all_plsql_type_attrs a
+					    on a.owner = t.owner and a.package_name = t.package_name and a.type_name = t.type_name
+					 where (t.owner, t.package_name) in (:pairs) and t.typecode = 'CURSOR ROWTYPE'
+					 order by a.owner, a.package_name, a.type_name, a.attr_no
+					""".replace(":hint", before18c(CURSOR_TYPES_BY_PACKAGE))
+					.replace(":pairs", String.join(", ", java.util.Collections.nCopies(chunk.size(), "(?, ?)"))),
+					(rs, n) -> {
+						String rowtype = rs.getString("type_name");
+						cursors.computeIfAbsent(new CursorOf(new ObjectName(rs.getString("owner"),
+								rs.getString("package_name")), rowtype.substring(0, rowtype.length()
+										- ROWTYPE_SUFFIX.length())), k -> new ArrayList<>())
+								.add(new Field(null, FieldType.ofAttribute(rs.getString("attr_type_name"),
+										rs.getString("attr_type_owner"), integerOrNull(rs, "length"),
+										integerOrNull(rs, "precision"), integerOrNull(rs, "scale"),
+										rs.getString("char_used"))));
+						return null;
+					}, binds.toArray());
+		}
 		return cursors;
 	}
 
@@ -1409,18 +1499,16 @@ public final class Dictionary {
 	private List<Attribute> cursorColumnsNamed(String owner, String packageName, List<Attribute> columns) {
 		List<Field> types = columns.stream().map(c -> new Field(null, FieldType.ofAttribute(c.typeName(), c.typeOwner(),
 				c.length(), c.precision(), c.scale(), c.charUsed()))).toList();
-		Collection<List<Field>> records = unnamedRecordFields(owner, packageName).values();
-		// of its types exactly (#429)
-		List<List<Field>> ofItsShape = records.stream()
-				.filter(fields -> typesMatch(fields, types) == FieldType.Match.SAME).toList();
-		Set<List<String>> names = namesOf(ofItsShape);
-		if (names.size() > 1) {
-			// a table's %ROWTYPE of the same types, which #351 binds as the table, names its fields otherwise: the
-			// tables are read only then, as they cost a query that, measured on 12.2, takes 156 ms parsed and 33 ms
-			// after (#350)
-			Map<ObjectName, List<Field>> tables = dependedTables(owner, Set.of(packageName));
-			names = namesOf(ofItsShape.stream().filter(fields -> tables.values().stream()
-					.allMatch(table -> shapeMatch(fields, table) == FieldType.Match.DIFFERENT)).toList());
+		Set<List<String>> names = namesIn(owner, packageName, types);
+		// another package's cursor, which its own routines do not take: named by the routines of the packages that do,
+		// whose arguments ALL_ARGUMENTS lists with their fields (#382)
+		if (names.isEmpty()) {
+			ObjectName own = new ObjectName(owner, packageName);
+			for (ObjectName namer : namers) {
+				if (!namer.equals(own)) {
+					names.addAll(namesIn(namer.owner(), namer.name(), types));
+				}
+			}
 		}
 		if (names.size() != 1) {
 			return columns;
@@ -1433,6 +1521,26 @@ public final class Dictionary {
 					c.modifier(), c.precision(), c.scale(), c.length(), c.charUsed()));
 		}
 		return renamed;
+	}
+
+	/**
+	 * The names that the arguments of {@code packageName}'s routines, of exactly {@code types} (#429), give a cursor's
+	 * columns: the fields of the unnamed RECORDs of its shape and of no table's, an argument or a RECORD's field at any
+	 * depth (#350).
+	 */
+	private Set<List<String>> namesIn(String owner, String packageName, List<Field> types) {
+		List<List<Field>> ofItsShape = unnamedRecordFields(owner, packageName).values().stream()
+				.filter(fields -> typesMatch(fields, types) == FieldType.Match.SAME).toList();
+		Set<List<String>> names = namesOf(ofItsShape);
+		if (names.size() > 1) {
+			// a table's %ROWTYPE of the same types, which #351 binds as the table, names its fields otherwise: the
+			// tables are read only then, as they cost a query that, measured on 12.2, takes 156 ms parsed and 33 ms
+			// after (#350)
+			Map<ObjectName, List<Field>> tables = dependedTables(owner, Set.of(packageName));
+			names = namesOf(ofItsShape.stream().filter(fields -> tables.values().stream()
+					.allMatch(table -> shapeMatch(fields, table) == FieldType.Match.DIFFERENT)).toList());
+		}
+		return names;
 	}
 
 	/** The names of each of {@code fieldLists}, in their order, each once. */

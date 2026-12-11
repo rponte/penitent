@@ -88,6 +88,11 @@ public final class MockSession implements RowTypes {
 	private final Map<String, List<String>> partsByDriverName = new HashMap<>();
 	/** The packages a script replaced in this test, which a stub would undo, as {@code SCHEMA.NAME}. */
 	private final java.util.Set<String> scriptedPackages = new java.util.HashSet<>();
+	/**
+	 * The packages of the routines mocked, whose arguments may name the columns of another package's cursor they take,
+	 * before 19c, as the core names them (#382).
+	 */
+	private final java.util.Set<Dictionary.ObjectName> namers = java.util.concurrent.ConcurrentHashMap.newKeySet();
 	private volatile String edition;
 	/** The schema of the mocks, whose packages have editions: where the subtypes of {@code %ROWTYPE} records go. */
 	private String schema;
@@ -868,7 +873,7 @@ public final class MockSession implements RowTypes {
 	 * columns have no {@code %TYPE} of their own (#350). The cursor's columns are named as the core names them, which
 	 * before 18c, as on Oracle 12.2, takes them from the arguments of their shape; without them, it is refused.
 	 */
-	private static String literalOf(Connection connection, String name, CompositeType type) throws SQLException {
+	private String literalOf(Connection connection, String name, CompositeType type) throws SQLException {
 		if (!type.isCursorRowtype()) {
 			return "  TYPE LITERAL_T IS RECORD (" + columnsOf(connection, type.schema(), type.simpleName()) + ");\n";
 		}
@@ -881,11 +886,14 @@ public final class MockSession implements RowTypes {
 	}
 
 	/**
-	 * The columns of a cursor's {@code %ROWTYPE}, as the core reads them; refused before 18c when the dictionary only
-	 * names them {@code ATTR_1}, {@code ATTR_2}..., as the core refuses them.
+	 * The columns of a cursor's {@code %ROWTYPE}, as the core reads them, named before 18c by the arguments of its own
+	 * package or of a package mocked that takes it (#382); refused when the dictionary only names them {@code ATTR_1},
+	 * {@code ATTR_2}..., as the core refuses them.
 	 */
-	private static List<Dictionary.Attribute> cursorColumns(Connection connection, CompositeType type) {
-		List<Dictionary.Attribute> columns = new Dictionary(connection).attributesOf(CompositeType.Kind.PLSQL_RECORD,
+	private List<Dictionary.Attribute> cursorColumns(Connection connection, CompositeType type) {
+		Dictionary dictionary = new Dictionary(connection);
+		namers.forEach(namer -> dictionary.namedAlsoBy(namer.owner(), namer.name()));
+		List<Dictionary.Attribute> columns = dictionary.attributesOf(CompositeType.Kind.PLSQL_RECORD,
 				type.schema(), type.container(), List.of(type.simpleName())).getOrDefault(type.simpleName(), List.of());
 		if (columns.isEmpty() || columns.stream().allMatch(c -> c.name().equals("ATTR_" + c.position()))) {
 			throw new IllegalStateException(type.bindName() + " is a cursor's %ROWTYPE whose columns this database's"
@@ -2182,7 +2190,11 @@ public final class MockSession implements RowTypes {
 	private RoutineMetadata routineOf(Invocation invocation) {
 		Object describer = describerOf(invocation.mock());
 		try {
-			return Views.handlerOf(describer).describe(invocation.method());
+			RoutineMetadata routine = Views.handlerOf(describer).describe(invocation.method());
+			if (routine.packageName() != null) {
+				namers.add(new Dictionary.ObjectName(routine.schema(), routine.packageName()));
+			}
+			return routine;
 		} catch (RuntimeException e) {
 			if (noConnectionToSpare(e)) {
 				throw noConnection(e);

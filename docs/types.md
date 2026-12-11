@@ -906,8 +906,10 @@ customers.findCustomer(1);
 
 A cursor's `%ROWTYPE`, `pkg.cursor_name%ROWTYPE`, maps the same way, a field per column of the cursor's query, as a
 parameter, a return value, an `OUT` and an `IN OUT`. On Oracle 12.2, whose dictionary does not say which cursor such
-a parameter is of, Penitent finds it by its shape among the cursors of the routine's own package; one of another
-package is refused there, by `validate` and before the first call.
+a parameter is of, Penitent finds it by its shape among the cursors of the routine's own package, then of the
+packages its spec depends on, directly or through a synonym, of another schema too, as one that takes another
+package's cursor does. A cursor of a package the user cannot see is refused there, by `validate` and before the first
+call.
 
 On 12.2, a table's or a cursor's `%ROWTYPE` is found only when its types match exactly: the same precision, scale and
 length, in the same length semantics. The driver passes the row by position, in the precision of the type it is bound

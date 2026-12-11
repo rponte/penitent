@@ -356,9 +356,12 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	 * cursors of the package, before 18c. In a session that compares linguistically, the filters by owner and package
 	 * reach no index, and the branch of a table's {@code %ROWTYPE} as an attribute read the whole of {@code OBJ$} and
 	 * looked up {@code ATTRIBUTE$} for each object, about 2,100 buffer gets, until it was led from the package's types.
+	 * A cursor of another package is read with the cursors of the packages the spec depends on, in one query of a list
+	 * of packages, which the same hints reach, about 600 buffer gets a package with an ERP's dictionary (#382).
 	 */
 	@ParameterizedTest(name = "{0}")
-	@ValueSource(strings = { "record, binary", "record, linguistic", "cursor, binary", "cursor, linguistic" })
+	@ValueSource(strings = { "record, binary", "record, linguistic", "cursor, binary", "cursor, linguistic",
+			"another package's cursor, binary", "another package's cursor, linguistic" })
 	@DisplayName("a package's types are read in few buffer gets, as the indexes of their package reach them")
 	void package_types_in_few_buffer_gets(String kind) throws SQLException {
 		Runnable firstCall = kind.startsWith("record")
@@ -366,8 +369,11 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 						.echoRichRecord(new RecordAndRowtypeTest.RichRecord(1L,
 								new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE),
 								new RecordAndRowtypeTest.Address("A", 1), List.of("a"), List.of("b")))
-				: () -> PlsqlPackages.create(RowtypeArgumentsTest.CursorRow.class, profiler.dataSource())
-						.idOf(new RowtypeArgumentsTest.ItemId(1L, "one"));
+				: kind.startsWith("cursor")
+						? () -> PlsqlPackages.create(RowtypeArgumentsTest.CursorRow.class, profiler.dataSource())
+								.idOf(new RowtypeArgumentsTest.ItemId(1L, "one"))
+						: () -> PlsqlPackages.create(RowtypeOfAnotherPackageTest.Others.class, profiler.dataSource())
+								.labelOf(new RowtypeOfAnotherPackageTest.OwnerRow(1L, "one", BigDecimal.ONE));
 		try {
 			if (kind.endsWith("linguistic")) {
 				session("ALTER SESSION SET NLS_COMP = LINGUISTIC NLS_SORT = WEST_EUROPEAN");

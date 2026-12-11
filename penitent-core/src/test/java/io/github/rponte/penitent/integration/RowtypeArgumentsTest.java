@@ -1,8 +1,6 @@
 package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -14,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
-import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * A {@code %ROWTYPE} where the dictionary names its table, and where it does not (#340, #351). Before 18c, as on
@@ -23,9 +20,9 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * fields, which makes the same call, so it works on every version; of two tables of the same columns, the first by
  * owner and name, which makes the same call too. A cursor's {@code %ROWTYPE} binds by the name
  * {@code PACKAGE.CURSOR%ROWTYPE} (#350): from 18c on, the dictionary names its package and cursor; before, the library
- * finds it by its shape among the package's own cursors, first. Without a cursor or a table of its shape, as for a
- * cursor of another package before 18c, the call and {@code validate} refuse it, saying what to declare instead. As a
- * collection's element, the dictionary names it on every version. A RECORD with a {@code %ROWTYPE} field is #349.
+ * finds it by its shape among the package's own cursors, first; one of another package is in
+ * {@link RowtypeOfAnotherPackageTest} (#382). As a collection's element, the dictionary names it on every version. A
+ * RECORD with a {@code %ROWTYPE} field is #349.
  */
 class RowtypeArgumentsTest extends OracleIntegrationTest {
 
@@ -90,12 +87,6 @@ class RowtypeArgumentsTest extends OracleIntegrationTest {
 		void relabel(PlsqlOut<Pair> value);
 	}
 
-	/** A cursor's %ROWTYPE of FIXTURE_ROWTYPE_ARGS, in another package. */
-	@PlsqlPackage("FIXTURE_ROWTYPE_OTHER")
-	interface OtherCursorRow {
-		long idOf(ItemId value);
-	}
-
 	private static final Item ITEM = new Item(1L, "one", new BigDecimal("1.5"), LocalDate.parse("2018-01-15"));
 
 	private final Named named = pkg(Named.class);
@@ -158,26 +149,5 @@ class RowtypeArgumentsTest extends OracleIntegrationTest {
 		assertThat(twins.codeOf(new Pair(8L, "eight"))).isEqualTo(8L);
 		assertThat(twins.textOf(new Renamed(9L, "nine"))).isEqualTo("nine");
 		PlsqlPackages.validate(twins);
-	}
-
-	@Test
-	@DisplayName("a cursor's %ROWTYPE of another package, which the dictionary names from 18c on")
-	void a_cursors_of_another_package_from_18c() {
-		assumeTrue(DATABASE_MAJOR_VERSION >= 18, "before 18c, the dictionary names neither the package nor the cursor");
-		assertThat(pkg(OtherCursorRow.class).idOf(new ItemId(6L, "six"))).isEqualTo(6L);
-		PlsqlPackages.validate(pkg(OtherCursorRow.class));
-	}
-
-	@Test
-	@DisplayName("before 18c, a %ROWTYPE that neither a table nor a cursor of the package matches is refused at the"
-			+ " call and in validate")
-	void without_a_table_or_a_cursor_of_its_shape_refused_before_18c() {
-		assumeTrue(DATABASE_MAJOR_VERSION < 18, "the dictionary names a %ROWTYPE argument's table or cursor from 18c on");
-		OtherCursorRow other = pkg(OtherCursorRow.class);
-		assertThatThrownBy(() -> other.idOf(new ItemId(5L, "five"))).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("P_VALUE is a %ROWTYPE")
-				.hasMessageContaining("declare a RECORD type in the package's spec");
-		assertThatThrownBy(() -> PlsqlPackages.validate(other)).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("P_VALUE is a %ROWTYPE");
 	}
 }
