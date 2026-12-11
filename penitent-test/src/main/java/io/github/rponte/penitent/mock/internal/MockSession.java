@@ -221,6 +221,7 @@ public final class MockSession implements RowTypes {
 		stub = new Stub(resolved(routine, stub.invocation(), false), stub.action());
 		Map<String, String> serializers = serializers(routine);
 		requireMatchable(routine, byParameter(routine, stub.invocation()), serializers);
+		requireNoCursorWritten(routine, stub);
 		requireNotScripted(routine);
 		stub = written(stub, routine, serializers);
 		shownStubs.put(stub, shown(stub, routine, serializers));
@@ -1877,6 +1878,39 @@ public final class MockSession implements RowTypes {
 			}
 		}
 		return new Invocation(invocation.mock(), method, List.copyOf(matchers));
+	}
+
+	/** Why a stub cannot hand back a cursor's rows, and what it can do instead, leaving it NULL {@code with}. */
+	private static String cursorNotWritten(String with) {
+		return "which a stub cannot write yet (https://github.com/rponte/penitent/issues/63): leave it NULL, read as an"
+				+ " empty list, with " + with + ", raise an error, or let the routine run over rows the test inserts";
+	}
+
+	/**
+	 * A cursor, returned or set as an {@code OUT}, has no PL/SQL value a stub could write, as an object type or a
+	 * collection has (#63): a stub that gives it rows, a list empty or not, is refused here, naming the routine and the
+	 * parameter, before anything is compiled (#421). Left {@code NULL}, by {@code thenReturn(null)}, {@code any()} or
+	 * an empty {@code PlsqlOut}, it is taken, and the core reads it as an empty list. A cursor that comes in, {@code IN}
+	 * or {@code IN OUT}, the core has refused already, as Java never sends one (#358).
+	 */
+	private static void requireNoCursorWritten(RoutineMetadata routine, Stub stub) {
+		if (stub.action() instanceof Stub.Return returned && returned.function() && returned.value() != null
+				&& routine.returnValue().filter(RoutineMetadata.Argument::isCursor).isPresent()) {
+			throw new IllegalStateException(routine.qualifiedName() + " returns a cursor, "
+					+ cursorNotWritten("thenReturn(null)"));
+		}
+		Method method = stub.invocation().method();
+		Parameter[] javaParameters = method.getParameters();
+		List<Matcher> matchers = stub.invocation().matchers();
+		for (int i = 0; i < matchers.size(); i++) {
+			if (matchers.get(i) instanceof Matcher.Out out && out.value() != null) {
+				RoutineMetadata.Argument parameter = argumentOf(routine, method, javaParameters, i);
+				if (parameter.isCursor()) {
+					throw new IllegalStateException(routine.qualifiedName() + ": " + parameter.name()
+							+ " is an OUT cursor, " + cursorNotWritten("any() or new PlsqlOut<>()"));
+				}
+			}
+		}
 	}
 
 	/** The parameter of the routine that the Java parameter {@code index} binds, by name or by position. */

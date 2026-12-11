@@ -89,6 +89,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A stub that gives rows to a cursor, returned or set as an `OUT`, with `thenReturn` or `out(...)`, is refused at the
+  stub naming the routine and the parameter, saying that a stub cannot write a cursor yet
+  ([#63](https://github.com/rponte/penitent/issues/63)) and what it can do instead: leave it `NULL`, read as an empty
+  list, or raise an error. It failed with an internal `IllegalStateException` naming a JDK class,
+  `ImmutableCollections$List12` ([#421](https://github.com/rponte/penitent/issues/421)).
 - A cursor with a nested cursor column, `CURSOR(...)`, that no property maps no longer fails with `ORA-01000` past
   about `OPEN_CURSORS` rows, 30 with Oracle's default of 50. The database opens each row's nested cursor, read or not,
   and holds it until it is closed: Penitent now closes each one as the row is read, and turns driver 23's fetch size
