@@ -2,7 +2,8 @@
 -- A %ROWTYPE whose table or cursor Oracle 12.2's dictionary does not name, beside one of the same bare types and
 -- another precision, scale, length or length semantics, read first (#429). Before 18c, the library finds the
 -- argument's by its shape: it binds the RECORD as the one whose types are the argument's exactly, as the driver
--- passes it by position, in that type's precision. On every version, where from 18c on the dictionary names it.
+-- passes it by position, in that type's precision, and refuses it where the dictionary does not give a precision, as
+-- for a cursor's FLOAT. On every version, where from 18c on the dictionary names it.
 --
 -- The columns, in pairs: A_ is the lookalike, read first by its name, B_ the argument's.
 CREATE TABLE FIXTURE_EXACT_SRC (
@@ -41,9 +42,7 @@ CREATE OR REPLACE PACKAGE FIXTURE_ROWTYPE_EXACT AS
 	CURSOR b_sem IS SELECT B_SEM AS V FROM FIXTURE_EXACT_SRC;
 	CURSOR a_raw IS SELECT A_RAW AS V FROM FIXTURE_EXACT_SRC;
 	CURSOR b_raw IS SELECT B_RAW AS V FROM FIXTURE_EXACT_SRC;
-	-- a FLOAT, which ALL_PLSQL_TYPE_ATTRS names REAL, without its precision, before 19c: alone of its shape
-	CURSOR b_flt IS SELECT B_FLT AS V FROM FIXTURE_EXACT_SRC;
-	-- columns of expressions, whose precision the dictionary does not keep: alone of their shape
+	-- columns of expressions, which hold any number, as the dictionary says
 	CURSOR b_sum IS SELECT COUNT(*) AS V, MAX(B_TS) AS W FROM FIXTURE_EXACT_SRC;
 	FUNCTION in_num(p b_num%ROWTYPE) RETURN VARCHAR2;
 	PROCEDURE out_num(p OUT b_num%ROWTYPE);
@@ -65,8 +64,6 @@ CREATE OR REPLACE PACKAGE FIXTURE_ROWTYPE_EXACT AS
 	PROCEDURE out_sem(p OUT b_sem%ROWTYPE);
 	FUNCTION in_raw(p b_raw%ROWTYPE) RETURN VARCHAR2;
 	PROCEDURE out_raw(p OUT b_raw%ROWTYPE);
-	FUNCTION in_flt(p b_flt%ROWTYPE) RETURN VARCHAR2;
-	PROCEDURE out_flt(p OUT b_flt%ROWTYPE);
 	FUNCTION in_sum(p b_sum%ROWTYPE) RETURN VARCHAR2;
 	PROCEDURE out_sum(p OUT b_sum%ROWTYPE);
 END FIXTURE_ROWTYPE_EXACT;
@@ -104,8 +101,6 @@ CREATE OR REPLACE PACKAGE BODY FIXTURE_ROWTYPE_EXACT AS
 	PROCEDURE out_sem(p OUT b_sem%ROWTYPE) IS BEGIN p.V := UNISTR('\00E1\00E9\00ED\00F3\00FA'); END;
 	FUNCTION in_raw(p b_raw%ROWTYPE) RETURN VARCHAR2 IS BEGIN RETURN RAWTOHEX(p.V); END;
 	PROCEDURE out_raw(p OUT b_raw%ROWTYPE) IS BEGIN p.V := HEXTORAW('00112233445566778899AABBCCDDEEFF'); END;
-	FUNCTION in_flt(p b_flt%ROWTYPE) RETURN VARCHAR2 IS BEGIN RETURN num_text(p.V); END;
-	PROCEDURE out_flt(p OUT b_flt%ROWTYPE) IS BEGIN p.V := 1.23456789012345; END;
 	FUNCTION in_sum(p b_sum%ROWTYPE) RETURN VARCHAR2 IS
 	BEGIN
 		RETURN num_text(p.V) || ' ' || TO_CHAR(p.W, 'YYYY-MM-DD HH24:MI:SS.FF6');
@@ -146,30 +141,49 @@ CREATE OR REPLACE PACKAGE BODY FIXTURE_ROWTYPE_EXACT_TABLES AS
 END FIXTURE_ROWTYPE_EXACT_TABLES;
 /
 
--- two cursors the dictionary does not tell apart before 19c: of FLOATs, which ALL_PLSQL_TYPE_ATTRS names REAL without
--- a precision, and of expressions cast to NUMBERs, whose precision and scale neither view keeps
-CREATE OR REPLACE PACKAGE FIXTURE_ROWTYPE_EXACT_AMBIGUOUS AS
-	CURSOR a_flt IS SELECT CAST(1 AS FLOAT(10)) AS V FROM DUAL;
-	CURSOR b_flt IS SELECT CAST(1 AS FLOAT(126)) AS V FROM DUAL;
+-- a cursor's FLOAT, which ALL_PLSQL_TYPE_ATTRS names REAL, without its precision, before 19c: refused there, as a FLOAT
+-- of another precision would lose digits; alone of its shape
+CREATE OR REPLACE PACKAGE FIXTURE_ROWTYPE_EXACT_FLOAT AS
+	CURSOR b_flt IS SELECT B_FLT AS V FROM FIXTURE_EXACT_SRC;
+	FUNCTION in_flt(p b_flt%ROWTYPE) RETURN VARCHAR2;
+	PROCEDURE out_flt(p OUT b_flt%ROWTYPE);
+END FIXTURE_ROWTYPE_EXACT_FLOAT;
+/
+
+CREATE OR REPLACE PACKAGE BODY FIXTURE_ROWTYPE_EXACT_FLOAT AS
+	FUNCTION in_flt(p b_flt%ROWTYPE) RETURN VARCHAR2 IS
+	BEGIN
+		RETURN TO_CHAR(p.V, 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''');
+	END;
+	PROCEDURE out_flt(p OUT b_flt%ROWTYPE) IS BEGIN p.V := 1.23456789012345; END;
+END FIXTURE_ROWTYPE_EXACT_FLOAT;
+/
+
+-- four cursors of expressions cast to FLOATs and NUMBERs of other precisions and scales, of one column named alike: a
+-- cursor's %ROWTYPE holds any number in such a column, measured on 12.2, as the dictionary says, giving none, so any
+-- of them binds alike
+CREATE OR REPLACE PACKAGE FIXTURE_ROWTYPE_EXACT_CASTS AS
+	CURSOR a_flt IS SELECT CAST(1 AS FLOAT(10)) AS W FROM DUAL;
+	CURSOR b_flt IS SELECT CAST(1 AS FLOAT(126)) AS W FROM DUAL;
 	CURSOR a_cast IS SELECT CAST(1 AS NUMBER(10)) AS W FROM DUAL;
 	CURSOR b_cast IS SELECT CAST(1 AS NUMBER(10,2)) AS W FROM DUAL;
 	FUNCTION in_flt(p b_flt%ROWTYPE) RETURN VARCHAR2;
 	PROCEDURE out_flt(p OUT b_flt%ROWTYPE);
 	FUNCTION in_cast(p b_cast%ROWTYPE) RETURN VARCHAR2;
 	PROCEDURE out_cast(p OUT b_cast%ROWTYPE);
-END FIXTURE_ROWTYPE_EXACT_AMBIGUOUS;
+END FIXTURE_ROWTYPE_EXACT_CASTS;
 /
 
-CREATE OR REPLACE PACKAGE BODY FIXTURE_ROWTYPE_EXACT_AMBIGUOUS AS
+CREATE OR REPLACE PACKAGE BODY FIXTURE_ROWTYPE_EXACT_CASTS AS
 	FUNCTION in_flt(p b_flt%ROWTYPE) RETURN VARCHAR2 IS
 	BEGIN
-		RETURN TO_CHAR(p.V, 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''');
+		RETURN TO_CHAR(p.W, 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''');
 	END;
-	PROCEDURE out_flt(p OUT b_flt%ROWTYPE) IS BEGIN p.V := 1.23456789012345; END;
+	PROCEDURE out_flt(p OUT b_flt%ROWTYPE) IS BEGIN p.W := 1.23456789012345; END;
 	FUNCTION in_cast(p b_cast%ROWTYPE) RETURN VARCHAR2 IS
 	BEGIN
 		RETURN TO_CHAR(p.W, 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''');
 	END;
 	PROCEDURE out_cast(p OUT b_cast%ROWTYPE) IS BEGIN p.W := 1.55; END;
-END FIXTURE_ROWTYPE_EXACT_AMBIGUOUS;
+END FIXTURE_ROWTYPE_EXACT_CASTS;
 /

@@ -27,8 +27,10 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * the precision of the type it is bound as, so a lookalike would round a {@code NUMBER}, cut a second's fraction, pad
  * a {@code CHAR} or refuse a value the routine takes. The values go in and come out exactly, on every version.
  *
- * <p>Where the dictionary cannot tell two candidates apart before 19c, as two cursors of {@code FLOAT}s or of
- * expressions cast to {@code NUMBER}s of another scale, the argument is refused rather than bound as either.
+ * <p>A cursor's column of an expression, or of a table's {@code INTEGER}, holds any number in the cursor's
+ * {@code %ROWTYPE}, as the dictionary says, giving no precision: two such cursors bind alike. A cursor's
+ * {@code FLOAT}, whose precision {@code ALL_PLSQL_TYPE_ATTRS} does not give before 19c, is refused there: bound as one
+ * of another precision, it would lose digits without an error.
  */
 class RowtypeExactTypesTest extends OracleIntegrationTest {
 
@@ -104,10 +106,6 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 
 		void outRaw(PlsqlOut<Bytes> p);
 
-		String inFlt(Num p);
-
-		void outFlt(PlsqlOut<Num> p);
-
 		String inSum(Sum p);
 
 		void outSum(PlsqlOut<Sum> p);
@@ -120,11 +118,18 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 		void outB(PlsqlOut<Table> p);
 	}
 
-	@PlsqlPackage("FIXTURE_ROWTYPE_EXACT_AMBIGUOUS")
-	interface Ambiguous {
+	@PlsqlPackage("FIXTURE_ROWTYPE_EXACT_FLOAT")
+	interface Floats {
 		String inFlt(Num p);
 
 		void outFlt(PlsqlOut<Num> p);
+	}
+
+	@PlsqlPackage("FIXTURE_ROWTYPE_EXACT_CASTS")
+	interface Casts {
+		String inFlt(Cast p);
+
+		void outFlt(PlsqlOut<Cast> p);
 
 		String inCast(Cast p);
 
@@ -210,14 +215,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("a FLOAT, alone of its shape, whose precision the dictionary does not give before 19c")
-	void float_alone_of_its_shape() {
-		assertThat(exact.inFlt(new Num(new BigDecimal("1.23456789012345")))).isEqualTo("1.23456789012345");
-		assertThat(out(exact::outFlt).v()).isEqualByComparingTo("1.23456789012345");
-	}
-
-	@Test
-	@DisplayName("a cursor of expressions, alone of its shape, whose precision the dictionary does not keep")
+	@DisplayName("a cursor of expressions, which hold any number, as the dictionary says")
 	void expressions_alone_of_their_shape() {
 		assertThat(exact.inSum(new Sum(new BigDecimal("12345.678"), TS))).isEqualTo("12345.678 2026-01-02 03:04:05.123456");
 		Sum sum = out(exact::outSum);
@@ -243,33 +241,39 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("from 18c, two cursors the dictionary of 12.2 cannot tell apart are bound by their names")
-	void cursors_not_told_apart_by_12_2_from_18c() {
-		assumeTrue(DATABASE_MAJOR_VERSION >= 18, "before 18c, the dictionary does not name the argument's cursor");
-		Ambiguous ambiguous = pkg(Ambiguous.class);
-		assertThat(ambiguous.inFlt(new Num(new BigDecimal("1.23456789012345")))).isEqualTo("1.23456789012345");
-		assertThat(out(ambiguous::outFlt).v()).isEqualByComparingTo("1.23456789012345");
-		assertThat(ambiguous.inCast(new Cast(new BigDecimal("1.55")))).isEqualTo("1.55");
-		assertThat(out(ambiguous::outCast).w()).isEqualByComparingTo("1.55");
-		PlsqlPackages.validate(ambiguous);
+	@DisplayName("cursors of expressions cast to other precisions and scales, which hold any number, bind alike")
+	void cursors_of_casts_bind_alike() {
+		Casts casts = pkg(Casts.class);
+		assertThat(casts.inFlt(new Cast(new BigDecimal("1.23456789012345")))).isEqualTo("1.23456789012345");
+		assertThat(out(casts::outFlt).w()).isEqualByComparingTo("1.23456789012345");
+		assertThat(casts.inCast(new Cast(new BigDecimal("1.55")))).isEqualTo("1.55");
+		assertThat(out(casts::outCast).w()).isEqualByComparingTo("1.55");
+		PlsqlPackages.validate(casts);
 	}
 
 	@Test
-	@DisplayName("before 18c, two cursors the dictionary cannot tell apart are refused, at the call and in validate")
-	void cursors_not_told_apart_refused_before_18c() {
+	@DisplayName("from 18c, a cursor's FLOAT, which the dictionary names there, in and out")
+	void float_of_a_cursor_from_18c() {
+		assumeTrue(DATABASE_MAJOR_VERSION >= 18, "before 18c, the dictionary does not name the argument's cursor");
+		Floats floats = pkg(Floats.class);
+		assertThat(floats.inFlt(new Num(new BigDecimal("1.23456789012345")))).isEqualTo("1.23456789012345");
+		assertThat(out(floats::outFlt).v()).isEqualByComparingTo("1.23456789012345");
+		PlsqlPackages.validate(floats);
+	}
+
+	@Test
+	@DisplayName("before 18c, a cursor's FLOAT, whose precision the dictionary does not give, is refused, at the call"
+			+ " and in validate")
+	void float_of_a_cursor_refused_before_18c() {
 		assumeTrue(DATABASE_MAJOR_VERSION < 18, "from 18c on, the dictionary names the argument's cursor");
-		Ambiguous ambiguous = pkg(Ambiguous.class);
-		assertThatThrownBy(() -> ambiguous.inFlt(new Num(BigDecimal.ONE))).isInstanceOf(PlsqlMappingException.class)
+		Floats floats = pkg(Floats.class);
+		assertThatThrownBy(() -> floats.inFlt(new Num(BigDecimal.ONE))).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("P is a %ROWTYPE");
-		assertThatThrownBy(() -> out(ambiguous::outFlt)).isInstanceOf(PlsqlMappingException.class)
+		assertThatThrownBy(() -> out(floats::outFlt)).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("P is a %ROWTYPE");
-		assertThatThrownBy(() -> ambiguous.inCast(new Cast(BigDecimal.ONE))).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("P is a %ROWTYPE");
-		assertThatThrownBy(() -> out(ambiguous::outCast)).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("P is a %ROWTYPE");
-		assertThatThrownBy(() -> PlsqlPackages.validate(ambiguous)).isInstanceOf(PlsqlMappingException.class)
+		assertThatThrownBy(() -> PlsqlPackages.validate(floats)).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("P is a %ROWTYPE")
-				.hasMessageContaining("or it has several that the dictionary cannot tell apart");
+				.hasMessageContaining("whose precision the dictionary does not give");
 	}
 
 	private static <T> T out(Consumer<PlsqlOut<T>> call) {

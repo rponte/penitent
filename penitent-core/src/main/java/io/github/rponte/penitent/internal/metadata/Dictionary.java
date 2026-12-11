@@ -677,30 +677,18 @@ public final class Dictionary {
 
 	/**
 	 * Which of {@code candidates}, in their order, an argument of {@code fields} binds as, by {@code match} (#429): the
-	 * first whose types are its exactly; else, of those that may be, the only one, or the first when they are all of
-	 * the same types, which the dictionary gives in full, as they bind alike. Else {@code null}: none, or several that
-	 * the dictionary cannot tell apart, as two cursors of {@code NUMBER}s cast to another scale, which bound as the
-	 * wrong one would round a value without an error.
+	 * first whose types are its exactly, which binds as it does. Else {@code null}, refused: one that only
+	 * {@link FieldType.Match#MAYBE may be} its, as a cursor of {@code FLOAT}s whose precision the dictionary does not
+	 * give, is not taken, since bound as the wrong one a value would lose digits without an error.
 	 */
 	private static <K> K chosen(List<Field> fields, Map<K, List<Field>> candidates,
 			java.util.function.BiFunction<List<Field>, List<Field>, FieldType.Match> match) {
-		List<Map.Entry<K, List<Field>>> maybe = new ArrayList<>();
 		for (Map.Entry<K, List<Field>> candidate : candidates.entrySet()) {
-			FieldType.Match result = match.apply(fields, candidate.getValue());
-			if (result == FieldType.Match.SAME) {
+			if (match.apply(fields, candidate.getValue()) == FieldType.Match.SAME) {
 				return candidate.getKey();
 			}
-			if (result == FieldType.Match.MAYBE) {
-				maybe.add(candidate);
-			}
 		}
-		if (maybe.size() == 1) {
-			return maybe.get(0).getKey();
-		}
-		List<FieldType> first = maybe.isEmpty() ? null : types(maybe.get(0).getValue());
-		boolean alike = first != null && first.stream().allMatch(FieldType::known)
-				&& maybe.stream().allMatch(candidate -> types(candidate.getValue()).equals(first));
-		return alike ? maybe.get(0).getKey() : null;
+		return null;
 	}
 
 	/**
@@ -720,9 +708,8 @@ public final class Dictionary {
 	 * passes the RECORD by position, in the precision of the type it is bound as, so a table or a cursor of the same
 	 * bare types and another precision, read first, rounded a {@code NUMBER(10,2)} to an integer on its way out, cut
 	 * a {@code TIMESTAMP(6)}'s fraction on its way in and out, padded a {@code CHAR(5)} to 10, and refused values the
-	 * routine takes, measured on 12.2. Where the dictionary does not give a type's precision, as for a cursor's column
-	 * of an expression, the one table or cursor that may be the argument's is taken, as two of them may differ in it;
-	 * see {@link #chosen}.
+	 * routine takes, measured on 12.2. Where the dictionary does not give a type's precision, as for a cursor's
+	 * {@code FLOAT}, the argument is refused rather than bound as one that may round it; see {@link #chosen}.
 	 *
 	 * <p>Without either, the argument stays without a name, and {@link Argument#compositeType} refuses it (#340).
 	 */
@@ -1423,12 +1410,9 @@ public final class Dictionary {
 		List<Field> types = columns.stream().map(c -> new Field(null, FieldType.ofAttribute(c.typeName(), c.typeOwner(),
 				c.length(), c.precision(), c.scale(), c.charUsed()))).toList();
 		Collection<List<Field>> records = unnamedRecordFields(owner, packageName).values();
-		// of its types exactly, if any is; else of those that may be (#429)
+		// of its types exactly (#429)
 		List<List<Field>> ofItsShape = records.stream()
 				.filter(fields -> typesMatch(fields, types) == FieldType.Match.SAME).toList();
-		if (ofItsShape.isEmpty()) {
-			ofItsShape = records.stream().filter(fields -> typesMatch(fields, types) == FieldType.Match.MAYBE).toList();
-		}
 		Set<List<String>> names = namesOf(ofItsShape);
 		if (names.size() > 1) {
 			// a table's %ROWTYPE of the same types, which #351 binds as the table, names its fields otherwise: the

@@ -26,10 +26,15 @@ import java.util.Objects;
  * semantics, whatever the character set.</li>
  * </ul>
  *
- * <p>Some are not known: a cursor's column of an expression, as {@code CAST(x AS NUMBER(10,2))} or {@code SUM(x)}, is
- * a {@code NUMBER} without a precision in both {@code ALL_ARGUMENTS} and {@code ALL_PLSQL_TYPE_ATTRS}, as is a
- * cursor's column of {@code INTEGER} in {@code ALL_ARGUMENTS}; a {@code FLOAT(10)} is 13 there through a cursor, 10
- * through its table. Such a field {@link Match#MAYBE may be} the other's.
+ * <p>A {@code NUMBER} without a precision or a scale holds any number, wherever the dictionary says so, measured on
+ * 12.2 by assigning 1.23456789 to each field: a cursor's column of {@code INTEGER}, of {@code NUMBER(*,2)} or of an
+ * expression, as {@code CAST(x AS NUMBER(10,2))} or {@code SUM(x)}, keeps it whole in the cursor's {@code %ROWTYPE},
+ * where the table's {@code %ROWTYPE} rounds it, and the dictionary gives that cursor's column without a precision,
+ * the table's with one.
+ *
+ * <p>Only a {@code FLOAT}'s precision is not known: {@code ALL_PLSQL_TYPE_ATTRS} names a cursor's column of one
+ * {@code REAL}, without it, and a {@code FLOAT(10)} there rounds 1.23456789 to 1.235. Such a field {@link Match#MAYBE
+ * may be} the other's, which the library does not take for it: bound as the wrong one, a value would lose digits.
  *
  * @param kind      the type, as {@code NUMBER}, {@code TIMESTAMP WITH TIME ZONE}, or an OBJECT's or a collection's
  *                  {@code OWNER.NAME}
@@ -37,8 +42,8 @@ import java.util.Objects;
  * @param scale     a {@code NUMBER}'s scale, a timestamp's or an interval's fraction of a second
  * @param length    a string's length, in {@code semantics}, or a {@code RAW}'s, in bytes
  * @param semantics a string's length semantics, {@code B} or {@code C}
- * @param known     whether the dictionary gives all of it: false for a {@code NUMBER} or a {@code FLOAT} whose
- *                  precision it may have lost
+ * @param known     whether the dictionary gives all of it: false for a cursor's {@code FLOAT}, whose precision
+ *                  {@code ALL_PLSQL_TYPE_ATTRS} does not give
  */
 record FieldType(String kind, Integer precision, Integer scale, Integer length, String semantics, boolean known) {
 
@@ -78,11 +83,12 @@ record FieldType(String kind, Integer precision, Integer scale, Integer length, 
 		}
 		String kind = kindOf(dataType);
 		return switch (family(kind)) {
-			// empty for a cursor's column of an expression or of INTEGER: not known
-			case NUMBER -> precision == null && scale == null ? unknown(kind)
-					: new FieldType(kind, precision == null ? 38 : precision, scale == null ? 0 : scale, null, null, true);
-			// 13 for a FLOAT(10) through a cursor, 10 through its table
-			case FLOAT -> unknown(kind);
+			// empty for a column of NUMBER, and for a cursor's column of an expression or of INTEGER, which hold any
+			// number in the cursor's %ROWTYPE
+			case NUMBER -> precision == null && scale == null ? number(kind, null, null)
+					: number(kind, precision == null ? 38 : precision, scale == null ? 0 : scale);
+			// 13 for a FLOAT(10) through a cursor, as the driver describes it too, 10 through its table
+			case FLOAT -> new FieldType(kind, precision, null, null, null, true);
 			case STRING -> string(kind, charLength, charUsed);
 			case RAW -> new FieldType(kind, null, null, dataLength, null, true);
 			// a timestamp's fraction in DATA_PRECISION, empty for 0
@@ -101,8 +107,8 @@ record FieldType(String kind, Integer precision, Integer scale, Integer length, 
 		String kind = kindOf(dataType);
 		return switch (family(kind)) {
 			// NUMBER, without either, holds any number; NUMBER(*,2) and INTEGER have no precision, 38
-			case NUMBER -> precision == null && scale == null ? new FieldType(kind, null, null, null, null, true)
-					: new FieldType(kind, precision == null ? 38 : precision, scale == null ? 0 : scale, null, null, true);
+			case NUMBER -> precision == null && scale == null ? number(kind, null, null)
+					: number(kind, precision == null ? 38 : precision, scale == null ? 0 : scale);
 			case FLOAT -> new FieldType(kind, precision, null, null, null, true);
 			case STRING -> string(kind, charLength, charUsed);
 			case RAW -> new FieldType(kind, null, null, dataLength, null, true);
@@ -120,9 +126,10 @@ record FieldType(String kind, Integer precision, Integer scale, Integer length, 
 		}
 		String kind = kindOf(typeName);
 		return switch (family(kind)) {
-			// empty for a cursor's column of an expression, CAST(x AS NUMBER(10,2)) as SUM(x): not known
-			case NUMBER -> precision == null ? unknown(kind)
-					: new FieldType(kind, precision, scale == null ? 0 : scale, null, null, true);
+			// empty for a cursor's column of an expression, CAST(x AS NUMBER(10,2)) as SUM(x), or of INTEGER, which
+			// holds any number in the cursor's %ROWTYPE
+			case NUMBER -> precision == null ? number(kind, null, null)
+					: number(kind, precision, scale == null ? 0 : scale);
 			// a FLOAT is REAL here, without its precision
 			case FLOAT -> unknown(kind);
 			case STRING -> string(kind, length, charUsed);
@@ -176,6 +183,11 @@ record FieldType(String kind, Integer precision, Integer scale, Integer length, 
 
 	private static FieldType named(String owner, String name) {
 		return new FieldType(owner + "." + name, null, null, null, null, true);
+	}
+
+	/** A {@code NUMBER} of {@code precision} and {@code scale}, or of any number, without either. */
+	private static FieldType number(String kind, Integer precision, Integer scale) {
+		return new FieldType(kind, precision, scale, null, null, true);
 	}
 
 	private static FieldType unknown(String kind) {
