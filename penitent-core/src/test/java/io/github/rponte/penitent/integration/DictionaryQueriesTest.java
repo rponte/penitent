@@ -343,6 +343,48 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 		}
 	}
 
+	/**
+	 * The views of a package's types, {@code ALL_PLSQL_TYPES}, {@code ALL_PLSQL_TYPE_ATTRS} and
+	 * {@code ALL_PLSQL_COLL_TYPES}, reach a package's types by {@code TYPE$.PACKAGE_OBJ#} and
+	 * {@code COLLECTION$.PACKAGE_OBJ#}, which no index leads with. On 12.2, Oracle reads the whole of the
+	 * {@code TYPE$} cluster for them, and of {@code COLLECTION$}: about 3,000 to 7,000 buffer gets a query with the
+	 * image's dictionary, which grow with every type of the database, 11,600 to 20,200 with an ERP's (#360). Through the
+	 * indexes that hold the package's object number, a fast full scan reads about 40 to 400.
+	 *
+	 * <p>The views have no column of the package's object id, so the filter cannot change, as it did for
+	 * {@code ALL_ARGUMENTS} (#354). A RECORD with collections reads all three views; a cursor's {@code %ROWTYPE}, the
+	 * cursors of the package, before 18c. In a session that compares linguistically, the filters by owner and package
+	 * reach no index, and the branch of a table's {@code %ROWTYPE} as an attribute read the whole of {@code OBJ$} and
+	 * looked up {@code ATTRIBUTE$} for each object, about 2,100 buffer gets, until it was led from the package's types.
+	 */
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = { "record, binary", "record, linguistic", "cursor, binary", "cursor, linguistic" })
+	@DisplayName("a package's types are read in few buffer gets, as the indexes of their package reach them")
+	void package_types_in_few_buffer_gets(String kind) throws SQLException {
+		Runnable firstCall = kind.startsWith("record")
+				? () -> PlsqlPackages.create(RecordAndRowtypeTest.Composites.class, profiler.dataSource())
+						.echoRichRecord(new RecordAndRowtypeTest.RichRecord(1L,
+								new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE),
+								new RecordAndRowtypeTest.Address("A", 1), List.of("a"), List.of("b")))
+				: () -> PlsqlPackages.create(RowtypeArgumentsTest.CursorRow.class, profiler.dataSource())
+						.idOf(new RowtypeArgumentsTest.ItemId(1L, "one"));
+		try {
+			if (kind.endsWith("linguistic")) {
+				session("ALTER SESSION SET NLS_COMP = LINGUISTIC NLS_SORT = WEST_EUROPEAN");
+			}
+			// parsed first: a hard parse reads the dictionary as well
+			firstCall.run();
+
+			DictionaryProfiler.Gets gets = profiler.gets("%all_plsql_%", () -> repeat(firstCall, 5));
+
+			assumeTrue(gets.perExecution() >= 0, "V$SQL cannot be read here");
+			assertThat(gets.perExecution()).as("buffer gets per query of a package's types, %s", gets)
+					.isLessThan(1_000);
+		} finally {
+			session("ALTER SESSION SET NLS_COMP = BINARY NLS_SORT = BINARY");
+		}
+	}
+
 	private static final int EXECUTIONS = 20;
 
 	private static void repeat(Runnable action, int times) {

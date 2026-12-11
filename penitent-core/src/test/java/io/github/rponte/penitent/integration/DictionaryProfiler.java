@@ -132,28 +132,47 @@ final class DictionaryProfiler implements AutoCloseable {
 	 * all for queries that returned rows.
 	 */
 	long argumentGets(Runnable action) {
-		long before = argumentGets();
-		action.run();
-		long after = argumentGets();
-		return before < 0 || after < 0 ? -1 : after - before;
+		return gets("%from all_arguments%", action).bufferGets();
 	}
 
-	private long argumentGets() {
+	/** What the queries of a kind cost between two moments: their buffer gets and executions. */
+	record Gets(long bufferGets, long executions) {
+
+		/** The buffer gets of an execution, on average, or -1 where they cannot be read or nothing ran. */
+		long perExecution() {
+			return bufferGets < 0 || executions <= 0 ? -1 : bufferGets / executions;
+		}
+	}
+
+	/**
+	 * The buffer gets and executions, from {@code V$SQL}, of the queries whose text is {@code like} the pattern, in
+	 * lower case, that {@code action} ran; -1 for both where they cannot be read.
+	 */
+	Gets gets(String like, Runnable action) {
+		Gets before = gets(like);
+		action.run();
+		Gets after = gets(like);
+		return before.bufferGets() < 0 || after.bufferGets() < 0 ? new Gets(-1, -1)
+				: new Gets(after.bufferGets() - before.bufferGets(), after.executions() - before.executions());
+	}
+
+	private Gets gets(String like) {
 		if (admin == null) {
-			return -1;
+			return new Gets(-1, -1);
 		}
 		// the full text: the first 1000 characters, SQL_TEXT, may end before the FROM
 		try (PreparedStatement statement = admin.prepareStatement("""
-				select nvl(sum(buffer_gets), 0) from v$sql
+				select nvl(sum(buffer_gets), 0), nvl(sum(executions), 0) from v$sql
 				 where parsing_schema_name = (select username from v$session where sid = ?)
-				   and lower(sql_fulltext) like '%from all_arguments%'""")) {
+				   and lower(sql_fulltext) like ?""")) {
 			statement.setLong(1, sid);
+			statement.setString(2, like);
 			try (ResultSet rs = statement.executeQuery()) {
 				rs.next();
-				return rs.getLong(1);
+				return new Gets(rs.getLong(1), rs.getLong(2));
 			}
 		} catch (SQLException e) {
-			return -1;
+			return new Gets(-1, -1);
 		}
 	}
 

@@ -272,6 +272,15 @@ All notable changes to this project are listed here. The format follows
   about 32,000 buffer gets, even when a table fit every such argument or the package had no cursor. The cursors are now
   read only for an argument that no table fits: one query less for a `%ROWTYPE` or a RECORD of such a package
   ([#393](https://github.com/rponte/penitent/issues/393)).
+- On Oracle 12.2, reading a package's types, a `RECORD`'s fields, a collection's element, a type's typecode and a
+  cursor's `%ROWTYPE`, read the whole of the dictionary's `TYPE$` or `COLLECTION$`, which no index reaches by package:
+  5,000 to 7,900 buffer gets a query on the test image, growing with every type of the database. Before 18c, these
+  queries now read them through the indexes that hold the package's number, with the same rows: under 250 buffer gets
+  a query, in a session that compares in binary and in one that compares linguistically. Measured with
+  `DictionaryReport` on 12.2, with a dictionary of an ERP's size, a RECORD's fields went from 7,900 to 320 buffer gets
+  in binary and from 14,400 to 340 linguistically; the first call of a routine with a RECORD from 15.3 to 5.5 ms and
+  from 23.0 to 8.2 ms at the median, and `validate` of 30 methods of a package from 16.0 to 5.7 ms and from 24.2 to
+  9.1 ms ([#360](https://github.com/rponte/penitent/issues/360)).
 - `penitent-test` on Oracle 12.2: a stub that returned a `RECORD` of a package, a `%ROWTYPE` or an `INDEX BY`, set one
   as an `OUT`, or matched one by value, did not compile, with `PLS-00222` or `PLS-00306`, since their qualified
   expressions exist from 18c on. Below 18c, such a value is now written by builders named as the types, in a package

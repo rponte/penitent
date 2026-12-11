@@ -794,18 +794,25 @@ public final class Dictionary {
 	 * its columns' types, in their order (#350). {@code ALL_PLSQL_TYPES} lists a cursor's row, of typecode
 	 * {@code CURSOR ROWTYPE}, on every version, and not a table's; before 19c, as on Oracle 12.2 and 18c (#347),
 	 * {@code ALL_PLSQL_TYPE_ATTRS} names its columns {@code ATTR_1}, {@code ATTR_2}..., so they go without a name.
+	 * Before 18c, the views are read through the indexes of the package's types, not the whole of {@code TYPE$}
+	 * (#360), by hints that depend on the text of 12.2's views and of this query: see {@code TYPES_BY_PACKAGE}.
 	 */
 	private Map<String, List<Field>> cursorsOf(String owner, String packageName) {
 		Map<String, List<Field>> cursors = new LinkedHashMap<>();
+		// before 18c, through the indexes of the package's types, not the whole of TYPE$ (#360): the hints name blocks
+		// of both views as 12.2 numbers them in this query, so a change to its text has them found again, see
+		// CURSOR_TYPES_BY_PACKAGE
 		query("""
-				select a.type_name, a.attr_type_name, a.attr_type_owner
+				select :hint a.type_name, a.attr_type_name, a.attr_type_owner
 				  from all_plsql_types t
 				  join all_plsql_type_attrs a
 				    on a.owner = t.owner and a.package_name = t.package_name and a.type_name = t.type_name
 				 where t.owner = ? and t.package_name = ? and t.typecode = 'CURSOR ROWTYPE'
 				 order by a.type_name, a.attr_no
-				""", (rs, n) -> cursors.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
-				.add(new Field(null, rs.getString(2), rs.getString(3), null)), owner, packageName);
+				""".replace(":hint", before18c(CURSOR_TYPES_BY_PACKAGE)),
+				(rs, n) -> cursors.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
+						.add(new Field(null, rs.getString(2), rs.getString(3), null)),
+				owner, packageName);
 		return cursors;
 	}
 
@@ -996,6 +1003,60 @@ public final class Dictionary {
 	 * more spikes of 3 to 4 seconds. A hint the database does not know is ignored, never an error, and only 12.2 gets it.
 	 */
 	private static final String SERIAL_CDB_VIEWS = "OPT_PARAM('_px_cdb_view_enabled' 'false')";
+
+	/*
+	 * The hints that read a package's types through the indexes that hold their package's object number, before 18c
+	 * (#360). The views of a package's types reach them by TYPE$.PACKAGE_OBJ# and COLLECTION$.PACKAGE_OBJ#, which no
+	 * index leads with, so on 12.2 Oracle reads the whole of the TYPE$ cluster, or of COLLECTION$, in some branches of
+	 * the view's UNION: 3,000 to 7,000 buffer gets a query with the test image's dictionary, 11,600 to 20,200 with an
+	 * ERP's, growing with every type of the database. I_TYPE6 (TOID, VERSION#, TYP_NAME, PACKAGE_OBJ#) and
+	 * I_COLLECTION1 (TOID, VERSION#, PACKAGE_OBJ#) hold the number, and a fast full scan of them read 40 to 400, with
+	 * the same rows. The views have no column of the package's object id, so the filter cannot change, as it did for
+	 * ALL_ARGUMENTS (#354).
+	 *
+	 * Only before 18c: from 18c on the queries go without them, and 26ai reads the same views in a few hundred buffer
+	 * gets at most.
+	 *
+	 * FRAGILE: each hint names a branch inside a SYS view by its query block, as 12.2's plan numbers them (SEL$1 is
+	 * the query, the view's branches follow, and in a join the second view's are numbered after the first's), and an
+	 * alias of that branch, "T" for TYPE$ or "C" for COLLECTION$. They depend on the text of 12.2's views, which Oracle
+	 * does not document and a patch may change, and on the text of the query that carries them. A hint whose block,
+	 * alias or index does not exist is ignored without an error: the query still returns the right rows, only it reads
+	 * the whole of TYPE$ again. So:
+	 * - a change to one of these queries, as another view, a join, a subquery or a reordering, renumbers the blocks:
+	 *   find them again in the plan's ALIAS section (DBMS_XPLAN.DISPLAY_CURSOR(sql_id, child, 'ALLSTATS LAST ALIAS'))
+	 *   and update the hints;
+	 * - DictionaryQueriesTest.package_types_in_few_buffer_gets fails on 12.2 when the hints stop applying, as it fails
+	 *   without them.
+	 */
+	private static final String TYPES_BY_PACKAGE = "INDEX_FFS(@\"SEL$2\" \"T\"@\"SEL$2\" I_TYPE6)";
+
+	/*
+	 * The view's third branch, of a table's %ROWTYPE as an attribute, goes from the attributes to OID$ and to the
+	 * table's object, AO, a view of OBJ$ whose block is SEL$69. In a session that compares linguistically, the filters
+	 * by owner and package reach no index, and 12.2 started from OID$ and the whole of OBJ$, then looked up
+	 * ATTRIBUTE$ for each, 764 times: 2,100 buffer gets. Started from the package's types and their attributes, and
+	 * reaching the table's object by its number, as in binary.
+	 */
+	private static final String TYPE_ATTRS_BY_PACKAGE = "INDEX_FFS(@\"SEL$2\" \"T\"@\"SEL$2\" I_TYPE6)"
+			+ " INDEX_FFS(@\"SEL$54\" \"T\"@\"SEL$54\" I_TYPE6) LEADING(@\"SEL$54\" \"T\"@\"SEL$54\" \"A\"@\"SEL$54\")"
+			+ " USE_NL(@\"SEL$54\" \"A\"@\"SEL$54\") USE_NL(@\"SEL$69\" \"O\"@\"SEL$69\")";
+
+	/**
+	 * ALL_PLSQL_TYPES joined to ALL_PLSQL_TYPE_ATTRS: the attributes' blocks come after the 14 of the types'. Without the
+	 * third branch's join order: a cursor's columns are not a table's %ROWTYPE, and led as the RECORDs' are, the query
+	 * read 2,500 buffer gets, where it reads about 300.
+	 */
+	private static final String CURSOR_TYPES_BY_PACKAGE = TYPES_BY_PACKAGE
+			+ " INDEX_FFS(@\"SEL$16\" \"T\"@\"SEL$16\" I_TYPE6) INDEX_FFS(@\"SEL$68\" \"T\"@\"SEL$68\" I_TYPE6)";
+
+	private static final String COLL_TYPES_BY_PACKAGE = "INDEX_FFS(@\"SEL$2\" \"C\"@\"SEL$2\" I_COLLECTION1)"
+			+ " INDEX_FFS(@\"SEL$32\" \"C\"@\"SEL$32\" I_COLLECTION1) INDEX_FFS(@\"SEL$62\" \"C\"@\"SEL$62\" I_COLLECTION1)";
+
+	/** {@code hints} as a query's hint before 18c, and nothing from 18c on. */
+	private String before18c(String hints) {
+		return database() < 18 ? "/*+ " + hints + " */" : "";
+	}
 
 	/**
 	 * Where the dictionary queries take the names of routines: before 18c (#354), one bind of a collection,
@@ -1202,7 +1263,9 @@ public final class Dictionary {
 	/**
 	 * The typecode of each of {@code types}, as {@code OBJECT} or {@code COLLECTION}, of {@code packageName} or, when
 	 * it is {@code null}, of the schema, in a query per {@value RoutineSignatures#NAMES_PER_QUERY} names (#169). A type
-	 * that is not there is left out.
+	 * that is not there is left out. Before 18c, a package's are read through the indexes of its types, not the whole
+	 * of {@code TYPE$} (#360), by a hint that depends on the text of 12.2's view and of this query: see
+	 * {@code TYPES_BY_PACKAGE}.
 	 */
 	public Map<String, String> typecodesOf(String owner, String packageName, Collection<String> types) {
 		Map<String, String> typecodes = new HashMap<>();
@@ -1213,7 +1276,9 @@ public final class Dictionary {
 			}
 			binds.addAll(chunk);
 			query((packageName != null
-					? "select type_name, typecode from all_plsql_types"
+					// before 18c, through the indexes of the package's types, not the whole of TYPE$ (#360): the
+					// hint names a block of the view as 12.2 numbers it in this query, see TYPES_BY_PACKAGE
+					? "select " + before18c(TYPES_BY_PACKAGE) + " type_name, typecode from all_plsql_types"
 							+ " where owner = ? and package_name = ? and type_name in (:names)"
 					: "select type_name, typecode from all_types where owner = ? and type_name in (:names)")
 					.replace(":names", marks(chunk.size())), (rs, n) -> {
@@ -1232,6 +1297,9 @@ public final class Dictionary {
 	 * {@code %ROWTYPE}'s as its table's columns, in a query per {@value RoutineSignatures#NAMES_PER_QUERY} names. An
 	 * invisible column has no {@code COLUMN_ID}, and PL/SQL leaves it out of a {@code %ROWTYPE}. An {@code OBJECT}
 	 * only references schema-level types, so its attributes have no package. A type that is not there is left out.
+	 * Before 18c, a {@code RECORD}'s are read through the indexes of the package's types, not the whole of
+	 * {@code TYPE$} (#360), by hints that depend on the text of 12.2's view and of this query: see
+	 * {@code TYPES_BY_PACKAGE}.
 	 */
 	public Map<String, List<Attribute>> attributesOf(CompositeType.Kind kind, String owner, String packageName,
 			Collection<String> types) {
@@ -1250,13 +1318,15 @@ public final class Dictionary {
 						 where owner = ? and type_name in (:names)
 						 order by type_name, attr_no
 						""";
+				// before 18c, through the indexes of the package's types, not the whole of TYPE$ (#360): the hints
+				// name blocks of the view as 12.2 numbers them in this query, see TYPE_ATTRS_BY_PACKAGE
 				case PLSQL_RECORD -> """
-						select type_name, attr_no, attr_name, attr_type_name, attr_type_owner, attr_type_package,
+						select :hint type_name, attr_no, attr_name, attr_type_name, attr_type_owner, attr_type_package,
 						       attr_type_mod, precision as attr_precision, scale as attr_scale
 						  from all_plsql_type_attrs
 						 where owner = ? and package_name = ? and type_name in (:names)
 						 order by type_name, attr_no
-						""";
+						""".replace(":hint", before18c(TYPE_ATTRS_BY_PACKAGE));
 				case ROWTYPE -> """
 						select table_name as type_name, column_id as attr_no, column_name as attr_name,
 						       data_type as attr_type_name, data_type_owner as attr_type_owner,
@@ -1377,7 +1447,9 @@ public final class Dictionary {
 
 	/**
 	 * What each of {@code collections} holds, of {@code packageName} or, when it is {@code null}, of the schema, in a
-	 * query per {@value RoutineSignatures#NAMES_PER_QUERY} names. A collection that is not there is left out.
+	 * query per {@value RoutineSignatures#NAMES_PER_QUERY} names. A collection that is not there is left out. Before
+	 * 18c, a package's are read through the index of its collections, not the whole of {@code COLLECTION$} (#360), by
+	 * hints that depend on the text of 12.2's view and of this query: see {@code TYPES_BY_PACKAGE}.
 	 */
 	public Map<String, CollectionOf> collectionsOf(String owner, String packageName, Collection<String> collections) {
 		Map<String, CollectionOf> found = new HashMap<>();
@@ -1388,12 +1460,14 @@ public final class Dictionary {
 			}
 			binds.addAll(chunk);
 			query((packageName != null
+					// before 18c, through the index of the package's collections, not the whole of COLLECTION$ (#360):
+					// the hints name blocks of the view as 12.2 numbers them in this query, see COLL_TYPES_BY_PACKAGE
 					? """
-							select type_name, elem_type_owner, elem_type_package, elem_type_name, elem_type_mod, index_by,
-							       precision, scale
+							select :hint type_name, elem_type_owner, elem_type_package, elem_type_name, elem_type_mod,
+							       index_by, precision, scale
 							  from all_plsql_coll_types
 							 where owner = ? and package_name = ? and type_name in (:names)
-							"""
+							""".replace(":hint", before18c(COLL_TYPES_BY_PACKAGE))
 					: """
 							select type_name, elem_type_owner, null as elem_type_package, elem_type_name, elem_type_mod,
 							       null as index_by, precision, scale
