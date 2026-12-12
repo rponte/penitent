@@ -6,6 +6,18 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.37.0]
+
+Penitent runs on Oracle Database 12.2, the core and `penitent-test` alike, measured on every pull request with drivers
+19 and 23, in `AL32UTF8` and in `WE8DEC`, and on demand with drivers 19, 21 and 23; a driver older than 19 is refused.
+A cursor's column that is itself a cursor, `CURSOR(...)`, is read into a `List`, at any depth, and a `@PlsqlBlock`
+gives back `PlsqlOut` outputs besides `:result`, `IN OUT` ones included. A package RECORD with a field of a table's
+`%ROWTYPE` is read and sent. What never worked is refused before the call, with a way out: a block's parameter that no
+placeholder uses, unless `@PlsqlTransient` says so, a block that writes into an input or into a field of an output, a
+routine's cursor parameter, an `XMLTYPE`, and a cursor's column that is a collection. `PlsqlFeature` turns a behavior
+on or off, the first one following the synonyms of a name that is not found, and a mock describes the routine with the
+settings of the application's proxy.
+
 ### Upgrading from 0.36.0
 
 1. A `@PlsqlBlock` method whose parameter no placeholder uses is refused, by `validate` and before its first call,
@@ -1486,7 +1498,8 @@ driven by the database dictionary: see the [README](https://github.com/rponte/pe
 
 - Spring Boot 4.1.2 for the versions the library is built and tested with.
 
-[Unreleased]: https://github.com/rponte/penitent/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/rponte/penitent/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/rponte/penitent/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/rponte/penitent/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/rponte/penitent/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/rponte/penitent/compare/v0.33.0...v0.34.0
