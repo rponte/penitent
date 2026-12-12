@@ -48,13 +48,14 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
-- Oracle Database 12.2, the core and `penitent-test` alike ([#256](https://github.com/rponte/penitent/issues/256)).
-  Each pull request runs the whole suite there, on images built from Oracle's own binaries (`docker/oracle-12.2`):
-  in `AL32UTF8` with `ojdbc8` of driver 19, which Oracle lists for 12.2, and with `ojdbc17` of driver 23, which passes
-  it without Oracle's support; and in `WE8DEC`, a character set that is not Unicode. Driver
-  21, which Oracle lists too, has not run there yet. What it took is under Fixed, in the entries "On Oracle 12.2"; what
-  differs there is in [Database versions](docs/compatibility.md#database-versions), and one more under Known issues.
-  Oracle 18c and 12.1 are not measured.
+- Oracle Database 12.2, the core and `penitent-test` alike ([#256](https://github.com/rponte/penitent/issues/256)). Each
+  pull request runs the whole suite there, on images built from Oracle's own binaries (`docker/oracle-12.2`): in
+  `AL32UTF8` with `ojdbc8` of driver 19, which Oracle lists for 12.2, and with `ojdbc17` of driver 23, which passes it
+  without Oracle's support; and in `WE8DEC`, a character set that is not Unicode. On demand, as before a release,
+  CI-legacy runs it with every artifact of drivers 19, 21 and 23, in both
+  ([#445](https://github.com/rponte/penitent/issues/445)). What it took is under Fixed, in the entries "On Oracle 12.2";
+  what differs there is in [Database versions](docs/compatibility.md#database-versions), and one more under Known
+  issues. Oracle 18c and 12.1 are not measured.
 - A cursor's column that is itself a cursor, from a `CURSOR(...)` expression, is read into a `List` property of a
   record or a JavaBean, each child row mapped as a cursor's rows are, at any depth, of a routine's return value, an
   `OUT` or a block's ([#121](https://github.com/rponte/penitent/issues/121)). Each child is read while its row is
