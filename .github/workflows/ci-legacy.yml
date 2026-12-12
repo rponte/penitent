@@ -1,0 +1,52 @@
+name: CI-legacy
+
+# Oracle 12.2, out of Oracle's support, crossed with every driver and Java, on demand only (#445): before a release,
+# and after a change to a dictionary query. CI runs three jobs of 12.2 on each pull request and push to main; this runs
+# them all, on both of Penitent's images (docker/oracle-12.2), AL32UTF8 and WE8DEC, a character set that is not
+# Unicode (#396):
+#   gh workflow run CI-legacy --ref <branch>
+# Driver 23, the library's default, in each artifact, ojdbc17 on Java 21 and 17; drivers 21 and 19, which Oracle's
+# interoperability matrix lists as having supported 12.2, in each of theirs. Every job fails the run, driver 23's too,
+# though Oracle never supported it on 12.2: an application on 19c or later that calls a 12.2 too runs one driver for
+# both. The build is CI's own, build.yml.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-legacy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      builds: ${{ steps.builds.outputs.builds }}
+    steps:
+      - id: builds
+        env:
+          IMAGES: >-
+            {"12.2 EE AL32UTF8": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211",
+             "12.2 EE WE8DEC": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211"}
+          DRIVERS: >-
+            [{"java": "21", "artifact": "ojdbc17"},
+             {"java": "17", "artifact": "ojdbc17"},
+             {"java": "21", "artifact": "ojdbc11"},
+             {"java": "21", "artifact": "ojdbc8"},
+             {"java": "21", "artifact": "ojdbc11", "version": "21.24.0.0"},
+             {"java": "21", "artifact": "ojdbc8", "version": "21.24.0.0"},
+             {"java": "21", "artifact": "ojdbc10", "version": "19.33.0.0"},
+             {"java": "21", "artifact": "ojdbc8", "version": "19.33.0.0"}]
+        run: |
+          builds=$(jq -nc --argjson images "$IMAGES" --argjson drivers "$DRIVERS" '
+            [$images | to_entries[] as $db | $drivers[] | {database: $db.key, image: $db.value} + .] | {include: .}')
+          echo "$builds" | jq .
+          echo "builds=$builds" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: matrix
+    uses: ./.github/workflows/build.yml
+    with:
+      builds: ${{ needs.matrix.outputs.builds }}
