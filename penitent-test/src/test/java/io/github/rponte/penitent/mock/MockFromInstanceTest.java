@@ -80,6 +80,7 @@ class MockFromInstanceTest {
 		assertThat(freights.calculate("SP", "CE")).isEqualByComparingTo("24.90");
 	}
 
+	@UsesSpring
 	@Test
 	@DisplayName("mock(instance): a bean that Spring wrapped, as for @Validated, reached through its wrapper")
 	void from_a_bean_spring_wrapped() {
@@ -110,6 +111,7 @@ class MockFromInstanceTest {
 		}
 	}
 
+	@UsesSpring
 	@Test
 	@DisplayName("mock(class): the class of Penitent's proxy, and of a bean Spring wrapped, take the interface they"
 			+ " implement")
@@ -167,9 +169,20 @@ class MockFromInstanceTest {
 
 	/** {@code freights} inside a Spring proxy with advice of its own, as {@code @Validated} or Resilience4j put it. */
 	private static Freights wrappedBySpring(Freights freights) {
-		ProxyFactory factory = new ProxyFactory(freights);
-		factory.addInterface(Freights.class);
-		factory.addAdvice((MethodInterceptor) invocation -> invocation.proceed());
-		return (Freights) factory.getProxy();
+		return SpringWrapper.wrap(freights);
+	}
+
+	/**
+	 * Spring's AOP in a class of its own: the interceptor's lambda is a method of the class it is written in, whose
+	 * signature names Spring's types, so that this test's class would not load without Spring (see UsesSpring).
+	 */
+	private static final class SpringWrapper {
+
+		static Freights wrap(Freights freights) {
+			ProxyFactory factory = new ProxyFactory(freights);
+			factory.addInterface(Freights.class);
+			factory.addAdvice((MethodInterceptor) invocation -> invocation.proceed());
+			return (Freights) factory.getProxy();
+		}
 	}
 }

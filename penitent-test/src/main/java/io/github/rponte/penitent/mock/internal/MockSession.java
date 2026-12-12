@@ -22,6 +22,7 @@ import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.metadata.CompositeType;
+import io.github.rponte.penitent.internal.metadata.Dictionary;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.proxy.RoutineInvocationHandler;
 import io.github.rponte.penitent.internal.proxy.Views;
@@ -61,6 +62,23 @@ public final class MockSession implements RowTypes {
 	private final Map<Stub, String> shownStubs = new HashMap<>();
 	private final Map<String, String> rowTypes = new HashMap<>();
 	/**
+	 * Below Oracle 18c, the package of builders of each package of types, by the package as PL/SQL names it: see
+	 * {@link #buildersOf}.
+	 */
+	private final Map<String, Builders> builders = new HashMap<>();
+	/**
+	 * Whether the database has the qualified expressions of a RECORD and an {@code INDEX BY}, from Oracle 18c on: a stub
+	 * writes them so; below, by their builders (#344).
+	 */
+	private boolean qualifiedExpressions;
+
+	/** Whether the database is older than 18c, which a few of the mocks' paths take apart (#381, #388). */
+	private boolean before18c;
+
+	/** How the stubs and verify tell two JSON documents apart, on this database's version: see JsonDocuments. */
+	private String sameDocument = JsonDocuments.sameDocument(false);
+
+	/**
 	 * The function that writes a composite type as JSON, by the type as PL/SQL names it, with an empty function for one
 	 * the mocks do not write so far: see {@link #serializerOf}.
 	 */
@@ -70,6 +88,11 @@ public final class MockSession implements RowTypes {
 	private final Map<String, List<String>> partsByDriverName = new HashMap<>();
 	/** The packages a script replaced in this test, which a stub would undo, as {@code SCHEMA.NAME}. */
 	private final java.util.Set<String> scriptedPackages = new java.util.HashSet<>();
+	/**
+	 * The packages of the routines mocked, whose arguments may name the columns of another package's cursor they take,
+	 * before 19c, as the core names them (#382).
+	 */
+	private final java.util.Set<Dictionary.ObjectName> namers = java.util.concurrent.ConcurrentHashMap.newKeySet();
 	private volatile String edition;
 	/** The schema of the mocks, whose packages have editions: where the subtypes of {@code %ROWTYPE} records go. */
 	private String schema;
@@ -88,8 +111,13 @@ public final class MockSession implements RowTypes {
 		}
 		long start = System.nanoTime();
 		try (Connection connection = connection()) {
+			// a driver older than the library's minimum, whose verify fails and whose INDEX BY comes back as nulls (#400)
+			io.github.rponte.penitent.internal.driver.DriverProfile.requireSupportedDriver(connection);
 			Prerequisites.require(connection, SCHEMA_VERSION);
 			schema = single(connection, "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL");
+			before18c = connection.getMetaData().getDatabaseMajorVersion() < 18;
+			qualifiedExpressions = !before18c;
+			sameDocument = JsonDocuments.sameDocument(before18c);
 			defaultEdition = single(connection,
 					"SELECT PROPERTY_VALUE FROM DATABASE_PROPERTIES WHERE PROPERTY_NAME = 'DEFAULT_EDITION'");
 			dropLeftovers(connection);
@@ -101,7 +129,7 @@ public final class MockSession implements RowTypes {
 		} catch (SQLException e) {
 			throw new IllegalStateException("failed to create the test's edition: " + e.getMessage(), e);
 		}
-		dataSource.enter(edition, defaultEdition, this);
+		dataSource.enter(edition, defaultEdition, this, before18c);
 	}
 
 	public void end() {
@@ -109,7 +137,7 @@ public final class MockSession implements RowTypes {
 			return;
 		}
 		String ending = edition;
-		dataSource.enter(null, defaultEdition, null);
+		dataSource.enter(null, defaultEdition, null, false);
 		edition = null;
 		stubsByPackage.clear();
 		shownStubs.clear();
@@ -117,6 +145,9 @@ public final class MockSession implements RowTypes {
 		scriptedPackages.clear();
 		synchronized (rowTypes) {
 			rowTypes.clear();
+		}
+		synchronized (builders) {
+			builders.clear();
 		}
 		synchronized (serializers) {
 			serializers.clear();
@@ -267,7 +298,8 @@ public final class MockSession implements RowTypes {
 	 * converter and {@code @PlsqlBoolean}, so the mapping is the one the application uses: an enum by its name, a UUID
 	 * as text, a boolean by its literals, {@code @PlsqlType} and {@code @PlsqlAttr} for a composite; and the PL/SQL is
 	 * written from what it encoded. A RECORD, a {@code %ROWTYPE} and an {@code INDEX BY} have no constructor, and are
-	 * written as qualified expressions, as {@link PlsqlLiterals#constructor} says.
+	 * written as qualified expressions, as {@link PlsqlLiterals#constructor} says; below Oracle 18c, which has none, by
+	 * their builders (see {@link #buildersOf}).
 	 */
 	private Stub written(Stub stub, RoutineMetadata routine, Map<String, String> serializers) {
 		Invocation invocation = stub.invocation();
@@ -394,8 +426,9 @@ public final class MockSession implements RowTypes {
 
 	/**
 	 * A stub's value, written, as the database writes it into JSON, as an argument is shown: a composite by its
-	 * writer, without what {@code leftOut} names; a {@code BOOLEAN} as {@code true} or {@code false}; anything else
-	 * through {@code JSON_ARRAY}, so a date, a number or a text is written as the argument's is.
+	 * writer, without what {@code leftOut} names; a {@code BOOLEAN} as {@code true} or {@code false}; anything else as
+	 * the mocked body writes it (see {@link JsonText}), so a date, a number or a text is written as the argument's is;
+	 * Oracle's {@code JSON} type, from 21c on, through {@code JSON_ARRAY}.
 	 */
 	private String shownValue(RoutineMetadata.Argument parameter, Object value, String serializer, String leftOut,
 			Connection connection) throws SQLException {
@@ -407,13 +440,17 @@ public final class MockSession implements RowTypes {
 		}
 		// into a variable of the parameter's type first: the literal, of 32 KB pieces as the stub's, is PL/SQL's, and
 		// SQL takes 4,000 bytes
-		try (java.sql.CallableStatement call = connection.prepareCall("DECLARE\n  l_value " + variableType(parameter)
-				+ " := " + BodyRewriter.written(parameter, value) + ";\nBEGIN\n  SELECT JSON_ARRAY(l_value NULL ON NULL"
-				+ " RETURNING CLOB) INTO ? FROM DUAL;\nEND;")) {
+		JsonText.Writer writer = new JsonText.Writer();
+		String type = variableType(parameter);
+		String scalar = writer.scalar(type, "l_value");
+		String declare = "DECLARE\n  l_value " + type + " := " + BodyRewriter.written(parameter, value) + ";\n";
+		try (java.sql.CallableStatement call = connection.prepareCall(scalar != null
+				? declare + writer.declarations() + "BEGIN\n  ? := " + scalar + ";\nEND;"
+				: declare + "BEGIN\n  SELECT JSON_ARRAY(l_value NULL ON NULL RETURNING CLOB) INTO ? FROM DUAL;\nEND;")) {
 			call.registerOutParameter(1, java.sql.Types.CLOB);
 			call.execute();
-			String array = call.getString(1);
-			return array.substring(1, array.length() - 1);
+			String text = call.getString(1);
+			return scalar != null ? text : text.substring(1, text.length() - 1);
 		}
 	}
 
@@ -451,8 +488,18 @@ public final class MockSession implements RowTypes {
 	 * a collection of the schema, by its name; and a table, which the driver names for its {@code %ROWTYPE}, by the
 	 * RECORD of its columns that {@link #rowPackage} declares, since a {@code %ROWTYPE} has no qualified expression and
 	 * Oracle assigns that RECORD to it. A table and a type of one schema cannot share a name, so this is not ambiguous.
+	 * Below 18c, which has no qualified expressions, a RECORD, the {@code %ROWTYPE}'s one included, and an
+	 * {@code INDEX BY} by their builders (see {@link #buildersOf}); the rest as from 18c on.
 	 */
 	private PlsqlLiterals.Mark markOf(String driverName, Connection connection) throws SQLException {
+		CompositeType cursor = cursorRowOf(driverName, connection);
+		if (cursor != null) {
+			// a cursor's %ROWTYPE has no qualified expression either: the RECORD of its columns stands for it (#350)
+			String rowPackage = rowPackage(cursor.qualifiedBindName(), cursor);
+			return qualifiedExpressions
+					? new PlsqlLiterals.Mark("\"" + schema + "\"." + rowPackage + ".LITERAL_T", false)
+					: built(connection, schema, rowPackage, "LITERAL_T");
+		}
 		List<String> parts = partsByDriverName.get(driverName);
 		if (parts == null) {
 			parts = partsOf(driverName, connection);
@@ -465,7 +512,13 @@ public final class MockSession implements RowTypes {
 					select.setString(i + 1, parts.get(i));
 				}
 				try (ResultSet rows = select.executeQuery()) {
-					return new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), rows.next() && rows.getString(1) != null);
+					boolean collection = rows.next();
+					boolean indexed = collection && rows.getString(1) != null;
+					if (qualifiedExpressions || collection && !indexed) {
+						return new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), indexed);
+					}
+					// below 18c, a RECORD and an INDEX BY have no qualified expression: their builders stand for it
+					return built(connection, parts.get(0), parts.get(1), parts.get(2));
 				}
 			}
 		}
@@ -476,16 +529,43 @@ public final class MockSession implements RowTypes {
 				select.setString(2, parts.get(1));
 				try (ResultSet rows = select.executeQuery()) {
 					if (!rows.next()) {
-						String row = new CompositeType(CompositeType.Kind.ROWTYPE, parts.get(0), null, parts.get(1),
-								parts.get(1) + "%ROWTYPE").qualifiedBindName();
-						return new PlsqlLiterals.Mark("\"" + schema + "\"." + rowPackage(row, parts.get(0), parts.get(1))
-								+ ".LITERAL_T", false);
+						CompositeType table = new CompositeType(CompositeType.Kind.ROWTYPE, parts.get(0), null,
+								parts.get(1), parts.get(1) + "%ROWTYPE");
+						String rowPackage = rowPackage(table.qualifiedBindName(), table);
+						return qualifiedExpressions
+								? new PlsqlLiterals.Mark("\"" + schema + "\"." + rowPackage + ".LITERAL_T", false)
+								: built(connection, schema, rowPackage, "LITERAL_T");
 					}
 				}
 			}
 			return new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), false, attributeTypes(connection, parts));
 		}
 		return new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), false);
+	}
+
+	/**
+	 * The cursor's {@code %ROWTYPE} the driver names {@code driverName}, as {@code SCHEMA.PACKAGE.CURSOR%ROWTYPE} or, on
+	 * driver 23, {@code "SCHEMA"."PACKAGE.CURSOR%ROWTYPE"}: a type of the package that {@code ALL_PLSQL_TYPES} lists of
+	 * typecode {@code CURSOR ROWTYPE}; {@code null} for any other name (#350).
+	 */
+	private static CompositeType cursorRowOf(String driverName, Connection connection) throws SQLException {
+		String name = driverName.replace("\"", "");
+		if (!name.toUpperCase(Locale.ROOT).endsWith("%ROWTYPE")) {
+			return null;
+		}
+		String[] parts = name.split("\\.");
+		if (parts.length != 3) {
+			return null;
+		}
+		try (PreparedStatement select = connection.prepareStatement("SELECT 1 FROM ALL_PLSQL_TYPES WHERE OWNER = ? AND"
+				+ " PACKAGE_NAME = ? AND TYPE_NAME = ? AND TYPECODE = 'CURSOR ROWTYPE'")) {
+			for (int i = 0; i < 3; i++) {
+				select.setString(i + 1, parts[i]);
+			}
+			try (ResultSet rows = select.executeQuery()) {
+				return rows.next() ? CompositeType.cursorRowtype(parts[0], parts[1], parts[2]) : null;
+			}
+		}
 	}
 
 	/** The types of an object type's attributes, in their order, as the dictionary declares them; none for a collection. */
@@ -559,7 +639,8 @@ public final class MockSession implements RowTypes {
 		for (Stub stub : stubsByPackage.get(pkg)) {
 			RoutineMetadata routine = routineOf(stub.invocation());
 			subprograms.computeIfAbsent(BodyRewriter.callKey(routine),
-					k -> new BodyRewriter.Subprogram(routine, new ArrayList<>(), serializers(routine), stripper))
+					k -> new BodyRewriter.Subprogram(routine, new ArrayList<>(), serializers(routine), stripper,
+							sameDocument))
 					.stubs().add(new BodyRewriter.StubbedCall(byParameter(routine, stub.invocation()), stub.action(),
 							shownStubs.get(stub)));
 		}
@@ -749,7 +830,7 @@ public final class MockSession implements RowTypes {
 		if (edition == null) {
 			return name;
 		}
-		return schema + "." + rowPackage(name, type.schema(), type.simpleName()) + ".ROW_T";
+		return schema + "." + rowPackage(name, type) + ".ROW_T";
 	}
 
 	/**
@@ -757,7 +838,7 @@ public final class MockSession implements RowTypes {
 	 * edition the first time a test needs it: {@code ROW_T}, the subtype the driver resolves, and {@code LITERAL_T}, a
 	 * RECORD of the table's columns, each with its column's type, which a stub writes a {@code %ROWTYPE} as.
 	 */
-	private String rowPackage(String name, String owner, String table) {
+	private String rowPackage(String name, CompositeType type) {
 		String current = edition;
 		synchronized (rowTypes) {
 			String known = rowTypes.get(name);
@@ -769,8 +850,7 @@ public final class MockSession implements RowTypes {
 			String pkg = "PENITENT_ROW_" + current.substring(PREFIX.length()) + "_" + (rowTypes.size() + 1);
 			try (Connection connection = connection()) {
 				String ddl = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n  SUBTYPE ROW_T IS "
-						+ name + ";\n  TYPE LITERAL_T IS RECORD (" + columnsOf(connection, owner, table) + ");\nEND "
-						+ pkg + ";";
+						+ name + ";\n" + literalOf(connection, name, type) + "END " + pkg + ";";
 				List<String> errors = compileInEdition(connection, ddl, schema, pkg, "PACKAGE");
 				if (!errors.isEmpty()) {
 					throw new IllegalStateException("the subtype of " + name + " for the test's edition does not"
@@ -785,6 +865,42 @@ public final class MockSession implements RowTypes {
 						+ e.getMessage(), e);
 			}
 		}
+	}
+
+	/**
+	 * {@code LITERAL_T}, the RECORD of the columns of a table's {@code %ROWTYPE}, each typed as its column; or of a
+	 * cursor's, each typed as its column of a row of the cursor that the package holds, {@code ROW_V}, as a cursor's
+	 * columns have no {@code %TYPE} of their own (#350). The cursor's columns are named as the core names them, which
+	 * before 18c, as on Oracle 12.2, takes them from the arguments of their shape; without them, it is refused.
+	 */
+	private String literalOf(Connection connection, String name, CompositeType type) throws SQLException {
+		if (!type.isCursorRowtype()) {
+			return "  TYPE LITERAL_T IS RECORD (" + columnsOf(connection, type.schema(), type.simpleName()) + ");\n";
+		}
+		StringJoiner fields = new StringJoiner(", ");
+		for (Dictionary.Attribute column : cursorColumns(connection, type)) {
+			String field = "\"" + column.name() + "\"";
+			fields.add(field + " ROW_V." + field + "%TYPE");
+		}
+		return "  ROW_V " + name + ";\n  TYPE LITERAL_T IS RECORD (" + fields + ");\n";
+	}
+
+	/**
+	 * The columns of a cursor's {@code %ROWTYPE}, as the core reads them, named before 18c by the arguments of its own
+	 * package or of a package mocked that takes it (#382); refused when the dictionary only names them {@code ATTR_1},
+	 * {@code ATTR_2}..., as the core refuses them.
+	 */
+	private List<Dictionary.Attribute> cursorColumns(Connection connection, CompositeType type) {
+		Dictionary dictionary = new Dictionary(connection);
+		namers.forEach(namer -> dictionary.namedAlsoBy(namer.owner(), namer.name()));
+		List<Dictionary.Attribute> columns = dictionary.attributesOf(CompositeType.Kind.PLSQL_RECORD,
+				type.schema(), type.container(), List.of(type.simpleName())).getOrDefault(type.simpleName(), List.of());
+		if (columns.isEmpty() || columns.stream().allMatch(c -> c.name().equals("ATTR_" + c.position()))) {
+			throw new IllegalStateException(type.bindName() + " is a cursor's %ROWTYPE whose columns this database's"
+					+ " dictionary does not name, as before Oracle 18c, so the mocks cannot write one: match it with"
+					+ " any(), or run on Oracle 18c or later");
+		}
+		return columns;
 	}
 
 	/** The fields of {@code LITERAL_T}: the columns a {@code %ROWTYPE} of the table has, in its order, typed as they are. */
@@ -802,6 +918,164 @@ public final class MockSession implements RowTypes {
 			}
 		}
 		return columns.toString();
+	}
+
+	// ---------------------------------------------------------------- builders, below 18c
+
+	/**
+	 * The builders of a package's types: the package, as PL/SQL names it, the RECORDs it builds, and the nested table
+	 * each {@code INDEX BY}'s builder takes its elements as, by the type's name, empty for one it does not build.
+	 */
+	private record Builders(String name, java.util.Set<String> records, Map<String, String> lists) {
+	}
+
+	/** The {@link PlsqlLiterals.Mark} of {@code owner.pkg.type}, a RECORD or an {@code INDEX BY}, by its builder. */
+	private PlsqlLiterals.Mark built(Connection connection, String owner, String pkg, String type) throws SQLException {
+		Builders built = buildersOf(connection, owner, pkg);
+		String builder = built.name() + "." + PlsqlLiterals.quoted(List.of(type));
+		if (built.records().contains(type)) {
+			return new PlsqlLiterals.Mark(builder, false);
+		}
+		String list = built.lists().get(type);
+		if (list == null || list.isEmpty()) {
+			throw new IllegalStateException(PlsqlLiterals.quoted(List.of(owner, pkg, type)) + (list == null
+					? " is neither a RECORD nor an INDEX BY the dictionary describes"
+					: " is an INDEX BY whose elements are of a type") + ", which a stub cannot write below Oracle 18c so"
+					+ " far, as it has no qualified expressions: match it with any(), or run on Oracle 18c or later");
+		}
+		return PlsqlLiterals.Mark.built(builder, built.name() + "." + list);
+	}
+
+	/**
+	 * Below Oracle 18c, which has no qualified expressions (#344): the package of builders of the types of
+	 * {@code owner.pkg}, compiled in the test's edition the first time a stub needs one of them, with a builder for
+	 * each RECORD and each {@code INDEX BY} of the package, named as the type, so that a value is written as from 18c
+	 * on, with the builder's package in front. A RECORD's builder takes each field in its order, typed by
+	 * {@code %TYPE} as the field is, and assigns them; an {@code INDEX BY}'s takes its elements as a nested table, which
+	 * has a constructor, of the widest type of the element's family, and assigns them from 1, which converts each to
+	 * the element's type as a qualified expression does. The package has them all at once, and is never replaced, so
+	 * no mocked body compiled against it goes invalid; it goes with the edition. Its name carries the edition's, as
+	 * those of {@link #rowPackage} do, and a number, in the order the test needs the packages.
+	 */
+	private Builders buildersOf(Connection connection, String owner, String pkg) throws SQLException {
+		String source = PlsqlLiterals.quoted(List.of(owner, pkg));
+		synchronized (builders) {
+			Builders known = builders.get(source);
+			if (known != null) {
+				return known;
+			}
+			long start = System.nanoTime();
+			String name = "PENITENT_BUILD_" + edition.substring(PREFIX.length()) + "_" + (builders.size() + 1);
+			StringBuilder spec = new StringBuilder("CREATE OR REPLACE PACKAGE \"" + schema + "\"." + name + " AS\n");
+			StringBuilder body = new StringBuilder("CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + name + " AS\n");
+			java.util.Set<String> records = new java.util.HashSet<>();
+			Map<String, String> lists = new HashMap<>();
+			List<String[]> types;
+			List<String[]> fields;
+			List<String[]> collections;
+			// in the edition, where the package of a %ROWTYPE's RECORD is
+			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
+			try {
+				types = rows(connection, "SELECT TYPE_NAME, TYPECODE FROM ALL_PLSQL_TYPES WHERE OWNER = ? AND"
+						+ " PACKAGE_NAME = ? ORDER BY TYPE_NAME", owner, pkg);
+				fields = rows(connection, "SELECT TYPE_NAME, ATTR_NAME FROM ALL_PLSQL_TYPE_ATTRS WHERE OWNER = ? AND"
+						+ " PACKAGE_NAME = ? ORDER BY TYPE_NAME, ATTR_NO", owner, pkg);
+				collections = rows(connection, "SELECT TYPE_NAME, INDEX_BY, ELEM_TYPE_NAME, ELEM_TYPE_OWNER,"
+						+ " ELEM_TYPE_PACKAGE FROM ALL_PLSQL_COLL_TYPES WHERE OWNER = ? AND PACKAGE_NAME = ?"
+						+ " ORDER BY TYPE_NAME", owner, pkg);
+			} finally {
+				EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + defaultEdition);
+			}
+			int number = 0;
+			for (String[] type : types) {
+				String typeName = type[0];
+				String plsql = PlsqlLiterals.quoted(List.of(owner, pkg, typeName));
+				String builder = PlsqlLiterals.quoted(List.of(typeName));
+				if ("PL/SQL RECORD".equals(type[1])) {
+					String anchor = "PENITENT_RECORD_" + ++number;
+					StringJoiner parameters = new StringJoiner(", ");
+					StringBuilder assigned = new StringBuilder();
+					int field = 0;
+					for (String[] each : fields) {
+						if (each[0].equals(typeName)) {
+							String quotedField = PlsqlLiterals.quoted(List.of(each[1]));
+							parameters.add("p_" + ++field + " " + anchor + "." + quotedField + "%TYPE");
+							assigned.append("      l_value.").append(quotedField).append(" := p_").append(field)
+									.append(";\n");
+						}
+					}
+					String signature = "  FUNCTION " + builder + "(" + parameters + ") RETURN " + plsql;
+					spec.append("  ").append(anchor).append(' ').append(plsql).append(";\n").append(signature)
+							.append(";\n");
+					body.append(signature).append(" IS\n    l_value ").append(plsql).append(";\n  BEGIN\n")
+							.append(assigned).append("    RETURN l_value;\n  END ").append(builder).append(";\n");
+					records.add(typeName);
+					continue;
+				}
+				String[] collection = collections.stream().filter(row -> row[0].equals(typeName)).findFirst()
+						.orElse(null);
+				if (collection == null || collection[1] == null) {
+					continue;
+				}
+				String element = elementOf(collection[2], collection[3], collection[4]);
+				if (element == null || !"PLS_INTEGER".equals(collection[1]) && !"BINARY_INTEGER".equals(collection[1])) {
+					// no builder: a stub of it is refused, with the reason
+					lists.put(typeName, "");
+					continue;
+				}
+				String list = "PENITENT_LIST_" + ++number;
+				lists.put(typeName, list);
+				String signature = "  FUNCTION " + builder + "(p_elements " + list + ") RETURN " + plsql;
+				spec.append("  TYPE ").append(list).append(" IS TABLE OF ").append(element).append(";\n")
+						.append(signature).append(";\n");
+				body.append(signature).append(" IS\n    l_value ").append(plsql).append(";\n  BEGIN\n")
+						.append("    FOR l_index IN 1 .. p_elements.COUNT LOOP\n")
+						.append("      l_value(l_index) := p_elements(l_index);\n    END LOOP;\n")
+						.append("    RETURN l_value;\n  END ").append(builder).append(";\n");
+			}
+			spec.append("END ").append(name).append(";");
+			body.append("END ").append(name).append(";");
+			for (String[] unit : new String[][] { { spec.toString(), "PACKAGE" }, { body.toString(), "PACKAGE BODY" } }) {
+				List<String> errors = compileInEdition(connection, unit[0], schema, name, unit[1]);
+				if (!errors.isEmpty()) {
+					throw new IllegalStateException("the builders of the types of " + source + " for the test's edition,"
+							+ " which Oracle below 18c needs for want of qualified expressions, do not compile:\n  "
+							+ String.join("\n  ", errors) + "\n" + unit[0]);
+				}
+			}
+			Builders built = new Builders("\"" + schema + "\"." + name, records, lists);
+			builders.put(source, built);
+			MockLog.built(source, schema + "." + name, start);
+			MockLog.generated(spec + "\n" + body);
+			return built;
+		}
+	}
+
+	/**
+	 * The type of the elements of an {@code INDEX BY}'s builder, as the dictionary gives the element's: a RECORD, an
+	 * object type or a collection by its name; a scalar by the widest type of its family, which loses nothing of a
+	 * literal of it; {@code null} for one of no family here.
+	 */
+	private static String elementOf(String name, String owner, String pkg) {
+		if (owner != null) {
+			return PlsqlLiterals.quoted(pkg == null ? List.of(owner, name) : List.of(owner, pkg, name));
+		}
+		return switch (name) {
+			case "VARCHAR2", "VARCHAR", "CHAR", "LONG" -> "VARCHAR2(32767)";
+			case "NVARCHAR2", "NCHAR" -> "NVARCHAR2(16383)";
+			case "RAW", "LONG RAW" -> "RAW(32767)";
+			case "NUMBER", "FLOAT", "INTEGER", "PL/SQL PLS INTEGER", "PL/SQL BINARY INTEGER" -> "NUMBER";
+			case "BINARY_FLOAT", "BINARY_DOUBLE" -> "BINARY_DOUBLE";
+			case "DATE" -> "DATE";
+			case "TIMESTAMP" -> "TIMESTAMP(9)";
+			case "TIMESTAMP WITH TIME ZONE" -> "TIMESTAMP(9) WITH TIME ZONE";
+			case "TIMESTAMP WITH LOCAL TIME ZONE" -> "TIMESTAMP(9) WITH LOCAL TIME ZONE";
+			case "INTERVAL DAY TO SECOND" -> "INTERVAL DAY(9) TO SECOND(9)";
+			case "INTERVAL YEAR TO MONTH" -> "INTERVAL YEAR(9) TO MONTH";
+			case "CLOB", "NCLOB", "BLOB" -> name;
+			case "PL/SQL BOOLEAN" -> "BOOLEAN";
+			default -> null;
+		};
 	}
 
 	/** The package body, or the standalone routine, as the database has it, in the default edition. */
@@ -851,12 +1125,12 @@ public final class MockSession implements RowTypes {
 		requireMatchable(routine, byParameter, serializers);
 		Map<String, Integer> javaIndexes = javaIndexes(routine, invocation);
 		RoutineInvocationHandler handler = Views.handlerOf(describerOf(invocation.mock()));
-		StringBuilder sql = new StringBuilder(
-				"SELECT COUNT(*) FROM PENITENT_MOCK_CALLS WHERE EDITION_NAME = ? AND ROUTINE = ?");
+		StringBuilder sql = new StringBuilder(" FROM PENITENT_MOCK_CALLS WHERE EDITION_NAME = ? AND ROUTINE = ?");
 		List<Expected> binds = new ArrayList<>();
+		// what each argument compared in Java takes, by its index in the recording
+		Map<Integer, Check> checks = new LinkedHashMap<>();
 		int calls;
 		String actual;
-		boolean inEdition = false;
 		try (Connection connection = connection()) {
 			int index = 0;
 			for (RoutineMetadata.Argument parameter : routine.parameters()) {
@@ -864,30 +1138,29 @@ public final class MockSession implements RowTypes {
 					continue;
 				}
 				Matcher matcher = byParameter.get(parameter.name());
-				String recorded = "JSON_VALUE(ARGS, '$[" + index + "]' RETURNING " + jsonType(parameter) + ")";
+				String recorded = recorded(parameter, index);
 				String serializer = serializers.get(parameter.name());
 				if (serializer != null) {
 					// recorded as {"v": json}, or {} for SQL NULL (see BodyRewriter.recordedComposite): the value
-					// expected written as JSON by the same function, and compared as a document
+					// expected written as JSON by the same function
 					Object value = matcher instanceof Matcher.EqualIgnoring ignoring ? ignoring.value()
 							: matcher instanceof Matcher.Equal equal ? equal.value() : null;
 					if (value != null) {
 						// what the matcher and the classes leave out removed from both sides (#322): the recorded
-						// call is whole, as it cannot know the matcher a later verify uses
+						// call is whole, as it cannot know the matcher a later verify uses. Compared as text, as the
+						// stubs compare it, both sides written by the same function, read whole in Java (#345)
 						int javaIndex = javaIndexes.get(parameter.name());
 						String leftOut = leftOut(routine, handler, invocation.method(), javaIndex,
 								matcher instanceof Matcher.EqualIgnoring ignoring ? ignoring.fields() : List.of(), value,
 								connection);
-						String recordedJson = "JSON_QUERY(ARGS, '$[" + index + "].v' RETURNING CLOB)";
-						if (leftOut != null) {
-							inEdition = true;
-							recordedJson = stripper + "(" + recordedJson + ", ?)";
-							binds.add(new Expected(leftOut, true, "CLOB"));
-						}
-						sql.append(" AND JSON_EQUAL(").append(recordedJson).append(", ?)");
 						Object encoded = handler.encodeParameter(invocation.method(), javaIndex, value, connection);
-						binds.add(new Expected(serialized(connection, serializer, literal(encoded, parameter,
-								connection), leftOut), true, "CLOB"));
+						String written = serialized(connection, serializer, literal(encoded, parameter, connection),
+								leftOut);
+						checks.put(index, element -> {
+							String json = compositeOf(element);
+							return json != null
+									&& written.equals(leftOut == null ? json : stripped(connection, json, leftOut));
+						});
 					} else if (matcher instanceof Matcher.IsNull || matcher instanceof Matcher.Equal) {
 						sql.append(" AND NOT JSON_EXISTS(ARGS, '$[").append(index).append("].v')");
 					}
@@ -912,25 +1185,32 @@ public final class MockSession implements RowTypes {
 				if (matcher instanceof Matcher.Equal equal && equal.value() != null
 						&& handler.sendsJsonDocument(invocation.method(), javaIndexes.get(parameter.name()))) {
 					// a JSON document in a VARCHAR2 or a CLOB, a PlsqlJson or a value converted to one, recorded as its
-					// text: compared by document, as the stubs compare it (see BodyRewriter.SAME_DOCUMENT), a text that
+					// text: compared by document, as the stubs compare it (see JsonDocuments), a text that
 					// is not JSON matching none (#325)
 					if (BodyRewriter.national(parameter)) {
 						throw new IllegalStateException(routine.qualifiedName() + ": verify does not match a JSON document in "
 								+ parameter.name() + ", a " + parameter.dataType() + ", which the calls record as the"
 								+ " hexadecimal of its bytes, not as text: give it any(), or match it in a stub");
 					}
-					sql.append(" AND CASE WHEN JSON_OBJECT('v' VALUE ").append(recorded)
-							.append(" FORMAT JSON RETURNING CLOB) IS JSON THEN CASE WHEN ")
-							.append(BodyRewriter.sameDocument(recorded, "?")).append(" THEN 1 END END = 1");
-					binds.add(expected(parameter, handler.encodeParameter(invocation.method(),
-							javaIndexes.get(parameter.name()), equal.value(), connection)));
+					String document = (String) expected(parameter, handler.encodeParameter(invocation.method(),
+							javaIndexes.get(parameter.name()), equal.value(), connection)).value();
+					checks.put(index, element -> sameDocument(connection, textOf(element), document));
 				} else if (matcher instanceof Matcher.Equal equal && equal.value() != null) {
 					Expected expected = expected(parameter, parameter.isBoolean() ? equal.value()
 							: handler.encodeParameter(invocation.method(), javaIndexes.get(parameter.name()),
 									equal.value(), connection));
-					sql.append(" AND ").append(expected.text() ? "DBMS_LOB.COMPARE(" + recorded + ", ?) = 0"
-							: recorded + " = ?");
-					binds.add(expected);
+					if (expected.text()) {
+						String text = (String) expected.value();
+						checks.put(index, element -> text.equals(textOf(element)));
+					} else {
+						sql.append(" AND ").append(recorded).append(" = ?");
+						binds.add(expected);
+					}
+				} else if (recorded == null) {
+					// text, which only Java reads whole on every version: NULL is the JSON null
+					if (matcher instanceof Matcher.IsNull || matcher instanceof Matcher.Equal) {
+						checks.put(index, element -> textOf(element) == null);
+					}
 				} else {
 					String check = matcher == null ? null : matcher.condition(recorded);
 					if (check != null) {
@@ -939,23 +1219,15 @@ public final class MockSession implements RowTypes {
 				}
 				index++;
 			}
-			// the function that removes paths is the test edition's, as the writers are
-			if (inEdition) {
-				EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
-			}
-			try (PreparedStatement count = connection.prepareStatement(sql.toString())) {
+			try (PreparedStatement count = connection.prepareStatement((checks.isEmpty() ? "SELECT COUNT(*)"
+					: "SELECT ARGS") + sql)) {
 				count.setString(1, edition);
 				count.setString(2, BodyRewriter.callKey(routine));
 				for (int i = 0; i < binds.size(); i++) {
 					binds.get(i).bind(count, i + 3);
 				}
 				try (ResultSet rows = count.executeQuery()) {
-					rows.next();
-					calls = rows.getInt(1);
-				}
-			} finally {
-				if (inEdition) {
-					EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + defaultEdition);
+					calls = checks.isEmpty() ? rows.next() ? rows.getInt(1) : 0 : matching(rows, checks);
 				}
 			}
 			actual = calls == times ? null : callsOf(connection, routine, invocation);
@@ -1165,6 +1437,11 @@ public final class MockSession implements RowTypes {
 			if (rowtype) {
 				return PlsqlLiterals.quoted(List.of(owner, name)) + "%ROWTYPE";
 			}
+			if (pkg != null && name.endsWith("%ROWTYPE")) {
+				// a cursor's %ROWTYPE, the suffix outside the quotes (#350)
+				return PlsqlLiterals.quoted(List.of(owner, pkg, name.substring(0, name.length() - "%ROWTYPE".length())))
+						+ "%ROWTYPE";
+			}
 			return PlsqlLiterals.quoted(pkg == null ? List.of(owner, name) : List.of(owner, pkg, name));
 		}
 
@@ -1216,7 +1493,10 @@ public final class MockSession implements RowTypes {
 			return null;
 		}
 		if (parameter.typeSubname() != null) {
-			return new TypeRef(parameter.typeOwner(), parameter.typeName(), parameter.typeSubname(), false);
+			// a cursor's %ROWTYPE: the package's type CURSOR%ROWTYPE (#350)
+			String name = "ROWTYPE".equals(parameter.plsType()) ? parameter.typeSubname() + "%ROWTYPE"
+					: parameter.typeSubname();
+			return new TypeRef(parameter.typeOwner(), parameter.typeName(), name, false);
 		}
 		if ("PL/SQL RECORD".equals(parameter.dataType())) {
 			return "ROWTYPE".equals(parameter.plsType())
@@ -1257,6 +1537,7 @@ public final class MockSession implements RowTypes {
 		String spec = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n  FUNCTION SERIALIZED(p_value "
 				+ key + ") RETURN CLOB;\nEND " + pkg + ";";
 		String body = "CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + pkg + " AS\n" + HEX_FUNCTIONS
+				+ code.declarations()
 				+ "\n  FUNCTION SERIALIZED(p_value " + key + ") RETURN CLOB IS\n" + code.code() + "  END SERIALIZED;\nEND "
 				+ pkg + ";";
 		for (String[] unit : new String[][] { { spec, "PACKAGE" }, { body, "PACKAGE BODY" } }) {
@@ -1272,8 +1553,11 @@ public final class MockSession implements RowTypes {
 		return serializer;
 	}
 
-	/** The declarations and the body of a serializer, from {@code IS} on, and whether its type can be NULL. */
-	private record Generated(String code, boolean nullable) {
+	/**
+	 * The declarations and the body of a serializer, from {@code IS} on, whether its type can be NULL, and the functions
+	 * the body calls, for the package's body.
+	 */
+	private record Generated(String code, boolean nullable, String declarations) {
 	}
 
 	/** An attribute, a field or a column: its name, and its type, a scalar's name or a {@link TypeRef}. */
@@ -1300,6 +1584,25 @@ public final class MockSession implements RowTypes {
 					+ " OWNER = ? AND PACKAGE_NAME = ? AND TYPE_NAME = ?", type.owner(), type.pkg(), type.name());
 			if (found.isEmpty()) {
 				return null;
+			}
+			if ("CURSOR ROWTYPE".equals(found.get(0)[0])) {
+				// a cursor's %ROWTYPE: its columns as the core reads them, named before 18c too, or none (#350)
+				List<Member> columns = new ArrayList<>();
+				List<Dictionary.Attribute> described;
+				try {
+					described = cursorColumns(connection, CompositeType.cursorRowtype(type.owner(), type.pkg(),
+							type.name()));
+				} catch (IllegalStateException unnamed) {
+					return null;
+				}
+				for (Dictionary.Attribute column : described) {
+					if (column.modifier() != null) {
+						return null;
+					}
+					columns.add(new Member(column.name(), column.typeName(),
+							TypeRef.of(column.typeOwner(), column.typePackage(), column.typeName())));
+				}
+				return members(connection, columns, false);
 			}
 			if ("PL/SQL RECORD".equals(found.get(0)[0])) {
 				List<Member> fields = new ArrayList<>();
@@ -1356,62 +1659,60 @@ public final class MockSession implements RowTypes {
 
 	/**
 	 * The code that writes an object type, {@code nullable}, or a record or a {@code %ROWTYPE}, which cannot be
-	 * {@code NULL}, as a JSON object of {@code members}.
+	 * {@code NULL}, as a JSON object of {@code members}, appended piece by piece to a {@code CLOB} (#343).
 	 */
 	private Generated members(Connection connection, List<Member> members, boolean nullable) throws SQLException {
 		if (members.isEmpty()) {
 			return null;
 		}
-		StringBuilder code = new StringBuilder("    l_json JSON_OBJECT_T;\n  BEGIN\n");
+		JsonText.Writer writer = new JsonText.Writer();
+		StringBuilder code = new StringBuilder("    l_json CLOB;\n  BEGIN\n");
 		if (nullable) {
 			code.append("    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n");
 		}
-		code.append("    l_json := JSON_OBJECT_T();\n");
-		for (Member member : members) {
-			String value = "p_value." + PlsqlLiterals.quoted(List.of(member.name()));
-			String key = PlsqlLiterals.of(member.name());
-			Put put = putting(connection, member, value, "l_json.put(" + key + ", ");
-			if (put == null) {
+		code.append("    DBMS_LOB.CREATETEMPORARY(l_json, TRUE);\n");
+		for (int i = 0; i < members.size(); i++) {
+			Member member = members.get(i);
+			String value = writing(connection, member, "p_value." + PlsqlLiterals.quoted(List.of(member.name())), writer);
+			if (value == null) {
 				return null;
 			}
-			code.append(put.nullable() ? "    IF " + value + " IS NULL THEN\n      l_json.put_null(" + key
-					+ ");\n    ELSE\n      " + put.statement() + "\n    END IF;\n" : "    " + put.statement() + "\n");
+			code.append("    DBMS_LOB.APPEND(l_json, ")
+					.append(PlsqlLiterals.of((i == 0 ? "{" : ",") + JsonText.key(member.name()) + ":")).append(" || ")
+					.append(value).append(");\n");
 		}
-		return new Generated(code.append("    RETURN l_json.to_clob;\n").toString(), nullable);
+		return new Generated(code.append("    DBMS_LOB.APPEND(l_json, '}');\n    RETURN l_json;\n").toString(),
+				nullable, writer.declarations());
 	}
 
 	/** The code that writes a nested table or a VARRAY of {@code element} as a JSON array, in order of the index. */
 	private Generated elements(Connection connection, Member element) throws SQLException {
-		Put put = putting(connection, element, "p_value(l_index)", "l_json.append(");
-		if (put == null) {
+		JsonText.Writer writer = new JsonText.Writer();
+		String value = writing(connection, element, "p_value(l_index)", writer);
+		if (value == null) {
 			return null;
 		}
-		StringBuilder code = new StringBuilder("    l_json JSON_ARRAY_T;\n    l_index PLS_INTEGER;\n  BEGIN\n")
-				.append("    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n")
-				.append("    l_json := JSON_ARRAY_T();\n    l_index := p_value.FIRST;\n")
-				.append("    WHILE l_index IS NOT NULL LOOP\n")
-				.append(put.nullable() ? "      IF p_value(l_index) IS NULL THEN\n        l_json.append_null;\n"
-						+ "      ELSE\n        " + put.statement() + "\n      END IF;\n" : "      " + put.statement() + "\n")
-				.append("      l_index := p_value.NEXT(l_index);\n    END LOOP;\n    RETURN l_json.to_clob;\n");
-		return new Generated(code.toString(), true);
-	}
-
-	/** How a member is put into the JSON, and whether it can be {@code NULL}, so that it is put as {@code null}. */
-	private record Put(String statement, boolean nullable) {
+		String code = "    l_json  CLOB;\n    l_index PLS_INTEGER;\n  BEGIN\n"
+				+ "    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n"
+				+ "    DBMS_LOB.CREATETEMPORARY(l_json, TRUE);\n    DBMS_LOB.APPEND(l_json, '[');\n"
+				+ "    l_index := p_value.FIRST;\n    WHILE l_index IS NOT NULL LOOP\n"
+				+ "      DBMS_LOB.APPEND(l_json, CASE WHEN l_index <> p_value.FIRST THEN ',' END || " + value + ");\n"
+				+ "      l_index := p_value.NEXT(l_index);\n    END LOOP;\n"
+				+ "    DBMS_LOB.APPEND(l_json, ']');\n    RETURN l_json;\n";
+		return new Generated(code, true, writer.declarations());
 	}
 
 	/**
-	 * How a serializer puts {@code value}, of {@code member}'s type, through {@code put}, an open call of
-	 * {@code JSON_OBJECT_T.put} or {@code JSON_ARRAY_T.append}; {@code null} for a type the mocks do not write.
+	 * The PL/SQL expression that writes {@code value}, of {@code member}'s type, as JSON, {@code null} for SQL
+	 * {@code NULL}; or {@code null} for a type the mocks do not write.
 	 */
-	private Put putting(Connection connection, Member member, String value, String put) throws SQLException {
+	private String writing(Connection connection, Member member, String value, JsonText.Writer writer)
+			throws SQLException {
 		if (member.type() == null) {
-			String statement = written(scalar(member.scalar()), value, put);
-			return statement == null ? null : new Put(statement, true);
+			return written(scalar(member.scalar()), value, writer);
 		}
 		Serializer nested = serializerOf(connection, member.type());
-		return nested == null ? null
-				: new Put(put + "JSON_ELEMENT_T.parse(" + nested.function() + "(" + value + ")));", nested.nullable());
+		return nested == null ? null : "NVL(" + nested.function() + "(" + value + "), 'null')";
 	}
 
 	/**
@@ -1461,33 +1762,11 @@ public final class MockSession implements RowTypes {
 	private static final int HEX_PIECE = 8_000;
 
 	/**
-	 * Functions of each serializer's body, which write bytes as their hexadecimal digits, and a national text as those
-	 * of its {@code AL16UTF16} bytes, as a call records a scalar one (#215), in pieces, into a CLOB: whole, a BLOB, a
-	 * long RAW or a long national text would not fit in a {@code VARCHAR2}, and a national text taken into the
-	 * database's character set would lose what it cannot hold.
+	 * Functions of each serializer's body, which write a national text as the hexadecimal digits of its
+	 * {@code AL16UTF16} bytes, as a call records a scalar one (#215), in pieces, into a CLOB: a long national text would
+	 * not fit in a {@code VARCHAR2}, and one taken into the database's character set would lose what it cannot hold.
 	 */
 	private static final String HEX_FUNCTIONS = String.format(Locale.ROOT, """
-			  FUNCTION hex_of_blob(p_value BLOB) RETURN CLOB IS
-			    l_hex CLOB;
-			  BEGIN
-			    DBMS_LOB.CREATETEMPORARY(l_hex, TRUE);
-			    FOR l_piece IN 0 .. CEIL(DBMS_LOB.GETLENGTH(p_value) / %1$d) - 1 LOOP
-			      DBMS_LOB.APPEND(l_hex, TO_CLOB(RAWTOHEX(DBMS_LOB.SUBSTR(p_value, %1$d, l_piece * %1$d + 1))));
-			    END LOOP;
-			    RETURN l_hex;
-			  END hex_of_blob;
-
-			  FUNCTION hex_of_raw(p_value RAW) RETURN CLOB IS
-			    l_hex CLOB;
-			  BEGIN
-			    DBMS_LOB.CREATETEMPORARY(l_hex, TRUE);
-			    FOR l_piece IN 0 .. CEIL(UTL_RAW.LENGTH(p_value) / %1$d) - 1 LOOP
-			      DBMS_LOB.APPEND(l_hex, TO_CLOB(RAWTOHEX(UTL_RAW.SUBSTR(p_value, l_piece * %1$d + 1,
-			        LEAST(%1$d, UTL_RAW.LENGTH(p_value) - l_piece * %1$d)))));
-			    END LOOP;
-			    RETURN l_hex;
-			  END hex_of_raw;
-
 			  FUNCTION hex_of_nclob(p_value NCLOB) RETURN CLOB IS
 			    l_hex CLOB;
 			  BEGIN
@@ -1499,11 +1778,9 @@ public final class MockSession implements RowTypes {
 			    RETURN l_hex;
 			  END hex_of_nclob;
 
-			  FUNCTION national(p_hex CLOB) RETURN JSON_OBJECT_T IS
-			    l_json JSON_OBJECT_T := JSON_OBJECT_T();
+			  FUNCTION national(p_hex CLOB) RETURN CLOB IS
 			  BEGIN
-			    l_json.put('%2$s', p_hex);
-			    RETURN l_json;
+			    RETURN '{"%2$s":"' || p_hex || '"}';
 			  END national;
 
 			  FUNCTION hex_of_text(p_value NVARCHAR2) RETURN CLOB IS
@@ -1519,32 +1796,36 @@ public final class MockSession implements RowTypes {
 			""", HEX_PIECE, NATIONAL);
 
 	/**
-	 * How a serializer puts {@code value}, not {@code NULL}, of the scalar type {@code type}, through {@code put}, an
-	 * open call of {@code JSON_OBJECT_T.put} or {@code JSON_ARRAY_T.append}; or {@code null} for a type it does not
-	 * write so far. Two values the database holds as equal are
+	 * The PL/SQL expression a serializer writes {@code value}, of the scalar type {@code type}, with, {@code null} for
+	 * SQL {@code NULL}; or {@code null} for a type it does not write so far. Two values the database holds as equal are
 	 * written as the same text: a number as a number, so its scale in Java does not count; a date, a timestamp and an
-	 * interval by fixed formats, to the fraction the type keeps; a time zone as the instant in UTC, as {@code =}
-	 * compares it; a {@code BINARY_DOUBLE} and a {@code BINARY_FLOAT} as a number, or as {@code "NaN"},
-	 * {@code "Infinity"} or {@code "-Infinity"}; bytes as hexadecimal, and national text as that of its bytes, under
-	 * {@link #NATIONAL} (see {@link #HEX_FUNCTIONS}).
+	 * interval by fixed formats, to the fraction the type keeps, a year BC with its sign; a time zone as the instant in
+	 * UTC, as {@code =} compares it; a {@code BINARY_DOUBLE} and a {@code BINARY_FLOAT} as a number, or as
+	 * {@code "NaN"}, {@code "Infinity"} or {@code "-Infinity"}; bytes as hexadecimal, and national text as that of its
+	 * bytes, under {@link #NATIONAL} (see {@link #HEX_FUNCTIONS}). Written by the library, not by
+	 * {@code JSON_OBJECT_T}, whose {@code put} of a {@code CLOB} over 32,767 characters fails before 19c (#343).
 	 */
-	private static String written(String type, String value, String put) {
+	private static String written(String type, String value, JsonText.Writer writer) {
+		String instant = "'SYYYY-MM-DD\"T\"HH24:MI:SS.FF9\"Z\"'";
 		return switch (type) {
-			case "NUMBER", "INTEGER", "FLOAT", "VARCHAR2", "CHAR", "CLOB", "BOOLEAN" -> put + value + ");";
-			case "DATE" -> put + "TO_CHAR(" + value + ", 'YYYY-MM-DD\"T\"HH24:MI:SS'));";
-			case "TIMESTAMP" -> put + "TO_CHAR(" + value + ", 'YYYY-MM-DD\"T\"HH24:MI:SS.FF9'));";
-			case "TIMESTAMP WITH TZ" -> put + "TO_CHAR(SYS_EXTRACT_UTC(" + value
-					+ "), 'YYYY-MM-DD\"T\"HH24:MI:SS.FF9\"Z\"'));";
-			case "TIMESTAMP WITH LOCAL TZ" -> put + "TO_CHAR(SYS_EXTRACT_UTC(CAST(" + value
-					+ " AS TIMESTAMP WITH TIME ZONE)), 'YYYY-MM-DD\"T\"HH24:MI:SS.FF9\"Z\"'));";
-			case "INTERVAL DAY TO SECOND", "INTERVAL YEAR TO MONTH" -> put + "TO_CHAR(" + value + "));";
-			case "BINARY_DOUBLE", "BINARY_FLOAT" -> "IF " + value + " IS NAN THEN " + put + "'NaN'); ELSIF " + value
-					+ " IS INFINITE THEN " + put + "CASE WHEN " + value + " > 0 THEN 'Infinity' ELSE '-Infinity' END);"
-					+ " ELSE " + put + "CAST(" + value + " AS NUMBER)); END IF;";
-			case "RAW" -> put + "hex_of_raw(" + value + "));";
-			case "BLOB" -> put + "hex_of_blob(" + value + "));";
-			case "NVARCHAR2", "NCHAR" -> put + "national(hex_of_text(" + value + ")));";
-			case "NCLOB" -> put + "national(hex_of_nclob(" + value + ")));";
+			case "NUMBER", "INTEGER", "FLOAT" -> writer.number(value);
+			case "VARCHAR2", "CHAR", "CLOB" -> writer.quoted(value);
+			case "BOOLEAN" -> "CASE WHEN " + value + " THEN 'true' WHEN NOT " + value + " THEN 'false' ELSE 'null' END";
+			case "DATE" -> JsonText.plain("LTRIM(TO_CHAR(" + value + ", 'SYYYY-MM-DD\"T\"HH24:MI:SS'))");
+			case "TIMESTAMP" -> JsonText.plain("LTRIM(TO_CHAR(" + value + ", 'SYYYY-MM-DD\"T\"HH24:MI:SS.FF9'))");
+			case "TIMESTAMP WITH TZ" -> JsonText.plain("LTRIM(TO_CHAR(SYS_EXTRACT_UTC(" + value + "), " + instant + "))");
+			case "TIMESTAMP WITH LOCAL TZ" -> JsonText.plain("LTRIM(TO_CHAR(SYS_EXTRACT_UTC(CAST(" + value
+					+ " AS TIMESTAMP WITH TIME ZONE)), " + instant + "))");
+			case "INTERVAL DAY TO SECOND", "INTERVAL YEAR TO MONTH" -> JsonText.plain("TO_CHAR(" + value + ")");
+			case "BINARY_DOUBLE", "BINARY_FLOAT" -> "CASE WHEN " + value + " IS NULL THEN 'null' WHEN " + value
+					+ " IS NAN THEN '\"NaN\"' WHEN " + value + " IS INFINITE THEN CASE WHEN " + value
+					+ " > 0 THEN '\"Infinity\"' ELSE '\"-Infinity\"' END ELSE "
+					+ writer.number("CAST(" + value + " AS NUMBER)") + " END";
+			case "RAW", "BLOB" -> writer.bytes(type, value);
+			case "NVARCHAR2", "NCHAR" -> "CASE WHEN " + value + " IS NULL THEN TO_CLOB('null')"
+					+ " ELSE national(hex_of_text(" + value + ")) END";
+			case "NCLOB" -> "CASE WHEN " + value + " IS NULL THEN TO_CLOB('null')"
+					+ " ELSE national(hex_of_nclob(" + value + ")) END";
 			default -> null;
 		};
 	}
@@ -1580,12 +1861,16 @@ public final class MockSession implements RowTypes {
 	 * JSON array of attribute names, {@code "*"} for each element of an array, given in a JSON array. A path that
 	 * reaches no member, through a {@code null} or a missing one, removes nothing. Generic, as it works on the JSON,
 	 * not on the type; with {@code JSON_OBJECT_T} and {@code JSON_ARRAY_T}, from 12.2 on, as {@code JSON_TRANSFORM}
-	 * is from 21c only, and {@code JSON_MERGEPATCH} does not reach into arrays.
+	 * is from 21c only, and {@code JSON_MERGEPATCH} does not reach into arrays. Read from the JSON's AL32UTF8 bytes,
+	 * and given as them, as 12.2 does not parse a character beyond ASCII from a {@code CLOB} when the database's
+	 * character set is not Unicode, and from 19c on the guide warns of a lossy conversion to such a set (#345; see
+	 * {@link JsonDocuments}). Parsed, a number becomes Oracle's {@code NUMBER}: beyond it, as a large
+	 * {@code BINARY_DOUBLE}, it is written otherwise.
 	 */
 	private String compiledStripper(Connection connection) throws SQLException {
 		String pkg = "PENITENT_JSON_" + edition.substring(PREFIX.length()) + "_STRIP";
 		String spec = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n"
-				+ "  FUNCTION STRIPPED(p_json CLOB, p_paths VARCHAR2) RETURN CLOB;\nEND " + pkg + ";";
+				+ "  FUNCTION STRIPPED(p_json CLOB, p_paths VARCHAR2) RETURN BLOB;\nEND " + pkg + ";";
 		String body = "CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + pkg + " AS\n" + STRIPPER + "END " + pkg
 				+ ";";
 		for (String[] unit : new String[][] { { spec, "PACKAGE" }, { body, "PACKAGE BODY" } }) {
@@ -1600,7 +1885,7 @@ public final class MockSession implements RowTypes {
 	}
 
 	/** The body of {@link #compiledStripper}'s function. */
-	private static final String STRIPPER = """
+	private static final String STRIPPER = JsonDocuments.UTF8 + """
 			  PROCEDURE strip(p_element JSON_ELEMENT_T, p_path JSON_ARRAY_T, p_from PLS_INTEGER) IS
 			    l_object JSON_OBJECT_T;
 			    l_array  JSON_ARRAY_T;
@@ -1627,18 +1912,18 @@ public final class MockSession implements RowTypes {
 			    END IF;
 			  END strip;
 
-			  FUNCTION STRIPPED(p_json CLOB, p_paths VARCHAR2) RETURN CLOB IS
+			  FUNCTION STRIPPED(p_json CLOB, p_paths VARCHAR2) RETURN BLOB IS
 			    l_json  JSON_ELEMENT_T;
-			    l_paths JSON_ARRAY_T := JSON_ARRAY_T.parse(p_paths);
+			    l_paths JSON_ARRAY_T := JSON_ARRAY_T.parse(l_penitent_utf8(p_paths));
 			  BEGIN
 			    IF p_json IS NULL THEN
 			      RETURN NULL;
 			    END IF;
-			    l_json := JSON_ELEMENT_T.parse(p_json);
+			    l_json := JSON_ELEMENT_T.parse(l_penitent_utf8(p_json));
 			    FOR l_index IN 0 .. l_paths.get_size - 1 LOOP
 			      strip(l_json, TREAT(l_paths.get(l_index) AS JSON_ARRAY_T), 0);
 			    END LOOP;
-			    RETURN l_json.to_clob;
+			    RETURN l_json.to_blob;
 			  END STRIPPED;
 			""";
 
@@ -1649,13 +1934,37 @@ public final class MockSession implements RowTypes {
 	private String serialized(Connection connection, String serializer, PlsqlLiterals.Written literal, String leftOut)
 			throws SQLException {
 		String written = serializer + "(" + literal + ")";
+		return inEdition(connection, leftOut == null ? "BEGIN ? := " + written + "; END;"
+				: "BEGIN ? := " + stripper + "(" + written + ", " + PlsqlLiterals.of(leftOut) + "); END;", null,
+				leftOut != null);
+	}
+
+	/** {@code json}, a composite written as JSON, the paths {@code leftOut} names removed, as a stub removes them. */
+	private String stripped(Connection connection, String json, String leftOut) throws SQLException {
+		return inEdition(connection, "BEGIN ? := " + stripper + "(?, " + PlsqlLiterals.of(leftOut) + "); END;", json,
+				true);
+	}
+
+	/**
+	 * What {@code block} gives in its first placeholder, run in the test's edition, {@code argument}, when not
+	 * {@code null}, bound to the second: the text of a {@code CLOB}, or of a {@code BLOB}'s AL32UTF8 bytes, as the
+	 * function that removes paths gives them.
+	 */
+	private String inEdition(Connection connection, String block, String argument, boolean bytes) throws SQLException {
 		try {
 			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
-			try (java.sql.CallableStatement call = connection.prepareCall("BEGIN ? := " + (leftOut == null ? written
-					: stripper + "(" + written + ", " + PlsqlLiterals.of(leftOut) + ")") + "; END;")) {
-				call.registerOutParameter(1, java.sql.Types.CLOB);
+			try (java.sql.CallableStatement call = connection.prepareCall(block)) {
+				call.registerOutParameter(1, bytes ? java.sql.Types.BLOB : java.sql.Types.CLOB);
+				if (argument != null) {
+					call.setClob(2, new java.io.StringReader(argument), argument.length());
+				}
 				call.execute();
-				return call.getString(1);
+				if (!bytes) {
+					return call.getString(1);
+				}
+				java.sql.Blob blob = call.getBlob(1);
+				return blob == null ? null : new String(blob.getBytes(1, Math.toIntExact(blob.length())),
+						java.nio.charset.StandardCharsets.UTF_8);
 			}
 		} finally {
 			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + defaultEdition);
@@ -1719,37 +2028,148 @@ public final class MockSession implements RowTypes {
 			value = java.util.HexFormat.of().withUpperCase()
 					.formatHex(national.getBytes(java.nio.charset.StandardCharsets.UTF_16BE));
 		}
-		boolean text = jsonType(parameter).equals("CLOB");
+		boolean text = recorded(parameter, 0) == null;
 		return new Expected(text ? String.valueOf(value) : value, text, parameter.dataType());
 	}
 
 	/**
-	 * The type a recorded argument is read back with: its own, for numbers, dates, timestamps and intervals, a
-	 * {@code DATE} with {@code PRESERVE TIME}, since {@code RETURNING DATE} truncates the time by default, as Oracle
-	 * documents and 19c, 21c and 23ai do; a {@code TIMESTAMP WITH LOCAL TIME ZONE} as {@code WITH TIME ZONE}, which
-	 * {@code RETURNING} takes; and a {@code CLOB} for text, LOBs, bytes and booleans, which the recording keeps as text.
+	 * The SQL expression of a recorded argument read back as its type, from the text the mocked body wrote (see
+	 * {@link JsonText}), with the formats it wrote it in, so that it is compared as the database holds it (#348): a
+	 * number by {@code RETURNING NUMBER}; a date, a timestamp and a time zone by {@code TO_DATE},
+	 * {@code TO_TIMESTAMP} and {@code TO_TIMESTAMP_TZ}, a year BC included, an offset of zero written {@code Z}; a
+	 * {@code TIMESTAMP WITH LOCAL TIME ZONE} as one with a time zone, as it was written; an interval by
+	 * {@code TO_DSINTERVAL} and {@code TO_YMINTERVAL}, which read ISO 8601; a {@code BINARY_DOUBLE} or a
+	 * {@code BINARY_FLOAT} by {@code TO_BINARY_DOUBLE}, which reads {@code Nan} and {@code Inf}, its point the
+	 * session's. {@code JSON_VALUE} without {@code RETURNING} gives the text, on every version, where
+	 * {@code RETURNING} lacks a type before 19c, and gave a negative offset positive on 12.2. {@code null} for text,
+	 * bytes and booleans, which the recording keeps as text, compared in Java (see {@link #matching}).
 	 */
-	private static String jsonType(RoutineMetadata.Argument parameter) {
+	private static String recorded(RoutineMetadata.Argument parameter, int index) {
+		String text = "JSON_VALUE(ARGS, '$[" + index + "]')";
 		String type = parameter.dataType();
 		if (type.equals("DATE")) {
-			return "DATE PRESERVE TIME";
+			return "TO_DATE(" + text + ", 'SYYYY-MM-DD\"T\"HH24:MI:SS')";
 		}
 		if (type.startsWith("TIMESTAMP")) {
-			return type.contains("TIME ZONE") ? "TIMESTAMP WITH TIME ZONE" : "TIMESTAMP";
+			return type.contains("TIME ZONE")
+					? "TO_TIMESTAMP_TZ(REPLACE(" + text + ", 'Z', '+00:00'), 'SYYYY-MM-DD\"T\"HH24:MI:SS.FFTZH:TZM')"
+					: "TO_TIMESTAMP(" + text + ", 'SYYYY-MM-DD\"T\"HH24:MI:SS.FF')";
 		}
 		if (type.startsWith("INTERVAL DAY")) {
-			return "INTERVAL DAY TO SECOND";
+			return "TO_DSINTERVAL(" + text + ")";
 		}
 		if (type.startsWith("INTERVAL YEAR")) {
-			return "INTERVAL YEAR TO MONTH";
+			return "TO_YMINTERVAL(" + text + ")";
 		}
 		if (type.equals("BINARY_DOUBLE") || type.equals("BINARY_FLOAT")) {
-			return type;
+			return "TO_" + type + "(REPLACE(" + text + ", '.', TO_CHAR(0, 'FMD')))";
 		}
 		if (parameter.isNumeric()) {
-			return "NUMBER";
+			return "JSON_VALUE(ARGS, '$[" + index + "]' RETURNING NUMBER)";
 		}
-		return "CLOB";
+		return null;
+	}
+
+	/** What an argument compared in Java takes, given the text the recording holds at its index. */
+	@FunctionalInterface
+	private interface Check {
+		boolean matches(String element) throws SQLException;
+	}
+
+	/**
+	 * How many of the recorded calls {@code rows} holds take, at each index of {@code checks}, what the check asks.
+	 * Each argument as the recording holds it, read whole in Java: a text compared as {@code DBMS_LOB.COMPARE}
+	 * compares, character by character, of any length. On 12.2, SQL does not give it: {@code JSON_VALUE} returns
+	 * {@code VARCHAR2(4000)} at most, and {@code NULL} beyond it, its default {@code NULL ON ERROR} hiding
+	 * {@code ORA-40478}; a {@code CLOB} column of {@code JSON_TABLE} is {@code ORA-40484}, though 12.2's guide lists it;
+	 * measured on 12.2.0.1. PL/SQL's {@code JSON_ARRAY_T.get_Clob} reads it, but gives it in the database's character
+	 * set, which may not hold it; Java reads the recording already, and compares without a conversion.
+	 */
+	private static int matching(ResultSet rows, Map<Integer, Check> checks) throws SQLException {
+		int count = 0;
+		calls: while (rows.next()) {
+			List<String> elements = elements(rows.getString(1));
+			for (Map.Entry<Integer, Check> check : checks.entrySet()) {
+				if (!check.getValue().matches(elements.get(check.getKey()))) {
+					continue calls;
+				}
+			}
+			count++;
+		}
+		return count;
+	}
+
+	/**
+	 * The elements of a JSON array, each as its text, as the mocked body wrote them: told apart by the brackets and the
+	 * quotes, not parsed, so that a number beyond Oracle's {@code NUMBER}, a {@code BINARY_DOUBLE}'s, which the driver's
+	 * parser refuses, does not fail the reading of the others.
+	 */
+	static List<String> elements(String array) {
+		List<String> elements = new ArrayList<>();
+		int depth = 0;
+		int start = 0;
+		boolean quoted = false;
+		for (int i = 0; i < array.length(); i++) {
+			char c = array.charAt(i);
+			if (quoted) {
+				if (c == '\\') {
+					i++;
+				} else if (c == '"') {
+					quoted = false;
+				}
+			} else if (c == '"') {
+				quoted = true;
+			} else if (c == '[' || c == '{') {
+				if (depth++ == 0) {
+					start = i + 1;
+				}
+			} else if (c == ']' || c == '}') {
+				if (--depth == 0) {
+					String last = array.substring(start, i).trim();
+					if (!last.isEmpty() || !elements.isEmpty()) {
+						elements.add(last);
+					}
+				}
+			} else if (c == ',' && depth == 1) {
+				elements.add(array.substring(start, i).trim());
+				start = i + 1;
+			}
+		}
+		return elements;
+	}
+
+	/** A recorded text, from its JSON string, or {@code null} for the JSON {@code null}, SQL {@code NULL}. */
+	private static String textOf(String element) {
+		Object value = JsonCodec.document(element);
+		return value == null ? null : value.toString();
+	}
+
+	/**
+	 * A recorded composite's JSON, as its writer wrote it, from the object it is recorded in (see
+	 * {@link BodyRewriter#recordedComposite}), or {@code null} for SQL {@code NULL}, recorded as {@code {}}.
+	 */
+	private static String compositeOf(String element) {
+		String prefix = "{\"v\":";
+		return element.startsWith(prefix) && element.endsWith("}")
+				? element.substring(prefix.length(), element.length() - 1) : null;
+	}
+
+	/**
+	 * Whether {@code cameIn}, a recorded text, is the document {@code expected} is, told as a stub tells it (see
+	 * {@link JsonDocuments}), so that both agree, lax syntax included; SQL {@code NULL} is none.
+	 */
+	private boolean sameDocument(Connection connection, String cameIn, String expected) throws SQLException {
+		if (cameIn == null) {
+			return false;
+		}
+		try (java.sql.CallableStatement call = connection.prepareCall("DECLARE\n" + sameDocument
+				+ "BEGIN\n  ? := CASE WHEN l_penitent_same_document(?, ?) THEN 1 ELSE 0 END;\nEND;")) {
+			call.registerOutParameter(1, java.sql.Types.INTEGER);
+			call.setClob(2, new java.io.StringReader(cameIn), cameIn.length());
+			call.setClob(3, new java.io.StringReader(expected), expected.length());
+			call.execute();
+			return call.getInt(1) == 1;
+		}
 	}
 
 	/** The index of the Java parameter each Oracle parameter of {@code routine} binds, by its name. */
@@ -1770,7 +2190,11 @@ public final class MockSession implements RowTypes {
 	private RoutineMetadata routineOf(Invocation invocation) {
 		Object describer = describerOf(invocation.mock());
 		try {
-			return Views.handlerOf(describer).describe(invocation.method());
+			RoutineMetadata routine = Views.handlerOf(describer).describe(invocation.method());
+			if (routine.packageName() != null) {
+				namers.add(new Dictionary.ObjectName(routine.schema(), routine.packageName()));
+			}
+			return routine;
 		} catch (RuntimeException e) {
 			if (noConnectionToSpare(e)) {
 				throw noConnection(e);

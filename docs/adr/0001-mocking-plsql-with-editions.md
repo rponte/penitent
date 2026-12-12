@@ -263,8 +263,36 @@ becomes this, compiled in the test's edition (shown as generated; a test of the 
 FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT 'SP') RETURN money IS
     l_penitent_args CLOB;
     l_penitent_cut VARCHAR2(4000);
+  FUNCTION l_penitent_quoted(p_value CLOB) RETURN CLOB IS
+    l_text      CLOB;
+    l_separator VARCHAR2(8 CHAR);
   BEGIN
-    SELECT JSON_ARRAY(P_ORIGIN, P_DESTINATION NULL ON NULL RETURNING CLOB) INTO l_penitent_args FROM DUAL;
+    IF p_value IS NULL THEN
+      RETURN 'null';
+    END IF;
+    l_text := REPLACE(REPLACE(p_value, '\', '\\'), '"', '\"');
+    FOR l_code IN 0 .. 31 LOOP
+      IF DBMS_LOB.INSTR(l_text, CHR(l_code)) > 0 THEN
+        l_text := REPLACE(l_text, CHR(l_code), CASE l_code WHEN 8 THEN '\b' WHEN 9 THEN '\t'
+          WHEN 10 THEN '\n' WHEN 12 THEN '\f' WHEN 13 THEN '\r' ELSE '\u00' || TO_CHAR(l_code, 'FM0X') END);
+      END IF;
+    END LOOP;
+    IF DBMS_LOB.INSTR(l_text, CHR(127)) > 0 THEN
+      l_text := REPLACE(l_text, CHR(127), '\u007F');
+    END IF;
+    -- U+2028 and U+2029, where the database's character set holds them: in another, UNISTR gives a
+    -- replacement character, which the text may hold as itself
+    FOR l_code IN 8232 .. 8233 LOOP
+      l_separator := TO_CHAR(UNISTR('\' || TO_CHAR(l_code, 'FM0XXX')));
+      IF ASCIISTR(l_separator) = '\' || TO_CHAR(l_code, 'FM0XXX')
+          AND DBMS_LOB.INSTR(l_text, l_separator) > 0 THEN
+        l_text := REPLACE(l_text, l_separator, '\u' || TO_CHAR(l_code, 'FM0XXX'));
+      END IF;
+    END LOOP;
+    RETURN '"' || l_text || '"';
+  END l_penitent_quoted;
+  BEGIN
+    l_penitent_args := '[' || l_penitent_quoted(P_ORIGIN) || ',' || l_penitent_quoted(P_DESTINATION) || ']';
     PENITENT_MOCK.record('SHOP.FREIGHTS.CALCULATE(P_ORIGIN,P_DESTINATION)#23f26fd6', l_penitent_args);
     IF P_ORIGIN = 'SP' AND P_DESTINATION = 'CE' THEN
       RETURN 24.90;
@@ -277,7 +305,9 @@ FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT
 - **The heading is the body's own,** as written, so `%TYPE`, the `SUBTYPE` `money` and the `DEFAULT` are kept.
 - **The arguments are recorded first,** as a JSON array of the `IN` parameters, in a `CLOB`, which no long text nor
   LOB overflows, with the routine, its parameter names and a hash of their types, which tell overloads apart, even
-  those with the same parameter names (#288).
+  those with the same parameter names (#288). The library writes the JSON itself, by functions it declares in the
+  subprogram, only those its arguments need: the text `JSON_ARRAY` writes from 19c on, byte for byte, whatever the
+  session's NLS, without the database's JSON functions, which lack `RETURNING CLOB` before 18c (#343).
 - **Each stub is an `IF`,** the last stub made first, so that the last one that matches wins. A matcher such as
   `any()` adds no condition; `isNull()` adds `IS NULL`. A second stub of the routine, for the same arguments or for
   others, adds an `IF` before this one and recompiles the body: stubs of different arguments answer each their own,
@@ -286,7 +316,7 @@ FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT
 - **No stub that matches** raises `ORA-20999`, so a missing stub never passes unnoticed, with the first 1,000 bytes of
   the arguments, and their length when there is more, and the stubs, as the test wrote them, the last first, written
   into the body when it is generated (#320). The message holds 2,048 bytes; a composite, a JSON document, national text
-  and a `BOOLEAN` are shown as written, by a second `JSON_ARRAY`, rather than as recorded for `verify`.
+  and a `BOOLEAN` are shown as written, by a second array, rather than as recorded for `verify`.
 - **The routine's real code is gone,** in this edition: what it called, it no longer calls. Every other routine of
   the body stays as written.
 
@@ -318,6 +348,21 @@ measured by compiling each form as a function's `RETURN` and as an `OUT`:
 | a `RECORD` of a package | its qualified expression, positional, in the order of its fields, which the core's `Struct` follows |
 | a `%ROWTYPE` | the qualified expression of `LITERAL_T`, a `RECORD` of the table's columns, each typed `TABLE.COLUMN%TYPE`, which the mocks declare next to the subtype of the next point; Oracle assigns it to the `%ROWTYPE` |
 | an `INDEX BY PLS_INTEGER` | its qualified expression with named indexes from 1, `T(1 => a, 2 => b)`: 19c refuses positional elements, with `PLS-00681` |
+
+**Below Oracle 18c** (#344), which has no qualified expressions (18c's new features), a `RECORD`, `LITERAL_T`
+included, and an `INDEX BY` are written by builders, as Oracle's own documentation of 12.2 says to give a record its
+value, by "a function that populates the record". The first time a stub of a test needs a type of a package, the mocks
+compile, in the test's edition, a package `PENITENT_BUILD_<edition>_<n>` with a builder for each `RECORD` and each
+`INDEX BY PLS_INTEGER` of that package, named as the type, so that the value keeps the form it has from 18c on, with
+the builders' package in front: `PENITENT_BUILD_..._1."QUOTE_T"('CE', 1)`. A `RECORD`'s builder takes each field in
+its order, typed by `%TYPE` on the field of a variable of the `RECORD`, and assigns them; an `INDEX BY`'s takes its
+elements as a nested table of the package, `PENITENT_LIST_<n>`, which has a constructor, of the widest type of the
+element's family, since an element has no `%TYPE`, and assigns them from 1, which converts each to the element's type
+as a qualified expression does. The package has all of them at once and is never replaced, so no mocked body
+compiled against it goes invalid; it goes with the edition. From 18c on, nothing changes: the text written is the
+same, byte for byte, measured by the PL/SQL generated for the stubs of the records' tests on 26ai before and after.
+jOOQ, run as a black box on 12.2, writes a `RECORD` field by field in an anonymous block, and hands a collection to the
+driver as an `Array`, which a mocked body, compiled with its values, cannot take.
 
 A `%ROWTYPE` has no qualified expression of its own on any of the three versions, directly or through a `SUBTYPE` of
 it (`PLS-00306`, `PLS-00222`), while a `RECORD` of the same fields is assigned to it on all three. The mocks tell
@@ -398,22 +443,43 @@ After the call, the table holds one row for it:
 
 `verify(freights).calculate("SP", "CE")` counts the rows that match, and fails unless the count is the one expected.
 Each value matched is encoded as a call would send it, as in a stub, and bound to the query rather than written in
-it; each argument is read back from the JSON with the type of its parameter:
+it; each argument is read back from the JSON as the type of its parameter, from its text, with the formats the
+recording wrote it in. Text is compared in Java, so for these two text arguments the query reads the rows' arguments:
 
 ```sql
-SELECT COUNT(*) FROM PENITENT_MOCK_CALLS
+SELECT ARGS FROM PENITENT_MOCK_CALLS
  WHERE EDITION_NAME = ? AND ROUTINE = ?
-   AND DBMS_LOB.COMPARE(JSON_VALUE(ARGS, '$[0]' RETURNING CLOB), ?) = 0
-   AND DBMS_LOB.COMPARE(JSON_VALUE(ARGS, '$[1]' RETURNING CLOB), ?) = 0
 ```
 
 | Parameter | Read back as | Compared with |
 |---|---|---|
-| text, a LOB, `RAW`, `BOOLEAN` | `CLOB`; bytes are hex digits, a `BOOLEAN` `'true'` or `'false'`, as the recording keeps them | `DBMS_LOB.COMPARE`, which no length overflows |
-| `NUMBER`, `BINARY_DOUBLE`, `BINARY_FLOAT` | its own type | `=` |
-| `DATE` | `DATE PRESERVE TIME`, since `RETURNING DATE` truncates the time by default, as Oracle documents | `=` |
-| `TIMESTAMP`, intervals | its own type | `=` |
-| `TIMESTAMP WITH TIME ZONE` and `WITH LOCAL TIME ZONE` | `TIMESTAMP WITH TIME ZONE`, which `RETURNING` takes for both | `=`, as an instant |
+| text, a LOB, `RAW`, `BOOLEAN` | the JSON string, in Java; bytes are hex digits, a `BOOLEAN` `'true'` or `'false'`, as the recording keeps them | `equals`, which no length overflows |
+| `NUMBER` | `JSON_VALUE ... RETURNING NUMBER` | `=` |
+| `BINARY_DOUBLE`, `BINARY_FLOAT` | `TO_BINARY_DOUBLE` or `TO_BINARY_FLOAT` of the text, which reads `Nan` and `Inf` | `=` |
+| `DATE`, `TIMESTAMP` | `TO_DATE` or `TO_TIMESTAMP` of the text, a year BC included | `=` |
+| intervals | `TO_DSINTERVAL` or `TO_YMINTERVAL`, which read ISO 8601 | `=` |
+| `TIMESTAMP WITH TIME ZONE` and `WITH LOCAL TIME ZONE` | `TO_TIMESTAMP_TZ` of the text, its offset as written | `=`, as an instant |
+| an object type, a record, a collection | its JSON, in Java, as the writer wrote it into the recording | `equals` with the value written by the same function, as a stub compares it; with `eqIgnoringFields`, both sides first through the function that removes the fields |
+| a `PlsqlJson` in a `VARCHAR2` or a `CLOB` | the JSON string, in Java | the PL/SQL function a stub compares documents with, in an anonymous block |
+
+`JSON_VALUE` reads the text, without `RETURNING` a type: before 19c, `RETURNING` lacks `DATE PRESERVE TIME`, the
+intervals, `BINARY_DOUBLE` and, on 12.2, `CLOB`, and on 12.2 it reads a negative offset as positive (#348). Text is
+compared in Java since, on 12.2, SQL does not read a long one: `JSON_VALUE` returns `VARCHAR2(4000)` at most, and
+`NULL` beyond it, as its default `NULL ON ERROR` hides `ORA-40478`; a `CLOB` column of `JSON_TABLE` fails with
+`ORA-40484`, though the 12.2 guide lists it (measured on 12.2.0.1). PL/SQL's `JSON_ARRAY_T.get_Clob` reads it, but
+gives it in the database's character set, which may not hold it.
+
+Documents are compared without `JSON_EQUAL`, which exists from 18c on, by a function of the library (#345), the same
+in a stub and in `verify`, on every version: an object's members in any order, a number by its value, a string by
+its characters, escaped or not, an array's elements in order, lax syntax taken, as `JSON_EQUAL` compares them, which
+it was measured against on 19c, 21c and 26ai. It walks the two documents with `JSON_OBJECT_T` and `JSON_ARRAY_T`,
+parsed from the text's AL32UTF8 bytes, in a `BLOB`: from a `CLOB`, 12.2 refuses a character beyond ASCII with
+`ORA-40441` when the database's character set is not Unicode, though `IS JSON` takes it. The function that removes
+the fields `eqIgnoringFields` leaves out reads the same bytes, and gives the JSON back as them, as `to_Blob` does,
+since from 19c on the guide warns that `VARCHAR2` and `CLOB` results may lose what a character set that is not
+Unicode cannot hold. A composite is compared as text, not as a document: both sides are written by the same
+function, and a parsed number becomes a `NUMBER`, so that `1e308` and `2e308`, a `BINARY_DOUBLE`'s, would be one,
+as they are for `JSON_EQUAL`.
 
 In a stub, a LOB argument is matched with `DBMS_LOB.COMPARE` too, since PL/SQL does not compare one with `=`.
 

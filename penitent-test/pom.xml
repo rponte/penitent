@@ -130,7 +130,9 @@
 				<executions>
 					<!--
 						The tests of the core and of the JUnit 5 extension once more, with Spring off the classpath, as
-						in a project without it: Spring is optional, and nothing but the Spring support may need it.
+						in a project without it: Spring is optional, and nothing but the Spring support may need it. A
+						test that needs Spring is tagged spring (@UsesSpring) and left out here, so that a run naming its
+						tests with -Dtest, which replaces the includes below, does not fail them for want of Spring.
 					-->
 					<execution>
 						<id>without-spring</id>
@@ -144,6 +146,7 @@
 								<include>**/PlsqlMockExtensionTest.java</include>
 								<include>**/PlsqlMockScriptExtensionTest.java</include>
 							</includes>
+							<excludedGroups>spring</excludedGroups>
 							<classpathDependencyExcludes>
 								<classpathDependencyExclude>org.springframework:*</classpathDependencyExclude>
 								<classpathDependencyExclude>org.springframework.boot:*</classpathDependencyExclude>

@@ -2,6 +2,7 @@ package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -19,6 +20,7 @@ import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlRoutine;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * {@code LONG} and {@code LONG RAW}, Oracle's legacy types for long text and bytes (#124): as a parameter, a return
@@ -232,10 +234,29 @@ class LongTypeTest extends OracleIntegrationTest {
 		assertThat(nullInOut.get()).isNull();
 	}
 
+	/**
+	 * Before 18c, a RECORD's LONG field, read and sent, is refused before the call and by {@code validate} (#341):
+	 * Oracle 12.2 carried 100 bytes, and from 255 on, read, it failed with {@code ORA-00600 [kopp2pic661]} and
+	 * {@code ORA-07445}, which closed the connection, and sent, with {@code ORA-17072} in the driver.
+	 */
+	private static final String FIELD_BEFORE_18C = "TEXT of PENITENT_IT_CORE.LNG_PKG.NOTE, which Note.text maps, is a"
+			+ " LONG, which Oracle before 18c does not carry in a RECORD: read, from a few hundred bytes on, it fails"
+			+ " with ORA-00600 on the server, which closes the connection, and sent, with ORA-17072 in the driver;"
+			+ " declare the field a VARCHAR2(32767) or a CLOB";
+
 	@Test
-	@DisplayName("a LONG field of a RECORD and element of a collection: up to the 32,760 bytes of a PL/SQL LONG")
+	@DisplayName("a LONG field of a RECORD and element of a collection: up to the 32,760 bytes of a PL/SQL LONG;"
+			+ " before 18c, the RECORD's field refused before the call")
 	void long_in_a_record_and_a_collection() {
 		String text = text(LONG_VARIABLE_LIMIT);
+		assertThat(longs.notesOf(text)).containsExactly(text, null);
+		if (DATABASE_MAJOR_VERSION < 18) {
+			assertThatThrownBy(() -> longs.noteOf("a")).isInstanceOf(PlsqlMappingException.class)
+					.hasMessageEndingWith(FIELD_BEFORE_18C);
+			assertThatThrownBy(() -> longs.noteText(new Note("a"))).isInstanceOf(PlsqlMappingException.class)
+					.hasMessageEndingWith(FIELD_BEFORE_18C);
+			return;
+		}
 		assertThat(longs.noteOf(text).text()).isEqualTo(text);
 		assertThat(longs.noteText(new Note(text))).isEqualTo(text);
 		assertThat(longs.noteOf(null).text()).isNull();
@@ -300,8 +321,13 @@ class LongTypeTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("validate passes LONG and LONG RAW on every path")
+	@DisplayName("validate passes LONG and LONG RAW on every path; before 18c, it refuses a RECORD's LONG field")
 	void validate() {
+		if (DATABASE_MAJOR_VERSION < 18) {
+			assertThatThrownBy(() -> PlsqlPackages.validate(longs)).isInstanceOf(PlsqlMappingException.class)
+					.hasMessageContaining("2 methods of").hasMessageContaining(FIELD_BEFORE_18C);
+			return;
+		}
 		assertThatCode(() -> PlsqlPackages.validate(longs)).doesNotThrowAnyException();
 	}
 }

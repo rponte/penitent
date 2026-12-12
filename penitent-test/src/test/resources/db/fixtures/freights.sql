@@ -1143,6 +1143,92 @@ CREATE OR REPLACE PACKAGE BODY freight_cursors AS
 END freight_cursors;
 /
 
+-- a table of FREIGHT_ITEM's columns, whose name comes first, which FREIGHT_ALIKE_ARGS depends on too: before 18c, as
+-- on Oracle 12.2, the dictionary does not name the table of a %ROWTYPE argument, and the core names this one, of the
+-- same shape, for FREIGHT_ITEM's; the real routine fails (#351)
+CREATE TABLE freight_alike_item (
+  id NUMBER PRIMARY KEY,
+  uf VARCHAR2(2)
+)
+/
+
+CREATE OR REPLACE PACKAGE freight_alike_args AS
+  TYPE alike_rows_t IS TABLE OF freight_alike_item%ROWTYPE;
+  FUNCTION takes_row(p_row freight_item%ROWTYPE) RETURN NUMBER;
+END freight_alike_args;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_alike_args AS
+  FUNCTION takes_row(p_row freight_item%ROWTYPE) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+END freight_alike_args;
+/
+
+-- a cursor's %ROWTYPE, of columns no table has, which a stub returns, sets as OUT and matches by value: the driver
+-- binds it as FREIGHT_CURSOR_ARGS.ITEM_NOTES%ROWTYPE; before 18c, the core finds the cursor by its shape (#350). The
+-- real routines fail
+CREATE OR REPLACE PACKAGE freight_cursor_args AS
+  CURSOR item_notes IS SELECT id, uf, CAST(NULL AS VARCHAR2(10)) AS note FROM freight_item;
+  FUNCTION row_of(p_id NUMBER) RETURN item_notes%ROWTYPE;
+  PROCEDURE load_row(p_id NUMBER, p_row OUT item_notes%ROWTYPE);
+  FUNCTION takes_row(p_row item_notes%ROWTYPE) RETURN NUMBER;
+END freight_cursor_args;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_cursor_args AS
+  FUNCTION row_of(p_id NUMBER) RETURN item_notes%ROWTYPE IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+  PROCEDURE load_row(p_id NUMBER, p_row OUT item_notes%ROWTYPE) IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+  FUNCTION takes_row(p_row item_notes%ROWTYPE) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+END freight_cursor_args;
+/
+
+-- a cursor's %ROWTYPE beside a cursor of the same bare types, another scale and fraction, read first (#429): before
+-- 18c, the core binds it as the cursor whose types are its exactly, so a stub's NUMBER(10,2) and TIMESTAMP(6) come
+-- and go whole. The real routines fail
+CREATE TABLE freight_exact_src (a_amount NUMBER(10), b_amount NUMBER(10,2), a_placed TIMESTAMP(0), b_placed TIMESTAMP(6))
+/
+
+CREATE OR REPLACE PACKAGE freight_exact_args AS
+  CURSOR a_rows IS SELECT a_amount AS amount, a_placed AS placed FROM freight_exact_src;
+  CURSOR b_rows IS SELECT b_amount AS amount, b_placed AS placed FROM freight_exact_src;
+  FUNCTION row_of(p_id NUMBER) RETURN b_rows%ROWTYPE;
+  PROCEDURE load_row(p_id NUMBER, p_row OUT b_rows%ROWTYPE);
+  FUNCTION takes_row(p_row b_rows%ROWTYPE) RETURN NUMBER;
+END freight_exact_args;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_exact_args AS
+  FUNCTION row_of(p_id NUMBER) RETURN b_rows%ROWTYPE IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+  PROCEDURE load_row(p_id NUMBER, p_row OUT b_rows%ROWTYPE) IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+  FUNCTION takes_row(p_row b_rows%ROWTYPE) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20495, 'real'); END;
+END freight_exact_args;
+/
+
+-- a cursor's %ROWTYPE of another package, FREIGHT_CURSOR_ARGS.ITEM_NOTES, which a stub returns, sets as OUT and
+-- matches by value (#382): before 18c, the core finds it among the cursors of the packages the spec depends on, and
+-- names its columns as the argument's fields. The real routines fail
+CREATE OR REPLACE PACKAGE freight_other_cursor_args AS
+  FUNCTION row_of(p_id NUMBER) RETURN freight_cursor_args.item_notes%ROWTYPE;
+  PROCEDURE load_row(p_id NUMBER, p_row OUT freight_cursor_args.item_notes%ROWTYPE);
+  FUNCTION takes_row(p_row freight_cursor_args.item_notes%ROWTYPE) RETURN NUMBER;
+END freight_other_cursor_args;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_other_cursor_args AS
+  FUNCTION row_of(p_id NUMBER) RETURN freight_cursor_args.item_notes%ROWTYPE IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+  PROCEDURE load_row(p_id NUMBER, p_row OUT freight_cursor_args.item_notes%ROWTYPE) IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+  FUNCTION takes_row(p_row freight_cursor_args.item_notes%ROWTYPE) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20495, 'real');
+  END;
+END freight_other_cursor_args;
+/
+
 CREATE OR REPLACE PACKAGE freight_record_calls AS
   FUNCTION quote_from_plsql(p_uf VARCHAR2, p_value NUMBER) RETURN NUMBER;
 END freight_record_calls;
@@ -1219,4 +1305,83 @@ CREATE OR REPLACE PACKAGE BODY freight_batch AS
     RAISE_APPLICATION_ERROR(-20058, 'the real quote');
   END quote;
 END freight_batch;
+/
+
+-- two tables of the same columns, in the same order, of the same types, and a package that takes a row of each: on
+-- Oracle 12.2, whose dictionary does not name a %ROWTYPE argument's table, both bind as the first by owner and name,
+-- FREIGHT_ITEM, which makes the same call (#351)
+CREATE TABLE freight_item_archive (
+  id NUMBER PRIMARY KEY,
+  uf VARCHAR2(2)
+)
+/
+
+CREATE OR REPLACE PACKAGE freight_archive AS
+  FUNCTION describe(p_row freight_item%ROWTYPE) RETURN VARCHAR2;
+  FUNCTION describe_archived(p_row freight_item_archive%ROWTYPE) RETURN VARCHAR2;
+END freight_archive;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_archive AS
+  FUNCTION describe(p_row freight_item%ROWTYPE) RETURN VARCHAR2 IS
+  BEGIN
+    RETURN p_row.id || '/' || p_row.uf;
+  END describe;
+
+  FUNCTION describe_archived(p_row freight_item_archive%ROWTYPE) RETURN VARCHAR2 IS
+  BEGIN
+    RETURN 'archived ' || p_row.id || '/' || p_row.uf;
+  END describe_archived;
+END freight_archive;
+/
+
+-- national text in each composite a stub writes, which a database whose character set is not Unicode cannot hold
+-- outside a national literal (#397): an object type, a nested table, a RECORD, an INDEX BY, returned, as the core
+-- sends none, and a %ROWTYPE. The real routines fail
+CREATE OR REPLACE TYPE freight_label_t AS OBJECT (
+  id   NUMBER,
+  name NVARCHAR2(20),
+  code NCHAR(4),
+  note NCLOB
+)
+/
+
+CREATE OR REPLACE TYPE freight_label_list_t AS TABLE OF NVARCHAR2(20)
+/
+
+CREATE TABLE freight_label (
+  id   NUMBER PRIMARY KEY,
+  name NVARCHAR2(20)
+)
+/
+
+CREATE OR REPLACE PACKAGE freight_labels AS
+  TYPE label_rec IS RECORD (id NUMBER, name NVARCHAR2(20), code NCHAR(4));
+  TYPE label_map IS TABLE OF NVARCHAR2(20) INDEX BY PLS_INTEGER;
+  FUNCTION object_id(p_label freight_label_t) RETURN NUMBER;
+  FUNCTION object_of(p_id NUMBER) RETURN freight_label_t;
+  FUNCTION list_count(p_names freight_label_list_t) RETURN NUMBER;
+  FUNCTION list_of(p_id NUMBER) RETURN freight_label_list_t;
+  FUNCTION record_id(p_label label_rec) RETURN NUMBER;
+  FUNCTION record_of(p_id NUMBER) RETURN label_rec;
+  FUNCTION map_of(p_id NUMBER) RETURN label_map;
+  FUNCTION row_id(p_label freight_label%ROWTYPE) RETURN NUMBER;
+  FUNCTION row_of(p_id NUMBER) RETURN freight_label%ROWTYPE;
+END freight_labels;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_labels AS
+  FUNCTION object_id(p_label freight_label_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION object_of(p_id NUMBER) RETURN freight_label_t IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION list_count(p_names freight_label_list_t) RETURN NUMBER IS
+  BEGIN
+    RAISE_APPLICATION_ERROR(-20490, 'real');
+  END;
+  FUNCTION list_of(p_id NUMBER) RETURN freight_label_list_t IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION record_id(p_label label_rec) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION record_of(p_id NUMBER) RETURN label_rec IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION map_of(p_id NUMBER) RETURN label_map IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION row_id(p_label freight_label%ROWTYPE) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+  FUNCTION row_of(p_id NUMBER) RETURN freight_label%ROWTYPE IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
+END freight_labels;
 /

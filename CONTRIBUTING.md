@@ -16,7 +16,10 @@ The first run downloads the Oracle image (`gvenzl/oracle-free`, about 1 GB compr
 under a minute. The CI runs the same command. On a pull request, it runs each database once, on Java 21 with its own
 driver, plus Java 17 and the driver 23 on 21c; the whole matrix, every database with every driver, runs on a push
 to `main`. To run the whole matrix on a branch before its pull request is merged, as a change to a dictionary query
-should: `gh workflow run CI --ref <branch>`.
+should: `gh workflow run CI --ref <branch>`. A pull request also runs Oracle 12.2 in `AL32UTF8` with `ojdbc8` of driver 19,
+which Oracle lists as having supported 12.2, as any other job. While 12.2's support is under way, it runs two
+experimental jobs too, each of which lists the tests that failed in its summary without failing the run: 12.2 in
+`AL32UTF8` with driver 23, which Oracle never supported there, and 12.2 in `WE8DEC`.
 
 The build always runs in the `en-US` locale and the `UTC` time zone, whatever your machine uses, so its result does
 not depend on where it runs. The hostile cases are covered on purpose, by tests, as described below.
@@ -60,7 +63,16 @@ driver:
 ./mvnw verify -Doracle.database.image=ghcr.io/oracle/adb-free:26.11.3.1                              # Oracle 19c
 ./mvnw verify -Doracle.database.image=ghcr.io/oracle/adb-free:26.11.3.1-26ai                         # Oracle 26ai, Autonomous
 ./mvnw verify -Doracle.database.image=gvenzl/oracle-free:23.9-slim-faststart                         # Oracle 23ai, 23.9
+./mvnw verify -Doracle.database.image=ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211 # Oracle 12.2, AL32UTF8
+./mvnw verify -Doracle.database.image=ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211   # Oracle 12.2, WE8DEC
 ```
+
+Oracle 12.2 has two images, as each proves what the other cannot, both Penitent's own, built from the binaries of
+Oracle's image of 2017 (`docker/oracle-12.2`). The one in `AL32UTF8` holds any text, as `U+2028`, CJK or an emoji in
+a `VARCHAR2` or a `CLOB`; it is the one to run day to day. The one in `WE8DEC`, a character set that is not Unicode,
+as many 12.2 databases have one, such as `WE8ISO8859P1` or `WE8MSWIN1252`, proves what the library does with text it
+must convert, as the JSON of the mocks; of the single-byte sets, it is the one that loses the most (#396). Both start
+in about 15 seconds, and a pull request's CI runs the whole build on both. Both are only for `amd64`.
 
 The 21c and 19c images are only for `amd64`: on an Apple Silicon machine they run emulated, slower but fine. The 19c
 image is Oracle's Autonomous Database Free: it asks for 4 CPUs and 8 GB of memory, so give Docker at least that, and
@@ -202,6 +214,12 @@ and the `Release` workflow fails before publishing when it does not.
   default locale, charset or time zone: pass `Locale.ROOT`, a charset or a zone explicitly.
 - **Assertions on dates with a time zone:** AssertJ compares `ZonedDateTime` and `OffsetDateTime` by instant, so a lost
   region or offset would pass. Compare them with `equals`, as the `assertExactly` helpers do.
+- **Spring is optional in `penitent-test`.** Its build runs the tests a second time with Spring off the classpath, the
+  Surefire execution `without-spring`, as a project without Spring would. A test that needs Spring is annotated
+  `@UsesSpring`, on its class or its method, and left out there: also when a run names its tests, as
+  `-Dtest='io/github/rponte/penitent/mock/**/*Test'`, which then runs them all without Spring. A class must load
+  without Spring to be filtered by its tag, so Spring's types stay out of the signatures of a class that has tests
+  which do not need it, a lambda's included: keep them in a nested class of their own, as `MockFromInstanceTest` does.
 - **Public API and internals:** what is under `io.github.rponte.penitent.internal` may change in any version, and is
   left out of the Javadoc. Everything else is API: it needs Javadoc, and the build fails on any Javadoc problem except
   missing `@param` and `@return` tags.

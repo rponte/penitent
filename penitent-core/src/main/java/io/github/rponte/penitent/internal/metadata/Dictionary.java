@@ -18,6 +18,8 @@ import java.util.stream.Collectors;
 
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.binding.OracleArrays;
+import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
 /**
@@ -77,6 +79,24 @@ public final class Dictionary {
 		this.followSynonyms = followSynonyms;
 	}
 
+	/**
+	 * The packages whose arguments may name the columns of another package's cursor, besides that package's own, before
+	 * 19c, where the dictionary names them {@code ATTR_1}, {@code ATTR_2}... (#382): a package that takes a cursor's
+	 * {@code %ROWTYPE} of another, as the proxy calling it reads it.
+	 */
+	private final Set<ObjectName> namers = new LinkedHashSet<>();
+
+	/**
+	 * Lets the arguments of {@code packageName}'s routines name the columns of a cursor of another package, of exactly
+	 * their types, as {@code ALL_ARGUMENTS} lists an argument of one with its fields, by their names (#382).
+	 */
+	public Dictionary namedAlsoBy(String owner, String packageName) {
+		if (owner != null && packageName != null) {
+			namers.add(new ObjectName(owner, packageName));
+		}
+		return this;
+	}
+
 	/** Whether {@link #synonymBehind} reads {@code ALL_SYNONYMS}, as {@code FOLLOW_SYNONYMS_ON_ERROR} says (#394). */
 	public boolean followsSynonyms() {
 		return followSynonyms;
@@ -113,6 +133,63 @@ public final class Dictionary {
 		}
 	}
 
+	/**
+	 * {@code select}'s rows, read with {@code NLS_COMP} and {@code NLS_SORT} in binary, in a block that puts the
+	 * session's own values back, after the cursor is opened and when opening it fails, as {@link #synonymRowsInBinary}
+	 * reads {@code ALL_SYNONYMS} (#415, #430). The cursor compares in binary when its rows are read after, measured
+	 * on Oracle 12.2, where the documentation does not say. {@code ALTER SESSION} commits nothing. Each {@code ?} of
+	 * {@code select} takes one of {@code parameters}, as text.
+	 */
+	private <T> List<T> queryInBinary(String select, RowMapper<T> mapper, String... parameters) {
+		StringBuilder declared = new StringBuilder();
+		String bound = select;
+		for (int i = 1; i <= parameters.length; i++) {
+			declared.append("  p").append(i).append(" varchar2(4000) := ?;\n");
+			bound = bound.replaceFirst("\\?", "p" + i);
+		}
+		String sql = """
+				declare
+				:declared  comp varchar2(64);
+				  sort varchar2(64);
+				  procedure restore is
+				  begin
+				    execute immediate 'alter session set nls_comp = ' || dbms_assert.simple_sql_name(comp)
+				      || ' nls_sort = ' || dbms_assert.simple_sql_name(sort);
+				  end;
+				begin
+				  select max(decode(parameter, 'NLS_COMP', value)), max(decode(parameter, 'NLS_SORT', value))
+				    into comp, sort from nls_session_parameters where parameter in ('NLS_COMP', 'NLS_SORT');
+				  execute immediate 'alter session set nls_comp = binary nls_sort = binary';
+				  begin
+				    open ? for
+				:select;
+				  exception when others then
+				    restore;
+				    raise;
+				  end;
+				  restore;
+				end;""".replace(":declared", declared).replace(":select", bound);
+		try (CallableStatement statement = connection.prepareCall(sql)) {
+			for (int i = 0; i < parameters.length; i++) {
+				statement.setString(i + 1, parameters[i]);
+			}
+			statement.registerOutParameter(parameters.length + 1, oracle.jdbc.OracleTypes.CURSOR);
+			statement.execute();
+			try (ResultSet rs = (ResultSet) statement.getObject(parameters.length + 1)) {
+				rs.setFetchSize(FETCH_SIZE);
+				List<T> rows = new ArrayList<>();
+				while (rs.next()) {
+					rows.add(mapper.map(rs, rows.size()));
+				}
+				return rows;
+			}
+		} catch (SQLException e) {
+			throw new SqlFailure(sql, e, PlsqlFailure.Phase.DICTIONARY);
+		} catch (io.github.rponte.penitent.internal.driver.DriverFailure e) {
+			throw e.ofCall("reading the dictionary", sql, PlsqlFailure.Phase.DICTIONARY);
+		}
+	}
+
 	private List<String> strings(String sql, Object... parameters) {
 		return query(sql, (rs, n) -> rs.getString(1), parameters);
 	}
@@ -120,6 +197,11 @@ public final class Dictionary {
 	/** For queries that always return one row, such as a {@code count(*)}. */
 	private int count(String sql, Object... parameters) {
 		return query(sql, (rs, n) -> rs.getInt(1), parameters).get(0);
+	}
+
+	/** The database's major version, such as 12 or 23, which the driver knows without a round trip. */
+	public int database() {
+		return io.github.rponte.penitent.internal.driver.DriverProfile.of(connection).database();
 	}
 
 	public String currentSchema() {
@@ -144,9 +226,13 @@ public final class Dictionary {
 
 	/**
 	 * Oracle's errors for a name that does not resolve: {@code ORA-06564}, not there or not accessible;
-	 * {@code ORA-00980}, a cycle of synonyms; {@code ORA-04047}, not something PL/SQL calls, as a table or a type.
+	 * {@code ORA-00980}, a cycle of synonyms; {@code ORA-04047}, not something PL/SQL calls, as a table or a type;
+	 * {@code ORA-01031}, Oracle 12.2's for what this user sees, through {@code DEBUG}, but may not execute, a routine,
+	 * a package or a type, where 18c and later give {@code ORA-06564} (#341). Measured on 12.2 and 26ai: never for one
+	 * the user may execute, directly, through a role, {@code PUBLIC} or {@code EXECUTE ANY PROCEDURE}; an
+	 * {@code ORA-01031} a routine raises comes at its call, not here, as {@code NAME_RESOLVE} runs nothing.
 	 */
-	private static final java.util.Set<Integer> NOT_RESOLVED = java.util.Set.of(6564, 980, 4047);
+	private static final java.util.Set<Integer> NOT_RESOLVED = java.util.Set.of(6564, 980, 4047, 1031);
 
 	/**
 	 * Each of {@code names}, resolved by Oracle itself, in one round trip (#174): {@code DBMS_UTILITY.NAME_RESOLVE},
@@ -316,7 +402,8 @@ public final class Dictionary {
 	 * is not a synonym. Not on the way of a name that resolves: {@code ALL_SYNONYMS} costs about 60,000 buffer gets and
 	 * 65 ms a query on 21c, whatever its shape, where the view builds its tree of synonyms of synonyms before it
 	 * filters; under a millisecond on 19c and 26ai. A query of the whole chain, {@code CONNECT BY} or recursive
-	 * {@code WITH}, reads every synonym of the database there, measured.
+	 * {@code WITH}, reads every synonym of the database there, measured. Before 19c, each query is read in binary, the
+	 * session's NLS put back: see {@link #synonymRowsInBinary} (#415).
 	 *
 	 * <p>Empty, with no query, when synonyms are not followed ({@code FOLLOW_SYNONYMS_ON_ERROR} off, #394).
 	 */
@@ -356,9 +443,84 @@ public final class Dictionary {
 	}
 
 	private List<String[]> synonymRows(String owner, String synonym, String orOwner) {
+		if (DriverProfile.of(connection).database() < 19) {
+			return synonymRowsInBinary(owner, synonym, orOwner);
+		}
 		return query("select owner, table_owner, table_name, db_link from all_synonyms where synonym_name = ? and owner"
 				+ " in (?, ?)", (rs, n) -> new String[] { rs.getString(1), rs.getString(2), rs.getString(3),
 						rs.getString(4) }, synonym, owner, orOwner);
+	}
+
+	/**
+	 * {@link #synonymRows} before 19c, read with {@code NLS_COMP} and {@code NLS_SORT} in binary, in one round trip
+	 * that puts the session's own values back, after the read and when it fails (#415). Before 19c, in a session that
+	 * compares linguistically, {@code ALL_SYNONYMS} read about 660,000 blocks a query on 12.2, and about 3,000,000 on
+	 * 18c, against about 42,000 and 56,000 in binary, whatever the query's shape (#393). {@code ALTER SESSION} commits
+	 * nothing: "Session control statements ... do not implicitly commit the current transaction" (Oracle Database SQL
+	 * Language Reference). Two rows at most: the owner's synonym and {@code PUBLIC}'s.
+	 */
+	private List<String[]> synonymRowsInBinary(String owner, String synonym, String orOwner) {
+		String sql = """
+				declare
+				  synonym_in varchar2(128) := ?;
+				  owner_in varchar2(128) := ?;
+				  or_owner_in varchar2(128) := ?;
+				  comp varchar2(64);
+				  sort varchar2(64);
+				  n pls_integer := 0;
+				  type texts is table of varchar2(128) index by pls_integer;
+				  owners texts;
+				  table_owners texts;
+				  table_names texts;
+				  links texts;
+				  procedure restore is
+				  begin
+				    execute immediate 'alter session set nls_comp = ' || dbms_assert.simple_sql_name(comp)
+				      || ' nls_sort = ' || dbms_assert.simple_sql_name(sort);
+				  end;
+				begin
+				  select max(decode(parameter, 'NLS_COMP', value)), max(decode(parameter, 'NLS_SORT', value))
+				    into comp, sort from nls_session_parameters where parameter in ('NLS_COMP', 'NLS_SORT');
+				  execute immediate 'alter session set nls_comp = binary nls_sort = binary';
+				  begin
+				    for s in (select owner, table_owner, table_name, db_link from all_synonyms
+				               where synonym_name = synonym_in and owner in (owner_in, or_owner_in)) loop
+				      n := n + 1;
+				      owners(n) := s.owner;
+				      table_owners(n) := s.table_owner;
+				      table_names(n) := s.table_name;
+				      links(n) := s.db_link;
+				    end loop;
+				  exception when others then
+				    restore;
+				    raise;
+				  end;
+				  restore;
+				  ? := n;
+				  if n >= 1 then ? := owners(1); ? := table_owners(1); ? := table_names(1); ? := links(1); end if;
+				  if n >= 2 then ? := owners(2); ? := table_owners(2); ? := table_names(2); ? := links(2); end if;
+				end;""";
+		try (CallableStatement statement = connection.prepareCall(sql)) {
+			statement.setString(1, synonym);
+			statement.setString(2, owner);
+			statement.setString(3, orOwner);
+			statement.registerOutParameter(4, Types.NUMERIC);
+			for (int out = 5; out <= 12; out++) {
+				statement.registerOutParameter(out, Types.VARCHAR);
+			}
+			statement.execute();
+			List<String[]> rows = new ArrayList<>();
+			for (int row = 0; row < statement.getInt(4); row++) {
+				int first = 5 + row * 4;
+				rows.add(new String[] { statement.getString(first), statement.getString(first + 1),
+						statement.getString(first + 2), statement.getString(first + 3) });
+			}
+			return rows;
+		} catch (SQLException e) {
+			throw new SqlFailure(sql, e, PlsqlFailure.Phase.DICTIONARY);
+		} catch (io.github.rponte.penitent.internal.driver.DriverFailure e) {
+			throw e.ofCall("reading the dictionary", sql, PlsqlFailure.Phase.DICTIONARY);
+		}
 	}
 
 	/** How to call a routine of another database, which {@link #throughALink} refuses. */
@@ -416,6 +578,14 @@ public final class Dictionary {
 	 * {@code ARGUMENT$}. The owner, the package and the names stay in the query, so that a number that now belongs to
 	 * another object, after the object was dropped and created again, lists nothing rather than another's arguments:
 	 * a routine it does not list is read by its name.
+	 *
+	 * <p><b>Before 18c, one number at a time.</b> Oracle 12.2 pushes one number, {@code object_id in (?)}, into its
+	 * container database's view, and reads the object alone: a package's signatures from about 46,500 buffer gets to
+	 * about 110, in either session, with a dictionary of an ERP's size (#354), once the count of versions reads
+	 * {@code ALL_PROCEDURES} by the number too: see {@link #versionsByObject}. It does not push several, in any
+	 * form measured: {@code in (?, ...)} of 30 standalone routines took about 640 ms, a collection, a {@code WITH} of
+	 * the binds or a join about 115 ms, as by name. So there, the standalone routines of an interface are read by their
+	 * names when they are more than one, about 113 ms, once for a proxy's interface; from 18c on, by their numbers.
 	 */
 	public RoutineSignatures signatures(String owner, String packageName, Collection<String> routineNames,
 			Map<String, Long> objectNumbers) {
@@ -423,26 +593,38 @@ public final class Dictionary {
 		Map<String, Map<String, List<Argument>>> versions = new LinkedHashMap<>();
 		Map<ObjectName, SynonymOf> throughSynonyms = new LinkedHashMap<>();
 		Map<String, Integer> counted = new HashMap<>();
+		// before 18c, a %ROWTYPE argument without the name of its table (#351): routine, overload and position
+		Set<List<String>> unnamedRowtypes = new LinkedHashSet<>();
+		// the object id of each routine's package, or of each standalone routine, to read their fields by
+		Map<String, Long> objectIds = new HashMap<>();
+		int database = DriverProfile.of(connection).database();
 		for (int from = 0; from < names.size(); from += RoutineSignatures.NAMES_PER_QUERY) {
 			List<String> chunk = names.subList(from, Math.min(names.size(), from + RoutineSignatures.NAMES_PER_QUERY));
-			String marks = chunk.stream().map(n -> "?").collect(Collectors.joining(", "));
-			List<Long> objects = objectNumbers.keySet().containsAll(chunk)
-					? chunk.stream().map(objectNumbers::get).distinct().toList()
-					: List.of();
-			// the same binds twice: in the count of versions, then in the arguments, after the objects' numbers
+			List<Long> objects = byObjects(chunk, objectNumbers, database);
+			// the owner, the package and the names: in the count of versions, unless it is by the objects' numbers,
+			// then in the arguments, after the objects' numbers
 			List<Object> once = new ArrayList<>();
 			once.add(owner);
 			if (packageName != null) {
 				once.add(packageName);
 			}
-			once.addAll(chunk);
-			List<Object> binds = new ArrayList<>(once);
+			once.addAll(namesBound(chunk, database));
+			List<Object> binds = new ArrayList<>();
+			if (versionsByObject(objects, database)) {
+				binds.addAll(objects);
+				if (packageName != null) {
+					binds.addAll(namesBound(chunk, database));
+				}
+			} else {
+				binds.addAll(once);
+			}
 			binds.addAll(objects);
 			binds.addAll(once);
-			query(signaturesSql(packageName != null, marks, objects.isEmpty() ? null : marks(objects.size())),
-					(rs, n) -> {
+			query(signaturesSql(packageName != null, namesIn(chunk.size(), database),
+					objects.isEmpty() ? null : marks(objects.size()), database), (rs, n) -> {
 				String routine = rs.getString("object_name");
 				counted.put(routine, rs.getInt("versions"));
+				objectIds.put(routine, rs.getLong("object_id"));
 				List<Argument> version = versions.computeIfAbsent(routine, k -> new LinkedHashMap<>())
 						.computeIfAbsent(String.valueOf(rs.getString("overload")), k -> new ArrayList<>());
 				// a version without arguments shows up as a row without a type
@@ -450,6 +632,11 @@ public final class Dictionary {
 					if ("Y".equals(rs.getString("type_through_synonym"))) {
 						throughSynonyms.put(new ObjectName(rs.getString("type_owner"), rs.getString("type_name")),
 								synonymKindOf(rs.getString("data_type"), rs.getString("type_subname")));
+					}
+					if ("PL/SQL RECORD".equals(rs.getString("data_type")) && rs.getString("type_name") == null
+							&& rs.getString("type_subname") == null) {
+						unnamedRowtypes.add(List.of(routine, String.valueOf(rs.getString("overload")),
+								String.valueOf(rs.getInt("position"))));
 					}
 					version.add(new Argument(
 							rs.getInt("position"),
@@ -468,11 +655,17 @@ public final class Dictionary {
 			}, binds.toArray());
 		}
 		Map<ObjectName, ObjectName> behind = throughSynonyms.isEmpty() ? Map.of() : objectsBehind(throughSynonyms);
+		// only before 18c, as on 12.2: from 18c on, ALL_ARGUMENTS names a %ROWTYPE's table, and none is unnamed
+		Shapes shapes = unnamedRowtypes.isEmpty() ? Shapes.NONE
+				: rowtypesOfTheSameShape(owner, packageName, unnamedRowtypes, objectIds);
 		Map<String, RoutineSignatures.Listing> routines = new HashMap<>();
 		versions.forEach((routine, byOverload) -> {
 			Map<String, List<Argument>> copied = new LinkedHashMap<>();
-			byOverload.forEach((overload, arguments) -> copied.put(overload,
-					arguments.stream().map(argument -> behindSynonym(argument, behind)).toList()));
+			byOverload.forEach((overload, arguments) -> copied.put(overload, arguments.stream()
+					.map(argument -> behindSynonym(argument, behind))
+					.map(argument -> ofShape(argument, owner, packageName,
+							shapes.of(List.of(routine, overload, String.valueOf(argument.position())))))
+					.toList()));
 			routines.put(routine, new RoutineSignatures.Listing(java.util.Collections.unmodifiableMap(copied), counted.get(routine)));
 		});
 		return RoutineSignatures.of(routines);
@@ -488,6 +681,429 @@ public final class Dictionary {
 		return new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(),
 				target.owner(), target.name(), argument.typeSubname(), argument.defaulted(), argument.plsType(),
 				argument.precision(), argument.scale());
+	}
+
+	/**
+	 * {@code argument} as the {@code %ROWTYPE} of the table or the cursor of its shape, if there is one for it; else as
+	 * it is. It is described as the dictionary describes either from 18c on, with {@code PLS_TYPE} {@code ROWTYPE},
+	 * which Oracle 12.2 leaves empty, measured: what reads the signature, as the mocks do, tells it as on 18c (#351); a
+	 * cursor's by its package and its name, as {@code TYPE_NAME} and {@code TYPE_SUBNAME} (#350).
+	 */
+	private static Argument ofShape(Argument argument, String owner, String packageName, Shape shape) {
+		if (shape == null) {
+			return argument;
+		}
+		return shape.table() != null
+				? new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(),
+						shape.table().owner(), shape.table().name(), null, argument.defaulted(), "ROWTYPE",
+						argument.precision(), argument.scale())
+				: new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(),
+						shape.cursor().container().owner(), shape.cursor().container().name(), shape.cursor().name(),
+						argument.defaulted(), "ROWTYPE", argument.precision(), argument.scale());
+	}
+
+	/**
+	 * What a {@code %ROWTYPE} argument is of: a table or a view, or a cursor, of the routine's package or of another
+	 * (#382).
+	 */
+	private record Shape(ObjectName table, CursorOf cursor) {
+	}
+
+	/** A cursor of a package, by its name, without the {@code %ROWTYPE} the dictionary lists its row with. */
+	private record CursorOf(ObjectName container, String name) {
+	}
+
+	/** The {@link Shape} of each {@code %ROWTYPE} argument that has one, by routine, overload and position. */
+	private record Shapes(Map<List<String>, Shape> byArgument) {
+
+		static final Shapes NONE = new Shapes(Map.of());
+
+		Shape of(List<String> argument) {
+			return byArgument.get(argument);
+		}
+	}
+
+	/**
+	 * A field of a {@code %ROWTYPE} argument, or a column of a table, a view or a cursor, to compare their shapes: by
+	 * its name, where it has one, and by its type, precision, scale and length, as {@link FieldType} compares them
+	 * (#429).
+	 */
+	private record Field(String name, FieldType type) {
+	}
+
+	/** The types of {@code fields}, in their order. */
+	private static List<FieldType> types(List<Field> fields) {
+		return fields.stream().map(Field::type).toList();
+	}
+
+	/** How {@code fields}, an argument's, compare with {@code columns}, a table's: name by name, and type by type. */
+	private static FieldType.Match shapeMatch(List<Field> fields, List<Field> columns) {
+		if (fields.size() != columns.size()) {
+			return FieldType.Match.DIFFERENT;
+		}
+		for (int i = 0; i < fields.size(); i++) {
+			if (!fields.get(i).name().equals(columns.get(i).name())) {
+				return FieldType.Match.DIFFERENT;
+			}
+		}
+		return FieldType.Match.of(types(fields), types(columns));
+	}
+
+	/**
+	 * How {@code fields}, an argument's, compare with {@code columns}, a cursor's, type by type, in their order: the
+	 * dictionary does not name a cursor's columns before 19c (#350, #347).
+	 */
+	private static FieldType.Match typesMatch(List<Field> fields, List<Field> columns) {
+		return FieldType.Match.of(types(fields), types(columns));
+	}
+
+	/**
+	 * Which of {@code candidates}, in their order, an argument of {@code fields} binds as, by {@code match} (#429): the
+	 * first whose types are its exactly, which binds as it does. Else {@code null}, refused: one that only
+	 * {@link FieldType.Match#MAYBE may be} its, as a cursor of {@code FLOAT}s whose precision the dictionary does not
+	 * give, is not taken, since bound as the wrong one a value would lose digits without an error.
+	 */
+	private static <K> K chosen(List<Field> fields, Map<K, List<Field>> candidates,
+			java.util.function.BiFunction<List<Field>, List<Field>, FieldType.Match> match) {
+		for (Map.Entry<K, List<Field>> candidate : candidates.entrySet()) {
+			if (match.apply(fields, candidate.getValue()) == FieldType.Match.SAME) {
+				return candidate.getKey();
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * A table or a view of the same shape as each {@code %ROWTYPE} argument whose table the dictionary does not name,
+	 * by routine, overload and position (#351). Before 18c, as on Oracle 12.2, {@code ALL_ARGUMENTS} leaves the
+	 * argument's {@code TYPE_OWNER} and {@code TYPE_NAME} empty, and lists its fields as the rows that follow it, one
+	 * level down. PL/SQL and the driver bind a RECORD by its shape, measured on 12.2: the {@code %ROWTYPE} of another
+	 * table, of the same columns, in the same order and of the same types, makes the same call, its values in and out;
+	 * a column more, another order or another type fails with {@code ORA-06550}. So the argument is bound as the
+	 * {@code %ROWTYPE} of a table or a view the package or the routine depends on, directly or through a synonym,
+	 * whose columns are its fields, name by name: two such tables make the same call. Without one, it is bound as the
+	 * {@code %ROWTYPE} of a cursor of the package whose columns have its fields' types, in their order, the names of
+	 * which the dictionary does not give before 19c (#350, #347); a table first, whose columns' names are checked, so
+	 * that an argument #351 bound as a table's still is, and the cursors read only for an argument no table fits (#393).
+	 *
+	 * <p>The types compare in full, precision, scale and length included, as {@link FieldType} does (#429): the driver
+	 * passes the RECORD by position, in the precision of the type it is bound as, so a table or a cursor of the same
+	 * bare types and another precision, read first, rounded a {@code NUMBER(10,2)} to an integer on its way out, cut
+	 * a {@code TIMESTAMP(6)}'s fraction on its way in and out, padded a {@code CHAR(5)} to 10, and refused values the
+	 * routine takes, measured on 12.2. Where the dictionary does not give a type's precision, as for a cursor's
+	 * {@code FLOAT}, the argument is refused rather than bound as one that may round it; see {@link #chosen}.
+	 *
+	 * <p>Without either, the argument stays without a name, and {@link Argument#compositeType} refuses it (#340).
+	 */
+	private Shapes rowtypesOfTheSameShape(String owner, String packageName, Set<List<String>> unnamed,
+			Map<String, Long> objectIds) {
+		Map<List<String>, List<Field>> fields = rowtypeFields(owner, packageName, unnamed, objectIds);
+		Set<String> containers = new LinkedHashSet<>();
+		if (packageName != null) {
+			containers.add(packageName);
+		} else {
+			unnamed.forEach(key -> containers.add(key.get(0)));
+		}
+		Depended depended = depended(owner, containers);
+		Map<List<String>, Shape> shapes = new HashMap<>();
+		Map<List<String>, List<Field>> left = new LinkedHashMap<>();
+		fields.forEach((key, argumentFields) -> {
+			ObjectName table = chosen(argumentFields, depended.tables(), Dictionary::shapeMatch);
+			if (table != null) {
+				shapes.put(key, new Shape(table, null));
+			} else {
+				left.put(key, argumentFields);
+			}
+		});
+		// the cursors only for an argument that no table fits: they cost about 32,000 buffer gets on 12.2, even when
+		// the package has none (#393), about 600 a package since #360
+		if (!left.isEmpty() && packageName != null) {
+			bindToCursors(left, shapes, cursorsOf(List.of(new ObjectName(owner, packageName))));
+		}
+		// then another package's, for an argument that none of its own fits: of a package the spec depends on, directly
+		// or through a synonym, as one that takes another's %ROWTYPE does, measured on 12.2 (#382)
+		if (!left.isEmpty()) {
+			List<ObjectName> packages = packagesOf(owner, packageName, containers, objectIds, depended);
+			if (!packages.isEmpty()) {
+				bindToCursors(left, shapes, cursorsOf(packages));
+			}
+		}
+		return new Shapes(shapes);
+	}
+
+	/** Binds each of {@code left} that one of {@code cursors} fits as it, and takes it out of {@code left}. */
+	private static void bindToCursors(Map<List<String>, List<Field>> left, Map<List<String>, Shape> shapes,
+			Map<CursorOf, List<Field>> cursors) {
+		left.entrySet().removeIf(argument -> {
+			CursorOf cursor = chosen(argument.getValue(), cursors, Dictionary::typesMatch);
+			if (cursor == null) {
+				return false;
+			}
+			shapes.put(argument.getKey(), new Shape(null, cursor));
+			return true;
+		});
+	}
+
+	/**
+	 * The packages {@code containers} depend on, directly and through a synonym, for their cursors (#382), but SYS's, as
+	 * {@code STANDARD}, which every spec depends on: a cursor of one is never the argument's, and a cursor of exactly
+	 * its types, if one were, would bind as it does. A synonym of a package resolves as Oracle resolves it, as a
+	 * table's does; one that does not resolve to a package, as one of a table, is left out.
+	 */
+	private List<ObjectName> packagesOf(String owner, String packageName, Set<String> containers,
+			Map<String, Long> objectIds, Depended depended) {
+		Set<ObjectName> packages = new LinkedHashSet<>();
+		// in a query of their own, only for an argument that needs them: in the tables' query, each package joined to
+		// ALL_TAB_COLUMNS, and every %ROWTYPE argument paid for it, up to 650 buffer gets and 27 ms more a first call in
+		// a session that compares linguistically, measured on 12.2 with an ERP's dictionary. By the object id of the
+		// package or the routine, as the signatures are read since #354: PUBLIC_DEPENDENCY lists dependencies by object
+		// number, and ALL_OBJECTS leaves out what the user cannot see, about 55 buffer gets and 1 ms there, in both
+		// sessions, where ALL_DEPENDENCIES by owner and name read about 470 and 490
+		for (String container : containers) {
+			Long id = packageName != null
+					? objectIds.values().stream().filter(n -> n != null && n != 0L).findFirst().orElse(null)
+					: objectIds.get(container);
+			if (id != null && id != 0L) {
+				query("""
+						select o.owner, o.object_name
+						  from public_dependency d
+						  join all_objects o on o.object_id = d.referenced_object_id
+						 where d.object_id = ? and o.object_type = 'PACKAGE'
+						""", (rs, n) -> packages.add(new ObjectName(rs.getString(1), rs.getString(2))), id);
+			} else {
+				// without its object id: by owner and name, with IN lists, as with = Oracle takes another plan, of
+				// about 4,100 buffer gets linguistically, measured on 12.2 with an ERP's dictionary
+				query("""
+						select d.referenced_owner, d.referenced_name
+						  from all_dependencies d
+						 where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
+						   and d.referenced_type in ('PACKAGE')
+						""", (rs, n) -> packages.add(new ObjectName(rs.getString(1), rs.getString(2))), owner,
+						container);
+			}
+		}
+		if (!depended.synonyms().isEmpty()) {
+			Map<ObjectName, SynonymOf> synonyms = new LinkedHashMap<>();
+			depended.synonyms().forEach(synonym -> synonyms.put(synonym, SynonymOf.PACKAGE));
+			packages.addAll(objectsBehind(synonyms).values());
+		}
+		packages.removeIf(container -> "SYS".equals(container.owner()));
+		return List.copyOf(packages);
+	}
+
+	private static final String ROWTYPE_SUFFIX = "%ROWTYPE";
+
+	/**
+	 * The tables and views that {@code containers}, packages or routines of {@code owner}, depend on, directly or
+	 * through a synonym, each with its columns, in their order, by owner and name (#351).
+	 *
+	 * <p>Only before 18c, as on Oracle 12.2, where the dictionary names neither the table of a {@code %ROWTYPE}
+	 * argument nor a cursor's columns: for {@link #rowtypesOfTheSameShape}, and for {@link #cursorColumnsNamed} when
+	 * two shapes could name a cursor's columns. From 18c on, {@code ALL_ARGUMENTS} names the table; on 18c, a cursor's
+	 * columns are not named here, as its {@code ALL_ARGUMENTS} lists no fields (#347).
+	 *
+	 * <p>The synonyms are resolved by {@code NAME_RESOLVE}, through a synonym of a synonym too, all in one round trip,
+	 * as {@link #objectsBehind} resolves types' (#414). Not {@code ALL_SYNONYMS}: on 12.2 it cost about 42,000 buffer
+	 * gets a query in a session that compares in binary, and about 660,000 in one that compares linguistically, 41 s
+	 * on an emulated database, whatever the query's shape, and whether the package depends on a synonym or not (#393).
+	 * These ways cost under 1,000 together.
+	 */
+	private Map<ObjectName, List<Field>> dependedTables(String owner, Set<String> containers) {
+		return depended(owner, containers).tables();
+	}
+
+	/**
+	 * What {@code containers}, packages or routines of {@code owner}, depend on, as {@link #dependedTables} reads it:
+	 * the tables and views, each with its columns, and the synonyms that resolve to no table, which may be a
+	 * package's (#382).
+	 */
+	private record Depended(Map<ObjectName, List<Field>> tables, List<ObjectName> synonyms) {
+	}
+
+	private Depended depended(String owner, Set<String> containers) {
+		Map<ObjectName, List<Field>> tables = new java.util.TreeMap<>(TABLE_ORDER);
+		Map<ObjectName, SynonymOf> synonyms = new LinkedHashMap<>();
+		// before 19c, in binary: in a session that compares linguistically, the query took 25 ms on 12.2 with an ERP's
+		// dictionary, 13 in binary, the same rows (#430)
+		boolean inBinary = database() < 19;
+		String sql = """
+					select d.referenced_owner, d.referenced_name, d.referenced_type,
+					       c.column_name, c.data_type, c.data_type_owner, c.data_length, c.data_precision, c.data_scale,
+					       c.char_length, c.char_used
+					  from all_dependencies d
+					  left join all_tab_columns c
+					    on c.owner = d.referenced_owner and c.table_name = d.referenced_name and c.column_id is not null
+					 where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
+					   and d.referenced_type in ('TABLE', 'VIEW', 'SYNONYM')
+					 order by d.referenced_owner, d.referenced_name, c.column_id
+					""";
+		RowMapper<Object> row = (rs, n) -> {
+			ObjectName name = new ObjectName(rs.getString(1), rs.getString(2));
+			if ("SYNONYM".equals(rs.getString(3))) {
+				synonyms.put(name, SynonymOf.TABLE);
+			} else if (rs.getString(4) != null) {
+				tables.computeIfAbsent(name, k -> new ArrayList<>()).add(new Field(rs.getString(4), columnType(rs)));
+			}
+			return null;
+		};
+		for (String container : containers) {
+			if (inBinary) {
+				queryInBinary(sql, row, owner, container);
+			} else {
+				query(sql, row, owner, container);
+			}
+		}
+		List<ObjectName> notTables = new ArrayList<>();
+		if (!synonyms.isEmpty()) {
+			Map<ObjectName, ObjectName> resolved = objectsBehind(synonyms);
+			List<ObjectName> behind = resolved.values().stream().distinct()
+					.filter(table -> !tables.containsKey(table)).toList();
+			tables.putAll(columnsOf(behind));
+			synonyms.keySet().stream().filter(synonym -> !resolved.containsKey(synonym)).forEach(notTables::add);
+		}
+		return new Depended(tables, notTables);
+	}
+
+	/** The tables in the order {@link #rowtypesOfTheSameShape} takes the first of: by owner, then by name (#351). */
+	private static final java.util.Comparator<ObjectName> TABLE_ORDER = java.util.Comparator
+			.comparing(ObjectName::owner).thenComparing(ObjectName::name);
+
+	/** The columns of each of {@code tables}, in their order; a table the user cannot see is left out. */
+	private Map<ObjectName, List<Field>> columnsOf(List<ObjectName> tables) {
+		Map<ObjectName, List<Field>> columns = new LinkedHashMap<>();
+		for (int from = 0; from < tables.size(); from += NAMES_PER_RESOLVE) {
+			List<ObjectName> chunk = tables.subList(from, Math.min(tables.size(), from + NAMES_PER_RESOLVE));
+			List<Object> binds = new ArrayList<>();
+			chunk.forEach(table -> {
+				binds.add(table.owner());
+				binds.add(table.name());
+			});
+			query("""
+					select owner, table_name, column_name, data_type, data_type_owner, data_length, data_precision,
+					       data_scale, char_length, char_used
+					  from all_tab_columns
+					 where (owner, table_name) in (:pairs) and column_id is not null
+					 order by owner, table_name, column_id
+					""".replace(":pairs", String.join(", ", java.util.Collections.nCopies(chunk.size(), "(?, ?)"))),
+					(rs, n) -> columns.computeIfAbsent(new ObjectName(rs.getString(1), rs.getString(2)),
+							k -> new ArrayList<>()).add(new Field(rs.getString(3), columnType(rs))),
+					binds.toArray());
+		}
+		return columns;
+	}
+
+	/**
+	 * The cursors of {@code packageName}, by the name the dictionary gives their row, {@code CURSOR%ROWTYPE}, each with
+	 * its columns' types, in their order (#350). {@code ALL_PLSQL_TYPES} lists a cursor's row, of typecode
+	 * {@code CURSOR ROWTYPE}, on every version, and not a table's; before 19c, as on Oracle 12.2 and 18c (#347),
+	 * {@code ALL_PLSQL_TYPE_ATTRS} names its columns {@code ATTR_1}, {@code ATTR_2}..., so they go without a name.
+	 * Before 18c, the views are read through the indexes of the package's types, not the whole of {@code TYPE$}
+	 * (#360), by hints that depend on the text of 12.2's views and of this query: see {@code TYPES_BY_PACKAGE}.
+	 */
+	private Map<CursorOf, List<Field>> cursorsOf(List<ObjectName> packages) {
+		Map<CursorOf, List<Field>> cursors = new LinkedHashMap<>();
+		for (int from = 0; from < packages.size(); from += NAMES_PER_RESOLVE) {
+			List<ObjectName> chunk = packages.subList(from, Math.min(packages.size(), from + NAMES_PER_RESOLVE));
+			List<Object> binds = new ArrayList<>();
+			chunk.forEach(container -> {
+				binds.add(container.owner());
+				binds.add(container.name());
+			});
+			// before 18c, through the indexes of the package's types, not the whole of TYPE$ (#360): the hints name
+			// blocks of both views as 12.2 numbers them in this query, so a change to its text has them found again,
+			// see CURSOR_TYPES_BY_PACKAGE; they apply to a list of packages too, about 600 buffer gets a package,
+			// measured on 12.2 with an ERP's dictionary, and 30 times that without them (#382)
+			query("""
+					select :hint a.owner, a.package_name, a.type_name, a.attr_type_name, a.attr_type_owner, a.length,
+					       a.precision, a.scale, a.char_used
+					  from all_plsql_types t
+					  join all_plsql_type_attrs a
+					    on a.owner = t.owner and a.package_name = t.package_name and a.type_name = t.type_name
+					 where (t.owner, t.package_name) in (:pairs) and t.typecode = 'CURSOR ROWTYPE'
+					 order by a.owner, a.package_name, a.type_name, a.attr_no
+					""".replace(":hint", before18c(CURSOR_TYPES_BY_PACKAGE))
+					.replace(":pairs", String.join(", ", java.util.Collections.nCopies(chunk.size(), "(?, ?)"))),
+					(rs, n) -> {
+						String rowtype = rs.getString("type_name");
+						cursors.computeIfAbsent(new CursorOf(new ObjectName(rs.getString("owner"),
+								rs.getString("package_name")), rowtype.substring(0, rowtype.length()
+										- ROWTYPE_SUFFIX.length())), k -> new ArrayList<>())
+								.add(new Field(null, FieldType.ofAttribute(rs.getString("attr_type_name"),
+										rs.getString("attr_type_owner"), integerOrNull(rs, "length"),
+										integerOrNull(rs, "precision"), integerOrNull(rs, "scale"),
+										rs.getString("char_used"))));
+						return null;
+					}, binds.toArray());
+		}
+		return cursors;
+	}
+
+	/** A column's type, from a row of {@code ALL_TAB_COLUMNS} (#429). */
+	private static FieldType columnType(java.sql.ResultSet rs) throws SQLException {
+		return FieldType.ofColumn(rs.getString("data_type"), rs.getString("data_type_owner"),
+				integerOrNull(rs, "data_length"), integerOrNull(rs, "data_precision"), integerOrNull(rs, "data_scale"),
+				integerOrNull(rs, "char_length"), rs.getString("char_used"));
+	}
+
+	/** An argument's field's type, from a row of {@code ALL_ARGUMENTS} one level down (#429). */
+	private static FieldType argumentType(java.sql.ResultSet rs) throws SQLException {
+		return FieldType.ofArgument(rs.getString("data_type"), integerOrNull(rs, "data_length"),
+				integerOrNull(rs, "data_precision"), integerOrNull(rs, "data_scale"), integerOrNull(rs, "char_length"),
+				rs.getString("char_used"), rs.getString("type_owner"), rs.getString("type_name"));
+	}
+
+	/**
+	 * The fields of each of {@code unnamed}: the rows one level down that follow the argument in its routine. Read by
+	 * the object id of the package, or of the one standalone routine, as the signatures are (#354): by owner and name,
+	 * {@code ALL_ARGUMENTS} reads every object of the owner's schema. Several standalone routines go by name, as Oracle
+	 * 12.2 does not push a list of object ids into the view.
+	 */
+	private Map<List<String>, List<Field>> rowtypeFields(String owner, String packageName, Set<List<String>> unnamed,
+			Map<String, Long> objectIds) {
+		List<String> routines = unnamed.stream().map(key -> key.get(0)).distinct().toList();
+		int database = DriverProfile.of(connection).database();
+		Set<Long> ids = new LinkedHashSet<>();
+		routines.forEach(routine -> ids.add(objectIds.getOrDefault(routine, 0L)));
+		boolean byId = ids.size() == 1 && !ids.contains(0L);
+		List<Object> binds = new ArrayList<>();
+		if (byId) {
+			binds.add(ids.iterator().next());
+		} else {
+			binds.add(owner);
+			if (packageName != null) {
+				binds.add(packageName);
+			}
+		}
+		binds.addAll(namesBound(routines, database));
+		Map<List<String>, List<Field>> fields = new LinkedHashMap<>();
+		var current = new Object() {
+			List<String> key;
+		};
+		query("""
+				select :hint a.object_name, a.overload, a.position, a.data_level, a.argument_name, a.data_type,
+				       a.type_owner, a.type_name, a.data_length, a.data_precision, a.data_scale, a.char_length,
+				       a.char_used
+				  from all_arguments a
+				 where :object and a.object_name in (:names) and a.data_level <= 1
+				 order by a.object_name, a.overload nulls first, a.sequence
+				""".replace(":hint", database < 18 ? "/*+ " + SERIAL_CDB_VIEWS + " */" : "")
+				.replace(":object", byId ? "a.object_id = ?"
+						: packageName != null ? "a.owner = ? and a.package_name = ?"
+								: "a.owner = ? and a.package_name is null")
+				.replace(":names", namesIn(routines.size(), database)), (rs, n) -> {
+					if (rs.getInt("data_level") == 0) {
+						List<String> key = List.of(rs.getString("object_name"), String.valueOf(rs.getString("overload")),
+								String.valueOf(rs.getInt("position")));
+						current.key = unnamed.contains(key) ? key : null;
+						if (current.key != null) {
+							fields.put(key, new ArrayList<>());
+						}
+					} else if (current.key != null) {
+						fields.get(current.key).add(new Field(rs.getString("argument_name"), argumentType(rs)));
+					}
+					return null;
+				}, binds.toArray());
+		return fields;
 	}
 
 	/** What a synonym the dictionary records for a type points to, as {@code NAME_RESOLVE} resolves it in. */
@@ -554,52 +1170,190 @@ public final class Dictionary {
 		return behind;
 	}
 
+	/**
+	 * The numbers of the objects {@code chunk} is in, to read it by, from {@code objectNumbers}; none, to read it by the
+	 * names, when one of its names has no number, or when it is in more objects than one before 18c, which does not push
+	 * a list of numbers into its views: see {@link #signatures(String, String, Collection, Map)}.
+	 */
+	static List<Long> byObjects(List<String> chunk, Map<String, Long> objectNumbers, int database) {
+		if (!objectNumbers.keySet().containsAll(chunk)) {
+			return List.of();
+		}
+		List<Long> objects = chunk.stream().map(objectNumbers::get).distinct().toList();
+		return database < 18 && objects.size() > 1 ? List.of() : objects;
+	}
+
 	/** How many names one call of {@code NAME_RESOLVE}'s block takes, as for the routines' names: 9 binds each. */
 	private static final int NAMES_PER_RESOLVE = 50;
 
-	/** {@code objects}, the marks of the objects' numbers, or {@code null} to read by the owner and the names alone. */
-	private static String signaturesSql(boolean inPackage, String marks, String objects) {
+	/**
+	 * Whether an argument's type is named through a synonym, public or private, which gives the argument the synonym's
+	 * owner and name, not the type's (#287). From 18c on, {@code ALL_ARGUMENTS.TYPE_OBJECT_TYPE} says {@code PACKAGE},
+	 * {@code TYPE} or {@code TABLE} for a type named as itself, and nothing through a synonym. Oracle 12.2 has no such
+	 * column (#339): there, the name is looked up among the synonyms in {@code ALL_OBJECTS}, since a schema cannot have
+	 * a synonym and a type of the same name. Only before 18c, as it costs more: measured with {@code DictionaryReport}
+	 * on 26ai, the query read twice the blocks in a session that compares in binary, and four times in one that
+	 * compares linguistically; {@code ALL_SYNONYMS} read forty-five times as many.
+	 */
+	private static String throughSynonym(int database) {
+		if (database >= 18) {
+			return "case when a.type_owner is not null and a.type_object_type is null then 'Y' end";
+		}
+		return "case when a.type_owner is not null and exists (select 1 from all_objects o where o.owner = a.type_owner"
+				+ " and o.object_name = a.type_name and o.object_type = 'SYNONYM') then 'Y' end";
+	}
+
+	/**
+	 * The hint that reads the CDB views serially, before 18c (#354). On Oracle 12.2, a container database reads
+	 * {@code ALL_ARGUMENTS} and {@code ALL_PROCEDURES} in parallel, through PX servers that read each container, and the
+	 * coordinator waits on {@code PX Deq} events, which {@code V$SQL} does not count. Measured on 12.2, with a
+	 * dictionary of an ERP's size: half the time of the first call in a session that compares linguistically, and no
+	 * more spikes of 3 to 4 seconds. A hint the database does not know is ignored, never an error, and only 12.2 gets it.
+	 */
+	private static final String SERIAL_CDB_VIEWS = "OPT_PARAM('_px_cdb_view_enabled' 'false')";
+
+	/*
+	 * The hints that read a package's types through the indexes that hold their package's object number, before 18c
+	 * (#360). The views of a package's types reach them by TYPE$.PACKAGE_OBJ# and COLLECTION$.PACKAGE_OBJ#, which no
+	 * index leads with, so on 12.2 Oracle reads the whole of the TYPE$ cluster, or of COLLECTION$, in some branches of
+	 * the view's UNION: 3,000 to 7,000 buffer gets a query with the test image's dictionary, 11,600 to 20,200 with an
+	 * ERP's, growing with every type of the database. I_TYPE6 (TOID, VERSION#, TYP_NAME, PACKAGE_OBJ#) and
+	 * I_COLLECTION1 (TOID, VERSION#, PACKAGE_OBJ#) hold the number, and a fast full scan of them read 40 to 400, with
+	 * the same rows. The views have no column of the package's object id, so the filter cannot change, as it did for
+	 * ALL_ARGUMENTS (#354).
+	 *
+	 * Only before 18c: from 18c on the queries go without them, and 26ai reads the same views in a few hundred buffer
+	 * gets at most.
+	 *
+	 * FRAGILE: each hint names a branch inside a SYS view by its query block, as 12.2's plan numbers them (SEL$1 is
+	 * the query, the view's branches follow, and in a join the second view's are numbered after the first's), and an
+	 * alias of that branch, "T" for TYPE$ or "C" for COLLECTION$. They depend on the text of 12.2's views, which Oracle
+	 * does not document and a patch may change, and on the text of the query that carries them. A hint whose block,
+	 * alias or index does not exist is ignored without an error: the query still returns the right rows, only it reads
+	 * the whole of TYPE$ again. So:
+	 * - a change to one of these queries, as another view, a join, a subquery or a reordering, renumbers the blocks:
+	 *   find them again in the plan's ALIAS section (DBMS_XPLAN.DISPLAY_CURSOR(sql_id, child, 'ALLSTATS LAST ALIAS'))
+	 *   and update the hints;
+	 * - DictionaryQueriesTest.package_types_in_few_buffer_gets fails on 12.2 when the hints stop applying, as it fails
+	 *   without them.
+	 */
+	private static final String TYPES_BY_PACKAGE = "INDEX_FFS(@\"SEL$2\" \"T\"@\"SEL$2\" I_TYPE6)";
+
+	/*
+	 * The view's third branch, of a table's %ROWTYPE as an attribute, goes from the attributes to OID$ and to the
+	 * table's object, AO, a view of OBJ$ whose block is SEL$69. In a session that compares linguistically, the filters
+	 * by owner and package reach no index, and 12.2 started from OID$ and the whole of OBJ$, then looked up
+	 * ATTRIBUTE$ for each, 764 times: 2,100 buffer gets. Started from the package's types and their attributes, and
+	 * reaching the table's object by its number, as in binary.
+	 */
+	private static final String TYPE_ATTRS_BY_PACKAGE = "INDEX_FFS(@\"SEL$2\" \"T\"@\"SEL$2\" I_TYPE6)"
+			+ " INDEX_FFS(@\"SEL$54\" \"T\"@\"SEL$54\" I_TYPE6) LEADING(@\"SEL$54\" \"T\"@\"SEL$54\" \"A\"@\"SEL$54\")"
+			+ " USE_NL(@\"SEL$54\" \"A\"@\"SEL$54\") USE_NL(@\"SEL$69\" \"O\"@\"SEL$69\")";
+
+	/**
+	 * ALL_PLSQL_TYPES joined to ALL_PLSQL_TYPE_ATTRS: the attributes' blocks come after the 14 of the types'. Without the
+	 * third branch's join order: a cursor's columns are not a table's %ROWTYPE, and led as the RECORDs' are, the query
+	 * read 2,500 buffer gets, where it reads about 300.
+	 */
+	private static final String CURSOR_TYPES_BY_PACKAGE = TYPES_BY_PACKAGE
+			+ " INDEX_FFS(@\"SEL$16\" \"T\"@\"SEL$16\" I_TYPE6) INDEX_FFS(@\"SEL$68\" \"T\"@\"SEL$68\" I_TYPE6)";
+
+	private static final String COLL_TYPES_BY_PACKAGE = "INDEX_FFS(@\"SEL$2\" \"C\"@\"SEL$2\" I_COLLECTION1)"
+			+ " INDEX_FFS(@\"SEL$32\" \"C\"@\"SEL$32\" I_COLLECTION1) INDEX_FFS(@\"SEL$62\" \"C\"@\"SEL$62\" I_COLLECTION1)";
+
+	/** {@code hints} as a query's hint before 18c, and nothing from 18c on. */
+	private String before18c(String hints) {
+		return database() < 18 ? "/*+ " + hints + " */" : "";
+	}
+
+	/**
+	 * Where the dictionary queries take the names of routines: before 18c (#354), one bind of a collection,
+	 * {@code SYS.ODCIVARCHAR2LIST}, as Oracle 12.2 does not push a list of binds, {@code in (?, ?)} or
+	 * {@code = ? or = ?}, into the CDB view {@code ALL_ARGUMENTS} in a session that compares in binary: it read every
+	 * argument of the database, 670,029 rows of a dictionary of an ERP's size, about 1.2 s a query, to keep a few. It
+	 * pushes the collection, and the first call took 105 ms. From 18c on, the binds, as each name of the list: the
+	 * collection measured the same or up to a millisecond slower on 26ai, which pushes them.
+	 */
+	private static String namesIn(int count, int database) {
+		return database < 18 ? "select column_value from table(?)" : marks(count);
+	}
+
+	/** The binds of {@code names}, for {@link #namesIn}: one collection before 18c, else one bind for each. */
+	private List<Object> namesBound(List<String> names, int database) {
+		if (database >= 18) {
+			return List.copyOf(names);
+		}
+		try {
+			return List.of(OracleArrays.create(connection, "SYS.ODCIVARCHAR2LIST", names.toArray(new String[0])));
+		} catch (SQLException e) {
+			throw new SqlFailure("SYS.ODCIVARCHAR2LIST", e, PlsqlFailure.Phase.DICTIONARY);
+		}
+	}
+
+	/**
+	 * {@code objects}, the marks of the objects' numbers, or {@code null} to read by the owner and the names alone; and
+	 * {@code database}, the major version, for the hint and {@link #throughSynonym}.
+	 */
+	private static String signaturesSql(boolean inPackage, String marks, String objects, int database) {
 		String byObject = objects == null ? "" : "a.object_id in (" + objects + ") and ";
+		// as versionsByObject; a standalone routine's number is the routine's own, which its name adds nothing to
+		String versionsOf = objects != null && database < 18 ? "object_id in (" + objects + ")"
+				: inPackage ? "owner = ? and object_name = ?" : "owner = ? and object_name in (:names)";
+		String hint = database < 18 ? "/*+ NO_EXPAND " + SERIAL_CDB_VIEWS + " */" : "/*+ NO_EXPAND */";
 		if (inPackage) {
 			return """
 					with versions as (
 					  select procedure_name, count(*) as versions
 					    from all_procedures
-					   where owner = ? and object_name = ? and procedure_name in (:names)
+					   where :versionsOf and procedure_name in (:names)
 					   group by procedure_name)
-					select /*+ NO_EXPAND */ a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
-					       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
+					select :hint a.object_name, a.object_id, a.overload, a.position, a.argument_name, a.data_type,
+					       a.in_out, a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
 					       a.data_precision, a.data_scale,
 				       v.versions,
-					       -- a type named through a synonym, public or private, has the synonym's owner and name, and no
-					       -- TYPE_OBJECT_TYPE, which says PACKAGE, TYPE or TABLE for a type named as itself (#287)
-					       case when a.type_owner is not null and a.type_object_type is null then 'Y' end
-					         as type_through_synonym
+					       -- a type named through a synonym, public or private (#287): see throughSynonym
+					       :through_synonym as type_through_synonym
 					  from all_arguments a
 					  join versions v on v.procedure_name = a.object_name
 					 where :byObjecta.owner = ? and a.package_name = ? and a.object_name in (:names) and a.data_level = 0
 					 order by a.object_name, a.overload nulls first, a.position
-					""".replace(":names", marks).replace(":byObject", byObject);
+					""".replace(":versionsOf", versionsOf)
+							.replace(":names", marks).replace(":hint", hint).replace(":byObject", byObject)
+							.replace(":through_synonym", throughSynonym(database));
 		}
 		return """
 				with versions as (
 				  select object_name, count(*) as versions
 				    from all_procedures
-				   where owner = ? and object_name in (:names) and procedure_name is null
+				   where :versionsOf and procedure_name is null
 				     and object_type in ('FUNCTION', 'PROCEDURE')
 				   group by object_name)
-				select /*+ NO_EXPAND */ a.object_name, a.overload, a.position, a.argument_name, a.data_type, a.in_out,
-				       a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
-					       a.data_precision, a.data_scale,
+				select :hint a.object_name, a.object_id, a.overload, a.position, a.argument_name, a.data_type,
+				       a.in_out, a.type_owner, a.type_name, a.type_subname, a.defaulted, a.pls_type,
+				       a.data_precision, a.data_scale,
 				       v.versions,
-				       -- a type named through a synonym: see the query for a package
-				       case when a.type_owner is not null and a.type_object_type is null then 'Y' end
-				         as type_through_synonym
+				       -- a type named through a synonym: see throughSynonym
+				       :through_synonym as type_through_synonym
 				  from all_arguments a
 				  join versions v on v.object_name = a.object_name
 				 where :byObjecta.owner = ? and a.package_name is null and a.object_name in (:names) and a.data_level = 0
 				 order by a.object_name, a.overload nulls first, a.position
-				""".replace(":names", marks).replace(":byObject", byObject);
+				""".replace(":versionsOf", versionsOf)
+						.replace(":names", marks).replace(":hint", hint).replace(":byObject", byObject)
+						.replace(":through_synonym", throughSynonym(database));
+	}
+
+	/**
+	 * Whether the count of versions reads {@code ALL_PROCEDURES} by the objects' numbers too, not by the owner and
+	 * the names alone: before 18c, when there are numbers. Oracle 12.2 reads that view by the owner and the names
+	 * as it reads {@code ALL_ARGUMENTS} by them, the owner's every object: with a dictionary of an ERP's size, about
+	 * 2,500 buffer gets for a package in a session that compares linguistically, and 3,300 for a standalone routine in
+	 * either session, against about 40 by the number. From 18c on, by the owner and the names, which cost about the
+	 * same on 23ai (#378). The arguments keep the owner and the names next to the number either way: a number that
+	 * now belongs to another object lists no arguments, and its routines are read by their names.
+	 */
+	private static boolean versionsByObject(List<Long> objects, int database) {
+		return !objects.isEmpty() && database < 18;
 	}
 
 	/**
@@ -660,7 +1414,16 @@ public final class Dictionary {
 	 * {@code NUMBER(5,0)}, or null (#199).
 	 */
 	public record Attribute(int position, String name, String typeName, String typeOwner, String typePackage,
-			String modifier, Integer precision, Integer scale) {
+			String modifier, Integer precision, Integer scale, Integer length, String charUsed) {
+
+		/**
+		 * Without the length and its semantics, which only a package RECORD's, or a cursor's row's, carry, to tell a
+		 * cursor's columns by their exact types (#429).
+		 */
+		public Attribute(int position, String name, String typeName, String typeOwner, String typePackage,
+				String modifier, Integer precision, Integer scale) {
+			this(position, name, typeName, typeOwner, typePackage, modifier, precision, scale, null, null);
+		}
 
 		/** Whether it is an object-relational {@code REF}, a pointer to a row of an object table, not the object. */
 		public boolean isRef() {
@@ -717,7 +1480,9 @@ public final class Dictionary {
 	/**
 	 * The typecode of each of {@code types}, as {@code OBJECT} or {@code COLLECTION}, of {@code packageName} or, when
 	 * it is {@code null}, of the schema, in a query per {@value RoutineSignatures#NAMES_PER_QUERY} names (#169). A type
-	 * that is not there is left out.
+	 * that is not there is left out. Before 18c, a package's are read through the indexes of its types, not the whole
+	 * of {@code TYPE$} (#360), by a hint that depends on the text of 12.2's view and of this query: see
+	 * {@code TYPES_BY_PACKAGE}.
 	 */
 	public Map<String, String> typecodesOf(String owner, String packageName, Collection<String> types) {
 		Map<String, String> typecodes = new HashMap<>();
@@ -728,7 +1493,9 @@ public final class Dictionary {
 			}
 			binds.addAll(chunk);
 			query((packageName != null
-					? "select type_name, typecode from all_plsql_types"
+					// before 18c, through the indexes of the package's types, not the whole of TYPE$ (#360): the
+					// hint names a block of the view as 12.2 numbers it in this query, see TYPES_BY_PACKAGE
+					? "select " + before18c(TYPES_BY_PACKAGE) + " type_name, typecode from all_plsql_types"
 							+ " where owner = ? and package_name = ? and type_name in (:names)"
 					: "select type_name, typecode from all_types where owner = ? and type_name in (:names)")
 					.replace(":names", marks(chunk.size())), (rs, n) -> {
@@ -747,6 +1514,9 @@ public final class Dictionary {
 	 * {@code %ROWTYPE}'s as its table's columns, in a query per {@value RoutineSignatures#NAMES_PER_QUERY} names. An
 	 * invisible column has no {@code COLUMN_ID}, and PL/SQL leaves it out of a {@code %ROWTYPE}. An {@code OBJECT}
 	 * only references schema-level types, so its attributes have no package. A type that is not there is left out.
+	 * Before 18c, a {@code RECORD}'s are read through the indexes of the package's types, not the whole of
+	 * {@code TYPE$} (#360), by hints that depend on the text of 12.2's view and of this query: see
+	 * {@code TYPES_BY_PACKAGE}.
 	 */
 	public Map<String, List<Attribute>> attributesOf(CompositeType.Kind kind, String owner, String packageName,
 			Collection<String> types) {
@@ -760,23 +1530,28 @@ public final class Dictionary {
 			String sql = switch (kind) {
 				case OBJECT -> """
 						select type_name, attr_no, attr_name, attr_type_name, attr_type_owner,
-						       null as attr_type_package, attr_type_mod, precision as attr_precision, scale as attr_scale
+						       null as attr_type_package, attr_type_mod, precision as attr_precision, scale as attr_scale,
+						       null as attr_length, null as attr_char_used
 						  from all_type_attrs
 						 where owner = ? and type_name in (:names)
 						 order by type_name, attr_no
 						""";
+				// before 18c, through the indexes of the package's types, not the whole of TYPE$ (#360): the hints
+				// name blocks of the view as 12.2 numbers them in this query, see TYPE_ATTRS_BY_PACKAGE
 				case PLSQL_RECORD -> """
-						select type_name, attr_no, attr_name, attr_type_name, attr_type_owner, attr_type_package,
-						       attr_type_mod, precision as attr_precision, scale as attr_scale
+						select :hint type_name, attr_no, attr_name, attr_type_name, attr_type_owner, attr_type_package,
+						       attr_type_mod, precision as attr_precision, scale as attr_scale, length as attr_length,
+						       char_used as attr_char_used
 						  from all_plsql_type_attrs
 						 where owner = ? and package_name = ? and type_name in (:names)
 						 order by type_name, attr_no
-						""";
+						""".replace(":hint", before18c(TYPE_ATTRS_BY_PACKAGE));
 				case ROWTYPE -> """
 						select table_name as type_name, column_id as attr_no, column_name as attr_name,
 						       data_type as attr_type_name, data_type_owner as attr_type_owner,
 						       null as attr_type_package, data_type_mod as attr_type_mod,
-						       data_precision as attr_precision, data_scale as attr_scale
+						       data_precision as attr_precision, data_scale as attr_scale, null as attr_length,
+						       null as attr_char_used
 						  from all_tab_columns
 						 where owner = ? and table_name in (:names) and column_id is not null
 						 order by table_name, column_id
@@ -787,14 +1562,136 @@ public final class Dictionary {
 					.add(new Attribute(rs.getInt("attr_no"), rs.getString("attr_name"), rs.getString("attr_type_name"),
 							rs.getString("attr_type_owner"), rs.getString("attr_type_package"),
 							rs.getString("attr_type_mod"), integerOrNull(rs, "attr_precision"),
-							integerOrNull(rs, "attr_scale"))), binds.toArray());
+							integerOrNull(rs, "attr_scale"), integerOrNull(rs, "attr_length"),
+							rs.getString("attr_char_used"))), binds.toArray());
+		}
+		// only before 19c, as on 12.2 and 18c, ALL_PLSQL_TYPE_ATTRS names a cursor's columns ATTR_1, ATTR_2... (#347)
+		if (kind == CompositeType.Kind.PLSQL_RECORD && attributes.entrySet().stream()
+				.anyMatch(type -> type.getKey().endsWith(ROWTYPE_SUFFIX) && unnamedColumns(type.getValue()))) {
+			attributes.replaceAll((type, columns) -> type.endsWith(ROWTYPE_SUFFIX) && unnamedColumns(columns)
+					? cursorColumnsNamed(owner, packageName, columns) : columns);
 		}
 		return attributes;
 	}
 
+	/** Whether a cursor's columns are named as Oracle 12.2's dictionary names them: {@code ATTR_1}, {@code ATTR_2}... */
+	private static boolean unnamedColumns(List<Attribute> columns) {
+		return !columns.isEmpty() && columns.stream().allMatch(c -> c.name().equals("ATTR_" + c.position()));
+	}
+
+	/**
+	 * A cursor's {@code columns}, which {@code ALL_PLSQL_TYPE_ATTRS} names {@code ATTR_1}, {@code ATTR_2}... before 19c,
+	 * as on Oracle 12.2 and 18c (#347), named as the fields of the unnamed RECORDs of its shape and of no table's in the
+	 * arguments of its package, an argument or a RECORD's field at any depth: {@code ALL_ARGUMENTS} lists those fields
+	 * by their names, one level down, on 12.2 (#350). On 18c, it lists a composite argument in one row, without its
+	 * fields, so the columns keep their names there (#347). When no routine of the package takes or returns one, as
+	 * for a RECORD only a block names, or two name their fields otherwise, they keep the names the dictionary gives,
+	 * which the binding refuses.
+	 */
+	private List<Attribute> cursorColumnsNamed(String owner, String packageName, List<Attribute> columns) {
+		List<Field> types = columns.stream().map(c -> new Field(null, FieldType.ofAttribute(c.typeName(), c.typeOwner(),
+				c.length(), c.precision(), c.scale(), c.charUsed()))).toList();
+		Set<List<String>> names = namesIn(owner, packageName, types);
+		// another package's cursor, which its own routines do not take: named by the routines of the packages that do,
+		// whose arguments ALL_ARGUMENTS lists with their fields (#382)
+		if (names.isEmpty()) {
+			ObjectName own = new ObjectName(owner, packageName);
+			for (ObjectName namer : namers) {
+				if (!namer.equals(own)) {
+					names.addAll(namesIn(namer.owner(), namer.name(), types));
+				}
+			}
+		}
+		if (names.size() != 1) {
+			return columns;
+		}
+		List<String> named = names.iterator().next();
+		List<Attribute> renamed = new ArrayList<>();
+		for (int i = 0; i < columns.size(); i++) {
+			Attribute c = columns.get(i);
+			renamed.add(new Attribute(c.position(), named.get(i), c.typeName(), c.typeOwner(), c.typePackage(),
+					c.modifier(), c.precision(), c.scale(), c.length(), c.charUsed()));
+		}
+		return renamed;
+	}
+
+	/**
+	 * The names that the arguments of {@code packageName}'s routines, of exactly {@code types} (#429), give a cursor's
+	 * columns: the fields of the unnamed RECORDs of its shape and of no table's, an argument or a RECORD's field at any
+	 * depth (#350).
+	 */
+	private Set<List<String>> namesIn(String owner, String packageName, List<Field> types) {
+		List<List<Field>> ofItsShape = unnamedRecordFields(owner, packageName).values().stream()
+				.filter(fields -> typesMatch(fields, types) == FieldType.Match.SAME).toList();
+		Set<List<String>> names = namesOf(ofItsShape);
+		if (names.size() > 1) {
+			// a table's %ROWTYPE of the same types, which #351 binds as the table, names its fields otherwise: the
+			// tables are read only then, as they cost a query that, measured on 12.2, takes 156 ms parsed and 33 ms
+			// after (#350)
+			Map<ObjectName, List<Field>> tables = dependedTables(owner, Set.of(packageName));
+			names = namesOf(ofItsShape.stream().filter(fields -> tables.values().stream()
+					.allMatch(table -> shapeMatch(fields, table) == FieldType.Match.DIFFERENT)).toList());
+		}
+		return names;
+	}
+
+	/** The names of each of {@code fieldLists}, in their order, each once. */
+	private static Set<List<String>> namesOf(List<List<Field>> fieldLists) {
+		Set<List<String>> names = new LinkedHashSet<>();
+		fieldLists.forEach(fields -> names.add(fields.stream().map(Field::name).toList()));
+		return names;
+	}
+
+	/**
+	 * The fields of each RECORD the dictionary does not name in the arguments of {@code packageName}'s routines, at any
+	 * depth, as a {@code %ROWTYPE} before 18c: an argument, or a RECORD's field, as {@code ALL_ARGUMENTS} expands a
+	 * composite, its attributes one level down (#350). Keyed by routine, overload and sequence.
+	 */
+	private Map<List<String>, List<Field>> unnamedRecordFields(String owner, String packageName) {
+		int database = DriverProfile.of(connection).database();
+		// by the package's object id, as the signatures are (#354): by owner and name, ALL_ARGUMENTS reads every object
+		// of the owner's schema; with the id in the same query, the whole dictionary's arguments, measured on 12.2
+		List<Long> found = new ArrayList<>();
+		query("select object_id from all_objects where owner = ? and object_name = ? and object_type = 'PACKAGE'",
+				(rs, n) -> found.add(rs.getLong(1)), owner, packageName);
+		if (found.isEmpty()) {
+			return Map.of();
+		}
+		long packageId = found.get(0);
+		Map<List<String>, List<Field>> fields = new LinkedHashMap<>();
+		// the unnamed RECORD open at each level, of the routine's version being read: its rows follow it, preorder
+		Map<Integer, List<String>> open = new HashMap<>();
+		query("""
+				select :hint a.object_name, a.overload, a.sequence, a.data_level, a.argument_name, a.data_type,
+				       a.type_owner, a.type_name, a.type_subname, a.data_length, a.data_precision, a.data_scale,
+				       a.char_length, a.char_used
+				  from all_arguments a
+				 where a.object_id = ?
+				 order by a.object_name, a.overload nulls first, a.sequence
+				""".replace(":hint", database < 18 ? "/*+ " + SERIAL_CDB_VIEWS + " */" : ""), (rs, n) -> {
+					int level = rs.getInt("data_level");
+					open.keySet().removeIf(openLevel -> openLevel >= level);
+					List<String> parent = open.get(level - 1);
+					if (parent != null) {
+						fields.get(parent).add(new Field(rs.getString("argument_name"), argumentType(rs)));
+					}
+					if ("PL/SQL RECORD".equals(rs.getString("data_type")) && rs.getString("type_name") == null
+							&& rs.getString("type_subname") == null) {
+						List<String> key = List.of(rs.getString("object_name"), String.valueOf(rs.getString("overload")),
+								String.valueOf(rs.getInt("sequence")));
+						open.put(level, key);
+						fields.put(key, new ArrayList<>());
+					}
+					return null;
+				}, packageId);
+		return fields;
+	}
+
 	/**
 	 * What each of {@code collections} holds, of {@code packageName} or, when it is {@code null}, of the schema, in a
-	 * query per {@value RoutineSignatures#NAMES_PER_QUERY} names. A collection that is not there is left out.
+	 * query per {@value RoutineSignatures#NAMES_PER_QUERY} names. A collection that is not there is left out. Before
+	 * 18c, a package's are read through the index of its collections, not the whole of {@code COLLECTION$} (#360), by
+	 * hints that depend on the text of 12.2's view and of this query: see {@code TYPES_BY_PACKAGE}.
 	 */
 	public Map<String, CollectionOf> collectionsOf(String owner, String packageName, Collection<String> collections) {
 		Map<String, CollectionOf> found = new HashMap<>();
@@ -805,12 +1702,14 @@ public final class Dictionary {
 			}
 			binds.addAll(chunk);
 			query((packageName != null
+					// before 18c, through the index of the package's collections, not the whole of COLLECTION$ (#360):
+					// the hints name blocks of the view as 12.2 numbers them in this query, see COLL_TYPES_BY_PACKAGE
 					? """
-							select type_name, elem_type_owner, elem_type_package, elem_type_name, elem_type_mod, index_by,
-							       precision, scale
+							select :hint type_name, elem_type_owner, elem_type_package, elem_type_name, elem_type_mod,
+							       index_by, precision, scale
 							  from all_plsql_coll_types
 							 where owner = ? and package_name = ? and type_name in (:names)
-							"""
+							""".replace(":hint", before18c(COLL_TYPES_BY_PACKAGE))
 					: """
 							select type_name, elem_type_owner, null as elem_type_package, elem_type_name, elem_type_mod,
 							       null as index_by, precision, scale

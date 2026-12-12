@@ -14,10 +14,12 @@ import io.github.rponte.penitent.mock.PlsqlMockScript;
 import io.github.rponte.penitent.mock.PlsqlMocks;
 import io.github.rponte.penitent.mock.TestDatabase;
 import io.github.rponte.penitent.mock.TestKit;
+import io.github.rponte.penitent.mock.UsesSpring;
 
 /** The @PlsqlMockScript example of docs/testing.md: run by DocsTestingTest, through JUnit's test kit. */
 @ExtendWith(TestKit.OnlyThroughTheTestKit.class)
 @TestKit.RunBy(DocsTestingTest.class)
+@UsesSpring
 class FreightItemsTest {
 
 	static DataSource dataSource = PlsqlMocks.wrap(TestDatabase.lazyPool());

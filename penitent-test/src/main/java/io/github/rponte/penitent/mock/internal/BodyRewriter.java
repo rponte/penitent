@@ -33,10 +33,10 @@ final class BodyRewriter {
 	 * for some of its attributes (see {@link Matcher.EqualIgnoring}), or {@code null} when no stub needs it.
 	 */
 	record Subprogram(RoutineMetadata routine, List<StubbedCall> stubs, Map<String, String> serializers,
-			String stripper) {
+			String stripper, String sameDocument) {
 
 		Subprogram(RoutineMetadata routine, List<StubbedCall> stubs) {
-			this(routine, stubs, Map.of(), null);
+			this(routine, stubs, Map.of(), null, JsonDocuments.sameDocument(false));
 		}
 	}
 
@@ -122,29 +122,59 @@ final class BodyRewriter {
 		String qualified = routine.qualifiedName();
 		List<RoutineMetadata.Argument> recorded = routine.parameters().stream()
 				.filter(RoutineMetadata.Argument::isIn).toList();
-		// a CLOB, which no argument overflows: a long text or a LOB is recorded whole
-		// the arguments as a call no stub matches shows them, when not as recorded (see shownArguments)
-		String shownArguments = shownArguments(subprogram, recorded);
-		String shown = shownArguments == null ? "l_penitent_args" : "l_penitent_shown";
-		StringBuilder code = new StringBuilder("\n    l_penitent_args CLOB;\n"
-				+ (shownArguments == null ? "" : "    l_penitent_shown CLOB;\n") + "    l_penitent_cut VARCHAR2(4000);\n");
-		// a BOOLEAN goes into SQL only from Oracle 23ai on: before JSON_ARRAY, PL/SQL writes it as 'true' or 'false'.
-		// A composite the mocks write as JSON is written once, for the recording and for the stubs to compare
+		// a CLOB, which no argument overflows: a long text or a LOB is recorded whole, written by the library itself
+		// (see JsonText), not by the database's JSON functions, which lack RETURNING CLOB before 18c (#343)
+		JsonText.Writer writer = new JsonText.Writer();
+		List<String> written = new ArrayList<>();
+		StringBuilder prelude = new StringBuilder();
+		StringBuilder code = new StringBuilder("\n    l_penitent_args CLOB;\n    l_penitent_cut VARCHAR2(4000);\n");
+		// a BOOLEAN goes into SQL only from Oracle 23ai on: PL/SQL writes it as 'true' or 'false'. A composite the mocks
+		// write as JSON is written once, for the recording and for the stubs to compare
 		for (int i = 0; i < recorded.size(); i++) {
-			String serializer = subprogram.serializers().get(recorded.get(i).name());
+			RoutineMetadata.Argument argument = recorded.get(i);
+			String serializer = subprogram.serializers().get(argument.name());
 			if (serializer != null) {
 				code.append("    l_penitent_json_").append(i + 1).append(" CLOB := ").append(serializer).append("(")
-						.append(recorded.get(i).name()).append(");\n");
-			} else if (recorded.get(i).isBoolean()) {
+						.append(argument.name()).append(");\n");
+				written.add(recordedComposite("l_penitent_json_" + (i + 1)));
+			} else if (composite(argument)) {
+				written.add("'\"" + NOT_RECORDED + "\"'");
+			} else if (argument.isBoolean()) {
 				code.append("    l_penitent_flag_").append(i + 1).append(" VARCHAR2(5) := CASE WHEN ")
-						.append(recorded.get(i).name()).append(" THEN 'true' WHEN NOT ").append(recorded.get(i).name())
+						.append(argument.name()).append(" THEN 'true' WHEN NOT ").append(argument.name())
 						.append(" THEN 'false' END;\n");
-			} else if (national(recorded.get(i))) {
+				written.add(JsonText.plain("l_penitent_flag_" + (i + 1)));
+			} else if (national(argument)) {
 				code.append("    l_penitent_text_").append(i + 1).append(" CLOB;\n");
+				written.add(JsonText.plain("l_penitent_text_" + (i + 1)));
+			} else if (argument.isJson()) {
+				// Oracle's JSON type, from 21c on, where the database's JSON functions are whole
+				code.append("    l_penitent_document_").append(i + 1).append(" CLOB;\n");
+				prelude.append("    SELECT ").append(recordedJson(argument.name())).append(" INTO l_penitent_document_")
+						.append(i + 1).append(" FROM DUAL;\n");
+				written.add("l_penitent_document_" + (i + 1));
+			} else {
+				String scalar = writer.scalar(argument.dataType(), argument.name());
+				if (scalar == null) {
+					// a type the library does not write, as JSON_ARRAY takes it, if it does
+					String variable = "l_penitent_value_" + (i + 1);
+					code.append("    ").append(variable).append(" CLOB;\n");
+					prelude.append("    SELECT JSON_ARRAY(").append(argument.name()).append(" NULL ON NULL RETURNING CLOB)")
+							.append(" INTO ").append(variable).append(" FROM DUAL;\n");
+					scalar = "SUBSTR(" + variable + ", 2, LENGTH(" + variable + ") - 2)";
+				}
+				written.add(scalar);
 			}
 		}
+		// the arguments as a call no stub matches shows them, when not as recorded (see shownArguments)
+		String shownArguments = shownArguments(subprogram, recorded, written, writer);
+		String shown = shownArguments == null ? "l_penitent_args" : "l_penitent_shown";
+		if (shownArguments != null) {
+			code.append("    l_penitent_shown CLOB;\n");
+		}
+		code.append(writer.declarations());
 		if (comparesDocuments(subprogram)) {
-			code.append(SAME_DOCUMENT);
+			code.append(subprogram.sameDocument());
 		}
 		code.append("  BEGIN\n");
 		// a national text, recorded as the hexadecimal of its AL16UTF16 bytes, in pieces UTL_I18N converts (#215): as
@@ -169,24 +199,9 @@ final class BodyRewriter {
 						.append("    END IF;\n");
 			}
 		}
-		if (recorded.isEmpty()) {
-			code.append("    l_penitent_args := '[]';\n");
-		} else {
-			StringJoiner arguments = new StringJoiner(", ", "    SELECT JSON_ARRAY(", " NULL ON NULL RETURNING CLOB) INTO"
-					+ " l_penitent_args FROM DUAL;\n");
-			// JSON_ARRAY takes scalars: a composite goes as the JSON the mocks wrote it as, and one they do not write is
-			// marked, keeping each one's position
-			for (int i = 0; i < recorded.size(); i++) {
-				RoutineMetadata.Argument argument = recorded.get(i);
-				arguments.add(subprogram.serializers().containsKey(argument.name())
-						? recordedComposite("l_penitent_json_" + (i + 1))
-						: composite(argument) ? "'" + NOT_RECORDED + "'"
-						: argument.isBoolean() ? "l_penitent_flag_" + (i + 1)
-						: national(argument) ? "l_penitent_text_" + (i + 1)
-						: argument.isJson() ? recordedJson(argument.name()) : argument.name());
-			}
-			code.append(arguments);
-		}
+		// a composite goes as the JSON the mocks wrote it as, and one they do not write is marked, keeping each one's
+		// position
+		code.append(prelude).append("    l_penitent_args := ").append(array(written)).append(";\n");
 		code.append("    PENITENT_MOCK.record('").append(callKey(routine)).append("', l_penitent_args);\n");
 		List<StubbedCall> stubs = new ArrayList<>(subprogram.stubs());
 		java.util.Collections.reverse(stubs);
@@ -258,24 +273,37 @@ final class BodyRewriter {
 	 * where the recording keeps its bytes. {@code null} when every argument is shown as recorded, so that the message
 	 * takes the recording itself.
 	 */
-	private static String shownArguments(Subprogram subprogram, List<RoutineMetadata.Argument> recorded) {
+	private static String shownArguments(Subprogram subprogram, List<RoutineMetadata.Argument> recorded,
+			List<String> written, JsonText.Writer writer) {
 		boolean asRecorded = recorded.stream().noneMatch(argument -> composite(argument) || argument.isBoolean()
 				|| national(argument) || argument.isJson());
 		if (asRecorded) {
 			return null;
 		}
-		StringJoiner arguments = new StringJoiner(", ", "    SELECT JSON_ARRAY(", " NULL ON NULL RETURNING CLOB) INTO"
-				+ " l_penitent_shown FROM DUAL;\n");
+		List<String> shown = new ArrayList<>();
 		for (int i = 0; i < recorded.size(); i++) {
 			RoutineMetadata.Argument argument = recorded.get(i);
-			arguments.add(subprogram.serializers().containsKey(argument.name()) ? "l_penitent_json_" + (i + 1)
-					+ " FORMAT JSON"
-					: composite(argument) ? "'" + NOT_RECORDED + "'"
-					: argument.isBoolean() ? "l_penitent_flag_" + (i + 1) + " FORMAT JSON"
-					: national(argument) ? "TO_CLOB(" + argument.name() + ")"
-					: argument.name());
+			String document = "l_penitent_document_" + (i + 1);
+			shown.add(subprogram.serializers().containsKey(argument.name()) ? "NVL(l_penitent_json_" + (i + 1) + ", 'null')"
+					: composite(argument) ? written.get(i)
+					: argument.isBoolean() ? "NVL(l_penitent_flag_" + (i + 1) + ", 'null')"
+					: national(argument) ? writer.quoted("TO_CLOB(" + argument.name() + ")")
+					// recorded as {"v":document}, or {} for SQL NULL: the document alone
+					: argument.isJson() ? "CASE WHEN " + document + " = '{}' THEN TO_CLOB('null') ELSE SUBSTR(" + document + ", 6, "
+							+ "LENGTH(" + document + ") - 6) END"
+					: written.get(i));
 		}
-		return arguments.toString();
+		return "    l_penitent_shown := " + array(shown) + ";\n";
+	}
+
+	/** The PL/SQL expression of a JSON array of {@code elements}, each a PL/SQL expression of its JSON text. */
+	private static String array(List<String> elements) {
+		if (elements.isEmpty()) {
+			return "'[]'";
+		}
+		StringJoiner array = new StringJoiner(" || ',' || ", "'[' || ", " || ']'");
+		elements.forEach(array::add);
+		return array.toString();
 	}
 
 	/**
@@ -329,49 +357,22 @@ final class BodyRewriter {
 			return "DBMS_LOB.COMPARE(" + argument + ", " + value + ") = 0";
 		}
 		String paths = PlsqlLiterals.of(leftOut);
+		// the function gives the AL32UTF8 bytes, whatever the database's character set (#345)
 		return "DBMS_LOB.COMPARE(" + stripper + "(" + argument + ", " + paths + "), " + stripper + "(" + value + ", "
 				+ paths + ")) = 0";
 	}
 
 	/**
 	 * Whether a stub of {@code subprogram} matches a text argument by document, given a {@code PlsqlJson} (#325), for
-	 * which the body declares {@link #SAME_DOCUMENT}.
+	 * which the body declares {@link JsonDocuments#sameDocument}: by document, as
+	 * Oracle's {@code JSON} is, SQL {@code NULL} no document, and a text that is not JSON none, rather than failing
+	 * the call.
 	 */
 	private static boolean comparesDocuments(Subprogram subprogram) {
 		return subprogram.stubs().stream().flatMap(stub -> stub.byParameter().values().stream())
 				.anyMatch(matcher -> matcher instanceof Matcher.Equal equal
 						&& equal.value() instanceof PlsqlLiterals.Document
 						|| matcher instanceof Matcher.InOut inOut && inOut.cameIn() instanceof PlsqlLiterals.Document);
-	}
-
-	/**
-	 * Whether a text that came in is the document a stub expects, for a {@code VARCHAR2} or a {@code CLOB} given a
-	 * {@code PlsqlJson} (#325): by {@code JSON_EQUAL}, as Oracle's {@code JSON} is, both sides in an object, as a
-	 * recorded JSON argument is (see {@link #recordedJson}), so that a scalar at the top compares on 19c as on 23ai. SQL
-	 * {@code NULL} is no document, and a text that is not JSON matches none, rather than failing the call.
-	 */
-	static final String SAME_DOCUMENT = String.format(java.util.Locale.ROOT, """
-			    FUNCTION l_penitent_same_document(p_came_in CLOB, p_expected CLOB) RETURN BOOLEAN IS
-			      l_same PLS_INTEGER;
-			    BEGIN
-			      IF p_came_in IS NULL THEN
-			        RETURN FALSE;
-			      END IF;
-			      SELECT COUNT(*) INTO l_same FROM DUAL WHERE %s;
-			      RETURN l_same = 1;
-			    EXCEPTION
-			      WHEN OTHERS THEN
-			        RETURN FALSE;
-			    END l_penitent_same_document;
-			""", sameDocument("p_came_in", "p_expected"));
-
-	/**
-	 * The SQL condition that {@code cameIn}, a JSON text, is the document {@code expected} is, wrapped in an object each,
-	 * as {@link #SAME_DOCUMENT} says; {@code verify} counts the recorded calls with it.
-	 */
-	static String sameDocument(String cameIn, String expected) {
-		return "JSON_EQUAL(JSON_OBJECT('v' VALUE " + cameIn + " FORMAT JSON RETURNING CLOB), JSON_OBJECT('v' VALUE "
-				+ expected + " FORMAT JSON RETURNING CLOB))";
 	}
 
 	private static String action(Stub.Action action, RoutineMetadata routine) {
@@ -402,16 +403,17 @@ final class BodyRewriter {
 	 * objects with objects, which 21c needs for a scalar at the top. Measured on 23ai and 21c (#133).
 	 */
 	static String recordedJson(String name) {
-		return "JSON_OBJECT('v' VALUE " + name + " ABSENT ON NULL)";
+		return "JSON_OBJECT('v' VALUE " + name + " ABSENT ON NULL RETURNING CLOB)";
 	}
 
 	/**
 	 * A composite argument as a call records it, from {@code json}, the JSON the mocks wrote it as: {@code {"v":
 	 * value}}, and {@code {}} for SQL {@code NULL}, as a JSON argument is (see {@link #recordedJson}), so that
-	 * {@code verify} tells a {@code NULL} object from one whose attributes are.
+	 * {@code verify} tells a {@code NULL} object from one whose attributes are. The text {@code JSON_OBJECT} wrote,
+	 * which keeps a value given {@code FORMAT JSON} as it is.
 	 */
 	static String recordedComposite(String json) {
-		return "JSON_OBJECT('v' VALUE " + json + " FORMAT JSON ABSENT ON NULL RETURNING CLOB)";
+		return "CASE WHEN " + json + " IS NULL THEN TO_CLOB('{}') ELSE '{\"v\":' || " + json + " || '}' END";
 	}
 
 	/** The characters of a national text converted at once: 16,000 bytes in AL16UTF16, under a RAW's 32,767. */

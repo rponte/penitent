@@ -414,6 +414,16 @@ public final class TypeBinding {
 						+ "." + property.name() + " maps, is " + (ofCollection ? "a collection whose element is " : "")
 						+ textRefusal);
 			}
+			// a LONG field of a RECORD before 18c (#341): Oracle 12.2 carried 100 bytes, and from 255 on, read, failed
+			// with ORA-00600 [kopp2pic661] and ORA-07445, which closed the connection, and sent, with ORA-17072
+			if (attr.shape() instanceof Shape.Scalar && OracleScalar.of(attr.typeName()).isLong()
+					&& dictionary.database() < 18) {
+				throw new PlsqlMappingException(attr.name() + " of " + type.qualifiedBindName().replace("\"", "")
+						+ ", which " + javaType.getSimpleName() + "." + property.name() + " maps, is a LONG, which"
+						+ " Oracle before 18c does not carry in a RECORD: read, from a few hundred bytes on, it fails"
+						+ " with ORA-00600 on the server, which closes the connection, and sent, with ORA-17072 in the"
+						+ " driver; declare the field a VARCHAR2(32767) or a CLOB");
+			}
 			bound.add(new Attribute(attr.attrNo(), attr.name(), attr.typeName(), property.name(), property.type(),
 					property.elementType(), property.reader(), property.writer(),
 					conversionOf(attr, property.annotation(PlsqlBoolean.class), type.qualifiedBindName().replace("\"", "")),
@@ -605,7 +615,14 @@ public final class TypeBinding {
 			CompositeType type, java.util.Set<String> toIgnore) {
 		// a %ROWTYPE's column of an object type or a collection has its type's owner, and is one in the record too
 		List<OracleAttribute> attributes = new java.util.ArrayList<>();
-		for (Dictionary.Attribute attribute : types.composite(type, dictionary).attributes()) {
+		List<Dictionary.Attribute> described = types.composite(type, dictionary).attributes();
+		if (type.isCursorRowtype() && unnamedColumns(described)) {
+			throw new PlsqlMappingException(type.bindName() + " is a cursor's %ROWTYPE, whose columns this database's"
+					+ " dictionary does not name, as before Oracle 19c, nor does a routine of the package take one of"
+					+ " its shape alone: declare a RECORD type in the package's spec, with the cursor's columns as its"
+					+ " fields, or use a table's or a view's %ROWTYPE");
+		}
+		for (Dictionary.Attribute attribute : described) {
 			if (toIgnore.contains(JavaProperties.key(attribute.name()))) {
 				// ignored: neither read nor written, so its type is neither described nor checked, a REF's included
 				attributes.add(new OracleAttribute(attribute.position(), attribute.name(),
@@ -626,7 +643,7 @@ public final class TypeBinding {
 						+ " or a VARCHAR2 in a type of the application; or, to send the value without it, leave it out"
 						+ " with @PlsqlIgnoreAttributes, which sends it NULL");
 			}
-			requireNoCursorRowtype(type, attribute);
+			requireNamedCursorColumns(types, dictionary, type, attribute);
 			attributes.add(new OracleAttribute(attribute.position(), attribute.name(), attribute.typeName(),
 					shapeOf(types, dictionary, type.schema(), attribute.typePackage(), attribute.typeOwner(),
 							attribute.typeName()), attribute.precision(), attribute.scale()));
@@ -669,7 +686,9 @@ public final class TypeBinding {
 
 		String typeOwner = owner != null ? owner : schema;
 		if (typeName != null && typeName.endsWith(ROWTYPE)) {
-			return rowtypeShapeOf(typeOwner, typeName);
+			// a cursor's %ROWTYPE has its package, a table's has none (#349, #350)
+			return container != null ? new Shape.Composite(CompositeType.cursorRowtype(typeOwner, container, typeName))
+					: rowtypeShapeOf(typeOwner, typeName);
 		}
 		String typecode = typecodeOf(types, dictionary, typeOwner, container, typeName);
 
@@ -702,17 +721,32 @@ public final class TypeBinding {
 	}
 
 	/**
-	 * A field of a cursor's {@code %ROWTYPE}, which the dictionary names {@code PACKAGE.CURSOR%ROWTYPE}: the driver
-	 * cannot describe the RECORD that has one, and fails with {@code ORA-17060} (#349, as a parameter of one, #350).
+	 * A field of a cursor's {@code %ROWTYPE}, which the dictionary names {@code PACKAGE.CURSOR%ROWTYPE} and which the
+	 * driver binds by that name, both ways, measured on 12.2, 19c and 26ai with drivers 19, 21 and 23 (#350). Before
+	 * 19c, as on Oracle 12.2 and 18c (#347), the dictionary names the cursor's columns {@code ATTR_1},
+	 * {@code ATTR_2}..., and their names come from a routine of the package that takes or returns the RECORD, on 12.2;
+	 * without one, or on 18c, whose {@code ALL_ARGUMENTS} lists no fields, the field is refused, naming it.
 	 */
-	private static void requireNoCursorRowtype(CompositeType type, Dictionary.Attribute attribute) {
-		if (attribute.typePackage() != null && attribute.typeName() != null
-				&& attribute.typeName().endsWith(ROWTYPE)) {
+	private static void requireNamedCursorColumns(TypeDescriptions types, Dictionary dictionary, CompositeType type,
+			Dictionary.Attribute attribute) {
+		if (attribute.typePackage() == null || attribute.typeName() == null
+				|| !attribute.typeName().endsWith(ROWTYPE)) {
+			return;
+		}
+		String owner = attribute.typeOwner() != null ? attribute.typeOwner() : type.schema();
+		CompositeType cursor = CompositeType.cursorRowtype(owner, attribute.typePackage(), attribute.typeName());
+		if (unnamedColumns(types.composite(cursor, dictionary).attributes())) {
 			throw new PlsqlMappingException("field " + attribute.name() + " of " + type.bindName() + " is "
-					+ attribute.typePackage() + "." + attribute.typeName() + ", a cursor's %ROWTYPE, which the driver"
-					+ " cannot describe: declare the field as a RECORD of the package, with the cursor's columns as"
+					+ attribute.typePackage() + "." + attribute.typeName() + ", a cursor's %ROWTYPE, whose columns this"
+					+ " database's dictionary does not name, as before Oracle 19c, nor a routine of its package that"
+					+ " takes or returns it: declare the field as a RECORD of the package, with the cursor's columns as"
 					+ " its fields, or as a table's or a view's %ROWTYPE");
 		}
+	}
+
+	/** Whether a cursor's columns are named as Oracle 12.2's dictionary names them: {@code ATTR_1}, {@code ATTR_2}... */
+	private static boolean unnamedColumns(List<Dictionary.Attribute> attributes) {
+		return !attributes.isEmpty() && attributes.stream().allMatch(a -> a.name().equals("ATTR_" + a.position()));
 	}
 
 	private static String typecodeOf(TypeDescriptions types, Dictionary dictionary, String owner, String container,

@@ -258,7 +258,8 @@ public final class TypeDescriptions {
 		TypeName real = reference == null ? null : behind.get(reference);
 		return real == null ? attribute
 				: new Dictionary.Attribute(attribute.position(), attribute.name(), real.name(), real.owner(),
-						real.packageName(), attribute.modifier(), attribute.precision(), attribute.scale());
+						real.packageName(), attribute.modifier(), attribute.precision(), attribute.scale(),
+						attribute.length(), attribute.charUsed());
 	}
 
 	private static Dictionary.Element behind(Dictionary.Element element, String schema, Map<TypeName, TypeName> behind) {

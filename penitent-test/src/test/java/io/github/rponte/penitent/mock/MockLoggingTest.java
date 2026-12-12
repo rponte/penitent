@@ -5,6 +5,8 @@ import static io.github.rponte.penitent.mock.PlsqlMocks.when;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.List;
 
 import javax.sql.DataSource;
@@ -49,6 +51,26 @@ class MockLoggingTest {
 		String describe(@PlsqlType("freight_item%ROWTYPE") FreightItem row);
 	}
 
+	/** A row of FREIGHT_ITEM and one of FREIGHT_ITEM_ARCHIVE, a table of the same columns. */
+	@PlsqlPackage("FREIGHT_ARCHIVE")
+	interface Archive {
+		String describe(FreightItem pRow);
+
+		String describeArchived(FreightItem pRow);
+	}
+
+	/** QUOTE_T, a RECORD of a package, and UFS_T, an INDEX BY. */
+	@PlsqlPackage("FREIGHT_RECORDS")
+	interface Records {
+		Quote quoteOf(String pUf);
+
+		List<String> ufs();
+	}
+
+	/** QUOTE_T is (UF, VALUE). */
+	record Quote(BigDecimal value, String uf) {
+	}
+
 	@PlsqlPackage("FREIGHTS")
 	interface Items {
 		FreightItem itemOf(BigDecimal pId);
@@ -59,7 +81,7 @@ class MockLoggingTest {
 	}
 
 	/** A row of PENITENT_IT_MOCKS_REGISTRY.REGION. */
-	record Region(Long id, String uf) {
+	record Region(Long id, String uf, String name) {
 	}
 
 	private static DataSource pool;
@@ -171,6 +193,44 @@ class MockLoggingTest {
 	}
 
 	@Test
+	@DisplayName("from 18c on, a stub writes a RECORD and an INDEX BY as their qualified expressions, as before; below"
+			+ " 18c, which has none, by the builders of a package compiled once in the test's edition, named as the types")
+	void records_by_version() throws SQLException {
+		logger().setLevel(Level.TRACE);
+		Records records = PlsqlPackages.create(Records.class, dataSource);
+		int major;
+		try (Connection connection = pool.getConnection()) {
+			major = connection.getMetaData().getDatabaseMajorVersion();
+		}
+		try (PlsqlMocks mocks = PlsqlMocks.on(dataSource)) {
+			mocks.begin();
+			Records mock = mocks.mock(Records.class);
+			when(mock.quoteOf("CE")).thenReturn(new Quote(BigDecimal.ONE, "CE"));
+			when(mock.ufs()).thenReturn(List.of("SP", "CE"));
+			assertThat(records.quoteOf("CE")).isEqualTo(new Quote(BigDecimal.ONE, "CE"));
+			assertThat(records.ufs()).containsExactly("SP", "CE");
+		}
+
+		String generated = String.join("\n",
+				lines().stream().filter(line -> line.startsWith("TRACE -> generated PL/SQL")).toList());
+		if (major >= 18) {
+			assertThat(generated).contains("RETURN \"PENITENT_IT_MOCKS\".\"FREIGHT_RECORDS\".\"QUOTE_T\"('CE', 1);")
+					.contains("RETURN \"PENITENT_IT_MOCKS\".\"FREIGHT_RECORDS\".\"UFS_T\"(1 => 'SP', 2 => 'CE');")
+					.doesNotContain("PENITENT_BUILD_");
+			assertThat(lines()).noneMatch(line -> line.contains("Built types"));
+		} else {
+			String builders = "\"PENITENT_IT_MOCKS\"\\.PENITENT_BUILD_\\w{12}_1\\.";
+			assertThat(generated).containsPattern("RETURN " + builders + "\"QUOTE_T\"\\('CE', 1\\);")
+					.containsPattern("RETURN " + builders + "\"UFS_T\"\\(" + builders + "PENITENT_LIST_\\d+\\('SP', 'CE'\\)\\);")
+					.doesNotContain("\"FREIGHT_RECORDS\".\"QUOTE_T\"(").doesNotContain("\"UFS_T\"(1 =>");
+			// one package for the types of FREIGHT_RECORDS, built once, though two stubs use it
+			assertThat(lines()).filteredOn(line -> line.contains("Built types")).singleElement().asString()
+					.matches("DEBUG Built types\\s+: \"PENITENT_IT_MOCKS\"\\.\"FREIGHT_RECORDS\" as PENITENT_IT_MOCKS\\."
+							+ "PENITENT_BUILD_\\w{12}_1 in \\d+ ms");
+		}
+	}
+
+	@Test
 	@DisplayName("each table gets a package of its own, numbered in the order the test binds them, created once")
 	void row_type_per_table() {
 		logger().setLevel(Level.DEBUG);
@@ -179,9 +239,9 @@ class MockLoggingTest {
 		try (PlsqlMocks mocks = PlsqlMocks.on(dataSource)) {
 			mocks.begin();
 			assertThat(freights.describe(new FreightItem(1L, "SP"))).isEqualTo("1/SP");
-			assertThat(freights.describeRegion(new Region(2L, "CE"))).isEqualTo("2/CE");
+			assertThat(freights.describeRegion(new Region(2L, "CE", "Ceara"))).isEqualTo("2/CE");
 			assertThat(blocks.describe(new FreightItem(3L, "RJ"))).isEqualTo("3/RJ");
-			assertThat(freights.describeRegion(new Region(4L, "BA"))).isEqualTo("4/BA");
+			assertThat(freights.describeRegion(new Region(4L, "BA", "Bahia"))).isEqualTo("4/BA");
 		}
 
 		assertThat(lines()).filteredOn(line -> line.contains("Aliased row type")).satisfiesExactly(
@@ -189,6 +249,37 @@ class MockLoggingTest {
 						+ " PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w{12}_1\\.ROW_T in \\d+ ms"),
 				line -> assertThat(line).matches("DEBUG Aliased row type    : \"PENITENT_IT_MOCKS_REGISTRY\"\\.REGION%ROWTYPE as"
 						+ " PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w{12}_2\\.ROW_T in \\d+ ms"));
+	}
+
+	@Test
+	@DisplayName("two tables of the same columns: a package each, and before 18c, whose dictionary does not name the"
+			+ " table, the first by owner and name for both, which makes the same call (#351)")
+	void row_type_of_tables_of_the_same_columns() throws SQLException {
+		logger().setLevel(Level.DEBUG);
+		Archive archive = PlsqlPackages.create(Archive.class, dataSource);
+		try (PlsqlMocks mocks = PlsqlMocks.on(dataSource)) {
+			mocks.begin();
+			assertThat(archive.describe(new FreightItem(1L, "SP"))).isEqualTo("1/SP");
+			assertThat(archive.describeArchived(new FreightItem(2L, "CE"))).isEqualTo("archived 2/CE");
+		}
+
+		String item = "DEBUG Aliased row type    : \"PENITENT_IT_MOCKS\"\\.FREIGHT_ITEM%ROWTYPE as"
+				+ " PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w{12}_1\\.ROW_T in \\d+ ms";
+		if (databaseMajorVersion() < 18) {
+			assertThat(lines()).filteredOn(line -> line.contains("Aliased row type")).satisfiesExactly(
+					line -> assertThat(line).matches(item));
+		} else {
+			assertThat(lines()).filteredOn(line -> line.contains("Aliased row type")).satisfiesExactly(
+					line -> assertThat(line).matches(item),
+					line -> assertThat(line).matches("DEBUG Aliased row type    : \"PENITENT_IT_MOCKS\"\\.FREIGHT_ITEM_ARCHIVE"
+							+ "%ROWTYPE as PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w{12}_2\\.ROW_T in \\d+ ms"));
+		}
+	}
+
+	private static int databaseMajorVersion() throws SQLException {
+		try (Connection connection = pool.getConnection()) {
+			return connection.getMetaData().getDatabaseMajorVersion();
+		}
 	}
 
 	@Test

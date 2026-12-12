@@ -77,6 +77,12 @@ class TypesThroughSynonymsTest extends OracleIntegrationTest {
 				PlsqlOut<MessageProperties> inOut);
 	}
 
+	/** A table's {@code %ROWTYPE} through a synonym of a synonym (#414). */
+	@PlsqlPackage("FIXTURE_ROWTYPE_CHAIN")
+	interface Chain {
+		Item item(Item in);
+	}
+
 	private final Synonyms synonyms = pkg(Synonyms.class);
 
 	private static final Entry ENTRY = new Entry(7, "seven");
@@ -113,6 +119,15 @@ class TypesThroughSynonymsTest extends OracleIntegrationTest {
 	@DisplayName("a table's %ROWTYPE through a private synonym")
 	void rowtype() {
 		assertThat(synonyms.item(new Item(3, "three"))).isEqualTo(new Item(3, "three"));
+	}
+
+	@Test
+	@DisplayName("a table's %ROWTYPE through a synonym of a synonym")
+	void rowtype_through_a_chain() {
+		Chain chain = pkg(Chain.class);
+
+		assertThat(chain.item(new Item(4, "four"))).isEqualTo(new Item(4, "four"));
+		assertThatCode(() -> PlsqlPackages.validate(chain)).doesNotThrowAnyException();
 	}
 
 	@Test

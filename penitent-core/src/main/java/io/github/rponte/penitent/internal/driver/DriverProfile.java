@@ -28,6 +28,74 @@ public record DriverProfile(int driver, int database) {
 		}
 	}
 
+	/** The oldest driver the library runs on: the build runs every artifact of drivers 19, 21 and 23. */
+	public static final int MINIMUM_DRIVER = 19;
+
+	/**
+	 * Refuses the connection's driver if it is older than {@link #MINIMUM_DRIVER} (#400), before anything runs on the
+	 * connection: measured with driver 12.2 on Oracle 12.2, such a driver failed on every cursor, which it cannot
+	 * register as {@code Types.REF_CURSOR}, on every JSON value, without {@code oracle.sql.json}, and on the mocks'
+	 * {@code verify}, and read an {@code INDEX BY} and a {@code CHAR} output back as nulls, without an error. Read from
+	 * the connection's metadata, without a round trip, as the pool may have loaded another driver than the classpath
+	 * the library sees; {@link DriverBoundary} asks it on the connection's first use, and the mocks as they begin.
+	 */
+	public static void requireSupportedDriver(Connection connection) {
+		try {
+			DatabaseMetaData metadata = connection.getMetaData();
+			int major = metadata.getDriverMajorVersion();
+			String refusal = major >= MINIMUM_DRIVER ? null
+					: driverRefusal(major, metadata.getDriverVersion(), "the connection's");
+			if (refusal != null) {
+				throw new PlsqlMappingException(refusal);
+			}
+		} catch (SQLException e) {
+			throw new SqlFailure(null, e, PlsqlFailure.Phase.PREPARATION);
+		}
+	}
+
+	/** Whether the classpath's driver was found supported, so that each proxy created after it does not ask again. */
+	private static volatile boolean classpathDriverSupported;
+
+	/**
+	 * Refuses the driver on the library's classpath if it is older than {@link #MINIMUM_DRIVER}, when a proxy is
+	 * created, so that an application on such a driver fails as it starts rather than on its calls; each connection
+	 * is checked again (see {@link #requireSupportedDriver}). Without a driver the library can load, nothing to check.
+	 */
+	public static void requireSupportedDriverOnTheClasspath() {
+		if (classpathDriverSupported) {
+			return;
+		}
+		int major;
+		String version;
+		try {
+			major = new oracle.jdbc.OracleDriver().getMajorVersion();
+			version = oracle.jdbc.OracleDriver.getDriverVersion();
+		} catch (LinkageError e) {
+			return;
+		}
+		String refusal = driverRefusal(major, version, "the classpath's");
+		if (refusal != null) {
+			throw new PlsqlMappingException(refusal);
+		}
+		classpathDriverSupported = true;
+	}
+
+	/**
+	 * Why the driver of major version {@code major}, {@code version} in full, is refused, {@code whose} saying where
+	 * it was found; or {@code null} from {@link #MINIMUM_DRIVER} on. The drivers to use follow Oracle's JDBC
+	 * interoperability matrix: drivers 19 and 21 for Database 12.1 and later, which Oracle supported, and driver 23 for
+	 * 19c and later.
+	 */
+	public static String driverRefusal(int major, String version, String whose) {
+		if (major >= MINIMUM_DRIVER) {
+			return null;
+		}
+		return "Penitent needs the Oracle JDBC driver " + MINIMUM_DRIVER + " or later, and " + whose + " is " + version
+				+ ": an older driver fails on cursors, JSON and the mocks' verify, and reads an INDEX BY back as nulls."
+				+ " Use driver 19 or 21, as ojdbc8, ojdbc10 or ojdbc11, which Oracle lists for Database 12.1 and later,"
+				+ " or driver 23, as ojdbc17, ojdbc11 or ojdbc8, for Database 19c and later";
+	}
+
 	/**
 	 * Refuses sending a collection of {@code BOOLEAN} with a driver before 23, which sends each of its elements that
 	 * is not null as {@code TRUE}, whatever the Java value, {@code 0} and {@code Boolean.FALSE} included (#197).

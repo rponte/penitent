@@ -204,6 +204,22 @@ class MatchIgnoringFieldsTest {
 	}
 
 	@Test
+	@DisplayName("a text beyond ASCII, which the function that leaves the fields out reads whole on every character set,"
+			+ " in a stub and in verify, by value too (#345)")
+	void a_text_beyond_ascii() {
+		Args mock = mocks.mock(Args.class);
+		when(mock.takesItem(eqIgnoringFields(new Item(null, "ç"), "id"))).thenReturn(BigDecimal.ONE);
+
+		assertThat(args.takesItem(new Item(1L, "ç"))).isEqualByComparingTo("1");
+		noStubMatches(() -> args.takesItem(new Item(2L, "c")));
+		verify(mock).takesItem(eqIgnoringFields(new Item(null, "ç"), "id"));
+		verify(mock).takesItem(eqIgnoringFields(new Item(null, "c"), "id"));
+		verify(mock, never()).takesItem(eqIgnoringFields(new Item(null, "ã"), "id"));
+		verify(mock).takesItem(new Item(1L, "ç"));
+		verify(mock, never()).takesItem(new Item(1L, "c"));
+	}
+
+	@Test
 	@DisplayName("beside another argument, which takes a matcher too, as with any matcher")
 	void beside_another_argument() {
 		Args mock = mocks.mock(Args.class);

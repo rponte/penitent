@@ -42,6 +42,10 @@ class DriverBoundaryTest {
 							default -> "fake " + type.getSimpleName();
 						};
 					}
+					if (type == Connection.class && method.getName().equals("getMetaData")) {
+						// what the boundary reads once, on the connection's first use, to refuse an older driver (#400)
+						return supportedDriver();
+					}
 					calls.add(type.getSimpleName() + "." + method.getName());
 					arguments.add(args);
 					Object result = answer.apply(method.getName());
@@ -50,6 +54,16 @@ class DriverBoundaryTest {
 					}
 					return result;
 				}));
+	}
+
+	/** A connection's metadata of driver 23, which the boundary takes. */
+	private static java.sql.DatabaseMetaData supportedDriver() {
+		return (java.sql.DatabaseMetaData) Proxy.newProxyInstance(DriverBoundaryTest.class.getClassLoader(),
+				new Class<?>[] { java.sql.DatabaseMetaData.class }, (proxy, method, args) -> switch (method.getName()) {
+					case "getDriverMajorVersion" -> 23;
+					case "getDriverVersion" -> "23.26.4.0.0";
+					default -> throw new UnsupportedOperationException(method.getName());
+				});
 	}
 
 	/** The statement a wrapped connection over {@code statement} prepares: behind the boundary. */

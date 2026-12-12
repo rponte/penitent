@@ -63,7 +63,9 @@ penitent:
 
 **`FOLLOW_SYNONYMS_ON_ERROR`** costs one query per synonym followed, and only when a name fails. A failing name is not
 cached, so each call that meets it pays again. That is a few milliseconds on 19c and 26ai, but about 60 ms per failing
-name on 21c, where `ALL_SYNONYMS` is slow. Turn it off to fail fast with no extra query, as when many instances start
+name on 21c, where `ALL_SYNONYMS` is slow, and about 42,000 blocks per synonym on 12.2. Before 19c the query is read
+with `NLS_COMP` and `NLS_SORT` in binary, and the session's own values put back, since in a session that compares
+linguistically 12.2 read about 660,000 blocks for it. Turn it off to fail fast with no extra query, as when many instances start
 together and meet the same broken names. The error is then the generic one, with a hint:
 
 <!-- snippet: untested -->
