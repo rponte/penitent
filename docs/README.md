@@ -263,7 +263,7 @@ Spring Boot, and add the Oracle driver your application uses:
 <dependency>
     <groupId>com.oracle.database.jdbc</groupId>
     <artifactId>ojdbc17</artifactId>
-    <version>23.26.3.0.0</version>
+    <version>23.26.4.0.0</version>
 </dependency>
 ```
 

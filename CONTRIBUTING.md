@@ -16,10 +16,11 @@ The first run downloads the Oracle image (`gvenzl/oracle-free`, about 1 GB compr
 under a minute. The CI runs the same command. On a pull request, it runs each database once, on Java 21 with its own
 driver, plus Java 17 and the driver 23 on 21c; the whole matrix, every database with every driver, runs on a push
 to `main`. To run the whole matrix on a branch before its pull request is merged, as a change to a dictionary query
-should: `gh workflow run CI --ref <branch>`. A pull request also runs Oracle 12.2 in `AL32UTF8` with `ojdbc8` of driver 19,
-which Oracle lists as having supported 12.2, as any other job. It runs two
-experimental jobs too, each of which lists the tests that failed in its summary without failing the run: 12.2 in
-`AL32UTF8` with driver 23, which Oracle never supported there, and 12.2 in `WE8DEC`.
+should: `gh workflow run CI --ref <branch>`. Each of these also runs Oracle 12.2 in `AL32UTF8` with `ojdbc8` of driver
+19, which Oracle lists as having supported 12.2, as any other job, and two experimental jobs, each of which lists the
+tests that failed in its summary without failing the run: 12.2 in `AL32UTF8` with driver 23, which Oracle never
+supported there, and 12.2 in `WE8DEC`; not 12.2 with every driver. Each job is named by its database and edition, its
+Java and its driver's version, as `build (Oracle 26ai Free, Java 21, ojdbc17 23.26.4.0.0)`.
 
 The build always runs in the `en-US` locale and the `UTC` time zone, whatever your machine uses, so its result does
 not depend on where it runs. The hostile cases are covered on purpose, by tests, as described below.
