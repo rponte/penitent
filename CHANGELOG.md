@@ -268,6 +268,14 @@ All notable changes to this project are listed here. The format follows
   of a name that is not there, on every call. Before 19c, that query is now read with `NLS_COMP` and `NLS_SORT` in
   binary, about 42,000 blocks, in one round trip that puts the session's own values back, after the read and when it
   fails; `ALTER SESSION` commits nothing ([#415](https://github.com/rponte/penitent/issues/415)).
+- On Oracle 12.2, in a session that compares linguistically, the first call of a routine taking a `%ROWTYPE` whose
+  table the dictionary does not name read the tables its spec depends on in about 25 ms with an ERP's dictionary,
+  where a session in binary took 13. Before 19c, that query is now read in binary, as #415 reads `ALL_SYNONYMS`. It
+  runs in one round trip that puts the session's own `NLS_COMP` and `NLS_SORT` back once the cursor is open, and
+  when opening it fails. Measured on 12.2, the cursor keeps comparing in binary while its rows are read after that,
+  with the same rows; the first call there takes about 12 ms less. It costs one round trip more, in a session that
+  compares in binary too, as a block's cursor brings no rows with it; its rows come 100 at a time, as a query's do
+  ([#430](https://github.com/rponte/penitent/issues/430)).
 - On Oracle 12.2, the first call of a routine whose package takes a table's `%ROWTYPE` read the package's cursors too,
   about 32,000 buffer gets, even when a table fit every such argument or the package had no cursor. The cursors are now
   read only for an argument that no table fits: one query less for a `%ROWTYPE` or a RECORD of such a package
