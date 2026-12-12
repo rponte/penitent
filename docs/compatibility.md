@@ -71,7 +71,7 @@ code from one to another. The whole suite runs against each database below, with
 | Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | ✅ Validated: the whole suite, with the differences below |
 | Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` (19.33) | ✅ Validated: the whole suite, over TLS, with the differences below |
 | Oracle AI Database 26ai on the Autonomous Database | `ghcr.io/oracle/adb-free:26.11.3.1-26ai` (23.26.4.1) | ⚠️ Validated: the whole suite, over TLS, with `ojdbc17` in every build, and with every driver above measured once. See [Cloud](#cloud) |
-| Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211` (12.2.0.1, AL32UTF8) and `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211` (12.2.0.1, WE8DEC), built from Oracle's own binaries (`docker/oracle-12.2`) | ⚠️ Validated: the whole suite, in AL32UTF8 with drivers 19 and 23, and in WE8DEC with driver 23, with the differences below ([#256](https://github.com/rponte/penitent/issues/256)), and a RECORD's `NOT NULL` field sent `null`, read wrong there: see [below](#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122); on every pull request and push to `main`, not with every driver |
+| Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211` (12.2.0.1, AL32UTF8) and `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211` (12.2.0.1, WE8DEC), built from Oracle's own binaries (`docker/oracle-12.2`) | ⚠️ Validated: the whole suite, in AL32UTF8 with drivers 19 and 23, and in WE8DEC with driver 23, on every build; with every artifact of drivers 19, 21 and 23, in both, on demand ([#445](https://github.com/rponte/penitent/issues/445)); with the differences below ([#256](https://github.com/rponte/penitent/issues/256)), and a RECORD's `NOT NULL` field sent `null`, read wrong there: see [below](#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122); on every pull request and push to `main`, not with every driver |
 
 Oracle AI Database 26ai is the successor of Oracle Database 23ai: the same release, 23, under a new name from its
 release update 23.26 on, reached with no database upgrade. Both report version 23, to the driver and to
@@ -84,7 +84,7 @@ Which driver works with which database, as every build tests them:
 | Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | 26ai on the Autonomous Database (23.26.4.1) | Oracle Database 23ai (23.9) | Oracle 21c (21.3) | Oracle 19c (19.33) | Oracle 12.2 (12.2.0.1) |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² | ✅ ² ³ |
-| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ❔ ¹ |
+| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ✅ ¹ ³ |
 | **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ✅ ¹ ³ |
 | **18.x** and older | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ ⁴ |
 
@@ -97,8 +97,9 @@ routine's is read right.<br>
 ³ Oracle's [interoperability matrix](https://www.oracle.com/database/technologies/faq-jdbc.html) lists drivers 21
 and 19 as having supported 12.2, and driver 23 as never supporting it. The build runs the whole suite on 12.2 with
 `ojdbc8` of driver 19, and with `ojdbc17` of driver 23, which passes it too, without Oracle's support, as an
-application on 19c or later that calls a 12.2 too runs one driver for both. Driver 21, between them, has not run on
-12.2 yet.<br>
+application on 19c or later that calls a 12.2 too runs one driver for both. On demand, as before a release, CI-legacy
+runs it with every artifact of drivers 19, 21 and 23, `ojdbc17` on Java 17 and 21 too, in `AL32UTF8` and `WE8DEC`:
+all 16 passed, driver 21 included ([#445](https://github.com/rponte/penitent/issues/445)).<br>
 ⁴ refused, with a message that names the drivers to use ([#400](https://github.com/rponte/penitent/issues/400)): driver 12.2, which Oracle lists for Database 12.2, failed on cursors, JSON and the mocks' `verify`, and read an `INDEX BY` back as nulls. See [Driver versions](#driver-versions).
 
 Oracle 19c is measured on Oracle's Autonomous Database Free, the 19c image Oracle publishes for anyone to pull. It is

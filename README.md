@@ -283,7 +283,7 @@ Which Oracle JDBC driver works with which Oracle Database, as the build tests th
 | Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | 26ai on the Autonomous Database (23.26.4.1) ⁴ | Oracle Database 23ai (23.9) ³ | Oracle 21c (21.3) | Oracle 19c (19.33) ⁴ | Oracle 12.2 (12.2.0.1) ⁵ |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² | ✅ ² ⁵ |
-| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ❔ ¹ |
+| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ✅ ¹ ⁵ |
 | **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ✅ ¹ |
 | **18.x** and older | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
@@ -298,7 +298,8 @@ database upgrade; 23.9 is 23ai's last release update. Both behave alike.<br>
 accepts it. It behaves as the other databases; the cloud itself is not measured: see
 [Cloud](docs/compatibility.md#cloud).<br>
 ⁵ out of Oracle's support, run on each pull request and push to `main` on Penitent's own image, built from Oracle's
-binaries. Oracle lists drivers 19 and 21 for it, not 23, which passes the whole suite there too, as each build checks. A
+binaries, and with every artifact of drivers 19, 21 and 23 on demand. Oracle lists drivers 19 and 21 for it, not 23,
+which passes the whole suite there too, as each build checks. A
 RECORD's `NOT NULL` field sent `null` is read wrong there, without an error: see [Database
 versions](docs/compatibility.md#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122).
 
