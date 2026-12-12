@@ -1,7 +1,7 @@
 # Compatibility
 
 Status of version `0.36.0`, measured on Java 17 and 21, with Oracle AI Database 26ai
-(`gvenzl/oracle-free:23.26.4`) and `ojdbc17`, version 23.26.3; the whole suite also runs with drivers 21.24.0.0
+(`gvenzl/oracle-free:23.26.4`) and `ojdbc17`, version 23.26.4; the whole suite also runs with drivers 21.24.0.0
 and 19.33.0.0, as [Driver versions](#driver-versions) details, and against
 Oracle Database 23ai (23.9), Oracle 21c (21.3) and Oracle 19c (19.33) with every one of those drivers, as
 [Database versions](#database-versions) details; and on Oracle's Autonomous Database Free, 26ai and 19c, over TLS, as
@@ -30,7 +30,7 @@ first one in the table; no difference between the artifacts of a version has eve
 
 | Driver | Artifacts | Status |
 |---|---|---|
-| 23.26.3 | `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ Validated: the whole suite, with `ojdbc17` |
+| 23.26.4 | `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ Validated: the whole suite, with `ojdbc17` |
 | 21.24.0.0 | `ojdbc11`, `ojdbc8` | ✅ Validated: the whole suite, with `ojdbc11` and the differences below |
 | 19.33.0.0 | `ojdbc10`, `ojdbc8` | ✅ Validated: the whole suite, with `ojdbc10` and the differences below |
 | 18.x and older | `ojdbc8`, and older | ❌ Refused, when a proxy is created and on each connection ([#400](https://github.com/rponte/penitent/issues/400)): measured with `ojdbc8` 12.2.0.1 on Oracle 12.2, the library does not compile against it, and, with the library built as usual, it failed on every cursor (`Invalid column type: 2012`), every JSON value and the mocks' `verify` (`NoClassDefFoundError: oracle/sql/json/OracleJsonException`), and read an `INDEX BY` and a `CHAR` output back as nulls, without an error. Driver 18 was not measured, and is refused as older than 19 |
@@ -71,7 +71,7 @@ code from one to another. The whole suite runs against each database below, with
 | Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | ✅ Validated: the whole suite, with the differences below |
 | Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` (19.33) | ✅ Validated: the whole suite, over TLS, with the differences below |
 | Oracle AI Database 26ai on the Autonomous Database | `ghcr.io/oracle/adb-free:26.11.3.1-26ai` (23.26.4.1) | ⚠️ Validated: the whole suite, over TLS, with `ojdbc17` in every build, and with every driver above measured once. See [Cloud](#cloud) |
-| Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211` (12.2.0.1, AL32UTF8) and `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211` (12.2.0.1, WE8DEC), built from Oracle's own binaries (`docker/oracle-12.2`) | ⚠️ Validated: the whole suite, in AL32UTF8 with drivers 19 and 23, and in WE8DEC with driver 23, with the differences below ([#256](https://github.com/rponte/penitent/issues/256)), and a RECORD's `NOT NULL` field sent `null`, read wrong there: see [below](#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122); on pull requests only |
+| Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211` (12.2.0.1, AL32UTF8) and `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211` (12.2.0.1, WE8DEC), built from Oracle's own binaries (`docker/oracle-12.2`) | ⚠️ Validated: the whole suite, in AL32UTF8 with drivers 19 and 23, and in WE8DEC with driver 23, with the differences below ([#256](https://github.com/rponte/penitent/issues/256)), and a RECORD's `NOT NULL` field sent `null`, read wrong there: see [below](#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122); on every pull request and push to `main`, not with every driver |
 
 Oracle AI Database 26ai is the successor of Oracle Database 23ai: the same release, 23, under a new name from its
 release update 23.26 on, reached with no database upgrade. Both report version 23, to the driver and to

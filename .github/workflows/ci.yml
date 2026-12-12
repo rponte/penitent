@@ -31,53 +31,73 @@ jobs:
     # Besides, on both, one job, not one per driver: Oracle AI Database 26ai on the Autonomous Database Free, with
     # ojdbc17, right after 19c, as it takes a minute and a half to start too; every driver was measured on it once, by
     # hand (#265). The Autonomous Database, 19c and 26ai, is reached over TLS, as the cloud only accepts it. And, on a
-    # pull request only, Oracle 12.2 in AL32UTF8, through Penitent's own image (docker/oracle-12.2), with ojdbc8 of
-    # driver 19, which Oracle's interoperability matrix lists as having supported 12.2, where driver 23 never did: a job
-    # like any other. Besides, two experimental jobs, whose failures do not
-    # fail the run: 12.2 in AL32UTF8 with driver 23, the library's default, which works there without Oracle's
-    # support; and 12.2 in WE8DEC, a character set that is not Unicode, through Penitent's own image in it (#396)
+    # pull request, on main and on demand alike, Oracle 12.2 in AL32UTF8, through Penitent's own image
+    # (docker/oracle-12.2), with ojdbc8 of driver 19, which Oracle's interoperability matrix lists as having supported
+    # 12.2, where driver 23 never did: a job like any other. Besides, two experimental jobs, whose failures do not fail
+    # the run: 12.2 in AL32UTF8 with driver 23, the library's default, which works there without Oracle's support; and
+    # 12.2 in WE8DEC, a character set that is not Unicode, through Penitent's own image in it (#396). Not 12.2 with
+    # every driver of the full matrix. Each job is named by its database, with its edition, Java and its driver's
+    # version, the BOM's when the job gives none, read from the BOM's POM (#443); a database's character set only for
+    # 12.2, the one run in two, as every other runs in AL32UTF8
     runs-on: ubuntu-latest
     outputs:
       builds: ${{ steps.builds.outputs.builds }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: pom.xml
+          sparse-checkout-cone-mode: false
+
+      # the driver's version that the Spring Boot BOM gives, for the names of the jobs that give none
+      - id: bom
+        run: |
+          boot=$(sed -n 's:.*<spring-boot.version>\(.*\)</spring-boot.version>.*:\1:p' pom.xml)
+          driver=$(curl -fsSL --retry 3 "https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/$boot/spring-boot-dependencies-$boot.pom" \
+            | sed -n 's:.*<oracle-database.version>\(.*\)</oracle-database.version>.*:\1:p')
+          test -n "$driver" || { echo "no oracle-database.version in Spring Boot $boot's BOM"; exit 1; }
+          echo "Spring Boot $boot, driver $driver"
+          echo "driver=$driver" >> "$GITHUB_OUTPUT"
+
       - id: builds
         env:
           EVENT: ${{ github.event_name }}
+          BOM_DRIVER: ${{ steps.bom.outputs.driver }}
           IMAGES: >-
-            {"19c": "ghcr.io/oracle/adb-free:26.11.3.1",
-             "26ai": "",
-             "21c": "gvenzl/oracle-xe:21-slim-faststart",
-             "23ai": "gvenzl/oracle-free:23.9-slim-faststart"}
+            {"19c Autonomous": "ghcr.io/oracle/adb-free:26.11.3.1",
+             "26ai Free": "",
+             "21c XE": "gvenzl/oracle-xe:21-slim-faststart",
+             "23ai Free": "gvenzl/oracle-free:23.9-slim-faststart"}
           DRIVERS: >-
             [{"java": "21", "artifact": "ojdbc17"},
              {"java": "17", "artifact": "ojdbc17"},
              {"java": "21", "artifact": "ojdbc11", "version": "21.24.0.0"},
              {"java": "21", "artifact": "ojdbc10", "version": "19.33.0.0"}]
           PULL_REQUEST: >-
-            [{"database": "19c", "java": "21", "artifact": "ojdbc10", "version": "19.33.0.0"},
-             {"database": "26ai", "java": "21", "artifact": "ojdbc17"},
-             {"database": "26ai", "java": "17", "artifact": "ojdbc17"},
-             {"database": "23ai", "java": "21", "artifact": "ojdbc17"},
-             {"database": "21c", "java": "21", "artifact": "ojdbc11", "version": "21.24.0.0"},
-             {"database": "21c", "java": "21", "artifact": "ojdbc17"}]
+            [{"database": "19c Autonomous", "java": "21", "artifact": "ojdbc10", "version": "19.33.0.0"},
+             {"database": "26ai Free", "java": "21", "artifact": "ojdbc17"},
+             {"database": "26ai Free", "java": "17", "artifact": "ojdbc17"},
+             {"database": "23ai Free", "java": "21", "artifact": "ojdbc17"},
+             {"database": "21c XE", "java": "21", "artifact": "ojdbc11", "version": "21.24.0.0"},
+             {"database": "21c XE", "java": "21", "artifact": "ojdbc17"}]
           AUTONOMOUS: >-
             [{"database": "26ai Autonomous", "java": "21", "artifact": "ojdbc17",
               "image": "ghcr.io/oracle/adb-free:26.11.3.1-26ai"}]
           ORACLE_12C: >-
-            [{"database": "12.2", "java": "21", "artifact": "ojdbc8", "version": "19.33.0.0",
+            [{"database": "12.2 EE AL32UTF8", "java": "21", "artifact": "ojdbc8", "version": "19.33.0.0",
               "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211"},
-             {"database": "12.2", "java": "21", "artifact": "ojdbc17", "experimental": true,
+             {"database": "12.2 EE AL32UTF8", "java": "21", "artifact": "ojdbc17", "experimental": true,
               "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211"},
-             {"database": "12.2 WE8DEC", "java": "21", "artifact": "ojdbc17", "experimental": true,
+             {"database": "12.2 EE WE8DEC", "java": "21", "artifact": "ojdbc17", "experimental": true,
               "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211"}]
         run: |
-          builds=$(jq -nc --arg event "$EVENT" --argjson images "$IMAGES" --argjson drivers "$DRIVERS" \
+          builds=$(jq -nc --arg event "$EVENT" --arg bom "$BOM_DRIVER" --argjson images "$IMAGES" --argjson drivers "$DRIVERS" \
             --argjson pull_request "$PULL_REQUEST" --argjson autonomous "$AUTONOMOUS" --argjson oracle12c "$ORACLE_12C" '
               if $event == "pull_request" then $pull_request
               else [$images | keys_unsorted[] as $database | $drivers[] | {database: $database} + .] end
               | map(. + {image: $images[.database]})
-              | map(select(.database == "19c")) + $autonomous + map(select(.database != "19c"))
-              | if $event == "pull_request" then . + $oracle12c else . end
+              | map(select(.database == "19c Autonomous")) + $autonomous + map(select(.database != "19c Autonomous"))
+              | . + $oracle12c
+              | map(. + {driver: (.version // $bom)})
               | {include: .}')
           echo "$builds" | jq .
           echo "builds=$builds" >> "$GITHUB_OUTPUT"
@@ -87,9 +107,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.builds) }}
-    # the jobs against 26ai, the default, keep the names they had before the database axis
     name: >-
-      build (Java ${{ matrix.java }}, ${{ matrix.artifact }}${{ matrix.version && format(' {0}', matrix.version) || '' }}${{ matrix.image && format(', Oracle {0}', matrix.database) || '' }})
+      build (Oracle ${{ matrix.database }}, Java ${{ matrix.java }}, ${{ matrix.artifact }} ${{ matrix.driver }})
     runs-on: ubuntu-latest
     # an experimental job, as 12.2 with driver 23 or in WE8DEC, shows its failures without failing the run
     continue-on-error: ${{ matrix.experimental == true }}
