@@ -83,7 +83,7 @@ Which driver works with which database, as every build tests them:
 
 | Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | 26ai on the Autonomous Database (23.26.4.1) | Oracle Database 23ai (23.9) | Oracle 21c (21.3) | Oracle 19c (19.33) | Oracle 12.2 (12.2.0.1) |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² | ⚠️ ² ³ |
+| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² | ✅ ² ³ |
 | **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ❔ ¹ |
 | **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ✅ ¹ ³ |
 | **18.x** and older | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ ⁴ |
@@ -825,11 +825,13 @@ that text, on every version.
   updates the cloud applies before they reach a container; and the workload services' limits, `_tp`, `_low` and
   `_high`, on the dictionary queries' cost ([#265](https://github.com/rponte/penitent/issues/265)).
 - A database of a character set other than Unicode, such as `WE8MSWIN1252`, where a national text sent in the
-  database's character set would lose what it cannot hold: the tests run on `AL32UTF8`, where no loss shows, and
-  Penitent sends national text as Oracle documents to avoid it ([#215](https://github.com/rponte/penitent/issues/215)).
+  database's character set would lose what it cannot hold, from 19c on: there the tests run on `AL32UTF8`, where no
+  loss shows, and Penitent sends national text as Oracle documents to avoid it
+  ([#215](https://github.com/rponte/penitent/issues/215)). On Oracle 12.2, the whole suite runs in `WE8DEC` too
+  ([#396](https://github.com/rponte/penitent/issues/396)).
 - A national character set `UTF8`, which Oracle deprecates; and a national text through an anonymous block's bind,
   which declares no type and goes in the database's character set.
-- Oracle 18c and older, such as 12c ([on demand](roadmap.md#on-demand)).
+- Oracle 18c, between 12.2 and 19c, and Oracle 12.1 and older ([on demand](roadmap.md#on-demand)).
 - A stub of a standalone routine in a schema that does not edition its type, refused saying what to run: not run by a
   test, since editions cannot be undone in the test database; nor a standalone routine with `AUTHID`, `DETERMINISTIC`,
   `RESULT_CACHE`, `PIPELINED` or `PARALLEL_ENABLE`, which IslandSQL parsed in a one-off probe
