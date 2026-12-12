@@ -1,9 +1,12 @@
 package com.example.shop.blocks;
 
 import java.math.BigDecimal;
+import java.util.Currency;
 import java.util.List;
 
 import io.github.rponte.penitent.PlsqlBlock;
+import io.github.rponte.penitent.PlsqlOut;
+import io.github.rponte.penitent.PlsqlTransient;
 import io.github.rponte.penitent.PlsqlType;
 
 /**
@@ -15,6 +18,11 @@ import io.github.rponte.penitent.PlsqlType;
  * <p>Each {@code :name} is the Java parameter of that name, and {@code :result} the return value. A block has no
  * signature in the dictionary, so what it would say, the annotations say: {@code @PlsqlType} on a composite's class,
  * for one sent or returned, or on a collection's parameter, and {@code resultType} for a collection returned.
+ *
+ * <p>More than one value comes back through {@code PlsqlOut} parameters, each written by the block at its own
+ * placeholder: an empty one is an {@code OUT}, one made with {@code PlsqlOut.of(value)} an {@code IN OUT}, and a
+ * {@code PlsqlOut<List<T>>} a cursor the block opens. Every parameter reaches the block, unless
+ * {@code @PlsqlTransient} says the block leaves it out on purpose.
  */
 public interface Discounts {
 
@@ -71,4 +79,61 @@ public interface Discounts {
 			end;
 			""")
 	List<DiscountedPrice> pricesWith(Discount discount, @PlsqlType("ID_LIST_T") List<Long> productIds);
+
+	/**
+	 * Two outputs of one block, and no {@code :result}: the price after the discount and how much it took off, each a
+	 * {@code PlsqlOut} the block writes at its placeholder. An output takes a single placeholder, so the inputs are read
+	 * into variables first.
+	 */
+	@PlsqlBlock("""
+			declare
+			  l_discount discount_t := :discount;
+			  l_price    number := :price;
+			  l_after    number := l_discount.applied_to(l_price);
+			begin
+			  :discounted := l_after;
+			  :saved := l_price - l_after;
+			end;
+			""")
+	void priceWith(Discount discount, BigDecimal price, PlsqlOut<BigDecimal> discounted, PlsqlOut<BigDecimal> saved);
+
+	/**
+	 * An {@code IN OUT}: a {@code PlsqlOut} made with {@code PlsqlOut.of(quantity)} sends the quantity received and gets
+	 * back what {@code PRODUCTS_PKG.RESTOCK} leaves in it, the stock after, as the block hands it to the routine's
+	 * {@code IN OUT}.
+	 */
+	@PlsqlBlock("begin products_pkg.restock(:productId, :quantity); end;")
+	void restock(long productId, PlsqlOut<Integer> quantity);
+
+	/**
+	 * A cursor as an output: the block opens it with {@code OPEN :rows FOR}, and it is read whole into the
+	 * {@code PlsqlOut<List<T>>} during the call, matched by column name, as a cursor returned is.
+	 */
+	@PlsqlBlock("""
+			declare
+			  l_discount discount_t := :discount;
+			  l_max      number := :maxPrice;
+			begin
+			  open :rows for
+			    select p.sku, p.price, l_discount.applied_to(p.price) as discounted
+			      from products p
+			     where p.price <= l_max
+			     order by p.sku;
+			end;
+			""")
+	void pricesUpTo(Discount discount, BigDecimal maxPrice, PlsqlOut<List<DiscountedPrice>> rows);
+
+	/**
+	 * A parameter the block leaves out on purpose, {@code @PlsqlTransient}: the currency, which callers already pass and
+	 * the block does not use yet. Its value reaches nothing, and nothing checks its type, which Penitent does not carry.
+	 * Without the mark, the method is refused, before the call and by the validation at startup.
+	 */
+	@PlsqlBlock("""
+			declare
+			  l_discount discount_t := :discount;
+			begin
+			  :result := l_discount.applied_to(:price);
+			end;
+			""")
+	BigDecimal applyIn(Discount discount, BigDecimal price, @PlsqlTransient Currency currency);
 }

@@ -1,5 +1,6 @@
--- Example 2, composites: OBJECT types, one inside another, a RECORD holding an OBJECT and a collection, and a
--- customers%ROWTYPE, in both directions. Mapped by com.example.shop.composites.Customers.
+-- Example 2, composites: OBJECT types, one inside another, a RECORD holding an OBJECT and a collection, a RECORD
+-- holding a customers%ROWTYPE, and a customers%ROWTYPE, in both directions. Mapped by
+-- com.example.shop.composites.Customers.
 
 CREATE OR REPLACE PACKAGE customers_pkg AS
     -- PL/SQL's own types, which only exist in this package: SQL and a table cannot use them
@@ -10,12 +11,18 @@ CREATE OR REPLACE PACKAGE customers_pkg AS
         address     address_t,
         tags        tag_list_t
     );
+    -- a field of a table's %ROWTYPE: the customer's whole row, with what is counted about it
+    TYPE customer_profile_rec IS RECORD (
+        customer  customers%ROWTYPE,
+        tag_count NUMBER
+    );
 
     FUNCTION  add_customer(p_card customer_card_t) RETURN NUMBER;          -- the new customer's id
     FUNCTION  card_of(p_id NUMBER) RETURN customer_card_t;                 -- a NULL address if it has none
     FUNCTION  normalize(p_address address_t) RETURN address_t;             -- NULL for NULL
     FUNCTION  summary_of(p_id NUMBER) RETURN customer_summary_rec;         -- every field NULL for an unknown id
     FUNCTION  find_customer(p_id NUMBER) RETURN customers%ROWTYPE;
+    FUNCTION  profile_of(p_id NUMBER) RETURN customer_profile_rec;         -- the row, and how many tags it has
     PROCEDURE update_customer(p_row customers%ROWTYPE);                    -- every column, notes included
 END customers_pkg;
 /
@@ -74,6 +81,14 @@ CREATE OR REPLACE PACKAGE BODY customers_pkg AS
     BEGIN
         SELECT * INTO l_row FROM customers WHERE id = p_id;
         RETURN l_row;
+    END;
+
+    FUNCTION profile_of(p_id NUMBER) RETURN customer_profile_rec IS
+        l_profile customer_profile_rec;
+    BEGIN
+        l_profile.customer := find_customer(p_id);
+        SELECT COUNT(*) INTO l_profile.tag_count FROM customer_tags WHERE customer_id = p_id;
+        RETURN l_profile;
     END;
 
     PROCEDURE update_customer(p_row customers%ROWTYPE) IS

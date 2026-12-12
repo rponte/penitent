@@ -41,6 +41,13 @@ public interface Orders {
 	/** A {@code SYS_REFCURSOR} returned, each row a record; {@code STATUS} read into the enum by its name. */
 	List<OrderRow> ordersOf(long customerId);
 
+	/**
+	 * A cursor with a column that is a cursor, {@code CURSOR(...)}: each order with its items, read into a
+	 * {@code List}; an order without items comes with an empty one. Each row's child cursor counts against the
+	 * session's {@code OPEN_CURSORS} while it is open: see "A column that is a cursor" in the library's types guide.
+	 */
+	List<OrderWithItems> ordersWithItems(long customerId);
+
 	/** An {@code OUT} cursor, each row a JavaBean; the enum sent by its name. */
 	void searchOrders(OrderStatus status, PlsqlOut<List<OrderBean>> rows);
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.util.Currency;
 import java.util.List;
 
 import javax.sql.DataSource;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.shop.DemoTest;
 
 import io.github.rponte.penitent.PlsqlBlock;
+import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.spring.SpringPlsqlPackages;
 
@@ -113,10 +115,96 @@ class DiscountsTest {
 						+ " @PlsqlType, as in @PlsqlType(\"NAME_LIST_T\")");
 	}
 
+	@Test
+	@DisplayName("two outputs of one block, each a PlsqlOut at its placeholder, without :result")
+	void two_outputs() {
+		// arrange
+		Discount tenPercentUpTo15 = new Discount(new BigDecimal("10"), new BigDecimal("15.00"));
+		PlsqlOut<BigDecimal> discounted = new PlsqlOut<>();
+		PlsqlOut<BigDecimal> saved = new PlsqlOut<>();
+
+		// act
+		discounts.priceWith(tenPercentUpTo15, new BigDecimal("300.00"), discounted, saved);
+
+		// assert
+		assertThat(discounted.get()).isEqualByComparingTo("285.00");
+		assertThat(saved.get()).as("at most 15.00 off").isEqualByComparingTo("15.00");
+	}
+
+	@Test
+	@DisplayName("an IN OUT, a PlsqlOut made with of(value), handed by the block to a routine's IN OUT")
+	void an_in_out() {
+		// arrange
+		long cable = productWith("CABLE-73", "15.00");
+		jdbc.update("UPDATE products SET stock = 4 WHERE id = ?", cable);
+		PlsqlOut<Integer> quantity = PlsqlOut.of(6);
+
+		// act
+		discounts.restock(cable, quantity);
+
+		// assert
+		assertThat(quantity.get()).as("the stock after: the 6 received on top of 4").isEqualTo(10);
+	}
+
+	@Test
+	@DisplayName("a cursor the block opens into a PlsqlOut of a list, with OPEN :rows FOR")
+	void a_cursor_as_an_output() {
+		// arrange
+		productWith("CABLE-74", "15.00");
+		productWith("MONITOR-74", "899.00");
+		Discount tenPercent = new Discount(new BigDecimal("10"), null);
+		PlsqlOut<List<DiscountedPrice>> rows = new PlsqlOut<>();
+
+		// act
+		discounts.pricesUpTo(tenPercent, new BigDecimal("15.00"), rows);
+
+		// assert
+		assertThat(rows.get()).extracting(DiscountedPrice::sku).contains("CABLE-74").doesNotContain("MONITOR-74");
+		DiscountedPrice cable = rows.get().stream().filter(p -> p.sku().equals("CABLE-74")).findFirst().orElseThrow();
+		assertThat(cable.discounted()).isEqualByComparingTo("13.50");
+	}
+
+	@Test
+	@DisplayName("a parameter the block leaves out on purpose, @PlsqlTransient, of a type Penitent does not carry")
+	void a_parameter_left_out_on_purpose() {
+		// arrange
+		Discount tenPercent = new Discount(new BigDecimal("10"), null);
+
+		// act
+		BigDecimal applied = discounts.applyIn(tenPercent, new BigDecimal("100.00"), Currency.getInstance("BRL"));
+
+		// assert
+		assertThat(applied).isEqualByComparingTo("90.00");
+	}
+
+	@Test
+	@DisplayName("without @PlsqlTransient, a parameter the block leaves out is refused before the call")
+	void a_parameter_left_out_refused() {
+		// arrange
+		Forgotten forgotten = SpringPlsqlPackages.create(Forgotten.class, dataSource);
+
+		// act, assert
+		assertThatThrownBy(() -> forgotten.applyIn(new Discount(new BigDecimal("10"), null), new BigDecimal("100.00"),
+				Currency.getInstance("BRL")))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("parameter currency matches no placeholder of the block")
+				.hasMessageContaining("or mark it @PlsqlTransient if the block is meant to leave it out");
+	}
+
 	/** A product at a price, its name its SKU; its id. */
 	private long productWith(String sku, String price) {
 		jdbc.update("INSERT INTO products (sku, name, price) VALUES (?, ?, ?)", sku, sku, new BigDecimal(price));
 		return jdbc.queryForObject("SELECT id FROM products WHERE sku = ?", Long.class, sku);
+	}
+
+	/**
+	 * A block that leaves a parameter out without saying so. Nested, so that the starter does not register it, nor
+	 * validate it at startup, which would stop the application.
+	 */
+	interface Forgotten {
+
+		@PlsqlBlock("declare l_discount discount_t := :discount; begin :result := l_discount.applied_to(:price); end;")
+		BigDecimal applyIn(Discount discount, BigDecimal price, Currency currency);
 	}
 
 	/**
