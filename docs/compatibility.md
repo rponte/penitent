@@ -96,8 +96,9 @@ before 23ai: Penitent warns, and [below](#a-null-boolean-from-driver-23-before-2
 routine's is read right.<br>
 ³ Oracle's [interoperability matrix](https://www.oracle.com/database/technologies/faq-jdbc.html) lists drivers 21
 and 19 as having supported 12.2, and driver 23 as never supporting it. The build runs the whole suite on 12.2 with
-`ojdbc8` of driver 19, and, as an experimental job, with `ojdbc17` of driver 23, which passes it too, without Oracle's
-support. Driver 21, between them, has not run on 12.2 yet.<br>
+`ojdbc8` of driver 19, and with `ojdbc17` of driver 23, which passes it too, without Oracle's support, as an
+application on 19c or later that calls a 12.2 too runs one driver for both. Driver 21, between them, has not run on
+12.2 yet.<br>
 ⁴ refused, with a message that names the drivers to use ([#400](https://github.com/rponte/penitent/issues/400)): driver 12.2, which Oracle lists for Database 12.2, failed on cursors, JSON and the mocks' `verify`, and read an `INDEX BY` back as nulls. See [Driver versions](#driver-versions).
 
 Oracle 19c is measured on Oracle's Autonomous Database Free, the 19c image Oracle publishes for anyone to pull. It is
