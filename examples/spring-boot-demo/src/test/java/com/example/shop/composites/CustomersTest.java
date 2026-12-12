@@ -112,6 +112,23 @@ class CustomersTest {
 	}
 
 	@Test
+	@DisplayName("a RECORD with a field of a table's %ROWTYPE is read into a record holding the row's record")
+	void reads_a_record_with_a_rowtype_field() {
+		// arrange
+		long id = customerWith("Elisa Rocha", "Rua das Flores, 8", "Recife", "50000-000");
+		jdbc.update("UPDATE customers SET email = 'elisa@example.com', vip = 'S' WHERE id = ?", id);
+		jdbc.update("INSERT INTO customer_tags (customer_id, tag) VALUES (?, 'wholesale')", id);
+
+		// act
+		CustomerProfile profile = customers.profileOf(id);
+
+		// assert
+		assertThat(profile.customer()).isEqualTo(new Customer(id, "Elisa Rocha", "elisa@example.com",
+				"Rua das Flores, 8", "Recife", "50000-000", true, null));
+		assertThat(profile.tagCount()).isEqualTo(1L);
+	}
+
+	@Test
 	@DisplayName("a %ROWTYPE is read into a JavaBean, through its setters")
 	void reads_a_rowtype_into_a_java_bean() {
 		// arrange

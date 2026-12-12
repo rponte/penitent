@@ -181,6 +181,27 @@ class OrdersTest {
 	}
 
 	@Test
+	@DisplayName("a cursor with a column that is a cursor is read into records with a List, empty for no items")
+	void reads_a_column_that_is_a_cursor_into_a_list() {
+		// arrange
+		long customer = customerNamed("Fabio Nunes");
+		long mouse = productWith("MOUSE-121", "49.90");
+		long keyboard = productWith("KEYBOARD-121", "129.90");
+		long withItems = orders.placeOrder(customer, List.of(OrderItem.of(keyboard, 1), OrderItem.of(mouse, 2)));
+		long withoutItems = orderOf(customer);
+
+		// act
+		List<OrderWithItems> rows = orders.ordersWithItems(customer);
+
+		// assert
+		assertThat(rows).extracting(OrderWithItems::id).containsExactly(withItems, withoutItems);
+		assertThat(rows.get(0).status()).isEqualTo(OrderStatus.OPEN);
+		assertThat(rows.get(0).items()).containsExactly(new OrderItem(mouse, 2, new BigDecimal("49.9")),
+				new OrderItem(keyboard, 1, new BigDecimal("129.9")));
+		assertThat(rows.get(1).items()).as("an order without items").isEmpty();
+	}
+
+	@Test
 	@DisplayName("an OUT cursor is read into a PlsqlOut of a list of JavaBeans")
 	void reads_an_out_cursor_into_beans() {
 		// arrange
