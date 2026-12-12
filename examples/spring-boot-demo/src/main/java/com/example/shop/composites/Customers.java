@@ -34,6 +34,9 @@ public interface Customers {
 	@PlsqlRoutine("FIND_CUSTOMER")
 	CustomerWithoutNotes findCustomerWithoutNotes(long id);
 
+	/** A RECORD with a field of a table's {@code %ROWTYPE}: the customer's row read into the record it maps. */
+	CustomerProfile profileOf(long id);
+
 	/** A {@code %ROWTYPE} sent: the routine writes every column from it. */
 	void updateCustomer(Customer customer);
 

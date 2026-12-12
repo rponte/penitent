@@ -21,6 +21,7 @@ CREATE OR REPLACE PACKAGE orders_pkg AS
     FUNCTION  summaries_of(p_customer_id NUMBER) RETURN order_summary_list_t;
     FUNCTION  quantities_of(p_order_id NUMBER) RETURN quantity_by_product_t;               -- keyed by product id
     FUNCTION  orders_of(p_customer_id NUMBER) RETURN SYS_REFCURSOR;                        -- id, status, total
+    FUNCTION  orders_with_items(p_customer_id NUMBER) RETURN SYS_REFCURSOR;                -- id, status, items
     PROCEDURE search_orders(p_status VARCHAR2, p_rows OUT SYS_REFCURSOR);                  -- id, customer_id, status
     FUNCTION  skus_of(p_order_id NUMBER) RETURN SYS_REFCURSOR;                             -- one column
 END orders_pkg;
@@ -108,6 +109,23 @@ CREATE OR REPLACE PACKAGE BODY orders_pkg AS
         OPEN l_rows FOR
             SELECT o.id, o.status,
                    (SELECT NVL(SUM(i.quantity * i.unit_price), 0) FROM order_items i WHERE i.order_id = o.id) AS total
+              FROM orders o
+             WHERE o.customer_id = p_customer_id
+             ORDER BY o.id;
+        RETURN l_rows;
+    END;
+
+    -- each order with its items in the same cursor: a column that is a cursor, CURSOR(...), which the database opens
+    -- for each row
+    FUNCTION orders_with_items(p_customer_id NUMBER) RETURN SYS_REFCURSOR IS
+        l_rows SYS_REFCURSOR;
+    BEGIN
+        OPEN l_rows FOR
+            SELECT o.id, o.status,
+                   CURSOR(SELECT i.product_id, i.quantity, i.unit_price
+                            FROM order_items i
+                           WHERE i.order_id = o.id
+                           ORDER BY i.product_id) AS items
               FROM orders o
              WHERE o.customer_id = p_customer_id
              ORDER BY o.id;
