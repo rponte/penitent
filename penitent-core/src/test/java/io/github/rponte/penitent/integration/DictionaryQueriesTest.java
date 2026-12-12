@@ -80,7 +80,12 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 		}
 	}
 
-	/** {@code before18c} on a database before 18c, as 12.2, and {@code otherwise} from 18c on. */
+	/**
+	 * {@code before18c} on a database before 18c, as 12.2, and {@code otherwise} from 18c on. Before 19c, a routine whose
+	 * package takes a {@code %ROWTYPE} the dictionary does not name reads the tables its spec depends on from the
+	 * cursor of a block that puts the session's NLS back (#430): one round trip more than a query, which brings its
+	 * first rows with it, the block's and the cursor's first fetch.
+	 */
 	private static int before18c(int before18c, int otherwise) {
 		return DATABASE_MAJOR_VERSION < 18 ? before18c : otherwise;
 	}
@@ -129,14 +134,14 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void record() {
 		assertCost(RecordAndRowtypeTest.Composites.class,
 				s -> s.echoRecord(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE)), before18c(5, 3),
-				before18c(6, 4));
+				before18c(7, 4));
 	}
 
 	@Test
 	@DisplayName("the first call of a routine that takes a %ROWTYPE")
 	void rowtype() {
 		assertCost(RecordAndRowtypeTest.Composites.class, s -> s.echoRowtype(new RecordAndRowtypeTest.Item(1L, "one",
-				BigDecimal.ONE, LocalDate.parse("2018-01-15"))), before18c(5, 3), before18c(6, 4));
+				BigDecimal.ONE, LocalDate.parse("2018-01-15"))), before18c(5, 3), before18c(7, 4));
 	}
 
 	/**
@@ -186,7 +191,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void record_through_a_synonym() {
 		TypesThroughSynonymsTest.Entry entry = new TypesThroughSynonymsTest.Entry(1, "one");
 		assertCost(TypesThroughSynonymsTest.Synonyms.class,
-				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), before18c(9, 6), before18c(10, 7));
+				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), before18c(9, 6), before18c(11, 7));
 	}
 
 	@Test
@@ -195,7 +200,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 		TypesThroughSynonymsTest.Address address = new TypesThroughSynonymsTest.Address("A", 1);
 		assertCost(TypesThroughSynonymsTest.Synonyms.class,
 				s -> s.holder(new TypesThroughSynonymsTest.Holder(address, address, List.of("a"))), before18c(15, 12),
-				before18c(16, 13));
+				before18c(17, 13));
 	}
 
 	@Test
@@ -203,7 +208,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void collection_of_records() {
 		assertCost(RecordAndRowtypeTest.Composites.class,
 				s -> s.echoRecords(List.of(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE))),
-				before18c(7, 5), before18c(8, 6));
+				before18c(7, 5), before18c(9, 6));
 	}
 
 	@Test
@@ -217,7 +222,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void rich_record() {
 		assertCost(RecordAndRowtypeTest.Composites.class, s -> s.echoRichRecord(new RecordAndRowtypeTest.RichRecord(1L,
 				new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE), new RecordAndRowtypeTest.Address("A", 1),
-				List.of("a"), List.of("b"))), before18c(11, 9), before18c(12, 10));
+				List.of("a"), List.of("b"))), before18c(11, 9), before18c(13, 10));
 	}
 
 	@Test
@@ -244,7 +249,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	@DisplayName("validating an interface of 33 methods with OUT parameters and composites")
 	void validate_outputs() {
 		assertCost(OutParametersTest.Outputs.class, DictionaryQueriesTest::validate, before18c(11, 9),
-				before18c(11, 9));
+				before18c(12, 9));
 	}
 
 	@Test
@@ -423,6 +428,72 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 					listed[1]).isLessThan(200);
 		} finally {
 			session("ALTER SESSION SET NLS_COMP = BINARY NLS_SORT = BINARY");
+		}
+	}
+
+	/**
+	 * The tables a spec depends on, as which #351 binds a {@code %ROWTYPE} the dictionary does not name before 18c,
+	 * read in binary in a session that compares linguistically, in a block that puts the session's {@code NLS_COMP}
+	 * and {@code NLS_SORT} back, as #415 reads {@code ALL_SYNONYMS} (#430). Linguistically, that query took 25 ms on
+	 * 12.2 with an ERP's dictionary, where in the block it took 13, the same rows; a cursor opened in binary compares
+	 * in binary when its rows are read after, measured there. With the test's small dictionary the two read about the
+	 * same buffer gets, so what tells them apart is the plan: a query that compares linguistically filters by
+	 * {@code NLSSORT(...)}, which a plan of the tables' query must not have.
+	 */
+	@Test
+	@DisplayName("the tables a spec depends on are read in binary, the session's NLS put back")
+	void depended_tables_in_binary() throws SQLException {
+		RowtypeArgumentsTest.Item item = new RowtypeArgumentsTest.Item(1L, "one", BigDecimal.ONE,
+				java.time.LocalDate.of(2018, 1, 15));
+		String[] described = new String[1];
+		Runnable firstCall = () -> described[0] = PlsqlPackages
+				.create(RowtypeArgumentsTest.Unnamed.class, profiler.dataSource()).descriptionOf(item);
+		String tablesQuery = "%from all_dependencies d%left join all_tab_columns c%";
+		try {
+			firstCall.run();
+			DictionaryProfiler.Gets binary = profiler.gets(tablesQuery, () -> repeat(firstCall, 5));
+
+			session("ALTER SESSION SET NLS_COMP = LINGUISTIC NLS_SORT = WEST_EUROPEAN");
+			String before = nls();
+			firstCall.run();
+			DictionaryProfiler.Gets linguistic = profiler.gets(tablesQuery, () -> repeat(firstCall, 5));
+
+			assertThat(described[0]).isEqualTo("one");
+			assertThat(nls()).as("the session's NLS after the calls").isEqualTo(before);
+			assumeTrue(binary.perExecution() >= 0 && linguistic.perExecution() >= 0,
+					"V$SQL cannot be read here, or the dictionary names the %ROWTYPE's table");
+			assertThat(linguisticPlans(tablesQuery)).as("plans of the tables' query that compare linguistically,"
+					+ " %s linguistically, %s in binary", linguistic, binary).isZero();
+		} finally {
+			session("ALTER SESSION SET NLS_COMP = BINARY NLS_SORT = BINARY");
+		}
+	}
+
+	/** How many plans of the queries {@code like} the pattern filter by {@code NLSSORT}, as a linguistic one does. */
+	private static int linguisticPlans(String like) throws SQLException {
+		try (java.sql.Connection admin = adminConnection();
+				java.sql.PreparedStatement select = admin.prepareStatement("""
+						select count(*) from v$sql s
+						  join v$sql_plan p on p.sql_id = s.sql_id and p.child_number = s.child_number
+						 where lower(s.sql_fulltext) like ?
+						   and (upper(p.access_predicates) like '%NLSSORT%' or upper(p.filter_predicates) like '%NLSSORT%')
+						""")) {
+			select.setString(1, like);
+			try (java.sql.ResultSet rs = select.executeQuery()) {
+				rs.next();
+				return rs.getInt(1);
+			}
+		}
+	}
+
+	/** The measured session's NLS_COMP and NLS_SORT. */
+	private static String nls() throws SQLException {
+		try (java.sql.Statement statement = profiler.dataSource().getConnection().createStatement();
+				java.sql.ResultSet rs = statement.executeQuery("select listagg(parameter || '=' || value, ' ')"
+						+ " within group (order by parameter) from nls_session_parameters"
+						+ " where parameter in ('NLS_COMP', 'NLS_SORT')")) {
+			rs.next();
+			return rs.getString(1);
 		}
 	}
 

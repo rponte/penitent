@@ -133,6 +133,63 @@ public final class Dictionary {
 		}
 	}
 
+	/**
+	 * {@code select}'s rows, read with {@code NLS_COMP} and {@code NLS_SORT} in binary, in a block that puts the
+	 * session's own values back, after the cursor is opened and when opening it fails, as {@link #synonymRowsInBinary}
+	 * reads {@code ALL_SYNONYMS} (#415, #430). The cursor compares in binary when its rows are read after, measured
+	 * on Oracle 12.2, where the documentation does not say. {@code ALTER SESSION} commits nothing. Each {@code ?} of
+	 * {@code select} takes one of {@code parameters}, as text.
+	 */
+	private <T> List<T> queryInBinary(String select, RowMapper<T> mapper, String... parameters) {
+		StringBuilder declared = new StringBuilder();
+		String bound = select;
+		for (int i = 1; i <= parameters.length; i++) {
+			declared.append("  p").append(i).append(" varchar2(4000) := ?;\n");
+			bound = bound.replaceFirst("\\?", "p" + i);
+		}
+		String sql = """
+				declare
+				:declared  comp varchar2(64);
+				  sort varchar2(64);
+				  procedure restore is
+				  begin
+				    execute immediate 'alter session set nls_comp = ' || dbms_assert.simple_sql_name(comp)
+				      || ' nls_sort = ' || dbms_assert.simple_sql_name(sort);
+				  end;
+				begin
+				  select max(decode(parameter, 'NLS_COMP', value)), max(decode(parameter, 'NLS_SORT', value))
+				    into comp, sort from nls_session_parameters where parameter in ('NLS_COMP', 'NLS_SORT');
+				  execute immediate 'alter session set nls_comp = binary nls_sort = binary';
+				  begin
+				    open ? for
+				:select;
+				  exception when others then
+				    restore;
+				    raise;
+				  end;
+				  restore;
+				end;""".replace(":declared", declared).replace(":select", bound);
+		try (CallableStatement statement = connection.prepareCall(sql)) {
+			for (int i = 0; i < parameters.length; i++) {
+				statement.setString(i + 1, parameters[i]);
+			}
+			statement.registerOutParameter(parameters.length + 1, oracle.jdbc.OracleTypes.CURSOR);
+			statement.execute();
+			try (ResultSet rs = (ResultSet) statement.getObject(parameters.length + 1)) {
+				rs.setFetchSize(FETCH_SIZE);
+				List<T> rows = new ArrayList<>();
+				while (rs.next()) {
+					rows.add(mapper.map(rs, rows.size()));
+				}
+				return rows;
+			}
+		} catch (SQLException e) {
+			throw new SqlFailure(sql, e, PlsqlFailure.Phase.DICTIONARY);
+		} catch (io.github.rponte.penitent.internal.driver.DriverFailure e) {
+			throw e.ofCall("reading the dictionary", sql, PlsqlFailure.Phase.DICTIONARY);
+		}
+	}
+
 	private List<String> strings(String sql, Object... parameters) {
 		return query(sql, (rs, n) -> rs.getString(1), parameters);
 	}
@@ -866,8 +923,10 @@ public final class Dictionary {
 	private Depended depended(String owner, Set<String> containers) {
 		Map<ObjectName, List<Field>> tables = new java.util.TreeMap<>(TABLE_ORDER);
 		Map<ObjectName, SynonymOf> synonyms = new LinkedHashMap<>();
-		for (String container : containers) {
-			query("""
+		// before 19c, in binary: in a session that compares linguistically, the query took 25 ms on 12.2 with an ERP's
+		// dictionary, 13 in binary, the same rows (#430)
+		boolean inBinary = database() < 19;
+		String sql = """
 					select d.referenced_owner, d.referenced_name, d.referenced_type,
 					       c.column_name, c.data_type, c.data_type_owner, c.data_length, c.data_precision, c.data_scale,
 					       c.char_length, c.char_used
@@ -877,16 +936,22 @@ public final class Dictionary {
 					 where d.owner = ? and d.name = ? and d.type in ('PACKAGE', 'PROCEDURE', 'FUNCTION')
 					   and d.referenced_type in ('TABLE', 'VIEW', 'SYNONYM')
 					 order by d.referenced_owner, d.referenced_name, c.column_id
-					""", (rs, n) -> {
-				ObjectName name = new ObjectName(rs.getString(1), rs.getString(2));
-				if ("SYNONYM".equals(rs.getString(3))) {
-					synonyms.put(name, SynonymOf.TABLE);
-				} else if (rs.getString(4) != null) {
-					tables.computeIfAbsent(name, k -> new ArrayList<>())
-							.add(new Field(rs.getString(4), columnType(rs)));
-				}
-				return null;
-			}, owner, container);
+					""";
+		RowMapper<Object> row = (rs, n) -> {
+			ObjectName name = new ObjectName(rs.getString(1), rs.getString(2));
+			if ("SYNONYM".equals(rs.getString(3))) {
+				synonyms.put(name, SynonymOf.TABLE);
+			} else if (rs.getString(4) != null) {
+				tables.computeIfAbsent(name, k -> new ArrayList<>()).add(new Field(rs.getString(4), columnType(rs)));
+			}
+			return null;
+		};
+		for (String container : containers) {
+			if (inBinary) {
+				queryInBinary(sql, row, owner, container);
+			} else {
+				query(sql, row, owner, container);
+			}
 		}
 		List<ObjectName> notTables = new ArrayList<>();
 		if (!synonyms.isEmpty()) {
