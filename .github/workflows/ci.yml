@@ -36,32 +36,16 @@ jobs:
     # 12.2, where driver 23 never did; 12.2 in AL32UTF8 with driver 23, the library's default, without Oracle's support,
     # as an application on 19c or later that calls a 12.2 too runs one driver for both; and 12.2 in WE8DEC, a character
     # set that is not Unicode, through Penitent's own image in it (#396). Each fails the run as any other. Not 12.2 with
-    # every driver of the full matrix. Each job is named by its database, with its edition, Java and its driver's
-    # version, the BOM's when the job gives none, read from the BOM's POM (#443); a database's character set only for
-    # 12.2, the one run in two, as every other runs in AL32UTF8
+    # every driver of the full matrix, which CI-legacy runs on demand (ci-legacy.yml, #445). Each job is named by its
+    # database, with its edition, Java and its driver's version (#443); a database's character set only for 12.2, the
+    # one run in two, as every other runs in AL32UTF8. The build itself is build.yml, which CI-legacy calls too
     runs-on: ubuntu-latest
     outputs:
       builds: ${{ steps.builds.outputs.builds }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          sparse-checkout: pom.xml
-          sparse-checkout-cone-mode: false
-
-      # the driver's version that the Spring Boot BOM gives, for the names of the jobs that give none
-      - id: bom
-        run: |
-          boot=$(sed -n 's:.*<spring-boot.version>\(.*\)</spring-boot.version>.*:\1:p' pom.xml)
-          driver=$(curl -fsSL --retry 3 "https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/$boot/spring-boot-dependencies-$boot.pom" \
-            | sed -n 's:.*<oracle-database.version>\(.*\)</oracle-database.version>.*:\1:p')
-          test -n "$driver" || { echo "no oracle-database.version in Spring Boot $boot's BOM"; exit 1; }
-          echo "Spring Boot $boot, driver $driver"
-          echo "driver=$driver" >> "$GITHUB_OUTPUT"
-
       - id: builds
         env:
           EVENT: ${{ github.event_name }}
-          BOM_DRIVER: ${{ steps.bom.outputs.driver }}
           IMAGES: >-
             {"19c Autonomous": "ghcr.io/oracle/adb-free:26.11.3.1",
              "26ai Free": "",
@@ -90,80 +74,22 @@ jobs:
              {"database": "12.2 EE WE8DEC", "java": "21", "artifact": "ojdbc17",
               "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211"}]
         run: |
-          builds=$(jq -nc --arg event "$EVENT" --arg bom "$BOM_DRIVER" --argjson images "$IMAGES" --argjson drivers "$DRIVERS" \
+          builds=$(jq -nc --arg event "$EVENT" --argjson images "$IMAGES" --argjson drivers "$DRIVERS" \
             --argjson pull_request "$PULL_REQUEST" --argjson autonomous "$AUTONOMOUS" --argjson oracle12c "$ORACLE_12C" '
               if $event == "pull_request" then $pull_request
               else [$images | keys_unsorted[] as $database | $drivers[] | {database: $database} + .] end
               | map(. + {image: $images[.database]})
               | map(select(.database == "19c Autonomous")) + $autonomous + map(select(.database != "19c Autonomous"))
               | . + $oracle12c
-              | map(. + {driver: (.version // $bom)})
               | {include: .}')
           echo "$builds" | jq .
           echo "builds=$builds" >> "$GITHUB_OUTPUT"
 
   build:
     needs: matrix
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.matrix.outputs.builds) }}
-    name: >-
-      build (Oracle ${{ matrix.database }}, Java ${{ matrix.java }}, ${{ matrix.artifact }} ${{ matrix.driver }})
-    runs-on: ubuntu-latest
-    # the tests start their own Oracle through Testcontainers; most of the time is pulling its image, and 21c's and
-    # 19c's are larger
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-
-      # the database's image, pulled in the background while Java, the cache and the compilation run, instead of when
-      # the first test needs it: 19c's is 3 GB, more than a minute. A pull that Testcontainers starts meanwhile shares
-      # the layers still downloading. The default image is the one the tests name
-      - env:
-          IMAGE: ${{ matrix.image }}
-        run: |
-          image=${IMAGE:-$(grep -oE 'gvenzl/oracle-free:[^"]+' penitent-core/src/test/java/io/github/rponte/penitent/integration/OracleIntegrationTest.java)}
-          echo "pulling $image"
-          nohup docker pull -q "$image" > /dev/null 2>&1 &
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: ${{ matrix.java }}
-
-      # Maven's repository and wrapper, one cache per driver, saved by a build that needs all of it. setup-java's
-      # cache had one key for every workflow, so the docs build, which needs a third of it, saved it first, and each
-      # job of the matrix downloaded the rest at once, until Maven Central answered 429 (#182). The three databases of
-      # a driver need the same artifacts, and share it; only the library's POMs make the key, not the demo's. The
-      # wrapper's properties too: a cache saved before a bump of the wrapper's Maven, under the same POMs, was hit
-      # exactly by every job, which then downloaded Maven and never saved it, until a download failed (#266)
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.m2/repository
-            ~/.m2/wrapper
-          key: maven-build-${{ matrix.artifact }}-${{ matrix.version || 'bom' }}-${{ hashFiles('pom.xml', 'penitent-*/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
-          restore-keys: |
-            maven-build-${{ matrix.artifact }}-${{ matrix.version || 'bom' }}-
-            maven-build-
-
-      # the same command as on a developer's machine: the build pins its own locale and time zone. One Oracle for
-      # the whole job: each module's tests reuse the container the first one started, instead of starting their own,
-      # which on 19c took a minute and a half each time; OracleUnderTest drops what the previous module left (#294).
-      # The runner goes away with the container
-      - env:
-          TESTCONTAINERS_REUSE_ENABLE: true
-        run: >-
-          ./mvnw -B verify -Doracle.jdbc.artifact=${{ matrix.artifact }}
-          ${{ matrix.version && format('-Doracle.jdbc.version={0}', matrix.version) || '' }}
-          ${{ matrix.image && format('-Doracle.database.image={0}', matrix.image) || '' }}
-
-      - if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-reports-java-${{ matrix.java }}-${{ matrix.artifact }}${{ matrix.version && format('-{0}', matrix.version) || '' }}-${{ matrix.database }}
-          path: '**/target/surefire-reports/'
-          retention-days: 7
+    uses: ./.github/workflows/build.yml
+    with:
+      builds: ${{ needs.matrix.outputs.builds }}
 
   demo:
     # the demo application, examples/spring-boot-demo, a project of its own, run against this build's snapshot
