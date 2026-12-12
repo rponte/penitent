@@ -298,7 +298,7 @@ database upgrade; 23.9 is 23ai's last release update. Both behave alike.<br>
 accepts it. It behaves as the other databases; the cloud itself is not measured: see
 [Cloud](docs/compatibility.md#cloud).<br>
 ⁵ out of Oracle's support, run on each pull request and push to `main` on Penitent's own image, built from Oracle's
-binaries. Oracle lists drivers 19 and 21 for it, not 23, which passes the whole suite there as an experimental job. A
+binaries. Oracle lists drivers 19 and 21 for it, not 23, which passes the whole suite there too, as each build checks. A
 RECORD's `NOT NULL` field sent `null` is read wrong there, without an error: see [Database
 versions](docs/compatibility.md#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122).
 

@@ -50,8 +50,8 @@ All notable changes to this project are listed here. The format follows
 
 - Oracle Database 12.2, the core and `penitent-test` alike ([#256](https://github.com/rponte/penitent/issues/256)).
   Each pull request runs the whole suite there, on images built from Oracle's own binaries (`docker/oracle-12.2`):
-  in `AL32UTF8` with `ojdbc8` of driver 19, which Oracle lists for 12.2; and, as experimental jobs, with `ojdbc17` of
-  driver 23, which passes it without Oracle's support, and in `WE8DEC`, a character set that is not Unicode. Driver
+  in `AL32UTF8` with `ojdbc8` of driver 19, which Oracle lists for 12.2, and with `ojdbc17` of driver 23, which passes
+  it without Oracle's support; and in `WE8DEC`, a character set that is not Unicode. Driver
   21, which Oracle lists too, has not run there yet. What it took is under Fixed, in the entries "On Oracle 12.2"; what
   differs there is in [Database versions](docs/compatibility.md#database-versions), and one more under Known issues.
   Oracle 18c and 12.1 are not measured.
