@@ -343,6 +343,15 @@ All notable changes to this project are listed here. The format follows
   connection, and sent, with `ORA-17072` in the driver. Before 18c it is refused, by `validate` and before the call,
   naming a `VARCHAR2(32767)` or a `CLOB`; a collection of `LONG` works there (#341).
 
+### Known issues
+
+- A RECORD's field declared `NOT NULL`, sent `null` from Java, goes in without an error on every version: neither the
+  driver nor the database checks it. On Oracle 12.2, a routine compiled at the default `PLSQL_OPTIMIZE_LEVEL` then
+  reads it as not null: `IS NULL` is false and `NVL` gives NULL. Fill the field, or recompile the unit that reads it
+  with `PLSQL_OPTIMIZE_LEVEL = 0`, as
+  [Compatibility](docs/compatibility.md#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122) shows. Penitent
+  will refuse it in 0.38.0 (#436).
+
 ## [0.36.0]
 
 `PlsqlJson` holds a JSON document as a value, equal by the document and not by its text, and binds to Oracle's `JSON`,
