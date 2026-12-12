@@ -18,7 +18,10 @@ permissions:
 
 jobs:
   driver:
-    # the driver's version that the Spring Boot BOM gives, for the names of the jobs that give none (#443)
+    # the driver's version that the Spring Boot BOM gives, for the names of the jobs that give none (#443), read from
+    # the BOM's POM on Maven Central once per Spring Boot version and kept in the cache: Central answers 429 to runs
+    # that start together, as it did to the build's dependencies (#182). It only names the jobs, so if Central fails
+    # anyway the names say "BOM", and the build goes on
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.bom.outputs.driver }}
@@ -28,13 +31,25 @@ jobs:
           sparse-checkout: pom.xml
           sparse-checkout-cone-mode: false
 
+      - id: boot
+        run: echo "version=$(sed -n 's:.*<spring-boot.version>\(.*\)</spring-boot.version>.*:\1:p' pom.xml)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: bom-driver
+          key: bom-driver-${{ steps.boot.outputs.version }}
+
       - id: bom
+        env:
+          BOOT: ${{ steps.boot.outputs.version }}
         run: |
-          boot=$(sed -n 's:.*<spring-boot.version>\(.*\)</spring-boot.version>.*:\1:p' pom.xml)
-          driver=$(curl -fsSL --retry 3 "https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/$boot/spring-boot-dependencies-$boot.pom" \
-            | sed -n 's:.*<oracle-database.version>\(.*\)</oracle-database.version>.*:\1:p')
-          test -n "$driver" || { echo "no oracle-database.version in Spring Boot $boot's BOM"; exit 1; }
-          echo "Spring Boot $boot, driver $driver"
+          if [ ! -s bom-driver ]; then
+            curl -fsSL --retry 5 --retry-max-time 120 "https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/$BOOT/spring-boot-dependencies-$BOOT.pom" \
+              | sed -n 's:.*<oracle-database.version>\(.*\)</oracle-database.version>.*:\1:p' > bom-driver || true
+            [ -s bom-driver ] || rm -f bom-driver
+          fi
+          driver=$(cat bom-driver 2>/dev/null || echo BOM)
+          echo "Spring Boot $BOOT, driver $driver"
           echo "driver=$driver" >> "$GITHUB_OUTPUT"
 
   build:
