@@ -39,8 +39,7 @@ All notable changes to this project are listed here. The format follows
 9. A cursor's column that is a collection, a nested table or a `VARRAY`, is refused before any row whatever the
    property's type. An `Object` there got the driver's `oracle.sql.ARRAY`. Select its elements as rows of their own,
    with `TABLE()` and their parent's key, or leave the column out of the row type.
-
-9. An Oracle JDBC driver older than 19 is refused when a proxy is created, and on each connection, by a call,
+10. An Oracle JDBC driver older than 19 is refused when a proxy is created, and on each connection, by a call,
    `validate` and `PlsqlMocks.begin`, with a message that names the version found and the drivers to use
    ([#400](https://github.com/rponte/penitent/issues/400)). It was never supported, and measured with `ojdbc8`
    12.2.0.1 it failed on every cursor, every JSON value and the mocks' `verify`, and read an `INDEX BY` and a `CHAR`
@@ -49,6 +48,13 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- Oracle Database 12.2, the core and `penitent-test` alike ([#256](https://github.com/rponte/penitent/issues/256)).
+  Each pull request runs the whole suite there, on images built from Oracle's own binaries (`docker/oracle-12.2`):
+  in `AL32UTF8` with `ojdbc8` of driver 19, which Oracle lists for 12.2; and, as experimental jobs, with `ojdbc17` of
+  driver 23, which passes it without Oracle's support, and in `WE8DEC`, a character set that is not Unicode. Driver
+  21, which Oracle lists too, has not run there yet. What it took is under Fixed, in the entries "On Oracle 12.2"; what
+  differs there is in [Database versions](docs/compatibility.md#database-versions), and one more under Known issues.
+  Oracle 18c and 12.1 are not measured.
 - A cursor's column that is itself a cursor, from a `CURSOR(...)` expression, is read into a `List` property of a
   record or a JavaBean, each child row mapped as a cursor's rows are, at any depth, of a routine's return value, an
   `OUT` or a block's ([#121](https://github.com/rponte/penitent/issues/121)). Each child is read while its row is
@@ -65,10 +71,11 @@ All notable changes to this project are listed here. The format follows
 - A `@PlsqlBlock` method takes `PlsqlOut` parameters, for outputs besides `:result`, or instead of it in a `void`
   method. Each one has a single bind position: an empty `PlsqlOut` is an `OUT`, and one made with `PlsqlOut.of(value)`
   an `IN OUT`, which sends its value at the same placeholder. It takes every type `:result` does, with `@PlsqlType` for
-  a composite or a collection: a cursor that the block opens with `OPEN :name FOR`, or that `@PlsqlType("SYS_REFCURSOR")`
-  names, and an `INDEX BY` are read only. A placeholder of a `PlsqlOut` used more than once is refused, by `validate`
-  and before the first call: the driver cannot bind one name twice. If the call fails, every `PlsqlOut` keeps its
-  value. Before, a block refused every `PlsqlOut` ([#356](https://github.com/rponte/penitent/issues/356)).
+  a composite or a collection: a cursor that the block opens with `OPEN :name FOR`, or that
+  `@PlsqlType("SYS_REFCURSOR")` names, and an `INDEX BY` are read only. A placeholder of a `PlsqlOut` used more than
+  once is refused, by `validate` and before the first call: the driver cannot bind one name twice. If the call fails,
+  every `PlsqlOut` keeps its value. Before, a block refused every `PlsqlOut`
+  ([#356](https://github.com/rponte/penitent/issues/356)).
 
 ### Changed
 
@@ -125,7 +132,6 @@ All notable changes to this project are listed here. The format follows
   bean of the interface, or of its `PlsqlSettings` bean. A mock took the defaults, so a call bound by name matched no
   stub, or answered with the stub of another call, and a converter of the settings was missing
   ([#395](https://github.com/rponte/penitent/issues/395)).
-
 - `penitent-test`: a stub writes the national text of a composite, an `NVARCHAR2`, `NCHAR` or `NCLOB` attribute of an
   object type, field of a RECORD or `%ROWTYPE`, or element of a collection, as a national literal
   ([#397](https://github.com/rponte/penitent/issues/397)). Written as a plain one, it went through the database's
@@ -201,62 +207,68 @@ All notable changes to this project are listed here. The format follows
 - On Oracle 12.2, every call and every `validate` failed with `ORA-00904: "A"."TYPE_OBJECT_TYPE": invalid
   identifier`: the query of a routine's signature read a column that `ALL_ARGUMENTS` has only from 18c on, to tell a
   type named through a synonym. Before 18c, the name is looked up among the synonyms in `ALL_OBJECTS` instead; from
-  18c on, the query is the same as before (#339).
+  18c on, the query is the same as before ([#339](https://github.com/rponte/penitent/issues/339)).
 - On Oracle 12.2, a `%ROWTYPE` parameter, return value, `OUT` or `IN OUT` failed with a `NullPointerException`: before
   18c, `ALL_ARGUMENTS` does not record of which table, view or cursor it is, only its fields. It is now bound as the
-  `%ROWTYPE` of a table or view the package depends on whose columns are those fields, which makes the same call,
-  since Oracle binds a RECORD by its shape; of two or more such tables, the first by owner and name, which makes the
-  same call too, so that `penitent-test` gives them one `%ROWTYPE` package there, and logs and messages name that
-  table; this costs two more dictionary queries, once per proxy, on such a database only. Without such a table, as for a cursor's `%ROWTYPE`, the call and `validate` refuse it with a
-  `PlsqlMappingException` that says to declare a RECORD or an OBJECT type instead (#340, #351).
+  `%ROWTYPE` of a table or view the package depends on whose columns are those fields, which makes the same call, since
+  Oracle binds a RECORD by its shape; of two or more such tables, the first by owner and name, which makes the same call
+  too, so that `penitent-test` gives them one `%ROWTYPE` package there, and logs and messages name that table; this
+  costs two more dictionary queries, once per proxy, on such a database only. Without such a table, as for a cursor's
+  `%ROWTYPE`, the call and `validate` refuse it with a `PlsqlMappingException` that says to declare a RECORD or an
+  OBJECT type instead ([#340](https://github.com/rponte/penitent/issues/340),
+  [#351](https://github.com/rponte/penitent/issues/351)).
 - A cursor's `%ROWTYPE` (`pkg.cursor_name%ROWTYPE`) as a parameter, a return value, an `OUT` or an `IN OUT` failed on
   every version, naming a RECORD `PKG.CURSOR_NAME` that does not exist, and a RECORD's field of one was refused
-  (#349). It is bound as `"SCHEMA".PKG.CURSOR_NAME%ROWTYPE`, the name the dictionary lists its row by, which drivers
-  19, 21 and 23 take both ways, and read as the cursor's columns, in a routine and a stub of `penitent-test`, which
-  returns one, sets one as `OUT` and matches one by value. On Oracle 12.2, whose dictionary names neither the cursor
-  of such an argument nor its columns (`ATTR_1`, `ATTR_2`...), it is found by its shape among the package's own
-  cursors, after the tables of #351, its columns named as `ALL_ARGUMENTS` lists the fields of the arguments of its
-  shape, an argument or a RECORD's field at any depth, so that a RECORD's field of one is taken too when a routine of
-  its package takes or returns the RECORD; one of another package is found as #382 says, and a RECORD that only a
-  block names is refused there with a clear error, by `validate` and before the call. On 12.2, these reads of `ALL_ARGUMENTS`, and #351's, go
-  by the package's object id, as the signatures' do since #354, in a fifth of the buffer gets or less, measured on a
-  small schema, and the tables are read for them only when two arguments of the cursor's shape name its columns
-  otherwise ([#350](https://github.com/rponte/penitent/issues/350)).
+  ([#349](https://github.com/rponte/penitent/issues/349)). It is bound as `"SCHEMA".PKG.CURSOR_NAME%ROWTYPE`, the name
+  the dictionary lists its row by, which drivers 19, 21 and 23 take both ways, and read as the cursor's columns, in a
+  routine and a stub of `penitent-test`, which returns one, sets one as `OUT` and matches one by value. On Oracle 12.2,
+  whose dictionary names neither the cursor of such an argument nor its columns (`ATTR_1`, `ATTR_2`...), it is found by
+  its shape among the package's own cursors, after the tables of [#351](https://github.com/rponte/penitent/issues/351),
+  its columns named as `ALL_ARGUMENTS` lists the fields of the arguments of its shape, an argument or a RECORD's field
+  at any depth, so that a RECORD's field of one is taken too when a routine of its package takes or returns the RECORD;
+  one of another package is found as [#382](https://github.com/rponte/penitent/issues/382) says, and a RECORD that only
+  a block names is refused there with a clear error, by `validate` and before the call. On 12.2, these reads of
+  `ALL_ARGUMENTS`, and [#351](https://github.com/rponte/penitent/issues/351)'s, go by the package's object id, as the
+  signatures' do since [#354](https://github.com/rponte/penitent/issues/354), in a fifth of the buffer gets or less,
+  measured on a small schema, and the tables are read for them only when two arguments of the cursor's shape name its
+  columns otherwise ([#350](https://github.com/rponte/penitent/issues/350)).
 - `penitent-test` on Oracle 12.2: a `%ROWTYPE` argument matched by value, with `eq()`, `eqIgnoringFields()` or a
   plain value, was refused as matchable with `any()` only, and `isNull()` for one was not refused as a record's is:
   the mocks tell a `%ROWTYPE` by the `PLS_TYPE` that the dictionary gives it from 18c on, empty on 12.2. The table of
   the same columns that the core names for it is now described as 18c's, so it is matched as there, through a table
-  of the same columns too (#351).
-- `penitent-test` on Oracle 12.2: every mocked body failed to compile with `ORA-40449`, since `JSON_ARRAY ...
-  RETURNING CLOB` exists from 18c on. The recorded calls, and the JSON of an object type, a record or a collection
-  matched by value, are now written by the library itself, in PL/SQL, the same text `JSON_ARRAY` writes from 19c on,
-  whatever the session's NLS, so nothing changes on 19c and later. On every version, this also writes a `CLOB` over
-  32,767 characters in a composite, where `JSON_OBJECT_T` failed with `ORA-06502` before 19c, and keeps a date from 1
-  to 99 BC away from the database's JSON functions, which on 12.2 and 18c kill the session's server process (#343).
-- `penitent-test` on Oracle 12.2 and 18c: `verify` failed to read the recorded calls, with `ORA-00907`, `ORA-40449`
-  or `ORA-40444`, since `JSON_VALUE ... RETURNING` lacks a date with its time, the intervals, `BINARY_DOUBLE` and, on
-  12.2, `CLOB`; and on 12.2 it read a negative offset as positive, so a time zone could match the wrong calls. Each
-  argument is now read as text and converted with `TO_DATE`, `TO_TIMESTAMP_TZ`, `TO_DSINTERVAL` and the like, in the
-  formats the recording writes; text, bytes and booleans are compared in Java, at any length, where on 12.2
-  `JSON_VALUE` gave `NULL` for one over 4,000 bytes. The same on every version (#348).
+  of the same columns too ([#351](https://github.com/rponte/penitent/issues/351)).
+- `penitent-test` on Oracle 12.2: every mocked body failed to compile with `ORA-40449`, since `JSON_ARRAY ... RETURNING
+  CLOB` exists from 18c on. The recorded calls, and the JSON of an object type, a record or a collection matched by
+  value, are now written by the library itself, in PL/SQL, the same text `JSON_ARRAY` writes from 19c on, whatever the
+  session's NLS, so nothing changes on 19c and later. On every version, this also writes a `CLOB` over 32,767 characters
+  in a composite, where `JSON_OBJECT_T` failed with `ORA-06502` before 19c, and keeps a date from 1 to 99 BC away from
+  the database's JSON functions, which on 12.2 and 18c kill the session's server process
+  ([#343](https://github.com/rponte/penitent/issues/343)).
+- `penitent-test` on Oracle 12.2 and 18c: `verify` failed to read the recorded calls, with `ORA-00907`, `ORA-40449` or
+  `ORA-40444`, since `JSON_VALUE ... RETURNING` lacks a date with its time, the intervals, `BINARY_DOUBLE` and, on 12.2,
+  `CLOB`; and on 12.2 it read a negative offset as positive, so a time zone could match the wrong calls. Each argument
+  is now read as text and converted with `TO_DATE`, `TO_TIMESTAMP_TZ`, `TO_DSINTERVAL` and the like, in the formats the
+  recording writes; text, bytes and booleans are compared in Java, at any length, where on 12.2 `JSON_VALUE` gave `NULL`
+  for one over 4,000 bytes. The same on every version ([#348](https://github.com/rponte/penitent/issues/348)).
 - `penitent-test` on Oracle 12.2: `verify` of an object type, a record or a collection matched by value failed with
   `ORA-00920`, and that of a `PlsqlJson` in a `VARCHAR2` or a `CLOB` with `ORA-40449`, and a stub matching such a
   `PlsqlJson` did not compile, since `JSON_EQUAL` exists from 18c on. Documents are now compared by a function of the
   library, in a stub and in `verify` alike, on every version, as `JSON_EQUAL` compares them, lax syntax included; a
-  composite in `verify` is compared as the stub compares it, as the text its writer wrote. On a database whose
-  character set is not Unicode, `eqIgnoringFields` failed on 12.2 with `ORA-40441` for a text beyond ASCII: the
-  JSON is now read and written as its AL32UTF8 bytes (#345). Before 18c, a document's strings are compared by their
-  UTF-8 bytes: on 12.2 in `AL32UTF8`, Oracle read a string past 512 characters whose start is ASCII as empty, without
-  an error, so that any two such strings were the same (#381).
+  composite in `verify` is compared as the stub compares it, as the text its writer wrote. On a database whose character
+  set is not Unicode, `eqIgnoringFields` failed on 12.2 with `ORA-40441` for a text beyond ASCII: the JSON is now read
+  and written as its AL32UTF8 bytes ([#345](https://github.com/rponte/penitent/issues/345)). Before 18c, a document's
+  strings are compared by their UTF-8 bytes: on 12.2 in `AL32UTF8`, Oracle read a string past 512 characters whose start
+  is ASCII as empty, without an error, so that any two such strings were the same
+  ([#381](https://github.com/rponte/penitent/issues/381)).
 - On Oracle 12.2, a method's first call took over a second with a dictionary of an ERP's size, in a session that
-  compares in binary: Oracle did not push the list of routine names into the container database's view
-  `ALL_ARGUMENTS`, and read every argument of the database through parallel servers, to keep a few. Before 18c, the
-  names now go as one collection, and the dictionary queries read the views serially. With the object's number that
-  `NAME_RESOLVE` gives (#378), 12.2 reads a package, or a single standalone routine, alone; several standalone routines
-  are read by their names there, as 12.2 does not push a list of numbers either. Measured with `DictionaryReport` on
-  12.2, the first call of a scalar went from 1,186 to 3.8 ms in binary, and from 281 to 4.5 ms linguistically;
-  `validate` of 30 methods of a package takes 20 to 27 ms, and of 30 standalone routines 115 to 120 ms, where it took
-  up to 4 s (#354).
+  compares in binary: Oracle did not push the list of routine names into the container database's view `ALL_ARGUMENTS`,
+  and read every argument of the database through parallel servers, to keep a few. Before 18c, the names now go as one
+  collection, and the dictionary queries read the views serially. With the object's number that `NAME_RESOLVE` gives
+  ([#378](https://github.com/rponte/penitent/issues/378)), 12.2 reads a package, or a single standalone routine, alone;
+  several standalone routines are read by their names there, as 12.2 does not push a list of numbers either. Measured
+  with `DictionaryReport` on 12.2, the first call of a scalar went from 1,186 to 3.8 ms in binary, and from 281 to 4.5
+  ms linguistically; `validate` of 30 methods of a package takes 20 to 27 ms, and of 30 standalone routines 115 to 120
+  ms, where it took up to 4 s ([#354](https://github.com/rponte/penitent/issues/354)).
 - On Oracle 12.2, the first call of a routine that takes a `RECORD` or a `%ROWTYPE`, and `validate`, read the tables
   its package depends on through `ALL_SYNONYMS`, which 12.2 builds whole before it filters: about 42,000 buffer gets in
   a session that compares in binary, and about 660,000 in one that compares linguistically, 41 s on an emulated
@@ -268,14 +280,14 @@ All notable changes to this project are listed here. The format follows
   of a name that is not there, on every call. Before 19c, that query is now read with `NLS_COMP` and `NLS_SORT` in
   binary, about 42,000 blocks, in one round trip that puts the session's own values back, after the read and when it
   fails; `ALTER SESSION` commits nothing ([#415](https://github.com/rponte/penitent/issues/415)).
-- On Oracle 12.2, in a session that compares linguistically, the first call of a routine taking a `%ROWTYPE` whose
-  table the dictionary does not name read the tables its spec depends on in about 25 ms with an ERP's dictionary,
-  where a session in binary took 13. Before 19c, that query is now read in binary, as #415 reads `ALL_SYNONYMS`. It
-  runs in one round trip that puts the session's own `NLS_COMP` and `NLS_SORT` back once the cursor is open, and
-  when opening it fails. Measured on 12.2, the cursor keeps comparing in binary while its rows are read after that,
-  with the same rows; the first call there takes about 12 ms less. It costs one round trip more, in a session that
-  compares in binary too, as a block's cursor brings no rows with it; its rows come 100 at a time, as a query's do
-  ([#430](https://github.com/rponte/penitent/issues/430)).
+- On Oracle 12.2, in a session that compares linguistically, the first call of a routine taking a `%ROWTYPE` whose table
+  the dictionary does not name read the tables its spec depends on in about 25 ms with an ERP's dictionary, where a
+  session in binary took 13. Before 19c, that query is now read in binary, as
+  [#415](https://github.com/rponte/penitent/issues/415) reads `ALL_SYNONYMS`. It runs in one round trip that puts the
+  session's own `NLS_COMP` and `NLS_SORT` back once the cursor is open, and when opening it fails. Measured on 12.2, the
+  cursor keeps comparing in binary while its rows are read after that, with the same rows; the first call there takes
+  about 12 ms less. It costs one round trip more, in a session that compares in binary too, as a block's cursor brings
+  no rows with it; its rows come 100 at a time, as a query's do ([#430](https://github.com/rponte/penitent/issues/430)).
 - On Oracle 12.2, the first call of a routine whose package takes a table's `%ROWTYPE` read the package's cursors too,
   about 32,000 buffer gets, even when a table fit every such argument or the package had no cursor. The cursors are now
   read only for an argument that no table fits: one query less for a `%ROWTYPE` or a RECORD of such a package
@@ -289,10 +301,11 @@ All notable changes to this project are listed here. The format follows
   in binary and from 14,400 to 340 linguistically; the first call of a routine with a RECORD from 15.3 to 5.5 ms and
   from 23.0 to 8.2 ms at the median, and `validate` of 30 methods of a package from 16.0 to 5.7 ms and from 24.2 to
   9.1 ms ([#360](https://github.com/rponte/penitent/issues/360)).
-- On Oracle 12.2, a `%ROWTYPE` argument whose table or cursor the dictionary does not name was bound as the first
-  table or cursor of the same bare types, without their precision, scale or length (#350, #351). The driver passes a
-  RECORD by position, in the precision of the type it is bound as, so one of another precision read first changed
-  values without an error. Measured on 12.2, in a routine and a stub of `penitent-test`:
+- On Oracle 12.2, a `%ROWTYPE` argument whose table or cursor the dictionary does not name was bound as the first table
+  or cursor of the same bare types, without their precision, scale or length
+  ([#350](https://github.com/rponte/penitent/issues/350), [#351](https://github.com/rponte/penitent/issues/351)). The
+  driver passes a RECORD by position, in the precision of the type it is bound as, so one of another precision read
+  first changed values without an error. Measured on 12.2, in a routine and a stub of `penitent-test`:
   - a `NUMBER(10,2)` came back as an integer;
   - a `TIMESTAMP(6)` and an `INTERVAL DAY TO SECOND(6)` lost their fraction of a second;
   - a `CHAR(5)` came back padded to 10;
@@ -309,39 +322,40 @@ All notable changes to this project are listed here. The format follows
   From 18c on, the dictionary names the argument's table or cursor, and nothing changes
   ([#429](https://github.com/rponte/penitent/issues/429)).
 - On Oracle 12.2, a cursor's `%ROWTYPE` of another package (`other_pkg.cursor_name%ROWTYPE`) as a parameter, a return
-  value, an `OUT` or an `IN OUT` was refused, as the dictionary names neither that package nor its cursor there. It
-  is now found among the cursors of the packages the spec depends on, which `ALL_DEPENDENCIES` lists, directly or
-  through a synonym, of another schema too, with exactly the argument's types (#429). Its columns are named as the
-  argument's fields, which `ALL_ARGUMENTS` lists, in a routine and in a stub of `penitent-test`, which returns one,
-  sets one as `OUT` and matches one by value. A cursor of a package the user cannot see is still refused, by
-  `validate` and before the call.
-  - **Cost:** only for an argument that no table and no cursor of its own package fits, which was refused before.
-    One query lists the packages the spec depends on, by its object id in `PUBLIC_DEPENDENCY`, about 55 buffer
-    gets. Another reads the cursors of all of them, through #360's indexes, about 670 a package. Measured on 12.2
-    with an ERP's dictionary, the first call of such a routine took 25, 32 and 64 ms with 1, 5 and 20 packages in
-    binary, and 42, 81 and 193 ms in a session that compares linguistically. `SYS`'s packages, as `STANDARD`, are left out. The other `%ROWTYPE` arguments read
-    the dictionary as before.
+  value, an `OUT` or an `IN OUT` was refused, as the dictionary names neither that package nor its cursor there. It is
+  now found among the cursors of the packages the spec depends on, which `ALL_DEPENDENCIES` lists, directly or through a
+  synonym, of another schema too, with exactly the argument's types
+  ([#429](https://github.com/rponte/penitent/issues/429)). Its columns are named as the argument's fields, which
+  `ALL_ARGUMENTS` lists, in a routine and in a stub of `penitent-test`, which returns one, sets one as `OUT` and matches
+  one by value. A cursor of a package the user cannot see is still refused, by `validate` and before the call.
+  - **Cost:** only for an argument that no table and no cursor of its own package fits, which was refused before. One
+    query lists the packages the spec depends on, by its object id in `PUBLIC_DEPENDENCY`, about 55 buffer gets. Another
+    reads the cursors of all of them, through [#360](https://github.com/rponte/penitent/issues/360)'s indexes, about 670
+    a package. Measured on 12.2 with an ERP's dictionary, the first call of such a routine took 25, 32 and 64 ms with 1,
+    5 and 20 packages in binary, and 42, 81 and 193 ms in a session that compares linguistically. `SYS`'s packages, as
+    `STANDARD`, are left out. The other `%ROWTYPE` arguments read the dictionary as before.
   - From 18c on, the dictionary names the package and the cursor, and nothing changes
     ([#382](https://github.com/rponte/penitent/issues/382)).
 - `penitent-test` on Oracle 12.2: a stub that returned a `RECORD` of a package, a `%ROWTYPE` or an `INDEX BY`, set one
   as an `OUT`, or matched one by value, did not compile, with `PLS-00222` or `PLS-00306`, since their qualified
-  expressions exist from 18c on. Below 18c, such a value is now written by builders named as the types, in a package
-  the mocks compile in the test's edition for each package of types, as Oracle documents giving a record its value
-  before 18c; a `NULL` field, a `NULL` element and an empty `INDEX BY` as from 18c on. From 18c on, the PL/SQL written is
-  the same as before (#344).
+  expressions exist from 18c on. Below 18c, such a value is now written by builders named as the types, in a package the
+  mocks compile in the test's edition for each package of types, as Oracle documents giving a record its value before
+  18c; a `NULL` field, a `NULL` element and an empty `INDEX BY` as from 18c on. From 18c on, the PL/SQL written is the
+  same as before ([#344](https://github.com/rponte/penitent/issues/344)).
 - `penitent-test` on Oracle 12.2: a session the pool kept from one test to the next, which had called a package that
   keeps state, failed its next call of it with `ORA-04068`, in the next test's edition or in the default one, the
   stubs made before the test acted. Before 18c, the session's package state is now reset whenever the mocks change its
-  edition, as Oracle documents that the change discards it (#388).
+  edition, as Oracle documents that the change discards it ([#388](https://github.com/rponte/penitent/issues/388)).
 - On Oracle 12.2, an `@PlsqlSchema` interface with a routine this user sees, through `DEBUG`, but may not execute
   failed every call of every method with `ORA-01031`: 12.2's `NAME_RESOLVE` gives it where 18c and later give
   `ORA-06564`, and it was read as a failure of the dictionary. It is now that routine's own `PlsqlMappingException`,
   "does not exist or is not visible to this user", and the interface's other routines are called, as on every other
   version. Measured never to come for a routine the user may execute; an `ORA-01031` a routine raises stays its own
-  (#341).
+  ([#341](https://github.com/rponte/penitent/issues/341)).
 - On Oracle 12.2, a RECORD's `LONG` field past 100 bytes, read, failed with `ORA-00600` on the server, which closed the
   connection, and sent, with `ORA-17072` in the driver. Before 18c it is refused, by `validate` and before the call,
-  naming a `VARCHAR2(32767)` or a `CLOB`; a collection of `LONG` works there (#341).
+  naming a `VARCHAR2(32767)` or a `CLOB`; a collection of `LONG` works there
+  ([#341](https://github.com/rponte/penitent/issues/341)).
 
 ### Known issues
 
@@ -350,7 +364,7 @@ All notable changes to this project are listed here. The format follows
   reads it as not null: `IS NULL` is false and `NVL` gives NULL. Fill the field, or recompile the unit that reads it
   with `PLSQL_OPTIMIZE_LEVEL = 0`, as
   [Compatibility](docs/compatibility.md#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122) shows. Penitent
-  will refuse it in 0.38.0 (#436).
+  will refuse it in 0.38.0 ([#436](https://github.com/rponte/penitent/issues/436)).
 
 ## [0.36.0]
 

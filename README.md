@@ -280,12 +280,12 @@ in the [roadmap](docs/roadmap.md#by-design).
 
 Which Oracle JDBC driver works with which Oracle Database, as the build tests them on every change:
 
-| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | 26ai on the Autonomous Database (23.26.4.1) ⁴ | Oracle Database 23ai (23.9) ³ | Oracle 21c (21.3) | Oracle 19c (19.33) ⁴ |
-|---|:---:|:---:|:---:|:---:|:---:|
-| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² |
-| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ |
-| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ |
-| **18.x** and older | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | 26ai on the Autonomous Database (23.26.4.1) ⁴ | Oracle Database 23ai (23.9) ³ | Oracle 21c (21.3) | Oracle 19c (19.33) ⁴ | Oracle 12.2 (12.2.0.1) ⁵ |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² | ✅ ² ⁵ |
+| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ❔ ¹ |
+| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ✅ ¹ |
+| **18.x** and older | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ⚠️ the whole suite ran once, by hand, with each artifact of the version · ❔ not measured yet, on the [roadmap](docs/roadmap.md) · ❌ refused when a proxy is created and on each connection: a driver older than 19 failed on cursors, JSON and the mocks' `verify`, and read an `INDEX BY` back as nulls ([#400](https://github.com/rponte/penitent/issues/400))<br>
 ¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose `false` they send as `TRUE`, refused: see [Driver versions](docs/compatibility.md#driver-versions).<br>
@@ -296,7 +296,11 @@ around it; a routine's is read right. Before 23ai, `BOOLEAN` exists only in PL/S
 database upgrade; 23.9 is 23ai's last release update. Both behave alike.<br>
 ⁴ Oracle's Autonomous Database Free, the cloud service's database in a container, reached over TLS, as the cloud only
 accepts it. It behaves as the other databases; the cloud itself is not measured: see
-[Cloud](docs/compatibility.md#cloud).
+[Cloud](docs/compatibility.md#cloud).<br>
+⁵ out of Oracle's support, run on each pull request on Penitent's own image, built from Oracle's binaries. Oracle
+lists drivers 19 and 21 for it, not 23, which passes the whole suite there as an experimental job. A RECORD's
+`NOT NULL` field sent `null` is read wrong there, without an error: see
+[Database versions](docs/compatibility.md#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122).
 
 - **Java 17 and 21.** The build runs on both, on Java 17 with `ojdbc17`. `0.22.0` and earlier need Java 21.
 - **The driver has a version of its own**, apart from the database's: drivers 21 and 19 talk to Oracle 26ai too.
