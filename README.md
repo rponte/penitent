@@ -278,35 +278,20 @@ in the [roadmap](docs/roadmap.md#by-design).
 
 ## Compatibility
 
-Which Oracle JDBC driver works with which Oracle Database, as the build tests them on every change:
+<!-- runs-on -->
+Java 17 or 21, and Oracle JDBC driver 19, 21 or 23, from `ojdbc8` to `ojdbc17`, against:
 
-| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | 26ai on the Autonomous Database (23.26.4.1) ⁴ | Oracle Database 23ai (23.9) ³ | Oracle 21c (21.3) | Oracle 19c (19.33) ⁴ | Oracle 12.2 (12.2.0.1) ⁵ |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² | ✅ ² ⁵ |
-| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ✅ ¹ ⁵ |
-| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ | ✅ ¹ |
-| **18.x** and older | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Oracle JDBC driver | Oracle 26ai | Oracle 23ai | Oracle 21c | Oracle 19c | Oracle 12.2 |
+|---|:---:|:---:|:---:|:---:|:---:|
+| **23.x** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **21.x** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **19.x** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ⚠️ the whole suite ran once, by hand, with each artifact of the version · ❔ not measured yet, on the [roadmap](docs/roadmap.md) · ❌ refused when a proxy is created and on each connection: a driver older than 19 failed on cursors, JSON and the mocks' `verify`, and read an `INDEX BY` back as nulls ([#400](https://github.com/rponte/penitent/issues/400))<br>
-¹ except a `BOOLEAN` column in a cursor, which drivers before 23 cannot read, and a `TABLE OF BOOLEAN` sent, whose `false` they send as `TRUE`, refused: see [Driver versions](docs/compatibility.md#driver-versions).<br>
-² except a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result`, which driver 23 reads as `true` or
-`false` before 23ai: Penitent warns, and [Database versions](docs/compatibility.md#database-versions) shows the ways
-around it; a routine's is read right. Before 23ai, `BOOLEAN` exists only in PL/SQL.<br>
-³ the predecessor of Oracle AI Database 26ai, the same release, 23, renamed 26ai from release update 23.26 on, with no
-database upgrade; 23.9 is 23ai's last release update. Both behave alike.<br>
-⁴ Oracle's Autonomous Database Free, the cloud service's database in a container, reached over TLS, as the cloud only
-accepts it. It behaves as the other databases; the cloud itself is not measured: see
-[Cloud](docs/compatibility.md#cloud).<br>
-⁵ out of Oracle's support, run on each pull request and push to `main` on Penitent's own image, built from Oracle's
-binaries, and with every artifact of drivers 19, 21 and 23 on demand. Oracle lists drivers 19 and 21 for it, not 23,
-which passes the whole suite there too, as each build checks. A
-RECORD's `NOT NULL` field sent `null` is read wrong there, without an error: see [Database
-versions](docs/compatibility.md#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122).
-
-- **Java 17 and 21.** The build runs on both, on Java 17 with `ojdbc17`. `0.22.0` and earlier need Java 21.
-- **The driver has a version of its own**, apart from the database's: drivers 21 and 19 talk to Oracle 26ai too.
-  The number in the artifact, as in `ojdbc11`, is the Java version the jar is built for, not the driver version;
-  `ojdbc17` exists only from driver 23 on, and `ojdbc10` only in driver 19.
+Each ✅ passes the library's whole test suite against a real Oracle, most of them on every change, and so does
+Oracle's Autonomous Database. A few corner cases differ by version, such as a `null` `BOOLEAN` before Oracle 23ai:
+[Compatibility](docs/compatibility.md) lists each one with its way around it, and the exact versions measured. A
+driver older than 19 is refused, with a message that names the ones to use.
+<!-- end: runs-on -->
 
 You also need an SLF4J implementation to see the log, such as the Logback that Spring Boot ships, and, for
 `@PlsqlBlock` and for binding by name without `@PlsqlParam`, to compile with `-parameters`, which the Spring Boot
