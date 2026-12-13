@@ -154,6 +154,28 @@ value, as `"1,5"`, on the call, which does not run. The message names the parame
 type and the value, as `P_AMOUNT of SHOP.ORDERS_PKG.PAY is a NUMBER, and '1,5' is not a number read the same way on
 every session: write it with a point as the decimal separator and no group separator, as 1.5, or send a BigDecimal`.
 
+A text or bytes longer than an attribute of an OBJECT, a field of a RECORD or a column of a `%ROWTYPE` declares is
+refused before the call, `IN` and `IN OUT` alike, the same on every character set
+([#431](https://github.com/rponte/penitent/issues/431)). It is counted as Oracle counts it:
+
+| Declared | Counted | Fits | Refused |
+|---|---|---|---|
+| `VARCHAR2(10 CHAR)`, `CHAR(5 CHAR)` | characters, an emoji one | 10 accented letters, 10 emojis | 11 characters |
+| `VARCHAR2(10 BYTE)`, `CHAR(5)` by default | bytes in the database's character set | 10 letters; 6 accented ones in `WE8DEC`, one byte each | 6 accented ones in `AL32UTF8`, two bytes each |
+| `NVARCHAR2(5)`, `NCHAR(5)` | characters of UTF-16, an emoji two | 2 emojis | 3 emojis |
+| `RAW(4)` | bytes | 4 bytes | 5 bytes |
+
+Blanks at the end count too. The message names the attribute, its declaration and the value's length, as
+`VC of SHOP.CUSTOMER_T is a VARCHAR2(10 CHAR), and the value has 18 characters, more than it holds: shorten it in
+Java, as the routine expects, or declare it longer`. Before, the driver counted bytes only: in `AL32UTF8`, where a
+`VARCHAR2(10 CHAR)` takes up to 40 bytes, 18 characters reached the routine, held by an attribute of 10; in a
+single-byte set such as `WE8DEC`, the driver refused them with `ORA-17072`, naming nothing. Nothing was ever cut: the
+value was refused or arrived whole.
+
+A parameter has no length PL/SQL holds it to: a `customers.code%TYPE` parameter takes a longer value, and so does
+Penitent. An element of a collection, as a `TABLE OF VARCHAR2(10)`, is not checked yet: the driver refuses it with
+`ORA-17072`, which Penitent explains.
+
 When a value is refused, state its format, one of these ways, best first:
 
 1. **The Java type of the Oracle type:** a `BigDecimal` or a `Long` for a number, a `LocalDate` for a `DATE`, a

@@ -6,6 +6,24 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Upgrading from 0.37.0
+
+1. A text or bytes longer than an attribute of an OBJECT, a field of a RECORD or a column of a `%ROWTYPE` declares is
+   refused before the call, naming it, its declaration and the value's length
+   ([#431](https://github.com/rponte/penitent/issues/431)). In `AL32UTF8`, a value longer than a `VARCHAR2(n CHAR)`
+   reached the routine, whose own validation then raised its error. A test that sends such a value to exercise that
+   validation now gets Penitent's refusal on every database: send a value that fits the declared length.
+
+### Changed
+
+- A value longer than an attribute, a field or a column declares is refused before the call, the same on every
+  character set ([#431](https://github.com/rponte/penitent/issues/431)). It is counted as Oracle counts it: characters
+  for `CHAR` semantics, an emoji one; bytes in the database's character set for `BYTE` semantics; characters of UTF-16
+  for `NVARCHAR2` and `NCHAR`, an emoji two; bytes for a `RAW`. The driver counted bytes only, so that a
+  `VARCHAR2(10 CHAR)` took 18 characters in `AL32UTF8` and refused them in `WE8DEC` with `ORA-17072`, naming nothing.
+- The driver's `ORA-17072`, where it still refuses a value, as a collection's element, keeps its code and says what it
+  means and what to do.
+
 ## [0.37.0]
 
 Penitent runs on Oracle Database 12.2, the core and `penitent-test` alike, measured on every pull request with drivers

@@ -1416,10 +1416,7 @@ public final class Dictionary {
 	public record Attribute(int position, String name, String typeName, String typeOwner, String typePackage,
 			String modifier, Integer precision, Integer scale, Integer length, String charUsed) {
 
-		/**
-		 * Without the length and its semantics, which only a package RECORD's, or a cursor's row's, carry, to tell a
-		 * cursor's columns by their exact types (#429).
-		 */
+		/** Without the length and its semantics, as where no declared length is checked or compared. */
 		public Attribute(int position, String name, String typeName, String typeOwner, String typePackage,
 				String modifier, Integer precision, Integer scale) {
 			this(position, name, typeName, typeOwner, typePackage, modifier, precision, scale, null, null);
@@ -1516,7 +1513,10 @@ public final class Dictionary {
 	 * only references schema-level types, so its attributes have no package. A type that is not there is left out.
 	 * Before 18c, a {@code RECORD}'s are read through the indexes of the package's types, not the whole of
 	 * {@code TYPE$} (#360), by hints that depend on the text of 12.2's view and of this query: see
-	 * {@code TYPES_BY_PACKAGE}.
+	 * {@code TYPES_BY_PACKAGE}. A text's and a {@code RAW}'s declared length comes with its semantics (#431), measured
+	 * on 23ai: {@code LENGTH} in {@code ALL_TYPE_ATTRS} and {@code ALL_PLSQL_TYPE_ATTRS}, in its own semantics, 10 for a
+	 * {@code VARCHAR2(10 CHAR)}; {@code CHAR_LENGTH} in {@code ALL_TAB_COLUMNS}, whose {@code DATA_LENGTH} counts bytes,
+	 * 40 for it in AL32UTF8, but for a {@code RAW}, whose {@code CHAR_LENGTH} is 0.
 	 */
 	public Map<String, List<Attribute>> attributesOf(CompositeType.Kind kind, String owner, String packageName,
 			Collection<String> types) {
@@ -1531,7 +1531,7 @@ public final class Dictionary {
 				case OBJECT -> """
 						select type_name, attr_no, attr_name, attr_type_name, attr_type_owner,
 						       null as attr_type_package, attr_type_mod, precision as attr_precision, scale as attr_scale,
-						       null as attr_length, null as attr_char_used
+						       length as attr_length, char_used as attr_char_used
 						  from all_type_attrs
 						 where owner = ? and type_name in (:names)
 						 order by type_name, attr_no
@@ -1550,8 +1550,9 @@ public final class Dictionary {
 						select table_name as type_name, column_id as attr_no, column_name as attr_name,
 						       data_type as attr_type_name, data_type_owner as attr_type_owner,
 						       null as attr_type_package, data_type_mod as attr_type_mod,
-						       data_precision as attr_precision, data_scale as attr_scale, null as attr_length,
-						       null as attr_char_used
+						       data_precision as attr_precision, data_scale as attr_scale,
+						       case when data_type = 'RAW' then data_length when char_used is not null then char_length
+						       end as attr_length, char_used as attr_char_used
 						  from all_tab_columns
 						 where owner = ? and table_name in (:names) and column_id is not null
 						 order by table_name, column_id
