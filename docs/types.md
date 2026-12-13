@@ -114,8 +114,26 @@ the database character set is not UTF8 or AL32UTF8", a `中` becoming a `?` with
   `verify` tells `'中'` from `'日'` in any database.
 
 Two things Penitent cannot do for you: a [block's](anonymous-blocks.md) bind declares no type, and is sent in the
-database's character set, so that a national text passed through a block to an `NVARCHAR2` goes through it; and a
-national character set `UTF8`, deprecated by Oracle, is not measured.
+database's character set, so that a national text passed through a block to an `NVARCHAR2` goes through it, and is
+refused there if the set cannot hold it (see below); and a national character set `UTF8`, deprecated by Oracle, is not
+measured.
+
+### A character the database's character set cannot hold
+
+A text that goes in the database's character set, as a `VARCHAR2`, a `CHAR` or a `CLOB` does, is refused
+before the call if it has a character the set cannot hold
+([#460](https://github.com/rponte/penitent/issues/460)): an emoji, a `€` or a Chinese character in `WE8DEC`, a `€` in
+`WE8ISO8859P1`. Oracle would put its own replacement in its place, as `¿`, silently. Measured on 12.2 in `WE8DEC`, it
+happened at every point a text goes: a parameter, `IN` and `IN OUT`, an attribute, a field, a column of a `%ROWTYPE`,
+a collection's element, a [block's](anonymous-blocks.md) bind, and a stub of [penitent-test](testing.md). The message
+names the point, the character and the set, as `P_NAME of SHOP.CUSTOMERS_PKG.SAVE is a VARCHAR2, and the database's
+character set, WE8DEC, has no '€' (U+20AC): Oracle would put '¿' in its place, silently. Send it to an NVARCHAR2, an
+NCHAR or an NCLOB, which the national character set holds, or leave it out in Java`.
+
+A database in `AL32UTF8` holds every character, and nothing is checked there; neither is a text of ASCII only, nor an
+`NVARCHAR2`, an `NCHAR` or an `NCLOB`. What the set holds, as `ç`, `ã` and `Œ` in `WE8DEC`, goes as it is. The
+character is looked up as the driver converts the text, measured alike with drivers 19 and 23, with no round
+trip.
 
 
 ### A value of another kind than its Oracle type

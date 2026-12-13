@@ -207,6 +207,14 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 	}
 
 	/**
+	 * A text that goes in the national character set, which Oracle allows only in Unicode: an {@code NVARCHAR2}, an
+	 * {@code NCHAR} or an {@code NCLOB} (#460).
+	 */
+	public boolean isInNationalSet() {
+		return isNationalText() || base().equals("NCLOB");
+	}
+
+	/**
 	 * As its declaration spells it, with its length and semantics: {@code VARCHAR2(10 CHAR)}, {@code CHAR(5 BYTE)},
 	 * {@code NVARCHAR2(5)}, {@code RAW(4)}; with its article. {@link #withArticle()} without a length.
 	 */

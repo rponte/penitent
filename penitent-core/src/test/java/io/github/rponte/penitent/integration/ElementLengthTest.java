@@ -176,9 +176,15 @@ class ElementLengthTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("CHAR semantics with emoji: three fit, counted as one character each")
+	@DisplayName("CHAR semantics with emoji: three fit, counted as one character each, where the set holds them")
 	void char_semantics_supplementary() {
-		assertThat(sent.vcIn(List.of(EMOJI.repeat(3)))).isEqualTo("len=3");
+		if (multibyte()) {
+			assertThat(sent.vcIn(List.of(EMOJI.repeat(3)))).isEqualTo("len=3");
+		} else {
+			// in WE8DEC they arrived as three '¿', within the length: refused since #460, as the set has no emoji
+			assertThat(outcome(() -> sent.vcIn(List.of(EMOJI.repeat(3))))).startsWith("refused: ")
+					.contains("has no '" + EMOJI + "' (U+1F600)");
+		}
 	}
 
 	@Test

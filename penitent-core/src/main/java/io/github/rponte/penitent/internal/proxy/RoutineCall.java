@@ -19,6 +19,7 @@ import io.github.rponte.penitent.PlsqlRoutine;
 import io.github.rponte.penitent.PlsqlSchema;
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.Caches;
 import io.github.rponte.penitent.internal.binding.TypeBinding;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
@@ -247,8 +248,14 @@ final class RoutineCall {
 						e);
 			}
 		}
-		return encoder.encodeForWriting(converted, target, method.getAnnotation(PlsqlBoolean.class), routine.schema(),
-				connection);
+		Object encoded = encoder.encodeForWriting(converted, target, method.getAnnotation(PlsqlBoolean.class),
+				routine.schema(), connection);
+		if (!target.isJson() && !target.isStruct() && !target.isCollection()) {
+			// a value the routine could not return, as a call could not send it (#460)
+			DatabaseCharset.requireHeld(encoded, scalarOf(target), "the return value of " + routine.qualifiedName(),
+					connection);
+		}
+		return encoded;
 	}
 
 	/**
@@ -260,8 +267,14 @@ final class RoutineCall {
 		RoutineMetadata routine = describeOnce(method, connection);
 		Argument target = routine.parameters().get(index);
 		java.lang.reflect.Parameter javaParameter = method.getParameters()[index];
-		return encoder.encodeForWriting(toDatabase(value, method, javaParameter, target, routine), target,
+		Object encoded = encoder.encodeForWriting(toDatabase(value, method, javaParameter, target, routine), target,
 				javaParameter.getAnnotation(PlsqlBoolean.class), routine.schema(), connection);
+		if (!target.isJson() && !target.isStruct() && !target.isCollection()) {
+			// a value a call could not send (#460)
+			DatabaseCharset.requireHeld(encoded, scalarOf(target), target.name() + " of " + routine.qualifiedName(),
+					connection);
+		}
+		return encoded;
 	}
 
 	/**
@@ -778,6 +791,11 @@ final class RoutineCall {
 		Object bindable = encoder.encode(value, parameter, literals, schema, connection);
 		// what PL/SQL cannot hold, before the call (#215)
 		PlsqlSizes.requireWithin(bindable, parameter, routine.qualifiedName(), connection);
+		// a character the database's character set has not, which Oracle would replace, silently (#460)
+		// a CLOB's text is checked as it goes in the temporary LOB, which the encoder made of it
+		DatabaseCharset.requireHeld(bindable instanceof java.sql.Clob && !(bindable instanceof java.sql.NClob)
+				? ScalarCodec.encode(value, ScalarCodec.ValueConversion.DEFAULT) : bindable, scalarOf(parameter),
+				parameter.name() + " of " + routine.qualifiedName(), connection);
 		log.sent(parameter.name(), bindable);
 		Optional<Carrier> carrier = carriers.of(parameter);
 		if (bindable == null) {
