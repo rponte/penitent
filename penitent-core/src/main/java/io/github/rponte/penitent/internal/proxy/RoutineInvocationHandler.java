@@ -54,20 +54,20 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 	}
 
 	/** {@code ORA-17072}: the driver refused a value longer than its attribute, field or element declares. */
-	private static final int TOO_LARGE = 17072;
+	static final int TOO_LARGE = 17072;
 
 	/**
 	 * {@code failure}, saying what {@code ORA-17072} means, with its code and cause kept (#431): the driver names
-	 * neither the attribute nor its length. The library refuses, before the call, a value longer than an attribute or a
-	 * field declares; the driver still checks what it does not, as a collection's element.
+	 * neither the attribute nor its length. The library refuses, before the call, a value longer than an attribute, a
+	 * field or a collection's element declares (#458); this is for what it could not count, as where the driver would
+	 * not say the database's character set.
 	 */
-	private static PlsqlFailure tooLarge(PlsqlFailure failure) {
+	static PlsqlFailure tooLarge(PlsqlFailure failure) {
 		java.sql.SQLException cause = failure.cause();
 		return new PlsqlFailure(failure.sql(), new java.sql.SQLException(cause.getMessage() + "\nThe driver refused"
-				+ " a value longer than the type it goes to declares, counted in bytes in the database's character set:"
-				+ " most likely an element of a collection, which Penitent does not check yet. Shorten it in Java, as the"
-				+ " routine expects, or declare the type longer.", cause.getSQLState(), cause.getErrorCode(), cause),
-				failure.phase());
+				+ " a value longer than the type it goes to declares, counted in bytes in the database's character set."
+				+ " Shorten it in Java, as the routine expects, or declare the type longer.", cause.getSQLState(),
+				cause.getErrorCode(), cause), failure.phase());
 	}
 
 	/** The proxy's types, which a value of another shape clears (#183). */

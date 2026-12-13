@@ -1274,7 +1274,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		}
 		CompositeType composite = elementOf(schema, elementOwner, elementContainer, elementName);
 		return new CollectionType(bindName, composite, null, composite == null ? elementName : null,
-				composite == null ? new OracleScalar(elementName, null, element.get().precision(), element.get().scale())
+				composite == null ? new OracleScalar(elementName, null, element.get().precision(), element.get().scale(),
+						element.get().length(), element.get().charUsed())
 						: null);
 	}
 

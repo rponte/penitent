@@ -1,7 +1,6 @@
 package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -16,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
-import io.github.rponte.penitent.exception.PlsqlExecutionException;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
@@ -53,8 +51,6 @@ class DeclaredLengthTest extends OracleIntegrationTest {
 
 		void rowInout(PlsqlOut<Lengths> p);
 
-		String listIn(java.util.List<String> p);
-
 		@io.github.rponte.penitent.PlsqlRoutine("obj_in")
 		String objInEnum(EnumLengths p);
 
@@ -71,28 +67,25 @@ class DeclaredLengthTest extends OracleIntegrationTest {
 	@BeforeAll
 	static void create() {
 		drop();
-		ddl("CREATE TYPE dlen_obj AS OBJECT " + COLUMNS, "CREATE TYPE dlen_list AS TABLE OF VARCHAR2(3 BYTE)",
+		ddl("CREATE TYPE dlen_obj AS OBJECT " + COLUMNS,
 				"CREATE TABLE dlen_tab " + COLUMNS,
 				"CREATE PACKAGE dlen_pkg AS TYPE rec IS RECORD " + COLUMNS + ";"
 						+ " FUNCTION obj_in(p dlen_obj) RETURN VARCHAR2; PROCEDURE obj_inout(p IN OUT dlen_obj);"
 						+ " FUNCTION rec_in(p rec) RETURN VARCHAR2; PROCEDURE rec_inout(p IN OUT rec);"
 						+ " FUNCTION row_in(p dlen_tab%ROWTYPE) RETURN VARCHAR2;"
-						+ " PROCEDURE row_inout(p IN OUT dlen_tab%ROWTYPE);"
-						+ " FUNCTION list_in(p dlen_list) RETURN VARCHAR2; END;",
+						+ " PROCEDURE row_inout(p IN OUT dlen_tab%ROWTYPE); END;",
 				"CREATE PACKAGE BODY dlen_pkg AS"
 						+ " FUNCTION obj_in(p dlen_obj) RETURN VARCHAR2 IS BEGIN " + LENGTHS + " END;"
 						+ " PROCEDURE obj_inout(p IN OUT dlen_obj) IS BEGIN NULL; END;"
 						+ " FUNCTION rec_in(p rec) RETURN VARCHAR2 IS BEGIN " + LENGTHS + " END;"
 						+ " PROCEDURE rec_inout(p IN OUT rec) IS BEGIN NULL; END;"
 						+ " FUNCTION row_in(p dlen_tab%ROWTYPE) RETURN VARCHAR2 IS BEGIN " + LENGTHS + " END;"
-						+ " PROCEDURE row_inout(p IN OUT dlen_tab%ROWTYPE) IS BEGIN NULL; END;"
-						+ " FUNCTION list_in(p dlen_list) RETURN VARCHAR2 IS BEGIN RETURN p(1); END; END;");
+						+ " PROCEDURE row_inout(p IN OUT dlen_tab%ROWTYPE) IS BEGIN NULL; END; END;");
 	}
 
 	@AfterAll
 	static void drop() {
-		ddl("DROP PACKAGE dlen_pkg", "DROP TABLE dlen_tab PURGE", "DROP TYPE dlen_obj FORCE",
-				"DROP TYPE dlen_list FORCE");
+		ddl("DROP PACKAGE dlen_pkg", "DROP TABLE dlen_tab PURGE", "DROP TYPE dlen_obj FORCE");
 	}
 
 	private static void ddl(String... statements) {
@@ -259,17 +252,6 @@ class DeclaredLengthTest extends OracleIntegrationTest {
 		assertThat(outcome(() -> sent.objIn(vc("x".repeat(18))))).isEqualTo("refused: objIn(Lengths): VC of"
 				+ " PENITENT_IT_CORE.DLEN_OBJ is a VARCHAR2(10 CHAR), and the value has 18 characters, more than it"
 				+ " holds: shorten it in Java, as the routine expects, or declare it longer");
-	}
-
-	@Test
-	@DisplayName("a collection's element longer than declared, which Penitent does not check yet: the driver's ORA-17072, explained")
-	void element_left_to_the_driver() {
-		assertThat(sent.listIn(java.util.List.of("abc"))).isEqualTo("abc");
-		// the code, not the text: drivers 19 and 21 leave "ORA-17072" out of the message, 23 writes it
-		assertThatThrownBy(() -> sent.listIn(java.util.List.of("abcdef"))).isInstanceOf(PlsqlExecutionException.class)
-				.satisfies(e -> assertThat(((PlsqlExecutionException) e).getCode()).isEqualTo(17072))
-				.hasMessageContaining("The driver refused a value longer than the type it goes to declares,"
-						+ " counted in bytes in the database's character set: most likely an element of a collection");
 	}
 
 	@Test

@@ -154,9 +154,10 @@ value, as `"1,5"`, on the call, which does not run. The message names the parame
 type and the value, as `P_AMOUNT of SHOP.ORDERS_PKG.PAY is a NUMBER, and '1,5' is not a number read the same way on
 every session: write it with a point as the decimal separator and no group separator, as 1.5, or send a BigDecimal`.
 
-A text or bytes longer than an attribute of an OBJECT, a field of a RECORD or a column of a `%ROWTYPE` declares is
-refused before the call, `IN` and `IN OUT` alike, the same on every character set
-([#431](https://github.com/rponte/penitent/issues/431)). It is counted as Oracle counts it:
+A text or bytes longer than an attribute of an OBJECT, a field of a RECORD, a column of a `%ROWTYPE`
+([#431](https://github.com/rponte/penitent/issues/431)) or a collection's element
+([#458](https://github.com/rponte/penitent/issues/458)) declares is refused before the call, `IN` and `IN OUT` alike,
+the same on every character set. It is counted as Oracle counts it:
 
 | Declared | Counted | Fits | Refused |
 |---|---|---|---|
@@ -167,14 +168,16 @@ refused before the call, `IN` and `IN OUT` alike, the same on every character se
 
 Blanks at the end count too. The message names the attribute, its declaration and the value's length, as
 `VC of SHOP.CUSTOMER_T is a VARCHAR2(10 CHAR), and the value has 18 characters, more than it holds: shorten it in
-Java, as the routine expects, or declare it longer`. Before, the driver counted bytes only: in `AL32UTF8`, where a
-`VARCHAR2(10 CHAR)` takes up to 40 bytes, 18 characters reached the routine, held by an attribute of 10; in a
-single-byte set such as `WE8DEC`, the driver refused them with `ORA-17072`, naming nothing. Nothing was ever cut: the
-value was refused or arrived whole.
+Java, as the routine expects, or declare it longer`. An element is named by its position, counted from 1, and its
+collection, as `element 3 of SHOP.CODES_T is a VARCHAR2(3 CHAR), and the value has 4 characters`, or, in a collection
+attribute, `element 2 of TAGS of SHOP.ORDER_T`. Before, the driver counted bytes only: in `AL32UTF8`, where a
+`VARCHAR2(10 CHAR)` takes up to 40 bytes, 18 characters reached the routine, held by an attribute of 10, and an
+element of a `TABLE OF VARCHAR2(3 CHAR)` took `'abcd'`; in a single-byte set such as `WE8DEC`, and for the other
+types everywhere, the driver refused them with `ORA-17072`, naming nothing, a `RAW` as `OracleTypeRAW@...`. Nothing
+was ever cut: the value was refused or arrived whole.
 
 A parameter has no length PL/SQL holds it to: a `customers.code%TYPE` parameter takes a longer value, and so does
-Penitent. An element of a collection, as a `TABLE OF VARCHAR2(10)`, is not checked yet: the driver refuses it with
-`ORA-17072`, which Penitent explains.
+Penitent. Where the driver still refuses a value with `ORA-17072`, Penitent keeps its code and says what it means.
 
 When a value is refused, state its format, one of these ways, best first:
 
