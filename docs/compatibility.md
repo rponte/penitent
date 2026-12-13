@@ -72,6 +72,8 @@ code from one to another. The whole suite runs against each database below, with
 | Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` (19.33) | ✅ Validated: the whole suite, over TLS, with the differences below |
 | Oracle AI Database 26ai on the Autonomous Database | `ghcr.io/oracle/adb-free:26.11.3.1-26ai` (23.26.4.1) | ⚠️ Validated: the whole suite, over TLS, with `ojdbc17` in every build, and with every driver above measured once. See [Cloud](#cloud) |
 | Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261213` (12.2.0.1, AL32UTF8) and `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261213` (12.2.0.1, WE8DEC), built from Oracle's own binaries (`docker/oracle-12.2`) | ⚠️ Validated: the whole suite, in AL32UTF8 with drivers 19 and 23, and in WE8DEC with driver 23, on every build; with every artifact of drivers 19, 21 and 23, in both, on demand ([#445](https://github.com/rponte/penitent/issues/445)); with the differences below ([#256](https://github.com/rponte/penitent/issues/256)), and a RECORD's `NOT NULL` field sent `null`, read wrong there: see [below](#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122); on every pull request and push to `main`, not with every driver |
+| Oracle 12.1 | none | ❔ Not measured: it has the views a package's types are read from, new in 12.1, and is not refused |
+| Oracle 11.2 and older | none | ❌ Refused, on a connection's first use, by `validate` and as the mocks begin, with a message that names the version found ([#450](https://github.com/rponte/penitent/issues/450)): Oracle 11.2 has neither `ALL_PLSQL_TYPES`, `ALL_PLSQL_TYPE_ATTRS` nor `ALL_PLSQL_COLL_TYPES`, which a package's types are read from, as Oracle documents. Its editions, which the mocks are built on, are there, of types too, but enabled for every editionable type at once, without the `FOR` of 12.1 that the mocks write ([#454](https://github.com/rponte/penitent/issues/454)). Its support is [#257](https://github.com/rponte/penitent/issues/257) |
 
 Oracle AI Database 26ai is the successor of Oracle Database 23ai: the same release, 23, under a new name from its
 release update 23.26 on, reached with no database upgrade. Both report version 23, to the driver and to
@@ -836,7 +838,8 @@ that text, on every version.
   ([#396](https://github.com/rponte/penitent/issues/396)).
 - A national character set `UTF8`, which Oracle deprecates; and a national text through an anonymous block's bind,
   which declares no type and goes in the database's character set.
-- Oracle 18c, between 12.2 and 19c, and Oracle 12.1 and older ([on demand](roadmap.md#on-demand)).
+- Oracle 18c, between 12.2 and 19c, and Oracle 12.1 ([on demand](roadmap.md#on-demand)). Oracle 11.2 and older are
+  refused ([#450](https://github.com/rponte/penitent/issues/450)).
 - A stub of a standalone routine in a schema that does not edition its type, refused saying what to run: not run by a
   test, since editions cannot be undone in the test database; nor a standalone routine with `AUTHID`, `DETERMINISTIC`,
   `RESULT_CACHE`, `PIPELINED` or `PARALLEL_ENABLE`, which IslandSQL parsed in a one-off probe

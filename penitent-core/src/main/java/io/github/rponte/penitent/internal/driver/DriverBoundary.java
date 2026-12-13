@@ -186,7 +186,7 @@ public final class DriverBoundary {
 			if (!driverChecked && type == Connection.class && real == connection && !method.getName().equals("close")
 					&& !method.getName().equals("isClosed")) {
 				driverChecked = true;
-				DriverProfile.requireSupportedDriver(connection);
+				DriverProfile.requireSupported(connection);
 			}
 			Object result;
 			try {

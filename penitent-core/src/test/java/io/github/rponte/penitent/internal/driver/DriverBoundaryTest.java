@@ -56,12 +56,14 @@ class DriverBoundaryTest {
 				}));
 	}
 
-	/** A connection's metadata of driver 23, which the boundary takes. */
+	/** A connection's metadata of driver 23 and database 23, which the boundary takes. */
 	private static java.sql.DatabaseMetaData supportedDriver() {
 		return (java.sql.DatabaseMetaData) Proxy.newProxyInstance(DriverBoundaryTest.class.getClassLoader(),
 				new Class<?>[] { java.sql.DatabaseMetaData.class }, (proxy, method, args) -> switch (method.getName()) {
 					case "getDriverMajorVersion" -> 23;
 					case "getDriverVersion" -> "23.26.4.0.0";
+					case "getDatabaseMajorVersion" -> 23;
+					case "getDatabaseMinorVersion" -> 0;
 					default -> throw new UnsupportedOperationException(method.getName());
 				});
 	}
