@@ -1446,11 +1446,20 @@ public final class Dictionary {
 		return rs.wasNull() ? null : value;
 	}
 
-	/** What a collection holds: its element's owner, package and name, as the dictionary lists them, and modifier. */
+	/**
+	 * What a collection holds: its element's owner, package and name, as the dictionary lists them, and modifier;
+	 * {@code precision} and {@code scale}, a scalar element's, as an INTERVAL DAY(3) TO SECOND(2)'s (#199); and
+	 * {@code length} and {@code charUsed}, a text's or a {@code RAW}'s declared length and its semantics (#458).
+	 */
 	public record Element(String owner, String packageName, String name, String modifier, Integer precision,
-			Integer scale) {
+			Integer scale, Integer length, String charUsed) {
 
-		/** {@code precision} and {@code scale}: a scalar element's, as an INTERVAL DAY(3) TO SECOND(2)'s (#199). */
+		/** Without a declared length, as an OBJECT's or a number's. */
+		public Element(String owner, String packageName, String name, String modifier, Integer precision,
+				Integer scale) {
+			this(owner, packageName, name, modifier, precision, scale, null, null);
+		}
+
 		public Element(String owner, String packageName, String name, String modifier) {
 			this(owner, packageName, name, modifier, null, null);
 		}
@@ -1692,7 +1701,10 @@ public final class Dictionary {
 	 * What each of {@code collections} holds, of {@code packageName} or, when it is {@code null}, of the schema, in a
 	 * query per {@value RoutineSignatures#NAMES_PER_QUERY} names. A collection that is not there is left out. Before
 	 * 18c, a package's are read through the index of its collections, not the whole of {@code COLLECTION$} (#360), by
-	 * hints that depend on the text of 12.2's view and of this query: see {@code TYPES_BY_PACKAGE}.
+	 * hints that depend on the text of 12.2's view and of this query: see {@code TYPES_BY_PACKAGE}. A text's and a
+	 * {@code RAW}'s declared length comes with its semantics (#458), measured on 26ai and 12.2: {@code LENGTH} in its
+	 * own semantics in both views, 3 for a {@code VARCHAR2(3 CHAR)} and an {@code NVARCHAR2(3)}, as {@code ALL_TYPE_ATTRS}
+	 * gives an attribute's; {@code CHAR_USED} {@code C} for an {@code NVARCHAR2}, {@code B} for a {@code RAW}.
 	 */
 	public Map<String, CollectionOf> collectionsOf(String owner, String packageName, Collection<String> collections) {
 		Map<String, CollectionOf> found = new HashMap<>();
@@ -1707,19 +1719,20 @@ public final class Dictionary {
 					// the hints name blocks of the view as 12.2 numbers them in this query, see COLL_TYPES_BY_PACKAGE
 					? """
 							select :hint type_name, elem_type_owner, elem_type_package, elem_type_name, elem_type_mod,
-							       index_by, precision, scale
+							       index_by, precision, scale, length, char_used
 							  from all_plsql_coll_types
 							 where owner = ? and package_name = ? and type_name in (:names)
 							""".replace(":hint", before18c(COLL_TYPES_BY_PACKAGE))
 					: """
 							select type_name, elem_type_owner, null as elem_type_package, elem_type_name, elem_type_mod,
-							       null as index_by, precision, scale
+							       null as index_by, precision, scale, length, char_used
 							  from all_coll_types
 							 where owner = ? and type_name in (:names)
 							""").replace(":names", marks(chunk.size())), (rs, n) -> found.put(rs.getString("type_name"),
 					new CollectionOf(new Element(rs.getString("elem_type_owner"), rs.getString("elem_type_package"),
 							rs.getString("elem_type_name"), rs.getString("elem_type_mod"), integerOrNull(rs, "precision"),
-							integerOrNull(rs, "scale")), rs.getString("index_by"))),
+							integerOrNull(rs, "scale"), integerOrNull(rs, "length"), rs.getString("char_used")),
+							rs.getString("index_by"))),
 					binds.toArray());
 		}
 		return found;

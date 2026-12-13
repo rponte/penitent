@@ -10,6 +10,7 @@ import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.binding.TemporaryLobs;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
+import io.github.rponte.penitent.internal.convert.DeclaredLength;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
@@ -186,8 +187,11 @@ final class ValueEncoder {
 				// an element of another kind than the collection's, converted in Java or refused (#199)
 				Object sent = TextConversions.toSend(element, type.scalar(),
 						"an element of " + type.bindName().replace("\"", ""));
-				encoded[i] = OracleTimeZoneCodec.forComposite(type.scalarElement(),
-						encodeElement(sent, i, type, literals), connection);
+				Object encodedElement = encodeElement(sent, i, type, literals);
+				// as the routine counts it, once encoded, as an enum's name() or a flag's literal (#458)
+				DeclaredLength.requireWithin(encodedElement, type.scalar(),
+						"element " + (i + 1) + " of " + type.bindName().replace("\"", ""), connection);
+				encoded[i] = OracleTimeZoneCodec.forComposite(type.scalarElement(), encodedElement, connection);
 			}
 		}
 		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, type.bindName()),

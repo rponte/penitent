@@ -267,7 +267,7 @@ public final class TypeDescriptions {
 		TypeName real = reference == null ? null : behind.get(reference);
 		return real == null ? element
 				: new Dictionary.Element(real.owner(), real.packageName(), real.name(), element.modifier(),
-						element.precision(), element.scale());
+						element.precision(), element.scale(), element.length(), element.charUsed());
 	}
 
 	/**

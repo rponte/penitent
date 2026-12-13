@@ -12,7 +12,9 @@ All notable changes to this project are listed here. The format follows
    refused before the call, naming it, its declaration and the value's length
    ([#431](https://github.com/rponte/penitent/issues/431)). In `AL32UTF8`, a value longer than a `VARCHAR2(n CHAR)`
    reached the routine, whose own validation then raised its error. A test that sends such a value to exercise that
-   validation now gets Penitent's refusal on every database: send a value that fits the declared length.
+   validation now gets Penitent's refusal on every database: send a value that fits the declared length. The same
+   holds for a collection's element ([#458](https://github.com/rponte/penitent/issues/458)), as a
+   `TABLE OF VARCHAR2(3 CHAR)`'s, which took `'abcd'` in `AL32UTF8`.
 
 ### Changed
 
@@ -21,8 +23,12 @@ All notable changes to this project are listed here. The format follows
   for `CHAR` semantics, an emoji one; bytes in the database's character set for `BYTE` semantics; characters of UTF-16
   for `NVARCHAR2` and `NCHAR`, an emoji two; bytes for a `RAW`. The driver counted bytes only, so that a
   `VARCHAR2(10 CHAR)` took 18 characters in `AL32UTF8` and refused them in `WE8DEC` with `ORA-17072`, naming nothing.
-- The driver's `ORA-17072`, where it still refuses a value, as a collection's element, keeps its code and says what it
-  means and what to do.
+- A collection's element longer than its type declares is refused before the call too, as a parameter or an attribute,
+  `IN` and `IN OUT`, at any depth, named by its position and its collection
+  ([#458](https://github.com/rponte/penitent/issues/458)), counted as an attribute is. The driver let a
+  `VARCHAR2(n CHAR)`'s longer element in, in `AL32UTF8`, and refused the others with `ORA-17072`, naming neither the
+  collection nor the length.
+- The driver's `ORA-17072`, where it still refuses a value, keeps its code and says what it means and what to do.
 
 ## [0.37.0]
 

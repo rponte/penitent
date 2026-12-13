@@ -5,8 +5,8 @@ import java.sql.Connection;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
- * A text or bytes longer than an attribute, a field or a column declares, refused before the call (#431), counted
- * as Oracle counts it:
+ * A text or bytes longer than an attribute, a field, a column (#431) or a collection's element (#458) declares, refused
+ * before the call, counted as Oracle counts it:
  *
  * <ul>
  * <li><b>{@code CHAR} semantics</b>, as {@code VARCHAR2(10 CHAR)}: characters, an emoji one, as {@code LENGTH}
@@ -32,10 +32,11 @@ public final class DeclaredLength {
 
 	/**
 	 * Fails if {@code sent}, the value going to {@code target}, is longer than {@code target} declares, naming
-	 * {@code what}, as {@code "VC of APP.T_OBJ"}. Nothing for a target without a declared length.
+	 * {@code what}, as {@code "VC of APP.T_OBJ"} or {@code "element 2 of APP.NAMES_T"}. Nothing for a target without a
+	 * declared length, or none.
 	 */
 	public static void requireWithin(Object sent, OracleScalar target, String what, Connection connection) {
-		Integer declared = target.length();
+		Integer declared = target == null ? null : target.length();
 		if (declared == null || sent == null || !target.isSized()) {
 			return;
 		}
