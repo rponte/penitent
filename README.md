@@ -290,7 +290,7 @@ Java 17 or 21, and Oracle JDBC driver 19, 21 or 23, from `ojdbc8` to `ojdbc17`, 
 Each ✅ passes the library's whole test suite against a real Oracle, most of them on every change, and so does
 Oracle's Autonomous Database. A few corner cases differ by version, such as a `null` `BOOLEAN` before Oracle 23ai:
 [Compatibility](docs/compatibility.md) lists each one with its way around it, and the exact versions measured. A
-driver older than 19 is refused, with a message that names the ones to use.
+driver older than 19 and a database older than 12.1 are refused, with a message that says why.
 <!-- end: runs-on -->
 
 You also need an SLF4J implementation to see the log, such as the Logback that Spring Boot ships, and, for
