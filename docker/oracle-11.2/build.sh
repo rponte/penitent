@@ -65,5 +65,11 @@ docker logs "$R" 2>&1 | grep "Started in"
 docker exec "$R" bash -c 'sqlplus -s / as sysdba <<<"set heading off feedback off
 select value from nls_database_parameters where parameter = '"'"'NLS_CHARACTERSET'"'"';"' | grep -qw "$CHARSET" \
   || { echo "the database is not in $CHARSET"; exit 1; }
+# no password of the image may expire (#466)
+docker exec "$R" bash -c 'sqlplus -s / as sysdba <<<"set heading off feedback off
+select count(*) from (select 1 from dba_profiles where profile = '"'DEFAULT'"'
+  and resource_name = '"'PASSWORD_LIFE_TIME'"' and limit <> '"'UNLIMITED'"'
+  union all select 1 from dba_users where username in ('"'SYS', 'SYSTEM', 'PENITENT_IT'"') and expiry_date is not null);"' \
+  | grep -qx "[[:space:]]*0" || { echo "a password of the image expires"; exit 1; }
 docker rm -f "$R" >/dev/null
 echo "Built $TAG in ${SECONDS}s"
