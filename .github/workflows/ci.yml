@@ -38,14 +38,49 @@ jobs:
     # set that is not Unicode, through Penitent's own image in it (#396). Each fails the run as any other. Not 12.2 with
     # every driver of the full matrix, which CI-legacy runs on demand (ci-legacy.yml, #445). Each job is named by its
     # database, with its edition, Java and its driver's version (#443); a database's character set only for 12.2, the
-    # one run in two, as every other runs in AL32UTF8. The build itself is build.yml, which CI-legacy calls too
+    # one run in two, as every other runs in AL32UTF8. The build itself is build.yml, which CI-legacy calls too.
+    # A change of the documentation alone, on a pull request or a push to main, runs one job instead: the whole suite on
+    # Oracle 26ai, Java 21 and ojdbc17, without the demo. The pages are tested as code, their Java blocks run and their
+    # output compared with the library's, so they are not skipped; but the library did not change, and every other
+    # database and driver already passed it. A run on demand always runs the whole matrix
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       builds: ${{ steps.builds.outputs.builds }}
+      docs-only: ${{ steps.changes.outputs.docs-only }}
     steps:
+      # the files the pull request, or the push, changes, from GitHub's API, without a checkout. Documentation is a
+      # Markdown file outside examples/, anything under docs/, the site's configuration and its build script, the
+      # issue templates and the license. Without the list, as a push whose previous commit GitHub no longer has or one
+      # of more than 300 files, the run is not documentation only
+      - id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          DOCS: '(^docs/|^\.github/ISSUE_TEMPLATE/|\.md$|^(LICENSE|zensical\.toml|requirements-docs\.txt|scripts/docs\.sh)$)'
+        run: |
+          case "$EVENT" in
+            pull_request) files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename') || files= ;;
+            push) files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" \
+                    --jq 'if (.files | length) < 300 then .files[].filename else empty end') || files= ;;
+            *) files= ;;
+          esac
+          code=$(printf '%s\n' "$files" | grep -v '^$' | grep -Ev "$DOCS" || true)
+          examples=$(printf '%s\n' "$files" | grep '^examples/' || true)
+          if [ -n "$files" ] && [ -z "$code$examples" ]; then docs_only=true; else docs_only=false; fi
+          printf 'changed files:\n%s\ndocumentation only: %s\n' "${files:-(unknown)}" "$docs_only"
+          echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
+
       - id: builds
         env:
           EVENT: ${{ github.event_name }}
+          DOCS_ONLY: ${{ steps.changes.outputs.docs-only }}
           IMAGES: >-
             {"19c Autonomous": "ghcr.io/oracle/adb-free:26.11.3.1",
              "26ai Free": "",
@@ -75,13 +110,17 @@ jobs:
               "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261213"}]
         run: |
           builds=$(jq -nc --arg event "$EVENT" --argjson images "$IMAGES" --argjson drivers "$DRIVERS" \
-            --argjson pull_request "$PULL_REQUEST" --argjson autonomous "$AUTONOMOUS" --argjson oracle12c "$ORACLE_12C" '
+            --argjson pull_request "$PULL_REQUEST" --argjson autonomous "$AUTONOMOUS" --argjson oracle12c "$ORACLE_12C" \
+            --arg docs_only "$DOCS_ONLY" '
+              if $docs_only == "true" then {include: [{database: "26ai Free", image: "", java: "21", artifact: "ojdbc17"}]}
+              else
               if $event == "pull_request" then $pull_request
               else [$images | keys_unsorted[] as $database | $drivers[] | {database: $database} + .] end
               | map(. + {image: $images[.database]})
               | map(select(.database == "19c Autonomous")) + $autonomous + map(select(.database != "19c Autonomous"))
               | . + $oracle12c
-              | {include: .}')
+              | {include: .}
+              end')
           echo "$builds" | jq .
           echo "builds=$builds" >> "$GITHUB_OUTPUT"
 
@@ -96,6 +135,9 @@ jobs:
     # instead of the release its POM names: a change of the library that breaks an example fails here, in its own
     # pull request. One job, on Java 21, which the demo needs, and on Oracle 26ai, which its tests start: the build's
     # matrix covers the other Javas, drivers and databases
+    # not for a change of the documentation alone, which the demo does not read
+    needs: matrix
+    if: needs.matrix.outputs.docs-only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
