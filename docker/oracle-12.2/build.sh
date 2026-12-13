@@ -48,6 +48,16 @@ docker logs "$B" 2>&1 | grep -q "DATABASE IS READY TO USE!" || { echo "the image
 docker exec -u oracle "$B" bash -c 'sqlplus -s / as sysdba <<<"set heading off feedback off
 select value from nls_database_parameters where parameter = '"'"'NLS_CHARACTERSET'"'"';"' | grep -qw "$CHARSET" \
   || { echo "the database is not in $CHARSET"; exit 1; }
+# no password of the image may expire, in the root or in ORCLPDB1 (#466): the default profile, which PENITENT_IT gets
+# from bake-users.sh below, and SYS and SYSTEM, whose passwords are already set
+for c in 'CDB\$ROOT' ORCLPDB1; do
+  docker exec -u oracle "$B" bash -c 'sqlplus -s / as sysdba <<<"set heading off feedback off
+alter session set container = '"$c"';
+select count(*) from (select 1 from dba_profiles where profile = '"'DEFAULT'"'
+  and resource_name = '"'PASSWORD_LIFE_TIME'"' and limit <> '"'UNLIMITED'"'
+  union all select 1 from dba_users where username in ('"'SYS', 'SYSTEM'"') and expiry_date is not null);"' \
+    | grep -qx "[[:space:]]*0" || { echo "a password of the image expires in ${c/\\/}"; exit 1; }
+done
 docker cp db/bake-users.sh "$B:/tmp/bake-users.sh"
 docker exec -u oracle "$B" bash /tmp/bake-users.sh
 docker exec -u root "$B" bash -c 'D=$ORACLE_BASE/diag/rdbms/orclcdb/ORCLCDB

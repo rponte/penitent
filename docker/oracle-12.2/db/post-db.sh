@@ -39,11 +39,15 @@ create pluggable database ORCLPDB1 admin user pdbadmin identified by "Penitent_T
 alter pluggable database ORCLPDB1 open;
 alter pluggable database ORCLPDB1 save state;
 
+-- 180 days by default: SYS, SYSTEM and PENITENT_IT would expire some months after the build (#466); in the root
+-- and in ORCLPDB1, which was created from the seed's own default profile
+alter profile default limit password_life_time unlimited password_grace_time unlimited;
 exec dbms_auto_task_admin.disable
 exec dbms_workload_repository.modify_snapshot_settings(interval => 0)
 exec dbms_stats.gather_dictionary_stats
 exec dbms_stats.gather_fixed_objects_stats
 alter session set container = ORCLPDB1;
+alter profile default limit password_life_time unlimited password_grace_time unlimited;
 exec dbms_auto_task_admin.disable
 exec dbms_workload_repository.modify_snapshot_settings(interval => 0)
 exec dbms_stats.gather_dictionary_stats
