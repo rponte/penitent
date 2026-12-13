@@ -32,19 +32,32 @@ public record DriverProfile(int driver, int database) {
 	public static final int MINIMUM_DRIVER = 19;
 
 	/**
-	 * Refuses the connection's driver if it is older than {@link #MINIMUM_DRIVER} (#400), before anything runs on the
-	 * connection: measured with driver 12.2 on Oracle 12.2, such a driver failed on every cursor, which it cannot
-	 * register as {@code Types.REF_CURSOR}, on every JSON value, without {@code oracle.sql.json}, and on the mocks'
-	 * {@code verify}, and read an {@code INDEX BY} and a {@code CHAR} output back as nulls, without an error. Read from
-	 * the connection's metadata, without a round trip, as the pool may have loaded another driver than the classpath
-	 * the library sees; {@link DriverBoundary} asks it on the connection's first use, and the mocks as they begin.
+	 * The oldest database the library runs on, by major version (#450): 12, as 12.1 has the {@code ALL_PLSQL_TYPES},
+	 * {@code ALL_PLSQL_TYPE_ATTRS} and {@code ALL_PLSQL_COLL_TYPES} a package's types are read from, new in 12.1.0.1.
+	 * 12.2 is the oldest measured; 12.1 goes through, not measured. Oracle 11.2 has editions, of types too, but
+	 * enables them for every editionable type at once, without the {@code FOR} of 12.1 the mocks write: that is #454.
 	 */
-	public static void requireSupportedDriver(Connection connection) {
+	public static final int MINIMUM_DATABASE = 12;
+
+	/**
+	 * Refuses the connection's driver if it is older than {@link #MINIMUM_DRIVER} (#400), and its database if older
+	 * than {@link #MINIMUM_DATABASE} (#450), before anything runs on the connection. Measured with driver 12.2 on Oracle
+	 * 12.2, such a driver failed on every cursor, which it cannot register as {@code Types.REF_CURSOR}, on every JSON
+	 * value, without {@code oracle.sql.json}, and on the mocks' {@code verify}, and read an {@code INDEX BY} and a
+	 * {@code CHAR} output back as nulls, without an error. Oracle 11.2 has none of the views a package's types are read
+	 * from, as Oracle documents. Read from the connection's metadata, without
+	 * a round trip, as the pool may have loaded another driver than the classpath the library sees;
+	 * {@link DriverBoundary} asks it on the connection's first use, and the mocks as they begin.
+	 */
+	public static void requireSupported(Connection connection) {
 		try {
 			DatabaseMetaData metadata = connection.getMetaData();
 			int major = metadata.getDriverMajorVersion();
 			String refusal = major >= MINIMUM_DRIVER ? null
 					: driverRefusal(major, metadata.getDriverVersion(), "the connection's");
+			if (refusal == null) {
+				refusal = databaseRefusal(metadata.getDatabaseMajorVersion(), metadata.getDatabaseMinorVersion());
+			}
 			if (refusal != null) {
 				throw new PlsqlMappingException(refusal);
 			}
@@ -53,13 +66,27 @@ public record DriverProfile(int driver, int database) {
 		}
 	}
 
+	/**
+	 * Why a database of version {@code major}.{@code minor} is refused, or {@code null} from
+	 * {@link #MINIMUM_DATABASE} on.
+	 */
+	public static String databaseRefusal(int major, int minor) {
+		if (major >= MINIMUM_DATABASE) {
+			return null;
+		}
+		return "Penitent needs Oracle Database 12.1 or later, and the connection's is " + major + "." + minor
+				+ ": it has no ALL_PLSQL_TYPES, ALL_PLSQL_TYPE_ATTRS nor ALL_PLSQL_COLL_TYPES, which a package's types"
+				+ " are read from. Oracle 12.2 and later are measured; Oracle Database " + major + "." + minor
+				+ " is not supported yet";
+	}
+
 	/** Whether the classpath's driver was found supported, so that each proxy created after it does not ask again. */
 	private static volatile boolean classpathDriverSupported;
 
 	/**
 	 * Refuses the driver on the library's classpath if it is older than {@link #MINIMUM_DRIVER}, when a proxy is
 	 * created, so that an application on such a driver fails as it starts rather than on its calls; each connection
-	 * is checked again (see {@link #requireSupportedDriver}). Without a driver the library can load, nothing to check.
+	 * is checked again (see {@link #requireSupported}). Without a driver the library can load, nothing to check.
 	 */
 	public static void requireSupportedDriverOnTheClasspath() {
 		if (classpathDriverSupported) {

@@ -3,15 +3,8 @@ package io.github.rponte.penitent.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.PrintWriter;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
-import java.sql.SQLFeatureNotSupportedException;
-import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
@@ -39,75 +32,16 @@ class OldDriverRefusalTest extends OracleIntegrationTest {
 		int fixtureStandaloneFunction(int value);
 	}
 
+	private static final java.util.Map<String, Object> DRIVER_12_2 = java.util.Map.of("getDriverMajorVersion", 12,
+			"getDriverMinorVersion", 2, "getDriverVersion", "12.2.0.1.0");
+
 	/** {@code connection}, whose metadata names driver 12.2.0.1.0 and passes the rest through. */
 	private static Connection olderDriver(Connection connection) throws SQLException {
-		DatabaseMetaData real = connection.getMetaData();
-		DatabaseMetaData metadata = (DatabaseMetaData) Proxy.newProxyInstance(OldDriverRefusalTest.class.getClassLoader(),
-				new Class<?>[] { DatabaseMetaData.class }, (proxy, method, args) -> switch (method.getName()) {
-					case "getDriverMajorVersion" -> 12;
-					case "getDriverMinorVersion" -> 2;
-					case "getDriverVersion" -> "12.2.0.1.0";
-					default -> forward(method, real, args);
-				});
-		return (Connection) Proxy.newProxyInstance(OldDriverRefusalTest.class.getClassLoader(),
-				new Class<?>[] { Connection.class }, (proxy, method, args) -> method.getName().equals("getMetaData")
-						? metadata
-						: forward(method, connection, args));
-	}
-
-	private static Object forward(Method method, Object target, Object[] args) throws Throwable {
-		try {
-			return method.invoke(target, args);
-		} catch (InvocationTargetException e) {
-			throw e.getCause();
-		}
+		return OtherVersions.reporting(connection, DRIVER_12_2);
 	}
 
 	/** {@link #DATA_SOURCE}'s connections, each as {@link #olderDriver} has it. */
-	private static final DataSource OLDER_DRIVER = new DataSource() {
-		@Override
-		public Connection getConnection() throws SQLException {
-			return olderDriver(DATA_SOURCE.getConnection());
-		}
-
-		@Override
-		public Connection getConnection(String user, String password) throws SQLException {
-			return olderDriver(DATA_SOURCE.getConnection(user, password));
-		}
-
-		@Override
-		public PrintWriter getLogWriter() {
-			return null;
-		}
-
-		@Override
-		public void setLogWriter(PrintWriter out) {
-		}
-
-		@Override
-		public void setLoginTimeout(int seconds) {
-		}
-
-		@Override
-		public int getLoginTimeout() {
-			return 0;
-		}
-
-		@Override
-		public Logger getParentLogger() throws SQLFeatureNotSupportedException {
-			throw new SQLFeatureNotSupportedException();
-		}
-
-		@Override
-		public <T> T unwrap(Class<T> iface) throws SQLException {
-			throw new SQLException("not a wrapper");
-		}
-
-		@Override
-		public boolean isWrapperFor(Class<?> iface) {
-			return false;
-		}
-	};
+	private static final DataSource OLDER_DRIVER = OtherVersions.reporting(DATA_SOURCE, DRIVER_12_2);
 
 	@Test
 	@DisplayName("a call refused before it runs, naming the method, the driver's version and the drivers to use")

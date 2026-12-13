@@ -2,15 +2,6 @@ package io.github.rponte.penitent.mock;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.PrintWriter;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
-import java.sql.Connection;
-import java.sql.DatabaseMetaData;
-import java.sql.SQLException;
-import java.sql.SQLFeatureNotSupportedException;
-import java.util.logging.Logger;
 
 import javax.sql.DataSource;
 
@@ -28,74 +19,9 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  */
 class OldDriverRefusalTest {
 
-	private static Connection olderDriver(Connection connection) throws SQLException {
-		DatabaseMetaData real = connection.getMetaData();
-		DatabaseMetaData metadata = (DatabaseMetaData) Proxy.newProxyInstance(OldDriverRefusalTest.class.getClassLoader(),
-				new Class<?>[] { DatabaseMetaData.class }, (proxy, method, args) -> switch (method.getName()) {
-					case "getDriverMajorVersion" -> 12;
-					case "getDriverMinorVersion" -> 2;
-					case "getDriverVersion" -> "12.2.0.1.0";
-					default -> forward(method, real, args);
-				});
-		return (Connection) Proxy.newProxyInstance(OldDriverRefusalTest.class.getClassLoader(),
-				new Class<?>[] { Connection.class }, (proxy, method, args) -> method.getName().equals("getMetaData")
-						? metadata
-						: forward(method, connection, args));
-	}
-
-	private static Object forward(Method method, Object target, Object[] args) throws Throwable {
-		try {
-			return method.invoke(target, args);
-		} catch (InvocationTargetException e) {
-			throw e.getCause();
-		}
-	}
-
 	private static DataSource olderDriver(DataSource dataSource) {
-		return new DataSource() {
-			@Override
-			public Connection getConnection() throws SQLException {
-				return olderDriver(dataSource.getConnection());
-			}
-
-			@Override
-			public Connection getConnection(String user, String password) throws SQLException {
-				return olderDriver(dataSource.getConnection(user, password));
-			}
-
-			@Override
-			public PrintWriter getLogWriter() {
-				return null;
-			}
-
-			@Override
-			public void setLogWriter(PrintWriter out) {
-			}
-
-			@Override
-			public void setLoginTimeout(int seconds) {
-			}
-
-			@Override
-			public int getLoginTimeout() {
-				return 0;
-			}
-
-			@Override
-			public Logger getParentLogger() throws SQLFeatureNotSupportedException {
-				throw new SQLFeatureNotSupportedException();
-			}
-
-			@Override
-			public <T> T unwrap(Class<T> iface) throws SQLException {
-				throw new SQLException("not a wrapper");
-			}
-
-			@Override
-			public boolean isWrapperFor(Class<?> iface) {
-				return false;
-			}
-		};
+		return OtherVersions.reporting(dataSource, java.util.Map.of("getDriverMajorVersion", 12, "getDriverMinorVersion",
+				2, "getDriverVersion", "12.2.0.1.0"));
 	}
 
 	@Test

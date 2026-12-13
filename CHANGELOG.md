@@ -22,6 +22,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- A connection to Oracle 11.2 or older is refused before anything runs on it, on its first use, by `validate` and as
+  the mocks begin, as a driver older than 19 is ([#450](https://github.com/rponte/penitent/issues/450)): its
+  dictionary has none of the views a package's types are read from, `ALL_PLSQL_TYPES`, `ALL_PLSQL_TYPE_ATTRS` and
+  `ALL_PLSQL_COLL_TYPES`, new in 12.1. Read from the connection's metadata, with no round trip. Oracle 12.1, which has
+  them, is not refused, and not measured.
 - A value longer than an attribute, a field or a column declares is refused before the call, the same on every
   character set ([#431](https://github.com/rponte/penitent/issues/431)). It is counted as Oracle counts it: characters
   for `CHAR` semantics, an emoji one; bytes in the database's character set for `BYTE` semantics; characters of UTF-16

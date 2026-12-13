@@ -35,9 +35,10 @@ Every release Oracle still supports is covered: Oracle AI Database 26ai, the suc
 with every driver from 19 to 23, on Java 17 and 21, as [Driver versions](compatibility.md#driver-versions) and
 [Database versions](compatibility.md#database-versions) detail. Oracle 19c, the long-term release most projects run,
 is measured on Oracle's Autonomous Database Free. Oracle 12.2, out of Oracle's support, is covered too, on an image
-of Penitent's own ([#256](https://github.com/rponte/penitent/issues/256)). Oracle 18c, Oracle 12.1 and older releases
-are not measured: they would need an image to test against and a case that justifies keeping them working. Drivers
-18 and before are refused ([#400](https://github.com/rponte/penitent/issues/400)).
+of Penitent's own ([#256](https://github.com/rponte/penitent/issues/256)). Oracle 18c and Oracle 12.1 are not
+measured: they would need an image to test against and a case that justifies keeping them working. Oracle 11.2 and
+older are refused ([#450](https://github.com/rponte/penitent/issues/450)), as drivers 18 and before are
+([#400](https://github.com/rponte/penitent/issues/400)).
 
 ### Metadata cache
 
