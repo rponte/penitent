@@ -32,6 +32,13 @@ import io.github.rponte.penitent.PlsqlSchema;
  *
  * <p>Measured in buffer gets, which do not vary with the machine, with the result cache flushed before each describe,
  * as a cold one, and on one connection, whose {@code session logical reads} an administrator reads.
+ *
+ * <p>Only where the administrator gathers the dictionary's statistics (#447). On the Autonomous Database, whose PDB
+ * runs under the lockdown profile {@code DWCS}, the administrator may not ({@code ORA-20000}), nor size the shared pool
+ * ({@code ORA-01031}), nor connect as {@code SYSDBA}. There, measured on 19c in the minutes after the database starts,
+ * the describe's cursor was aged out and parsed again, about 2,000 buffer gets each time, and its own execution read up
+ * to 936 blocks where it reads 20, with the same plan throughout: the measure, not the describe, grew. What the cost
+ * guards is checked there by {@link #reads_by_object_number}, which no timing moves.
  */
 class SchemaSizeCostTest extends OracleIntegrationTest {
 
@@ -96,6 +103,8 @@ class SchemaSizeCostTest extends OracleIntegrationTest {
 	@DisplayName("describing a package or stand-alone routines costs the same whatever else their owner holds")
 	void cost_does_not_grow_with_the_schema() throws SQLException {
 		assumeTrue(canFlushTheResultCache(), "needs an administrator who flushes the result cache and reads V$SESSTAT");
+		assumeTrue(currentStatistics(), "needs an administrator who gathers the dictionary's statistics, which the"
+				+ " Autonomous Database refuses: see reads_by_object_number (#447)");
 		long packageBefore = coldGets(Sized.class);
 		long standaloneBefore = coldGets(Standalone.class);
 
@@ -159,11 +168,44 @@ class SchemaSizeCostTest extends OracleIntegrationTest {
 	 * the schema holds. Where the administrator may not gather them, as on the Autonomous Database, they are the
 	 * database's own.
 	 */
-	private static void currentStatistics() {
+	private static boolean currentStatistics() {
 		try {
 			execute(admin, "BEGIN DBMS_STATS.GATHER_TABLE_STATS('SYS', 'PROCEDUREINFO$', no_invalidate => FALSE); END;");
+			return true;
 		} catch (SQLException e) {
 			// left to the database's own collection
+			return false;
+		}
+	}
+
+	@Test
+	@DisplayName("a package and stand-alone routines are described by their objects' numbers, on every database")
+	void reads_by_object_number() throws SQLException {
+		assumeTrue(canReadTheSharedPool(), "needs an administrator who reads V$SQL");
+		PlsqlPackages.validate(PlsqlPackages.create(Sized.class, singleConnection()));
+		PlsqlPackages.validate(PlsqlPackages.create(Standalone.class, singleConnection()));
+
+		// the describes' queries, of the measured owner: each by the objects' numbers, which NAME_RESOLVE gave, and
+		// not by the owner and the names, which read every object of the owner (#378)
+		try (PreparedStatement statement = admin.prepareStatement("""
+				select count(*), count(case when dbms_lob.instr(sql_fulltext, 'a.object_id in (') > 0 then 1 end)
+				  from v$sql
+				 where parsing_schema_name = ? and sql_text like 'with versions%'""")) {
+			statement.setString(1, OWNER);
+			try (ResultSet rs = statement.executeQuery()) {
+				rs.next();
+				assertThat(rs.getInt(1)).as("the describes' queries in V$SQL").isGreaterThanOrEqualTo(2);
+				assertThat(rs.getInt(2)).as("of them, by the objects' numbers").isEqualTo(rs.getInt(1));
+			}
+		}
+	}
+
+	private static boolean canReadTheSharedPool() {
+		try (Statement statement = admin.createStatement();
+				ResultSet rs = statement.executeQuery("select count(*) from v$sql where rownum = 1")) {
+			return rs.next();
+		} catch (SQLException e) {
+			return false;
 		}
 	}
 
