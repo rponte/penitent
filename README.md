@@ -23,7 +23,7 @@ BigDecimal freight = orders.calculateFreight("SP", "CE");   // 25.5
 
 ## Design principles
 
-Penitent is opinionated by design. It prioritizes:
+Penitent is opinionated by design. It prioritizes: 
 
 - **Correctness over convenience** — It refuses what it cannot map exactly, instead of guessing: a wrong value is worse than an error
 - **Reliability over speed** — Each value checked before the call, the driver's own failures caught, a broken connection discarded
