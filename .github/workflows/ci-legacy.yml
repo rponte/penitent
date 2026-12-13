@@ -28,8 +28,8 @@ jobs:
       - id: builds
         env:
           IMAGES: >-
-            {"12.2 EE AL32UTF8": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261211",
-             "12.2 EE WE8DEC": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261211"}
+            {"12.2 EE AL32UTF8": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261213",
+             "12.2 EE WE8DEC": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261213"}
           DRIVERS: >-
             [{"java": "21", "artifact": "ojdbc17"},
              {"java": "17", "artifact": "ojdbc17"},

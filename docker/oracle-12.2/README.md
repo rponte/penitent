@@ -33,7 +33,9 @@ It follows the contract of [gvenzl's images](https://github.com/gvenzl/oci-oracl
 The image already has SYS, SYSTEM and the user `PENITENT_IT` identified by `Penitent_Test_2026`. Asking for those costs
 nothing on start; any other password or user costs a few seconds of DDL on the container's first start.
 
-The password is public: never expose the container outside a test.
+The password is public: never expose the container outside a test. Passwords do not expire (`PASSWORD_LIFE_TIME
+UNLIMITED` in the default profile of the root and of `ORCLPDB1`), since the image is used long after it is built
+(#466).
 
 Automatic maintenance tasks and AWR snapshots are off, so nothing runs in the background of a test, and the
 dictionary's statistics are gathered at build time.
