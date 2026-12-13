@@ -22,6 +22,7 @@ import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
+import io.github.rponte.penitent.internal.convert.DeclaredLength;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
@@ -427,7 +428,7 @@ public final class TypeBinding {
 			bound.add(new Attribute(attr.attrNo(), attr.name(), attr.typeName(), property.name(), property.type(),
 					property.elementType(), property.reader(), property.writer(),
 					conversionOf(attr, property.annotation(PlsqlBoolean.class), type.qualifiedBindName().replace("\"", "")),
-					attr.shape(), applied, null, new OracleScalar(attr.typeName(), null, attr.precision(), attr.scale())));
+					attr.shape(), applied, null, attr.scalar()));
 		}
 
 		if (!mismatched.isEmpty()) {
@@ -551,7 +552,12 @@ public final class TypeBinding {
 	}
 
 	private record OracleAttribute(int attrNo, String name, String typeName, Shape shape, Integer precision,
-			Integer scale) {
+			Integer scale, Integer length, String charUsed) {
+
+		/** The scalar it is, with its declared length (#431). */
+		OracleScalar scalar() {
+			return new OracleScalar(typeName, null, precision, scale, length, charUsed);
+		}
 
 		boolean isBoolean() {
 			return "BOOLEAN".equals(typeName) || "PL/SQL BOOLEAN".equals(typeName);
@@ -576,7 +582,7 @@ public final class TypeBinding {
 	private static ValueConversion conversionOf(OracleAttribute attribute, PlsqlBoolean annotation, String typeName) {
 		boolean ofCollection = attribute.shape() instanceof Shape.CollectionOf;
 		OracleScalar scalar = attribute.shape() instanceof Shape.CollectionOf collection ? collection.scalar()
-				: new OracleScalar(attribute.typeName(), null, attribute.precision(), attribute.scale());
+				: attribute.scalar();
 		ValueConversion declared = ValueConversion.from(annotation);
 		if (scalar == null) {
 			return declared;
@@ -627,7 +633,7 @@ public final class TypeBinding {
 				// ignored: neither read nor written, so its type is neither described nor checked, a REF's included
 				attributes.add(new OracleAttribute(attribute.position(), attribute.name(),
 						attribute.isXmlType() ? XML_TYPE_NAME : attribute.typeName(), null, attribute.precision(),
-						attribute.scale()));
+						attribute.scale(), attribute.length(), attribute.charUsed()));
 				continue;
 			}
 			if (attribute.isRef()) {
@@ -646,7 +652,8 @@ public final class TypeBinding {
 			requireNamedCursorColumns(types, dictionary, type, attribute);
 			attributes.add(new OracleAttribute(attribute.position(), attribute.name(), attribute.typeName(),
 					shapeOf(types, dictionary, type.schema(), attribute.typePackage(), attribute.typeOwner(),
-							attribute.typeName()), attribute.precision(), attribute.scale()));
+							attribute.typeName()), attribute.precision(), attribute.scale(), attribute.length(),
+					attribute.charUsed()));
 		}
 
 		if (attributes.isEmpty()) {
@@ -812,9 +819,9 @@ public final class TypeBinding {
 		// a TIMESTAMP WITH LOCAL TIME ZONE attribute is built by the library: see OracleTimeZoneCodec
 		if (attribute.converter() != null && !attribute.converter().elementWise()) {
 			return TemporaryLobs.forLob(attribute.oracleType(), OracleTimeZoneCodec.forComposite(attribute.oracleType(),
-					withContext(attribute, () -> withinNumber(attribute.oracleType(), ScalarCodec.encode(
+					withContext(attribute, () -> withinLength(withinNumber(attribute.oracleType(), ScalarCodec.encode(
 							TextConversions.toSend(attribute.converter().toDatabase(raw), attribute.scalar(),
-									where(attribute)), attribute.conversion()))),
+									where(attribute)), attribute.conversion())), attribute, connection)),
 					connection), connection);
 		}
 		if (raw == null) {
@@ -831,8 +838,18 @@ public final class TypeBinding {
 		// another kind than the attribute's is converted in Java, or refused, whatever the session (#199)
 		Object sent = TextConversions.toSend(raw, attribute.scalar(), where(attribute));
 		return TemporaryLobs.forLob(attribute.oracleType(), OracleTimeZoneCodec.forComposite(attribute.oracleType(),
-				withContext(attribute, () -> withinNumber(attribute.oracleType(),
-						ScalarCodec.encode(sent, attribute.conversion()))), connection), connection);
+				withContext(attribute, () -> withinLength(withinNumber(attribute.oracleType(),
+						ScalarCodec.encode(sent, attribute.conversion())), attribute, connection)), connection),
+				connection);
+	}
+
+	/**
+	 * {@code sent}, once it is within the attribute's declared length (#431): the value as encoded, the text an enum,
+	 * a {@code UUID} or {@code @PlsqlBoolean}'s literal becomes, which is what the driver writes.
+	 */
+	private Object withinLength(Object sent, Attribute attribute, Connection connection) {
+		DeclaredLength.requireWithin(sent, attribute.scalar(), where(attribute), connection);
+		return sent;
 	}
 
 	private Object encodeCollectionAttribute(Attribute attribute, Object raw, Connection connection,

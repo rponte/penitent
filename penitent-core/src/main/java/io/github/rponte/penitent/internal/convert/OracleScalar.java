@@ -18,8 +18,17 @@ import java.util.Set;
  * @param plsType a parameter's {@code PLS_TYPE}, or {@code null}
  * @param precision a number's precision, or {@code null}
  * @param scale a number's scale, or {@code null}
+ * @param length a text's or a {@code RAW}'s declared length, in {@code charUsed}'s semantics, or {@code null} where the
+ *        dictionary does not give it, as for a parameter, which PL/SQL does not constrain (#431)
+ * @param charUsed a text's length semantics, {@code B} for bytes or {@code C} for characters, or {@code null}
  */
-public record OracleScalar(String type, String plsType, Integer precision, Integer scale) {
+public record OracleScalar(String type, String plsType, Integer precision, Integer scale, Integer length,
+		String charUsed) {
+
+	/** Without a declared length, as a parameter, a return value or a collection's element has. */
+	public OracleScalar(String type, String plsType, Integer precision, Integer scale) {
+		this(type, plsType, precision, scale, null, null);
+	}
 
 	private static final Set<String> INTEGERS = Set.of("BINARY_INTEGER", "PLS_INTEGER", "INTEGER", "INT", "SMALLINT",
 			"NATURAL", "NATURALN", "POSITIVE", "POSITIVEN", "SIGNTYPE", "SIMPLE_INTEGER", "PL/SQL PLS INTEGER",
@@ -180,9 +189,42 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 		return type;
 	}
 
+	private static final Set<String> SIZED = Set.of("VARCHAR2", "VARCHAR", "CHAR", "CHARACTER", "NCHAR", "NVARCHAR2",
+			"RAW");
+
+	/**
+	 * A type declared with a length a value must fit: a {@code VARCHAR2}, a {@code CHAR}, their national forms, a
+	 * {@code RAW}; not a {@code CLOB}, an {@code NCLOB} or a {@code LONG}, whose length the dictionary gives as 0 or not
+	 * at all (#431).
+	 */
+	public boolean isSized() {
+		return SIZED.contains(base());
+	}
+
+	/** A national text, {@code NVARCHAR2} or {@code NCHAR}, whose length counts characters whatever is declared. */
+	public boolean isNationalText() {
+		return base().equals("NVARCHAR2") || base().equals("NCHAR");
+	}
+
+	/**
+	 * As its declaration spells it, with its length and semantics: {@code VARCHAR2(10 CHAR)}, {@code CHAR(5 BYTE)},
+	 * {@code NVARCHAR2(5)}, {@code RAW(4)}; with its article. {@link #withArticle()} without a length.
+	 */
+	public String declaredWithArticle() {
+		if (length == null || !isSized()) {
+			return withArticle();
+		}
+		String semantics = isText() && !isNationalText() ? ("C".equals(charUsed) ? " CHAR" : " BYTE") : "";
+		String declared = base() + "(" + length + semantics + ")";
+		return articled(declared);
+	}
+
 	/** {@link #shown()} with its article: "a NUMBER", "an INTEGER", "an NVARCHAR2". */
 	public String withArticle() {
-		String shown = shown();
+		return articled(shown());
+	}
+
+	private static String articled(String shown) {
 		char first = shown.isEmpty() ? 'X' : shown.charAt(0);
 		boolean vowel = "AEIOU".indexOf(first) >= 0;
 		boolean spelled = first == 'N' && shown.length() > 1 && "AEIOU".indexOf(shown.charAt(1)) < 0;

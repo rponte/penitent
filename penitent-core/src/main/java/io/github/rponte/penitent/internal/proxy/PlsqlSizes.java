@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.util.Locale;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
 /**
@@ -51,12 +52,12 @@ final class PlsqlSizes {
 			}
 		} else if (bound instanceof String text && text.length() > ALWAYS_WITHIN) {
 			if (isText(type)) {
-				long size = bytesIn(text, databaseCharset(connection));
+				long size = DatabaseCharset.bytesIn(text, DatabaseCharset.of(connection));
 				if (size > LIMIT) {
 					throw refused(parameter, owner, " in the database's character set", size, "a CLOB");
 				}
 			} else if (isNationalText(type)) {
-				long size = bytesIn(text, nationalCharset(connection));
+				long size = DatabaseCharset.bytesIn(text, nationalCharset(connection));
 				if (size > LIMIT) {
 					throw refused(parameter, owner, " in the national character set", size, "an NCLOB");
 				}
@@ -75,7 +76,7 @@ final class PlsqlSizes {
 		}
 		// an NVARCHAR2 goes in the national character set, where what PL/SQL holds is below the switch
 		if (bound instanceof String text && text.length() > ALWAYS_WITHIN && isText(type)) {
-			return bytesIn(text, databaseCharset(connection)) >= LIMIT;
+			return DatabaseCharset.bytesIn(text, DatabaseCharset.of(connection)) >= LIMIT;
 		}
 		return false;
 	}
@@ -99,26 +100,6 @@ final class PlsqlSizes {
 
 	private static boolean isBytes(String type) {
 		return type.equals("RAW") || type.equals("LONG RAW");
-	}
-
-	/** The bytes of {@code text} in {@code charset}, or -1 when it is not known or the driver cannot convert it. */
-	private static long bytesIn(String text, int charset) {
-		if (charset < 0) {
-			return -1;
-		}
-		try {
-			return oracle.sql.CharacterSet.make(charset).convert(text).length;
-		} catch (SQLException | RuntimeException e) {
-			return -1;
-		}
-	}
-
-	private static int databaseCharset(Connection connection) {
-		try {
-			return connection.unwrap(oracle.jdbc.OracleConnection.class).getStructAttrCsId();
-		} catch (SQLException | RuntimeException e) {
-			return -1;
-		}
 	}
 
 	/** The national character set's id, {@code AL16UTF16} or {@code UTF8}, the only two Oracle allows; or -1. */
