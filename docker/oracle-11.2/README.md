@@ -2,7 +2,7 @@
 
 `ghcr.io/rponte/penitent-oracle:11.2.0.4-ee-al32utf8-slim` holds Oracle Database 11.2.0.4 Enterprise Edition, the last
 11g release, with the database already created, in AL32UTF8 (#464). It also has a tag with the date of its build,
-`-slim-<yyyymmdd>`, which the tests pin. It exists for Penitent's tests only: it is not a general-purpose Oracle image,
+`-slim-<yyyymmdd>`, which the tests pin: `11.2.0.4-ee-al32utf8-slim-20261213` is the first. It exists for Penitent's tests only: it is not a general-purpose Oracle image,
 and it is not supported by Oracle.
 
 | | |
@@ -12,7 +12,7 @@ and it is not supported by Oracle.
 | Character sets | the tag's, national AL16UTF16 |
 | Components | CATALOG, CATPROC and XDB, which XMLType needs on 11.2. No Java, Spatial, OLAP, Text, Multimedia, APEX, Workspace Manager or Enterprise Manager ("slim") |
 | Platform | linux/amd64 only; on Apple Silicon it runs under Rosetta. Oracle Linux 7 slim |
-| Size | about 320 MB compressed, 1.4 GB unpacked |
+| Size | about 330 MB compressed, 1.4 GB unpacked |
 | First login | about 9 s on an Apple Silicon Mac, emulated, against 11 s for `gvenzl/oracle-xe:11-slim` (#464) |
 | Memory | `sga_target` 1 GB, of which at least 600 MB for the shared pool (`shared_pool_size`), so that the dictionary's cursors stay in it (#420); `pga_aggregate_target` 384 MB |
 
