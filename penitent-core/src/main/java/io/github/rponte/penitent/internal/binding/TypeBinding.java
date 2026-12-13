@@ -19,6 +19,7 @@ import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.driver.DriverBoundary;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
+import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
@@ -849,6 +850,8 @@ public final class TypeBinding {
 	 */
 	private Object withinLength(Object sent, Attribute attribute, Connection connection) {
 		DeclaredLength.requireWithin(sent, attribute.scalar(), where(attribute), connection);
+		// a character the database's character set has not, which Oracle would replace, silently (#460)
+		DatabaseCharset.requireHeld(sent, attribute.scalar(), where(attribute), connection);
 		return sent;
 	}
 
@@ -856,6 +859,7 @@ public final class TypeBinding {
 	private static Object withinElementLength(Object sent, OracleScalar element, String position,
 			Connection connection) {
 		DeclaredLength.requireWithin(sent, element, position, connection);
+		DatabaseCharset.requireHeld(sent, element, position, connection);
 		return sent;
 	}
 

@@ -20,6 +20,7 @@ import io.github.rponte.penitent.convert.PlsqlConvert;
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.json.PlsqlJson;
+import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.binding.JavaProperties;
@@ -588,6 +589,8 @@ final class BlockCall {
 				} catch (ScalarCodec.ConversionException e) {
 					throw new PlsqlMappingException("parameter " + name + ": " + e.getMessage(), e);
 				}
+				// a text goes in the database's character set, which may not hold all of it (#460)
+				DatabaseCharset.requireHeld(bindable, null, "parameter " + name, connection);
 				statement.setObject(position, ScalarCodec.forDriver(bindable));
 			}
 		}

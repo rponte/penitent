@@ -10,6 +10,7 @@ import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.binding.TemporaryLobs;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
+import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.convert.DeclaredLength;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
@@ -189,8 +190,10 @@ final class ValueEncoder {
 						"an element of " + type.bindName().replace("\"", ""));
 				Object encodedElement = encodeElement(sent, i, type, literals);
 				// as the routine counts it, once encoded, as an enum's name() or a flag's literal (#458)
-				DeclaredLength.requireWithin(encodedElement, type.scalar(),
-						"element " + (i + 1) + " of " + type.bindName().replace("\"", ""), connection);
+				String position = "element " + (i + 1) + " of " + type.bindName().replace("\"", "");
+				DeclaredLength.requireWithin(encodedElement, type.scalar(), position, connection);
+				// a character the database's character set has not, which Oracle would replace, silently (#460)
+				DatabaseCharset.requireHeld(encodedElement, type.scalar(), position, connection);
 				encoded[i] = OracleTimeZoneCodec.forComposite(type.scalarElement(), encodedElement, connection);
 			}
 		}

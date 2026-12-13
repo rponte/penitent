@@ -15,6 +15,10 @@ All notable changes to this project are listed here. The format follows
    validation now gets Penitent's refusal on every database: send a value that fits the declared length. The same
    holds for a collection's element ([#458](https://github.com/rponte/penitent/issues/458)), as a
    `TABLE OF VARCHAR2(3 CHAR)`'s, which took `'abcd'` in `AL32UTF8`.
+2. In a database whose character set is not Unicode, as `WE8DEC`, a text with a character the set cannot hold is
+   refused before the call ([#460](https://github.com/rponte/penitent/issues/460)), where it reached the routine with
+   `¿` in its place. A test that sends an emoji, a `€` or a Chinese character to a `VARCHAR2` there now gets Penitent's
+   refusal: send it to an `NVARCHAR2`, or keep to what the set holds. A database in `AL32UTF8` sees no change.
 
 ### Changed
 
@@ -28,6 +32,12 @@ All notable changes to this project are listed here. The format follows
   ([#458](https://github.com/rponte/penitent/issues/458)), counted as an attribute is. The driver let a
   `VARCHAR2(n CHAR)`'s longer element in, in `AL32UTF8`, and refused the others with `ORA-17072`, naming neither the
   collection nor the length.
+- A text with a character the database's character set cannot hold, as an emoji in `WE8DEC`, is refused before the
+  call, naming the point, the character, the set and what Oracle would put instead
+  ([#460](https://github.com/rponte/penitent/issues/460)). Measured on 12.2 in `WE8DEC`: at every point a text goes in
+  the database's character set, a parameter, an attribute, a field, a column, an element and a block's bind, such a
+  character arrived as `¿`, silently. An `NVARCHAR2`, an `NCHAR` and an `NCLOB` hold it, and a stub follows the same
+  rule.
 - The driver's `ORA-17072`, where it still refuses a value, keeps its code and says what it means and what to do.
 
 ## [0.37.0]
