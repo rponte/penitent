@@ -208,6 +208,27 @@ class DocsPagesTest {
 	}
 
 	@Test
+	@DisplayName("the README and the documentation's home show the same summary of compatibility, the docs/compatibility.md"
+			+ " page keeping the details")
+	void readme_and_home_show_the_same_summary_of_compatibility() throws IOException {
+		String readme = runsOn(Path.of("..", Pages.README)).replace("](docs/", "](");
+		String home = runsOn(Pages.DOCS.resolve("README.md"));
+
+		assertThat(home).as("docs/README.md, between <!-- runs-on --> and <!-- end: runs-on -->, against the README")
+				.isEqualTo(readme);
+	}
+
+	/** The text between {@code <!-- runs-on -->} and {@code <!-- end: runs-on -->}. */
+	private static String runsOn(Path page) throws IOException {
+		String text = Files.readString(page, StandardCharsets.UTF_8);
+		int start = text.indexOf("<!-- runs-on -->\n");
+		int end = text.indexOf("<!-- end: runs-on -->");
+		assertThat(start).as(page + " marks its summary of compatibility with <!-- runs-on -->").isNotNegative();
+		assertThat(end).as(page + " ends its summary of compatibility with <!-- end: runs-on -->").isGreaterThan(start);
+		return text.substring(start, end);
+	}
+
+	@Test
 	@DisplayName("every row of a table has as many cells as its header: a row with more shows its last cells as loose text,"
 			+ " and one with fewer leaves its last column empty")
 	void table_rows_have_the_header_cells() throws IOException {

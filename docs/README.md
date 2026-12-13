@@ -314,32 +314,20 @@ Every page uses the same orders package, so the examples build on each other.
 
 ## Runs on
 
-Java 17 and 21, and these combinations of Oracle JDBC driver and database, tested on every change:
+<!-- runs-on -->
+Java 17 or 21, and Oracle JDBC driver 19, 21 or 23, from `ojdbc8` to `ojdbc17`, against:
 
-| Oracle JDBC driver | Oracle AI Database 26ai (23.26.4) | 26ai on the Autonomous Database (23.26.4.1) ⁴ | Oracle Database 23ai (23.9) ³ | Oracle 21c (21.3) | Oracle 19c (19.33) ⁴ |
+| Oracle JDBC driver | Oracle 26ai | Oracle 23ai | Oracle 21c | Oracle 19c | Oracle 12.2 |
 |---|:---:|:---:|:---:|:---:|:---:|
-| **23.x**: `ojdbc17`, `ojdbc11`, `ojdbc8` | ✅ | ✅ | ✅ | ✅ ² | ✅ ² |
-| **21.x**: `ojdbc11`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ |
-| **19.x**: `ojdbc10`, `ojdbc8` | ✅ ¹ | ⚠️ ¹ | ✅ ¹ | ✅ | ✅ |
-| **18.x** and older | ❔ | ❔ | ❔ | ❔ | ❔ |
+| **23.x** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **21.x** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **19.x** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-✅ the build runs the whole suite with the version's first artifact, and the others are the same code built for an older Java · ⚠️ the whole suite ran once, by hand, with each artifact of the version · ❔ not measured yet, on the [roadmap](roadmap.md)
-
-<div class="admonition note" markdown>
-<p class="admonition-title">Two differences, both about BOOLEAN</p>
-
-¹ Drivers before 23 cannot read a `BOOLEAN` column in a cursor, and send a `TABLE OF BOOLEAN`'s `false` as `TRUE`, which
-Penitent refuses: see [Driver versions](compatibility.md#driver-versions).
-² Driver 23 reads a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result` as `true` or `false` before
-23ai: Penitent warns, and [Database versions](compatibility.md#database-versions) shows the ways around it. A
-routine's return value, `OUT` and `IN OUT` are read right.
-³ Oracle Database 23ai is the predecessor of Oracle AI Database 26ai, the same release, 23, renamed 26ai from release
-update 23.26 on, with no database upgrade; 23.9 is 23ai's last release update. Both behave alike, except
-`SESSION_EXIT_ON_PACKAGE_STATE_ERROR`: see [Database versions](compatibility.md#database-versions).
-⁴ Oracle's Autonomous Database Free, the cloud service's database in a container, reached over TLS, as the cloud only
-accepts it. It behaves as the other databases; the cloud itself is not measured: see [Cloud](compatibility.md#cloud).
-
-</div>
+Each ✅ passes the library's whole test suite against a real Oracle, most of them on every change, and so does
+Oracle's Autonomous Database. A few corner cases differ by version, such as a `null` `BOOLEAN` before Oracle 23ai:
+[Compatibility](compatibility.md) lists each one with its way around it, and the exact versions measured. A
+driver older than 19 is refused, with a message that names the ones to use.
+<!-- end: runs-on -->
 
 ## Reference
 

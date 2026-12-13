@@ -44,6 +44,10 @@ All notable changes to this project are listed here. The format follows
   character arrived as `¿`, silently. An `NVARCHAR2`, an `NCHAR` and an `NCLOB` hold it, and a stub follows the same
   rule.
 - The driver's `ORA-17072`, where it still refuses a value, keeps its code and says what it means and what to do.
+- The README and the documentation's home show the same short summary of compatibility, the drivers against the
+  databases, and leave each case that differs by version to the [compatibility page](docs/compatibility.md). The home
+  had drifted from it, without Oracle 12.2 and with drivers before 19 as not measured; a test now keeps the two
+  summaries the same.
 
 ## [0.37.0]
 
