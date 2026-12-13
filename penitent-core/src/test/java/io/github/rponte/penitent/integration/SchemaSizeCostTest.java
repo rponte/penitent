@@ -186,7 +186,8 @@ class SchemaSizeCostTest extends OracleIntegrationTest {
 		PlsqlPackages.validate(PlsqlPackages.create(Standalone.class, singleConnection()));
 
 		// the describes' queries, of the measured owner: each by the objects' numbers, which NAME_RESOLVE gave, and
-		// not by the owner and the names, which read every object of the owner (#378)
+		// not by the owner and the names, which read every object of the owner (#378). The two describes may share one
+		// cursor, as their text can be the same
 		try (PreparedStatement statement = admin.prepareStatement("""
 				select count(*), count(case when dbms_lob.instr(sql_fulltext, 'a.object_id in (') > 0 then 1 end)
 				  from v$sql
@@ -194,7 +195,7 @@ class SchemaSizeCostTest extends OracleIntegrationTest {
 			statement.setString(1, OWNER);
 			try (ResultSet rs = statement.executeQuery()) {
 				rs.next();
-				assertThat(rs.getInt(1)).as("the describes' queries in V$SQL").isGreaterThanOrEqualTo(2);
+				assertThat(rs.getInt(1)).as("the describes' queries in V$SQL").isPositive();
 				assertThat(rs.getInt(2)).as("of them, by the objects' numbers").isEqualTo(rs.getInt(1));
 			}
 		}
