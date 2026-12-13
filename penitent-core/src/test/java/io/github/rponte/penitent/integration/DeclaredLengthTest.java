@@ -1,6 +1,7 @@
 package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
+import io.github.rponte.penitent.exception.PlsqlExecutionException;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
@@ -263,8 +265,10 @@ class DeclaredLengthTest extends OracleIntegrationTest {
 	@DisplayName("a collection's element longer than declared, which Penitent does not check yet: the driver's ORA-17072, explained")
 	void element_left_to_the_driver() {
 		assertThat(sent.listIn(java.util.List.of("abc"))).isEqualTo("abc");
-		assertThat(outcome(() -> sent.listIn(java.util.List.of("abcdef")))).startsWith("! PlsqlExecutionException: ")
-				.contains("ORA-17072").contains("The driver refused a value longer than the type it goes to declares,"
+		// the code, not the text: drivers 19 and 21 leave "ORA-17072" out of the message, 23 writes it
+		assertThatThrownBy(() -> sent.listIn(java.util.List.of("abcdef"))).isInstanceOf(PlsqlExecutionException.class)
+				.satisfies(e -> assertThat(((PlsqlExecutionException) e).getCode()).isEqualTo(17072))
+				.hasMessageContaining("The driver refused a value longer than the type it goes to declares,"
 						+ " counted in bytes in the database's character set: most likely an element of a collection");
 	}
 
