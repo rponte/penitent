@@ -32,6 +32,9 @@ Penitent is opinionated by design. It prioritizes:
 - **Explicit over implicit** — No hidden retries, no silent fallbacks, no commits of its own: a proxy behaves the same from its first call to its last
 - **Plain Java over frameworks** — Interfaces, records and lists; the core needs only the JDK, the Oracle driver and SLF4J's API
 
+**Not another weekend AI demo.** Penitent is a long-term project, built to be maintained: every feature is tested
+against real Oracle databases, on several versions, and every release is checked in real applications before it ships.
+
 The version is `0.37.0`. Every feature in the [compatibility table](docs/compatibility.md) has a test against a real
 Oracle, but the library is in `0.x`, so the public API may still change between minor versions. The documentation is
 at [rponte.github.io/penitent](https://rponte.github.io/penitent/).

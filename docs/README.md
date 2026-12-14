@@ -69,6 +69,9 @@ Penitent is opinionated by design. It prioritizes:
 - **Explicit over implicit** — No hidden retries, no silent fallbacks, no commits of its own: a proxy behaves the same from its first call to its last
 - **Plain Java over frameworks** — Interfaces, records and lists; the core needs only the JDK, the Oracle driver and SLF4J's API
 
+**Not another weekend AI demo.** Penitent is a long-term project, built to be maintained: every feature is tested
+against real Oracle databases, on several versions, and every release is checked in real applications before it ships.
+
 ## What else you get
 
 The same interface style covers the rest of what a PL/SQL API returns. A few of the things it does for you:
