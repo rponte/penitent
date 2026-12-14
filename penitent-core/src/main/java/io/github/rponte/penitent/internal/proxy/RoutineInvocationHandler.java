@@ -89,7 +89,8 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 		this.settings = settings;
 		this.translator = settings.exceptionTranslator().orElseThrow();
 		this.types = new TypeCache(settings.converters(),
-				settings.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR));
+				settings.isEnabled(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR),
+				settings.isEnabled(PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS));
 		this.encoder = new ValueEncoder(types);
 		ValueDecoder decoder = new ValueDecoder(types);
 		this.routines = new RoutineCall(type, settings.bind(), types, encoder, decoder);

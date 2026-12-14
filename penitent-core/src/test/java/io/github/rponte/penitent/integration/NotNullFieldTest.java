@@ -125,7 +125,11 @@ class NotNullFieldTest extends OracleIntegrationTest {
 				.hasMessageContaining("WRITTEN of ")
 				.hasMessageContaining("FIXTURE_NOT_NULL.KINDS_T is NOT NULL in PL/SQL, and Kinds.written is null:"
 						+ " Penitent would send NULL there")
-				.hasMessageContaining("PLSQL_OPTIMIZE_LEVEL 1");
+				.hasMessageContaining("PL/SQL itself refuses a NULL in such a field, at compile time")
+				.hasMessageContaining("Oracle 12.2 and 19c do so by default, and 21c and later in a routine compiled at"
+						+ " PLSQL_OPTIMIZE_LEVEL 1")
+				.hasMessageEndingWith("or turn PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS off, to send the NULL at"
+						+ " that risk");
 	}
 
 	@Test
@@ -182,7 +186,12 @@ class NotNullFieldTest extends OracleIntegrationTest {
 		assertThatThrownBy(() -> notNulls.seen(null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("P is null, which Penitent sends as a ")
-				.hasMessageContaining("FIXTURE_NOT_NULL.KINDS_T of NULL fields");
+				.hasMessageContaining("FIXTURE_NOT_NULL.KINDS_T of NULL fields")
+				.hasMessageContaining("PL/SQL accepts NULL for a whole record, as RETURN NULL or a NULL argument, and"
+						+ " its fields are then NULL, the NOT NULL ones included")
+				.hasMessageContaining("Oracle 12.2 and 19c do so by default")
+				.hasMessageEndingWith("or turn PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS off, to send the NULL at"
+						+ " that risk");
 		assertThatThrownBy(() -> notNulls.addOne(new PlsqlOut<>()))
 				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("P is null");
 		assertThatThrownBy(() -> pkg(Blocks.class).seen(null))

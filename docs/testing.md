@@ -607,6 +607,12 @@ For an `IN OUT`, in a stub and in `verify`:
   mocks declare in the test's edition and Oracle assigns to the `%ROWTYPE`. An `INDEX BY VARCHAR2` is refused, as a
   call would refuse it. The [compatibility page](compatibility.md#not-measured) lists what the tests of this do not
   cover yet.
+- **A `NULL` in a RECORD's `NOT NULL` field** is refused in a stub as in a call
+  ([#436](https://github.com/rponte/penitent/issues/436)). With
+  [`CHECK_NOT_NULL_RECORD_FIELDS`](settings.md#features) off, a stub may return the whole record `null`, which the
+  routine gets as PL/SQL's NULL record, its `NOT NULL` fields NULL too, as a `RETURN NULL` does. A `NULL` in such a
+  field alone still fails, with `PLS-00567`: PL/SQL writes no such record in an expression, as the stub's is written
+  ([#483](https://github.com/rponte/penitent/issues/483)). Give the field a value, or stub the whole record `null`.
 - **What a stub costs:** each stub recompiles the package: a small one in ten to twenty milliseconds, while a body of
   about a thousand lines took 270 to 425 ms per stub in a real project, and the first stub of a JVM adds about a
   second, while the parser warms up. A stub's value is written into the body, so a very large one, as a collection of

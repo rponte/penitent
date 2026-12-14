@@ -60,6 +60,7 @@ penitent:
 | Feature | Default | What it does |
 |---|---|---|
 | `FOLLOW_SYNONYMS_ON_ERROR` | on | When a package, a routine or a type is not found, follows the synonyms of its name in `ALL_SYNONYMS` to say where they point: to another database, to a name that is not there, or into a cycle |
+| `CHECK_NOT_NULL_RECORD_FIELDS` | on | Refuses a `null` in a package RECORD's `NOT NULL` field, in the field alone or in the whole record, in all that Penitent sends and in what a mock returns, since a routine may read it as not NULL |
 
 **`FOLLOW_SYNONYMS_ON_ERROR`** costs one query per synonym followed, and only when a name fails. A failing name is not
 cached, so each call that meets it pays again. That is a few milliseconds on 19c and 26ai, but about 60 ms per failing
@@ -77,6 +78,12 @@ PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR (penitent.features.follow-synonyms-on-erro
 It applies alike to calls, to `PlsqlPackages.validate` and to the stubs of `penitent-test`, so the first call and the
 validation at startup fail with the same message. A name with `@link` written in it is still refused as behind a
 database link, since that takes no query.
+
+**`CHECK_NOT_NULL_RECORD_FIELDS`** refuses a `null` in a package RECORD's `NOT NULL` field, because a routine may read
+that NULL as if it were not NULL, with no error. Turn it off only if your routines read it right, which depends on
+the `PLSQL_OPTIMIZE_LEVEL` they were compiled at: on 21c and later, at 2, the default, or at 3; on 12.2 and 19c, only
+at 0. Off, Penitent sends the NULL as PL/SQL itself would, and asks the database nothing about the fields.
+[Compatibility](compatibility.md#a-null-in-a-records-not-null-field-refused) has the details.
 
 ## What is closer to the call wins
 

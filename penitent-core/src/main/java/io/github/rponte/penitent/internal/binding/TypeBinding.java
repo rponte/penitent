@@ -301,11 +301,11 @@ public final class TypeBinding {
 			throw new PlsqlMappingException(fields(refused) + " of " + oracleTypeName.replace("\"", "") + " "
 					+ (refused.size() == 1 ? "is" : "are") + " NOT NULL in PL/SQL, and " + javaType.getSimpleName()
 					+ " ignores " + (refused.size() == 1 ? "it" : "them") + " with @PlsqlIgnoreAttributes"
-					+ (writesNull ? "(writesNull = true)" : "") + ": Penitent would send NULL there on every call. " + NOT_NULL_WHY + " Map "
-					+ (refused.size() == 1 ? "the field" : "the fields") + " and give "
+					+ (writesNull ? "(writesNull = true)" : "") + ": Penitent would send NULL there on every call. "
+					+ NOT_NULL_FIELD_WHY + " Map " + (refused.size() == 1 ? "the field" : "the fields") + " and give "
 					+ (refused.size() == 1 ? "it a value" : "each a value") + ", the initial value the type declares"
 					+ " if the routine expects no other; or build the record in a @PlsqlBlock, where it starts at"
-					+ " its initial values, and assign only what Java sends");
+					+ " its initial values, and assign only what Java sends; " + NOT_NULL_WAY_OUT);
 		}
 	}
 
@@ -343,8 +343,8 @@ public final class TypeBinding {
 		throw new PlsqlMappingException(fields(refused) + " of " + oracleTypeName.replace("\"", "") + " "
 				+ (refused.size() == 1 ? "is" : "are") + " NOT NULL in PL/SQL, and " + mapped.substring(1,
 						mapped.length() - 1) + " " + (refused.size() == 1 ? "is" : "are") + " null: Penitent would send"
-				+ " NULL there. " + NOT_NULL_WHY + " Give " + (refused.size() == 1 ? "it a value" : "each a value")
-				+ ", the initial value the type declares if the routine expects no other");
+				+ " NULL there. " + NOT_NULL_FIELD_WHY + " Give " + (refused.size() == 1 ? "it a value" : "each a value")
+				+ ", the initial value the type declares if the routine expects no other; " + NOT_NULL_WAY_OUT);
 	}
 
 	/**
@@ -358,10 +358,25 @@ public final class TypeBinding {
 		requireRecordNullable(where, type, notNull(connection));
 	}
 
-	/** Why a {@code NULL} in a {@code NOT NULL} field is refused, for every message of #436. */
-	public static final String NOT_NULL_WHY = "PL/SQL itself never lets a NULL in there, and a routine may read such a"
-			+ " field as if it were not NULL, answering IS NULL and NVL from its declaration: Oracle 12.2 does so by"
-			+ " default, and later versions in a routine compiled at PLSQL_OPTIMIZE_LEVEL 1.";
+	/**
+	 * What a routine may do with a {@code NULL} in a {@code NOT NULL} field, measured on 12.2, 19c, 21c, 23ai and 26ai
+	 * with drivers 19, 21 and 23 (#483).
+	 */
+	private static final String NOT_NULL_RISK = "a routine may read such a field as if it were not NULL, IS NULL giving"
+			+ " false and NVL giving NULL: Oracle 12.2 and 19c do so by default, and 21c and later in a routine"
+			+ " compiled at PLSQL_OPTIMIZE_LEVEL 1.";
+
+	/** Why a {@code NULL} in a {@code NOT NULL} field alone is refused (#436). */
+	public static final String NOT_NULL_FIELD_WHY = "PL/SQL itself refuses a NULL in such a field, at compile time, and "
+			+ NOT_NULL_RISK;
+
+	/** Why a {@code null} record, whose {@code NOT NULL} fields would be {@code NULL}, is refused (#436, #483). */
+	public static final String NOT_NULL_RECORD_WHY = "PL/SQL accepts NULL for a whole record, as RETURN NULL or a NULL"
+			+ " argument, and its fields are then NULL, the NOT NULL ones included; but " + NOT_NULL_RISK;
+
+	/** The way out of every refusal of #436: the feature that sends the {@code NULL} as PL/SQL would (#483). */
+	public static final String NOT_NULL_WAY_OUT = "or turn PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS off, to send the"
+			+ " NULL at that risk";
 
 	/**
 	 * Fails if {@code type}, a record sent {@code null}, as one of {@code NULL} fields, has {@code notNull} fields:
@@ -374,8 +389,8 @@ public final class TypeBinding {
 		List<String> fields = List.copyOf(notNull);
 		throw new PlsqlMappingException(where + " is null, which Penitent sends as a " + type.qualifiedBindName()
 				.replace("\"", "") + " of NULL fields, as PL/SQL holds a NULL record, and " + fields(fields) + " "
-				+ (fields.size() == 1 ? "is" : "are") + " NOT NULL in PL/SQL. " + NOT_NULL_WHY + " Send a record with"
-				+ " a value in " + (fields.size() == 1 ? "that field" : "those fields"));
+				+ (fields.size() == 1 ? "is" : "are") + " NOT NULL in PL/SQL. " + NOT_NULL_RECORD_WHY + " Send a record"
+				+ " with a value in " + (fields.size() == 1 ? "that field" : "those fields") + "; " + NOT_NULL_WAY_OUT);
 	}
 
 	/** {@code DELAY}, or {@code DELAY and EXPIRATION}, or {@code A, B and C}. */

@@ -29,7 +29,7 @@ final class TypeCache {
 
 	private final PlsqlConverters converters;
 	/** The types described, which the bindings, the collections and the validation read (#169). */
-	private final TypeDescriptions descriptions = new TypeDescriptions();
+	private final TypeDescriptions descriptions;
 
 	/** {@code FOLLOW_SYNONYMS_ON_ERROR}, for every dictionary this proxy reads. */
 	private final boolean followSynonyms;
@@ -48,9 +48,10 @@ final class TypeCache {
 	/** The methods whose types were checked all the way down, on a first call or by validate (#178). */
 	private final java.util.Set<java.lang.reflect.Method> checked = ConcurrentHashMap.newKeySet();
 
-	TypeCache(PlsqlConverters converters, boolean followSynonyms) {
+	TypeCache(PlsqlConverters converters, boolean followSynonyms, boolean checkNotNull) {
 		this.converters = converters;
 		this.followSynonyms = followSynonyms;
+		this.descriptions = new TypeDescriptions(checkNotNull);
 	}
 
 	/** The dictionary, read on {@code connection}, following synonyms on error as the settings say (#394). */

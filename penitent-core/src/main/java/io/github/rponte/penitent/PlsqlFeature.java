@@ -32,7 +32,28 @@ public enum PlsqlFeature {
 	 *
 	 * <p>Spring Boot: {@code penitent.features.follow-synonyms-on-error}.
 	 */
-	FOLLOW_SYNONYMS_ON_ERROR(true);
+	FOLLOW_SYNONYMS_ON_ERROR(true),
+
+	/**
+	 * Refuses a {@code null} in a package RECORD's {@code NOT NULL} field, because a routine may read that NULL as if it
+	 * were not NULL, with no error. On by default.
+	 *
+	 * <p>Turn it off only if your routines read such a NULL right: on Oracle 21c and later, compiled at the default
+	 * {@code PLSQL_OPTIMIZE_LEVEL} 2 or at 3; on 12.2 and 19c, only at level 0. Elsewhere {@code field IS NULL} gives
+	 * false and {@code NVL(field, x)} gives NULL. A routine that writes into the field an expression of it, such as
+	 * {@code p.a := p.a + 1}, fails with {@code ORA-06502}.
+	 *
+	 * <p>On, it covers all that Penitent sends: a parameter, {@code IN OUT} ones included, a field, a collection's
+	 * element and a {@code @PlsqlBlock}'s value, whether the field alone is {@code null} or the whole record; and what a
+	 * mock of {@code penitent-test} returns or matches. Penitent asks the compiler which fields are {@code NOT NULL}, in
+	 * one round trip per method, on its first call or in {@link PlsqlPackages#validate(Object)}.
+	 *
+	 * <p>Off, Penitent asks nothing and refuses nothing: a {@code null} field goes as NULL, and a {@code null} record as
+	 * a record of NULL fields, as PL/SQL's own {@code RETURN NULL} gives (#483).
+	 *
+	 * <p>Spring Boot: {@code penitent.features.check-not-null-record-fields}.
+	 */
+	CHECK_NOT_NULL_RECORD_FIELDS(true);
 
 	private final boolean enabledByDefault;
 
