@@ -171,8 +171,10 @@ class VerifyBesideOtherRoutinesTest {
 
 			verify(mock).takesDate(DAY);
 
-			// the plan of that verify converted first, through the patch: the test proves the order it is about
-			assertThat(filterOfPatched(admin)).as("the filter of the patched plan")
+			// that verify ran with the patch; and its plan, as EXPLAIN PLAN gives it with the patch, converts first: the
+			// test proves the order it is about
+			assertThat(patchedCursors(admin)).as("cursors of the verify's query that used the SQL patch").isPositive();
+			assertThat(filterOfPatched(query)).as("the filter of the patched plan")
 					.doesNotStartWith("(\"EDITION_NAME\"").doesNotStartWith("(\"ROUTINE\"")
 					.doesNotStartWith("\"EDITION_NAME\"").doesNotStartWith("\"ROUTINE\"");
 		} finally {
@@ -203,18 +205,47 @@ class VerifyBesideOtherRoutinesTest {
 		}
 	}
 
-	/** The filter of the plan that the patch was used in. */
-	private static String filterOfPatched(DataSource admin) throws SQLException {
+	/** How many cursors in V$SQL used the patch: the verify's own run, which a stable row of V$SQL tells. */
+	private static int patchedCursors(DataSource admin) throws SQLException {
 		try (Connection connection = admin.getConnection();
-				PreparedStatement select = connection.prepareStatement("""
-						SELECT p.filter_predicates FROM v$sql s JOIN v$sql_plan p
-						    ON p.sql_id = s.sql_id AND p.child_number = s.child_number
-						 WHERE s.sql_patch = ? AND p.filter_predicates IS NOT NULL
-						 ORDER BY s.last_active_time DESC FETCH FIRST 1 ROWS ONLY""")) {
+				PreparedStatement select = connection.prepareStatement("SELECT COUNT(*) FROM v$sql WHERE sql_patch = ?")) {
 			select.setString(1, PATCH);
 			try (ResultSet rs = select.executeQuery()) {
-				assertThat(rs.next()).as("a plan that used the SQL patch").isTrue();
+				rs.next();
+				return rs.getInt(1);
+			}
+		}
+	}
+
+	/**
+	 * The filter of the plan the patch gives {@code query}, from {@code EXPLAIN PLAN} in the test user's session, where
+	 * the query was parsed, and whose note says the patch was used. Not from {@code V$SQL_PLAN}: the 19c Autonomous
+	 * Database Free freed the plan of the verify's cursor within a few hundred milliseconds of its run, while
+	 * {@code V$SQL} kept the cursor, and {@code DBMS_XPLAN.DISPLAY_CURSOR}, which reads the same, lost it as well
+	 * (#485): on 30 runs there, 22 had lost it. The patch turns the binds' peeking off, so the optimizer plans the
+	 * query as {@code EXPLAIN PLAN} does, without their values: on 12.2, 19c, 21c, 23ai and 26ai, its filter held the
+	 * same conditions, in the same order, as {@code V$SQL_PLAN}'s, wherever that kept the plan, but for parentheses
+	 * and, on 26ai, hints of the database's own.
+	 */
+	private static String filterOfPatched(String query) throws SQLException {
+		try (Connection connection = TestDatabase.pool().getConnection();
+				Statement statement = connection.createStatement()) {
+			statement.execute("DELETE FROM plan_table WHERE statement_id = '" + PATCH + "'");
+			statement.execute("EXPLAIN PLAN SET STATEMENT_ID = '" + PATCH + "' FOR " + query);
+			try (ResultSet note = statement.executeQuery("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY("
+					+ "'PLAN_TABLE', '" + PATCH + "', 'BASIC NOTE'))")) {
+				StringBuilder plan = new StringBuilder();
+				while (note.next()) {
+					plan.append(note.getString(1)).append('\n');
+				}
+				assertThat(plan.toString()).as("the plan's note").contains("SQL patch \"" + PATCH + "\" used");
+			}
+			try (ResultSet rs = statement.executeQuery("SELECT filter_predicates FROM plan_table"
+					+ " WHERE statement_id = '" + PATCH + "' AND filter_predicates IS NOT NULL ORDER BY id")) {
+				assertThat(rs.next()).as("a filter in the patched plan").isTrue();
 				return rs.getString(1);
+			} finally {
+				statement.execute("DELETE FROM plan_table WHERE statement_id = '" + PATCH + "'");
 			}
 		}
 	}
