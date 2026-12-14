@@ -33,9 +33,11 @@ All notable changes to this project are listed here. The format follows
   ([#436](https://github.com/rponte/penitent/issues/436)): the driver bound it, and the routine got a value PL/SQL
   itself never lets in, which Oracle 12.2 reads as not NULL by default, as later versions do at
   `PLSQL_OPTIMIZE_LEVEL` 1. No view of the dictionary tells which fields are `NOT NULL`: Penitent asks the compiler,
-  with a block it never runs, once per type, for every RECORD a method sends, in `validate` or on the method's first
-  call, about 1 ms per 10 fields: 0.8 ms an interface validating 500 of them on 26ai, within the noise on 12.2. An `INDEX BY` field, which the compiler takes
-  for one, is left out; a `%ROWTYPE`, whose fields do not inherit their columns' `NOT NULL`, is not affected.
+  with a block per type it never runs, once per type, for every RECORD a method sends, in `validate` or on the
+  method's first call: every RECORD of a method, or of an interface in `validate`, in one round trip
+  ([#479](https://github.com/rponte/penitent/issues/479)), as a block of its own took two. An `INDEX BY` field, which
+  the compiler takes for one, is left out; a `%ROWTYPE`, whose fields do not inherit their columns' `NOT NULL`, is not
+  affected.
 - A connection to Oracle 11.2 or older is refused before anything runs on it, on its first use, by `validate` and as
   the mocks begin, as a driver older than 19 is ([#450](https://github.com/rponte/penitent/issues/450)): its
   dictionary has none of the views a package's types are read from, `ALL_PLSQL_TYPES`, `ALL_PLSQL_TYPE_ATTRS` and

@@ -118,9 +118,25 @@ public final class TypeDescriptions {
 		if (known != null) {
 			return known;
 		}
-		Set<String> detected = NotNullFields.detect(type, candidates, connection);
-		Set<String> raced = notNull.putIfAbsent(type, detected);
-		return raced != null ? raced : detected;
+		askNotNull(Map.of(type, candidates), connection);
+		return notNull.get(type);
+	}
+
+	/**
+	 * Asks which fields of each type of {@code pending}, a type with the fields to ask about, are {@code NOT NULL},
+	 * those not asked yet, in one round trip (#479), and keeps the answers while the proxy lives.
+	 */
+	public void askNotNull(Map<CompositeType, List<String>> pending, Connection connection) {
+		Map<CompositeType, List<String>> unknown = new LinkedHashMap<>();
+		pending.forEach((type, candidates) -> {
+			if (!candidates.isEmpty() && !notNull.containsKey(type)) {
+				unknown.put(type, candidates);
+			}
+		});
+		if (unknown.isEmpty()) {
+			return;
+		}
+		NotNullFields.detect(unknown, connection).forEach(notNull::putIfAbsent);
 	}
 
 	/** The types asked for, as on demand, then what they refer to, ahead. */

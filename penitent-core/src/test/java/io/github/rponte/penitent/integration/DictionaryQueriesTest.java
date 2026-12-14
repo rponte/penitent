@@ -66,8 +66,9 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	 * The cost of {@code action} on a new proxy, as the queries and round trips it took. It runs once before, on
 	 * another proxy: the driver keeps the descriptors of the types it used in a cache of its connection, which the
 	 * first use fills with round trips of its own, so only a connection that has seen the types gives the same
-	 * number every time, as a pooled connection in an application does. A package RECORD that a method sends costs a
-	 * round trip more, the block that asks which of its fields are {@code NOT NULL}, once per type (#436).
+	 * number every time, as a pooled connection in an application does. The package RECORDs a method sends cost a
+	 * round trip more, all of them, the block that asks which of their fields are {@code NOT NULL}, once per type
+	 * (#436, #479).
 	 */
 	private static <T> void assertCost(Class<T> type, Function<T, Object> action, int queries, int roundTrips) {
 		run(PlsqlPackages.create(type, profiler.dataSource()), action);
@@ -223,7 +224,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void rich_record() {
 		assertCost(RecordAndRowtypeTest.Composites.class, s -> s.echoRichRecord(new RecordAndRowtypeTest.RichRecord(1L,
 				new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE), new RecordAndRowtypeTest.Address("A", 1),
-				List.of("a"), List.of("b"))), before18c(11, 9), before18c(15, 12));
+				List.of("a"), List.of("b"))), before18c(11, 9), before18c(14, 11));
 	}
 
 	@Test

@@ -210,10 +210,13 @@ No view of the dictionary tells which fields are `NOT NULL`, on any version. Pen
 assigns NULL to each field, inside `IF 1 = 0`, so that it runs nothing. It sees what was compiled, a wrapped spec, as
 `DBMS_AQ`'s, included. An `INDEX BY` field, which the compiler answers as one, is left out. It asks once per type for
 the proxy's life, for every RECORD a method sends, nested ones included: in `validate`, so that a call after it only
-reads the answer, or else on the method's first call, as the other checks of what a method sends. A block costs about
-1 ms per 10 fields. Validating 500 interfaces of a dictionary of an ERP's size, one RECORD each, it added 0.8 ms an
-interface on 26ai, 3,640 ms against 3,240 ms, and nothing beyond the noise on 12.2, 9,115 ms against 9,123 ms
-(`ValidationAtScaleReport`).
+reads the answer, or else on the method's first call, as the other checks of what a method sends. Every RECORD of a
+method, or of an interface in `validate`, is asked in one round trip
+([#479](https://github.com/rponte/penitent/issues/479)): one block runs each type's block through `EXECUTE IMMEDIATE`,
+which reports the same errors, and still runs nothing, measured on 12.2 and 26ai. The compilations cost about 0.1 ms a
+block; the round trip is what weighs, as a block of its own took two. With 5 ms of latency, 500 blocks took 7.1 s one
+by one and 86 ms in one round trip. Validating 500 interfaces of a dictionary of an ERP's size, one RECORD each, cost a
+round trip an interface, about 0.8 ms on 26ai and nothing beyond the noise on 12.2 (`ValidationAtScaleReport`).
 
 To send such a record:
 

@@ -10,6 +10,7 @@ import java.sql.Struct;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
@@ -98,19 +99,31 @@ public final class CallLog {
 	}
 
 	/**
-	 * Which fields of {@code typeName}, a package RECORD, are {@code NOT NULL} (#436), asked of PL/SQL since
-	 * {@code startNanos}: at debug, the type, the time and the fields; at trace, each block compiled to ask, which is
-	 * SQL alone, and never runs.
+	 * Which fields of each package RECORD of {@code fields}, by its name, are {@code NOT NULL} (#436), asked of PL/SQL
+	 * since {@code startNanos} in {@code rounds} round trips (#479): at debug, a line per type, with the fields, and one
+	 * with the cost, or the cost on the type's line when one type was asked; at trace, {@code roundSql}, the block that
+	 * compiled them, and each of {@code blocks}, which is SQL alone, holds no value and never runs.
 	 */
-	public static void notNullFields(String typeName, long startNanos, java.util.Collection<String> fields,
-			List<String> blocks) {
+	public static void notNullFields(Map<String, ? extends java.util.Collection<String>> fields, List<String> blocks,
+			int rounds, String roundSql, long startNanos) {
 		if (CALLS.isDebugEnabled()) {
-			CALLS.debug("Read NOT NULL       : fields of {}: {} ({} {}, {} ms)", typeName,
-					fields.isEmpty() ? "none" : String.join(", ", fields), blocks.size(),
-					blocks.size() == 1 ? "block" : "blocks", elapsedMillis(startNanos));
+			String cost = blocks.size() + (blocks.size() == 1 ? " block, " : " blocks, ") + rounds
+					+ (rounds == 1 ? " round trip, " : " round trips, ") + elapsedMillis(startNanos) + " ms";
+			List<String> lines = new ArrayList<>();
+			fields.forEach((type, names) -> lines.add("fields of " + type + ": "
+					+ (names.isEmpty() ? "none" : String.join(", ", names))));
+			if (lines.size() == 1) {
+				lines.set(0, lines.get(0) + " (" + cost + ")");
+			} else {
+				lines.add(fields.size() + " types, " + cost);
+			}
+			lines(CALLS, false, "Read NOT NULL", String.join("\n", lines));
 		}
 		if (CALLS.isTraceEnabled()) {
-			blocks.forEach(block -> lines(CALLS, true, "-> SQL", block));
+			lines(CALLS, true, "-> SQL", roundSql);
+			for (int i = 0; i < blocks.size(); i++) {
+				lines(CALLS, true, "-> block " + (i + 1) + " of " + blocks.size(), blocks.get(i));
+			}
 		}
 	}
 
