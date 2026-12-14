@@ -173,6 +173,27 @@ class CallLoggingTest extends OracleIntegrationTest {
 	}
 
 	@Test
+	@DisplayName("a list the database may have cut, asked again: each round under a label of its own, its blocks"
+			+ " numbered within it, and the round's SQL once (#479)")
+	void not_null_fields_in_two_rounds() {
+		enable(CALL, Level.TRACE);
+		NotNullFieldTest.Eight eight = new NotNullFieldTest.Eight(1, 1, 1, 1, 1, 1, 1, 1, null, null);
+
+		pkg(NotNullFieldTest.Cut.class).sumOf(eight);
+
+		assertThat(lineStartingWith("DEBUG Read NOT NULL")).matches("DEBUG Read NOT NULL       : fields of"
+				+ " PENITENT_IT_CORE\\.FIXTURE_NOT_NULL_CUT\\.EIGHT_T: N1, N2, N3, N4, N5, N6, N7, N8"
+				+ " \\(2 blocks, 2 round trips, \\d+ ms\\)");
+		List<String> labels = lines().stream().filter(l -> l.startsWith("TRACE -> ")).toList();
+		assertThat(labels).containsExactly(
+				"TRACE -> SQL              : declare",
+				"TRACE -> block 1 of 1     : begin",
+				"TRACE -> round 2          : the same SQL, from the field after the last one reported",
+				"TRACE -> block 1 of 1     : begin");
+		assertThat(labels).allSatisfy(l -> assertThat(l.indexOf(" : ")).isEqualTo("TRACE ".length() + 19));
+	}
+
+	@Test
 	@DisplayName("off by default: nothing is logged without configuration")
 	void off_by_default() {
 		// without a level of their own, the loggers inherit the root's, which an application leaves at INFO or WARN

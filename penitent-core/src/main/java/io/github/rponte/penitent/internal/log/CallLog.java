@@ -100,15 +100,17 @@ public final class CallLog {
 
 	/**
 	 * Which fields of each package RECORD of {@code fields}, by its name, are {@code NOT NULL} (#436), asked of PL/SQL
-	 * since {@code startNanos} in {@code rounds} round trips (#479): at debug, a line per type, with the fields, and one
-	 * with the cost, or the cost on the type's line when one type was asked; at trace, {@code roundSql}, the block that
-	 * compiled them, and each of {@code blocks}, which is SQL alone, holds no value and never runs.
+	 * since {@code startNanos}, in a round trip for each of {@code rounds}, its blocks (#479): at debug, a line per
+	 * type, with the fields, and one with the cost, or the cost on the type's line when one type was asked; at trace,
+	 * {@code roundSql}, the block that compiled them, once, and each round's blocks, numbered within the round, a round
+	 * after the first under a label of its own. A block is SQL alone, holds no value and never runs.
 	 */
-	public static void notNullFields(Map<String, ? extends java.util.Collection<String>> fields, List<String> blocks,
-			int rounds, String roundSql, long startNanos) {
+	public static void notNullFields(Map<String, ? extends java.util.Collection<String>> fields,
+			List<List<String>> rounds, String roundSql, long startNanos) {
 		if (CALLS.isDebugEnabled()) {
-			String cost = blocks.size() + (blocks.size() == 1 ? " block, " : " blocks, ") + rounds
-					+ (rounds == 1 ? " round trip, " : " round trips, ") + elapsedMillis(startNanos) + " ms";
+			int blocks = rounds.stream().mapToInt(List::size).sum();
+			String cost = blocks + (blocks == 1 ? " block, " : " blocks, ") + rounds.size()
+					+ (rounds.size() == 1 ? " round trip, " : " round trips, ") + elapsedMillis(startNanos) + " ms";
 			List<String> lines = new ArrayList<>();
 			fields.forEach((type, names) -> lines.add("fields of " + type + ": "
 					+ (names.isEmpty() ? "none" : String.join(", ", names))));
@@ -121,8 +123,14 @@ public final class CallLog {
 		}
 		if (CALLS.isTraceEnabled()) {
 			lines(CALLS, true, "-> SQL", roundSql);
-			for (int i = 0; i < blocks.size(); i++) {
-				lines(CALLS, true, "-> block " + (i + 1) + " of " + blocks.size(), blocks.get(i));
+			for (int r = 0; r < rounds.size(); r++) {
+				List<String> blocks = rounds.get(r);
+				if (r > 0) {
+					lines(CALLS, true, "-> round " + (r + 1), "the same SQL, from the field after the last one reported");
+				}
+				for (int i = 0; i < blocks.size(); i++) {
+					lines(CALLS, true, "-> block " + (i + 1) + " of " + blocks.size(), blocks.get(i));
+				}
 			}
 		}
 	}

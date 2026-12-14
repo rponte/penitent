@@ -58,7 +58,18 @@ DEBUG <- completed        : # ms
   TRACE                         ...
   ```
 
-  It is SQL alone, at the `call` logger: the blocks hold no value.
+  It is SQL alone, at the `call` logger: the blocks hold no value. A block asks about at most 10 fields; when the
+  database may have cut its answer short, a second round asks again from the field after the last one reported, under
+  a label of its own, with its blocks numbered within it:
+
+  <!-- snippet: untested -->
+  ```text
+  TRACE -> block 1 of 1     : begin
+  TRACE                         ...
+  TRACE -> round 2          : the same SQL, from the field after the last one reported
+  TRACE -> block 1 of 1     : begin
+  TRACE                         ...
+  ```
 
 - **Values are shown as the database sees them:** an OBJECT shows up with its type name and its attributes, in the
   type's order, in both directions.
