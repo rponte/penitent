@@ -30,7 +30,8 @@ DEBUG <- completed        : # ms
   [How Penitent works](concepts.md#what-happens-in-a-call).
 - **`Read NOT NULL`** shows up once for each package RECORD a method sends, on its first call or in `validate`: which
   of its fields PL/SQL declares `NOT NULL`, and so which Penitent refuses to send `null`
-  ([Compatibility](compatibility.md#a-null-in-a-records-not-null-field-refused)). No view of the dictionary tells it,
+  ([Compatibility](compatibility.md#a-null-in-a-records-not-null-field-refused)); never with
+  [`CHECK_NOT_NULL_RECORD_FIELDS`](settings.md#features) off, which asks nothing. No view of the dictionary tells it,
   so Penitent asks the compiler, with a block per type that never runs. Every RECORD a method sends, or an interface in
   `validate`, is asked in one round trip: a line per type, with its fields, and one with the cost, or the cost on the
   type's line when there is one. At trace, the block that compiles them, and each block:

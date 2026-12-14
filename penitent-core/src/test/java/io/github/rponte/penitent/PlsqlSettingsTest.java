@@ -173,13 +173,14 @@ class PlsqlSettingsTest {
 	@DisplayName("toString shows every feature, on or off, so the state is never hidden")
 	void features_in_to_string() {
 		assertThat(PlsqlSettings.defaults()).hasToString("PlsqlSettings[converters=[], bind=BY_POSITION,"
-				+ " exceptionTranslator=creator's default, features={FOLLOW_SYNONYMS_ON_ERROR=true}]");
+				+ " exceptionTranslator=creator's default, features={FOLLOW_SYNONYMS_ON_ERROR=true,"
+				+ " CHECK_NOT_NULL_RECORD_FIELDS=true}]");
 		assertThat(PlsqlSettings.defaults().withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, false))
 				.hasToString("PlsqlSettings[converters=[], bind=BY_POSITION, exceptionTranslator=creator's default,"
-						+ " features={FOLLOW_SYNONYMS_ON_ERROR=false}]");
+						+ " features={FOLLOW_SYNONYMS_ON_ERROR=false, CHECK_NOT_NULL_RECORD_FIELDS=true}]");
 		assertThat(PlsqlSettings.defaults().withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, false)
 				.withFeature(PlsqlFeature.FOLLOW_SYNONYMS_ON_ERROR, true).toString())
-				.contains("features={FOLLOW_SYNONYMS_ON_ERROR=true}");
+				.contains("features={FOLLOW_SYNONYMS_ON_ERROR=true,");
 		for (PlsqlFeature feature : PlsqlFeature.values()) {
 			assertThat(PlsqlSettings.defaults().toString()).as(feature.name()).contains(feature.name() + "=");
 		}

@@ -184,6 +184,16 @@ class PlsqlAutoConfigurationTest {
 	}
 
 	@Test
+	@DisplayName("penitent.features.check-not-null-record-fields: on unset, off when set so (#483)")
+	void check_not_null_record_fields_property() {
+		runner.run(context -> assertThat(context.getBean(PlsqlSettings.class)
+				.isEnabled(PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS)).isTrue());
+		runner.withPropertyValues("penitent.features.check-not-null-record-fields=false")
+				.run(context -> assertThat(context.getBean(PlsqlSettings.class)
+						.isEnabled(PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS)).isFalse());
+	}
+
+	@Test
 	@DisplayName("a feature from an environment variable, PENITENT_FEATURES_FOLLOW_SYNONYMS_ON_ERROR, or a system property")
 	void feature_from_the_environment() {
 		runner.withInitializer(context -> context.getEnvironment().getPropertySources().addFirst(

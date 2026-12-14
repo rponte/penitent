@@ -44,6 +44,14 @@ public final class TypeDescriptions {
 	/** The {@code NOT NULL} fields of each package RECORD asked about (#436), asked of PL/SQL once. */
 	private final ConcurrentMap<CompositeType, Set<String>> notNull = new ConcurrentHashMap<>();
 
+	/** {@code CHECK_NOT_NULL_RECORD_FIELDS}: off, no field is a candidate, so none is asked about or refused (#483). */
+	private final boolean checkNotNull;
+
+	/** Descriptions that ask which fields of a RECORD are {@code NOT NULL} when {@code checkNotNull}. */
+	public TypeDescriptions(boolean checkNotNull) {
+		this.checkNotNull = checkNotNull;
+	}
+
 	/** {@code type}'s attributes, none if it is not there; read, with what it refers to, if it was not described yet. */
 	public TypeDescription.Composite composite(CompositeType type, Dictionary dictionary) {
 		TypeDescription.Composite known = composites.get(type);
@@ -87,10 +95,11 @@ public final class TypeDescriptions {
 	 * The fields of {@code type} that may be asked whether they are {@code NOT NULL} (see {@link NotNullFields}): every
 	 * field of a package RECORD, but an {@code INDEX BY} one, which answers as one without a constraint; none of an
 	 * OBJECT, whose attributes cannot be {@code NOT NULL}, nor of a {@code %ROWTYPE}, a cursor's included, whose fields
-	 * do not inherit the columns' constraints.
+	 * do not inherit the columns' constraints. None at all with {@code CHECK_NOT_NULL_RECORD_FIELDS} off (#483), so that
+	 * nothing is asked of the database, nor refused.
 	 */
 	public List<String> notNullCandidates(CompositeType type, Dictionary dictionary) {
-		if (type.kind() != CompositeType.Kind.PLSQL_RECORD || type.isCursorRowtype()) {
+		if (!checkNotNull || type.kind() != CompositeType.Kind.PLSQL_RECORD || type.isCursorRowtype()) {
 			return List.of();
 		}
 		List<String> candidates = new java.util.ArrayList<>();

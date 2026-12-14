@@ -1061,8 +1061,9 @@ declare the field as a RECORD of the package, or as a table's `%ROWTYPE`.
   `null` in the record's compact constructor.
 - **A `NOT NULL` field** of a RECORD, written so, of a `NOT NULL` subtype or anchored to a `NOT NULL` item, is refused
   `null` before the call, naming the field and the property, and so is a RECORD sent `null` as a whole that has one
-  ([#436](https://github.com/rponte/penitent/issues/436)): PL/SQL itself never lets a NULL in there, and a routine
-  may read it as if it were not NULL. Give it a value, such as the one the record starts with in PL/SQL.
+  ([#436](https://github.com/rponte/penitent/issues/436)): a routine may read such a field as if it were not NULL.
+  Give it a value, such as the one the record starts with in PL/SQL, or turn
+  [`CHECK_NOT_NULL_RECORD_FIELDS`](settings.md#features) off to send it as PL/SQL would, at that risk.
   [Compatibility](compatibility.md#a-null-in-a-records-not-null-field-refused) has the measures and the ways out.
 - **A type named through a synonym,** public or private, as a routine names another schema's types, or Oracle's own,
   as `dbms_aq.message_properties_t`, is the type behind the synonym: for a parameter, a return value, an attribute,
@@ -1121,8 +1122,9 @@ public record CityAddressToSend(String street, String city) {
 `validate` says the same as the call: it refuses a method that sends such a class without `writesNull`, at any depth,
 and passes one that only reads it.
 
-`writesNull` does not cover a RECORD's `NOT NULL` field: the NULL would go on every call, which PL/SQL never lets in
-there, so such a class is refused by the call and by `validate` all the same
+`writesNull` does not cover a RECORD's `NOT NULL` field: the NULL would go on every call, which PL/SQL refuses to
+write there, so such a class is refused by the call and by `validate` all the same, unless
+`CHECK_NOT_NULL_RECORD_FIELDS` is off
 ([#436](https://github.com/rponte/penitent/issues/436)). Map the field, with the value the record starts with, or
 build the record in a [`@PlsqlBlock`](anonymous-blocks.md), where it starts at its initial values.
 

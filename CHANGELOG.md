@@ -22,17 +22,30 @@ All notable changes to this project are listed here. The format follows
 3. A `null` sent into a RECORD's field that PL/SQL declares `NOT NULL` is refused before the call, naming the field
    ([#436](https://github.com/rponte/penitent/issues/436)): in an `IN` or an `IN OUT`, a nested record, a
    collection's element, a `@PlsqlBlock`'s value and a stub's value, and a RECORD sent `null` as a whole that has such
-   a field. It reached the routine, which on 12.2, by default, read it as if it were not NULL. A class that leaves such
-   a field out with `@PlsqlIgnoreAttributes(writesNull = true)` is refused by `validate` and by the first call. Give
-   the field a value, such as the one the record starts with in PL/SQL: for `DBMS_AQ.MESSAGE_PROPERTIES_T`, `DELAY` 0,
-   `EXPIRATION` -1 and `DELIVERY_MODE` 1.
+   a field. It reached the routine, which on 12.2 and 19c, by default, read it as if it were not NULL. A class that
+   leaves such a field out with `@PlsqlIgnoreAttributes(writesNull = true)` is refused by `validate` and by the first
+   call. Give the field a value, such as the one the record starts with in PL/SQL: for
+   `DBMS_AQ.MESSAGE_PROPERTIES_T`, `DELAY` 0, `EXPIRATION` -1 and `DELIVERY_MODE` 1. Or, for an application that lives
+   with the risk, turn `PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS` off
+   ([#483](https://github.com/rponte/penitent/issues/483)), which sends the NULL as before.
+
+### Added
+
+- `PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS`, on by default, and `penitent.features.check-not-null-record-fields` in
+  Spring Boot ([#483](https://github.com/rponte/penitent/issues/483)): off, Penitent neither asks which fields of a
+  RECORD are `NOT NULL` nor refuses a `null` in one, and sends what PL/SQL itself would, a record of NULL fields for a
+  `null` record. PL/SQL refuses a NULL in one field at compile time, but accepts it for a whole record, as
+  `RETURN NULL`, `r := NULL` or a NULL argument, at any depth and as a collection's element, measured on 11.2, 12.2,
+  19c, 21c, 23ai and 26ai with drivers 19, 21 and 23. A stub of `penitent-test` may then return a record `null`; a
+  NULL in such a field alone fails to compile in a stub, with a message that says what to stub instead.
 
 ### Changed
 
 - A `null` in a RECORD's `NOT NULL` field is refused before the call, on every version
-  ([#436](https://github.com/rponte/penitent/issues/436)): the driver bound it, and the routine got a value PL/SQL
-  itself never lets in, which Oracle 12.2 reads as not NULL by default, as later versions do at
-  `PLSQL_OPTIMIZE_LEVEL` 1. No view of the dictionary tells which fields are `NOT NULL`: Penitent asks the compiler,
+  ([#436](https://github.com/rponte/penitent/issues/436)): the driver bound it, and the routine got a NULL that a
+  routine may read as not NULL, as Oracle 12.2 and 19c do by default and 21c and later at `PLSQL_OPTIMIZE_LEVEL` 1
+  ([#483](https://github.com/rponte/penitent/issues/483)). The refusal tells a NULL field, which PL/SQL itself refuses
+  to write, from a NULL record, which PL/SQL accepts, and names `CHECK_NOT_NULL_RECORD_FIELDS` as the way out. No view of the dictionary tells which fields are `NOT NULL`: Penitent asks the compiler,
   with a block per type it never runs, once per type, for every RECORD a method sends, in `validate` or on the
   method's first call: every RECORD of a method, or of an interface in `validate`, in one round trip
   ([#479](https://github.com/rponte/penitent/issues/479)), as a block of its own took two. An `INDEX BY` field, which

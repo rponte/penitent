@@ -15,8 +15,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.rponte.penitent.PlsqlFeature;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
+import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
@@ -36,6 +38,9 @@ class StubNotNullFieldTest {
 
 		BigDecimal takesOpts(Opts pOpts);
 	}
+
+	private static final PlsqlSettings OFF = PlsqlSettings.defaults()
+			.withFeature(PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS, false);
 
 	private static DataSource dataSource;
 
@@ -87,5 +92,32 @@ class StubNotNullFieldTest {
 		when(mock.takesOpts(any())).thenReturn(BigDecimal.TEN);
 		assertThat(PlsqlPackages.create(NotNulls.class, dataSource).takesOpts(new Opts(BigDecimal.ONE, null)))
 				.isEqualByComparingTo("10");
+	}
+
+	@Test
+	@DisplayName("CHECK_NOT_NULL_RECORD_FIELDS off (#483): a null record returned is stubbed, and the routine gets"
+			+ " PL/SQL's NULL record, its NOT NULL field NULL")
+	void unchecked_null_record() {
+		NotNulls mock = mocks.mock(NotNulls.class, OFF);
+
+		when(mock.optsOf("CE")).thenReturn(null);
+
+		NotNulls real = PlsqlPackages.create(NotNulls.class, dataSource, OFF);
+		assertThat(real.optsOf("CE")).isEqualTo(new Opts(null, null));
+	}
+
+	@Test
+	@DisplayName("CHECK_NOT_NULL_RECORD_FIELDS off (#483): NULL in the NOT NULL field alone, returned or matched, fails"
+			+ " saying that PL/SQL writes no such record, and what to stub instead")
+	void unchecked_field() {
+		NotNulls mock = mocks.mock(NotNulls.class, OFF);
+
+		assertThatThrownBy(() -> when(mock.optsOf("SP")).thenReturn(new Opts(null, "x")))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS off")
+				.hasMessageContaining("stub the whole record as null");
+		assertThatThrownBy(() -> when(mock.takesOpts(new Opts(null, "x"))).thenReturn(BigDecimal.ONE))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("stub the whole record as null");
 	}
 }

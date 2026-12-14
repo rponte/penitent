@@ -692,8 +692,9 @@ public final class MockSession implements RowTypes {
 			throw new IllegalStateException(tooLarge);
 		}
 		if (!errors.isEmpty()) {
-			throw new IllegalStateException(undeclaredRaise(pkg, errors) + "the mocked body of " + pkg
-					+ " does not compile:\n  " + String.join("\n  ", errors) + "\n" + mocked);
+			throw new IllegalStateException(undeclaredRaise(pkg, errors) + nullInNotNullField(errors)
+					+ "the mocked body of " + pkg + " does not compile:\n  " + String.join("\n  ", errors) + "\n"
+					+ mocked);
 		}
 		return generated.get(BodyRewriter.callKey(any));
 	}
@@ -717,6 +718,22 @@ public final class MockSession implements RowTypes {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Why a stub's record does not compile with {@code PLS-00567}, "cannot pass NULL to a NOT NULL constrained formal
+	 * parameter": a {@code NULL} in a {@code NOT NULL} field, which only {@code CHECK_NOT_NULL_RECORD_FIELDS} off lets
+	 * through (#483). PL/SQL writes no such record in an expression, as a mock writes a stub's, and holds one only as
+	 * a NULL record some of whose fields are assigned. Empty for any other error.
+	 */
+	private static String nullInNotNullField(List<String> errors) {
+		if (errors.stream().noneMatch(error -> error.contains("PLS-00567"))) {
+			return "";
+		}
+		return "a stub gives NULL to a NOT NULL field of a RECORD, which PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS off"
+				+ " lets through, but PL/SQL writes no such record in an expression, as a mock writes the stub's, and"
+				+ " refuses it with PLS-00567. Give the field a value, or stub the whole record as null, which the"
+				+ " routine gets as PL/SQL's NULL record, its NOT NULL fields NULL too. ";
 	}
 
 	/**
