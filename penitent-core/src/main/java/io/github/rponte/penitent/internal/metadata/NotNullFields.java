@@ -48,6 +48,14 @@ public final class NotNullFields {
 	private NotNullFields() {
 	}
 
+	/** How many blocks were compiled, in this JVM: for a test to tell when the library asks. */
+	private static final java.util.concurrent.atomic.AtomicLong BLOCKS = new java.util.concurrent.atomic.AtomicLong();
+
+	/** How many blocks were compiled to ask which fields are {@code NOT NULL}, in this JVM. */
+	public static long blocksCompiled() {
+		return BLOCKS.get();
+	}
+
 	/** The fields of {@code type}, among {@code fields}, that are {@code NOT NULL}, in their order. */
 	static Set<String> detect(CompositeType type, List<String> fields, Connection connection) {
 		Set<String> notNull = new LinkedHashSet<>();
@@ -66,6 +74,7 @@ public final class NotNullFields {
 
 	/** The indexes in {@code chunk} of the fields the compiler reported as {@code NOT NULL}, in order. */
 	private static List<Integer> reported(CompositeType type, List<String> chunk, Connection connection) {
+		BLOCKS.incrementAndGet();
 		try (Statement statement = connection.createStatement()) {
 			statement.execute(block(type, chunk));
 			return List.of();

@@ -211,6 +211,9 @@ public final class TypeBinding {
 	 */
 	public void requireSendable(DriverProfile driver, Connection connection) {
 		requireWritable();
+		// which fields are NOT NULL, asked now, for validate and the method's first call, so that a later call only
+		// reads the answer, whatever its values (#436)
+		notNull(connection);
 		requireIgnoredNullable(connection);
 		for (Attribute attribute : attributes) {
 			if (attribute.shape() instanceof Shape.CollectionOf collection && collection.scalar() != null
@@ -276,8 +279,8 @@ public final class TypeBinding {
 
 	/**
 	 * Fails if {@code values}, the Struct's, hold {@code NULL} in a {@code NOT NULL} field (#436): a Java {@code null},
-	 * or what a converter gave, or an ignored field. Asked of PL/SQL only when a field is {@code null}, if
-	 * {@code validate} or the method's first call did not ask already.
+	 * or what a converter gave, or an ignored field. Answered from what {@code validate} or the method's first call
+	 * asked; asked of PL/SQL here only for a type neither did, as a stub's value.
 	 */
 	private void requireNotNullFilled(Object[] values, Connection connection) {
 		if (notNullCandidates.isEmpty()) {

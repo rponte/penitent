@@ -20,6 +20,7 @@ import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.metadata.NotNullFields;
 
 /**
  * A {@code NULL} sent into a RECORD's field that PL/SQL declares {@code NOT NULL} (#436). Neither the driver nor the
@@ -235,6 +236,27 @@ class NotNullFieldTest extends OracleIntegrationTest {
 				LocalDate.of(2026, 1, 2));
 		assertThatThrownBy(() -> pkg(WithoutText.class).seen(value))
 				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining(message);
+	}
+
+	@Test
+	@DisplayName("validate asks which fields are NOT NULL for every record a method sends, nested ones included: a call"
+			+ " after it, with a null or without, compiles no block")
+	void validate_asks_up_front() {
+		NotNulls fresh = pkg(NotNulls.class);
+		long before = NotNullFields.blocksCompiled();
+		PlsqlPackages.validate(fresh);
+		long validated = NotNullFields.blocksCompiled();
+		assertThat(validated).as("blocks compiled by validate").isGreaterThan(before);
+
+		assertThatThrownBy(() -> fresh.sumOf(new Wide(1, 1, null, 1, 1, 1, 1, 1, 1, 1, 1, null, 1, 1, null, null)))
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("F15 of ");
+		assertThatThrownBy(() -> fresh.seenOuter(new Outer("a", new Inner(null, "y"))))
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("X of ");
+		assertThatThrownBy(() -> fresh.countOf(Arrays.asList(Kinds.filled(), null)))
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("element 2 of ");
+		assertThat(fresh.seen(Kinds.filled())).isEqualTo("1/-/t");
+		assertThat(fresh.camelOf(new Mixed(BigDecimal.ONE, null))).isEqualByComparingTo("1");
+		assertThat(NotNullFields.blocksCompiled()).as("blocks compiled by the calls after validate").isEqualTo(validated);
 	}
 
 	@Test

@@ -66,7 +66,8 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	 * The cost of {@code action} on a new proxy, as the queries and round trips it took. It runs once before, on
 	 * another proxy: the driver keeps the descriptors of the types it used in a cache of its connection, which the
 	 * first use fills with round trips of its own, so only a connection that has seen the types gives the same
-	 * number every time, as a pooled connection in an application does.
+	 * number every time, as a pooled connection in an application does. A package RECORD that a method sends costs a
+	 * round trip more, the block that asks which of its fields are {@code NOT NULL}, once per type (#436).
 	 */
 	private static <T> void assertCost(Class<T> type, Function<T, Object> action, int queries, int roundTrips) {
 		run(PlsqlPackages.create(type, profiler.dataSource()), action);
@@ -134,7 +135,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void record() {
 		assertCost(RecordAndRowtypeTest.Composites.class,
 				s -> s.echoRecord(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE)), before18c(5, 3),
-				before18c(7, 4));
+				before18c(8, 5));
 	}
 
 	@Test
@@ -191,7 +192,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void record_through_a_synonym() {
 		TypesThroughSynonymsTest.Entry entry = new TypesThroughSynonymsTest.Entry(1, "one");
 		assertCost(TypesThroughSynonymsTest.Synonyms.class,
-				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), before18c(9, 6), before18c(11, 7));
+				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), before18c(9, 6), before18c(12, 8));
 	}
 
 	@Test
@@ -208,7 +209,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void collection_of_records() {
 		assertCost(RecordAndRowtypeTest.Composites.class,
 				s -> s.echoRecords(List.of(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE))),
-				before18c(7, 5), before18c(9, 6));
+				before18c(7, 5), before18c(10, 7));
 	}
 
 	@Test
@@ -222,7 +223,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void rich_record() {
 		assertCost(RecordAndRowtypeTest.Composites.class, s -> s.echoRichRecord(new RecordAndRowtypeTest.RichRecord(1L,
 				new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE), new RecordAndRowtypeTest.Address("A", 1),
-				List.of("a"), List.of("b"))), before18c(11, 9), before18c(13, 10));
+				List.of("a"), List.of("b"))), before18c(11, 9), before18c(15, 12));
 	}
 
 	@Test
@@ -249,7 +250,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	@DisplayName("validating an interface of 33 methods with OUT parameters and composites")
 	void validate_outputs() {
 		assertCost(OutParametersTest.Outputs.class, DictionaryQueriesTest::validate, before18c(11, 9),
-				before18c(12, 9));
+				before18c(13, 10));
 	}
 
 	@Test
