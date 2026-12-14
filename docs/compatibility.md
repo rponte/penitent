@@ -207,10 +207,13 @@ So on 12.2, a routine compiled as usual would decide wrong without an error. For
 - in `penitent-test`, a stub's value, returned, set as an `OUT` or matched.
 
 No view of the dictionary tells which fields are `NOT NULL`, on any version. Penitent asks the compiler: a block that
-assigns NULL to each field, inside `IF 1 = 0`, so that it runs nothing, compiled once per type for the proxy's life,
-when a field is about to go NULL or the class ignores one. It costs about 1 ms per 10 fields, measured on 12.2, 23ai
-and 26ai, and sees what was compiled, a wrapped spec, as `DBMS_AQ`'s, included. An `INDEX BY` field, which the
-compiler answers as one, is left out.
+assigns NULL to each field, inside `IF 1 = 0`, so that it runs nothing. It sees what was compiled, a wrapped spec, as
+`DBMS_AQ`'s, included. An `INDEX BY` field, which the compiler answers as one, is left out. It asks once per type for
+the proxy's life, for every RECORD a method sends, nested ones included: in `validate`, so that a call after it only
+reads the answer, or else on the method's first call, as the other checks of what a method sends. A block costs about
+1 ms per 10 fields. Validating 500 interfaces of a dictionary of an ERP's size, one RECORD each, it added 0.8 ms an
+interface on 26ai, 3,640 ms against 3,240 ms, and nothing beyond the noise on 12.2, 9,115 ms against 9,123 ms
+(`ValidationAtScaleReport`).
 
 To send such a record:
 
