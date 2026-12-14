@@ -685,6 +685,10 @@ argument shows its document as text, a date the ISO text the database recorded, 
 type, a collection or a record its attributes and elements, as JSON, or `(not recorded)` for one the mocks do not
 write ([Match an object type, a record or a collection by value](#stubbing-a-routine)).
 
+A routine's calls are counted apart from those of the other routines of the test, whatever their arguments' types: a
+date is read back as a date only on the routine's own calls, whatever order the database evaluates the query in
+([#472](https://github.com/rponte/penitent/issues/472)).
+
 ### Replacing a view or a package
 
 A stub replaces one routine. When a test needs to replace a whole object, most often a **view** whose rows come from

@@ -1127,7 +1127,8 @@ public final class MockSession implements RowTypes {
 		Map<String, Integer> javaIndexes = javaIndexes(routine, invocation);
 		RoutineInvocationHandler handler = Views.handlerOf(describerOf(invocation.mock()));
 		StringBuilder sql = new StringBuilder(" FROM PENITENT_MOCK_CALLS WHERE EDITION_NAME = ? AND ROUTINE = ?");
-		List<Expected> binds = new ArrayList<>();
+		List<Bind> binds = new ArrayList<>();
+		String key = BodyRewriter.callKey(routine);
 		// what each argument compared in Java takes, by its index in the recording
 		Map<Integer, Check> checks = new LinkedHashMap<>();
 		int calls;
@@ -1176,7 +1177,7 @@ public final class MockSession implements RowTypes {
 						sql.append(" AND JSON_EQUAL(JSON_QUERY(ARGS, '$[").append(index)
 								.append("]' RETURNING CLOB), JSON_OBJECT('v' VALUE JSON(?) RETURNING CLOB))");
 						binds.add(expected(parameter, handler.encodeParameter(invocation.method(),
-								javaIndexes.get(parameter.name()), ((Matcher.Equal) matcher).value(), connection)));
+								javaIndexes.get(parameter.name()), ((Matcher.Equal) matcher).value(), connection))::bind);
 					} else if (matcher instanceof Matcher.IsNull || matcher instanceof Matcher.Equal) {
 						sql.append(" AND NOT JSON_EXISTS(ARGS, '$[").append(index).append("].v')");
 					}
@@ -1204,8 +1205,9 @@ public final class MockSession implements RowTypes {
 						String text = (String) expected.value();
 						checks.put(index, element -> text.equals(textOf(element)));
 					} else {
-						sql.append(" AND ").append(recorded).append(" = ?");
-						binds.add(expected);
+						sql.append(" AND ").append(guarded(recorded)).append(" = ?");
+						guard(binds, key);
+						binds.add(expected::bind);
 					}
 				} else if (recorded == null) {
 					// text, which only Java reads whole on every version: NULL is the JSON null
@@ -1213,9 +1215,10 @@ public final class MockSession implements RowTypes {
 						checks.put(index, element -> textOf(element) == null);
 					}
 				} else {
-					String check = matcher == null ? null : matcher.condition(recorded);
+					String check = matcher == null ? null : matcher.condition(guarded(recorded));
 					if (check != null) {
 						sql.append(" AND ").append(check);
+						guard(binds, key);
 					}
 				}
 				index++;
@@ -1223,7 +1226,7 @@ public final class MockSession implements RowTypes {
 			try (PreparedStatement count = connection.prepareStatement((checks.isEmpty() ? "SELECT COUNT(*)"
 					: "SELECT ARGS") + sql)) {
 				count.setString(1, edition);
-				count.setString(2, BodyRewriter.callKey(routine));
+				count.setString(2, key);
 				for (int i = 0; i < binds.size(); i++) {
 					binds.get(i).bind(count, i + 3);
 				}
@@ -2069,6 +2072,33 @@ public final class MockSession implements RowTypes {
 			return "JSON_VALUE(ARGS, '$[" + index + "]' RETURNING NUMBER)";
 		}
 		return null;
+	}
+
+	/**
+	 * {@code recorded}, a recorded argument read back as its type (see {@link #recorded}), converted only on the calls
+	 * of the routine verified, in the test's edition (#472). The table holds the calls of every routine of the test,
+	 * each argument as its own type wrote it, and Oracle promises no order for the conditions of a {@code WHERE}: by
+	 * the table's statistics, the optimizer may put the conversion before {@code ROUTINE = ?}, and then convert
+	 * another routine's argument, as {@code TO_DATE} of a number's {@code 24.9}, which raises {@code ORA-01840}. A
+	 * searched {@code CASE} never evaluates the expression of a condition that is not true, as Oracle documents its
+	 * short-circuit evaluation: on another routine's call the expression is {@code NULL}, and the call is left out by
+	 * the query's own {@code ROUTINE = ?}, even for {@code IS NULL}; a conversion that fails on the routine's own call
+	 * still raises. Its two binds, the edition and the routine's key, are added by {@link #guard}, in the same place.
+	 */
+	private static String guarded(String recorded) {
+		return "CASE WHEN EDITION_NAME = ? AND ROUTINE = ? THEN " + recorded + " END";
+	}
+
+	/** Binds the edition and the routine's key of a {@link #guarded} expression, in its place among {@code binds}. */
+	private void guard(List<Bind> binds, String key) {
+		binds.add((statement, position) -> statement.setString(position, edition));
+		binds.add((statement, position) -> statement.setString(position, key));
+	}
+
+	/** A value bound to a verification's query at its position. */
+	@FunctionalInterface
+	private interface Bind {
+		void bind(PreparedStatement statement, int position) throws SQLException;
 	}
 
 	/** What an argument compared in Java takes, given the text the recording holds at its index. */
