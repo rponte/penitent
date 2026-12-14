@@ -49,6 +49,16 @@ All notable changes to this project are listed here. The format follows
   had drifted from it, without Oracle 12.2 and with drivers before 19 as not measured; a test now keeps the two
   summaries the same.
 
+### Fixed
+
+- `verify` of a `DATE`, a `TIMESTAMP`, a `TIMESTAMP WITH TIME ZONE` or `WITH LOCAL TIME ZONE`, an interval or a
+  `BINARY_DOUBLE` argument no longer fails with an Oracle conversion error, as `ORA-01840` or `ORA-01858`, when other
+  routines were called in the same test ([#472](https://github.com/rponte/penitent/issues/472)). Oracle promises no
+  order for the conditions of a query, and by the statistics of the table of the calls it may convert before it keeps
+  the routine's calls: it then converted another routine's argument, as a number's `24.9` read as a date, which was
+  seen once on the 19c Autonomous Database. Each conversion now runs inside a `CASE` on the routine and the edition,
+  which Oracle documents as evaluated in order, so another routine's call is never converted, whatever the plan.
+
 ## [0.37.0]
 
 Penitent runs on Oracle Database 12.2, the core and `penitent-test` alike, measured on every pull request with drivers
