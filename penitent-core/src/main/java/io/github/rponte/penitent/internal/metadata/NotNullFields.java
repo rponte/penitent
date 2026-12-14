@@ -124,15 +124,13 @@ public final class NotNullFields {
 		pending.keySet().forEach(type -> found.put(type, new LinkedHashSet<>()));
 		List<Block> round = new ArrayList<>();
 		pending.forEach((type, fields) -> round.addAll(blocks(type, fields, 0)));
-		List<String> asked = new ArrayList<>();
-		int rounds = 0;
+		List<List<String>> asked = new ArrayList<>();
 		while (!round.isEmpty()) {
-			rounds++;
+			asked.add(round.stream().map(Block::text).toList());
 			String[] errors = run(round, connection);
 			List<Block> next = new ArrayList<>();
 			for (int i = 0; i < round.size(); i++) {
 				Block block = round.get(i);
-				asked.add(block.text());
 				String message = errors[i];
 				if (message == null) {
 					continue;
@@ -160,7 +158,7 @@ public final class NotNullFields {
 		found.forEach((type, fields) -> answers.put(type, Collections.unmodifiableSet(fields)));
 		Map<String, Set<String>> named = new LinkedHashMap<>();
 		answers.forEach((type, fields) -> named.put(type.qualifiedBindName().replace("\"", ""), fields));
-		CallLog.notNullFields(named, asked, rounds, ROUND, start);
+		CallLog.notNullFields(named, asked, ROUND, start);
 		return answers;
 	}
 
