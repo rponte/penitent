@@ -323,6 +323,17 @@ public final class MockSession implements RowTypes {
 				inOuts.add(i);
 			}
 		}
+		if (action instanceof Stub.Return returned && returned.function() && returned.value() == null
+				&& routine.returnValue().filter(RoutineMetadata.Argument::isStruct).isPresent()) {
+			// a RECORD returned null, which PL/SQL holds as one of NULL fields: refused if one of them is NOT NULL, as
+			// a call's (#436)
+			try (Connection connection = connection()) {
+				Views.handlerOf(describerOf(invocation.mock())).encodeReturn(invocation.method(), null, connection);
+			} catch (SQLException e) {
+				throw new IllegalStateException("failed to check the return value of " + routine.qualifiedName() + ": "
+						+ e.getMessage(), e);
+			}
+		}
 		if (!returns && outs.isEmpty() && equals.isEmpty() && inOuts.isEmpty() && ignorings.isEmpty()) {
 			return stub;
 		}

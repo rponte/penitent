@@ -1,6 +1,7 @@
 package io.github.rponte.penitent.internal.proxy;
 
 import java.sql.Connection;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -83,6 +84,18 @@ final class TypeCache {
 		String key = javaType.getName() + "@" + type.qualifiedBindName();
 		return Caches.get(bindings, key,
 				k -> TypeBinding.of(descriptions, dictionary(connection), javaType, type, converters));
+	}
+
+	/**
+	 * Fails if {@code type}, a record sent {@code null} as {@code where}, as one of {@code NULL} fields, has a
+	 * {@code NOT NULL} field (#436); nothing for no type, or one that is not a package RECORD.
+	 */
+	void requireNullable(CompositeType type, String where, Connection connection) {
+		if (type == null) {
+			return;
+		}
+		List<String> candidates = descriptions.notNullCandidates(type, dictionary(connection));
+		TypeBinding.requireRecordNullable(where, type, descriptions.notNullFields(type, candidates, connection));
 	}
 
 	/**

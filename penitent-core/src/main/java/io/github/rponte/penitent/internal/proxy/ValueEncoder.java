@@ -40,6 +40,7 @@ final class ValueEncoder {
 	Object encodeForWriting(Object value, Argument target, PlsqlBoolean literals, String schema, Connection connection)
 			throws SQLException {
 		if (value == null) {
+			requireNullable(target, schema, connection);
 			return null;
 		}
 		if (target.isStruct()) {
@@ -59,11 +60,24 @@ final class ValueEncoder {
 		return encodeScalar(value, target);
 	}
 
+	/**
+	 * Fails if {@code target} is a RECORD with a {@code NOT NULL} field, sent {@code null} (#436): the driver sends it
+	 * as a record of {@code NULL} fields, which the routine reads as such, a {@code NOT NULL} one included, as measured
+	 * on 26ai.
+	 */
+	private void requireNullable(Argument target, String schema, Connection connection) {
+		if (target.isStruct()) {
+			types.requireNullable(target.compositeType(schema),
+					target.isReturnValue() ? "the return value" : target.name(), connection);
+		}
+	}
+
 	Object encode(Object value, Argument target, PlsqlBoolean literals, String schema, Connection connection)
 			throws SQLException {
 		requireFinite(value, target);
 
 		if (value == null) {
+			requireNullable(target, schema, connection);
 			return null;
 		}
 		if (target.isStruct()) {
@@ -172,6 +186,8 @@ final class ValueEncoder {
 			Object element = elements[i];
 			if (element == null) {
 				// a RECORD element goes as one of NULL fields, which is what NULL is for a record in PL/SQL (#368)
+				types.requireNullable(type.compositeElement(), "element " + (i + 1) + " of "
+						+ type.bindName().replace("\"", ""), connection);
 				encoded[i] = types.emptyRecord(type.compositeElement(), connection);
 			} else if (type.compositeElement() != null) {
 				encoded[i] = types.binding(element.getClass(), type.compositeElement(), connection).toStruct(element,

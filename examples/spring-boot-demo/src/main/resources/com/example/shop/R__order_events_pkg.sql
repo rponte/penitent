@@ -56,8 +56,10 @@ CREATE OR REPLACE PACKAGE BODY order_events_pkg AS
     FUNCTION publish(p_event order_event_t, p_options dbms_aq.message_properties_t) RETURN RAW IS
         l_properties dbms_aq.message_properties_t;
     BEGIN
-        l_properties.delay       := NVL(p_options.delay, l_properties.delay);
-        l_properties.expiration  := NVL(p_options.expiration, l_properties.expiration);
+        -- DELAY and EXPIRATION are NOT NULL, so Penitent never sends them NULL: an NVL here would be answered from the
+        -- declaration, not from the value, on 12.2
+        l_properties.delay       := p_options.delay;
+        l_properties.expiration  := p_options.expiration;
         l_properties.correlation := p_options.correlation;
         RETURN enqueued(p_event, l_properties);
     END publish;

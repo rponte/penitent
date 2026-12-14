@@ -8,6 +8,7 @@ import java.sql.Struct;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.PlsqlIgnoreAttributes;
@@ -120,10 +121,16 @@ public final class TypeBinding {
 	private final Constructor<?> recordConstructor;
 	/** The type with every field {@code NULL}, sent where Java has {@code null} for it: none for an OBJECT (#368). */
 	private final EmptyRecord empty;
+	/** The proxy's types, which keep the answer of which fields are {@code NOT NULL} (#436). */
+	private final TypeDescriptions types;
+	/** The fields that may be {@code NOT NULL}, of a package RECORD, in Oracle's order: see {@link TypeDescriptions}. */
+	private final List<String> notNullCandidates;
 
 	private TypeBinding(Class<?> javaType, CompositeType type, List<Attribute> attributes, List<String> attributeNames,
 			List<String> ignored, List<String> ignoredXmlTypes, boolean writesNull, Constructor<?> recordConstructor,
-			EmptyRecord empty) {
+			EmptyRecord empty, TypeDescriptions types, List<String> notNullCandidates) {
+		this.types = types;
+		this.notNullCandidates = notNullCandidates;
 		this.attributeNames = attributeNames;
 		this.ignored = ignored;
 		this.ignoredXmlTypes = ignoredXmlTypes;
@@ -202,8 +209,9 @@ public final class TypeBinding {
 	 * Fails if this class, or one it holds at any depth, may not be written: as a value an {@code IN} or an
 	 * {@code IN OUT} sends, for {@code validate} and a method's first call, which check it whatever the values.
 	 */
-	public void requireSendable(DriverProfile driver) {
+	public void requireSendable(DriverProfile driver, Connection connection) {
 		requireWritable();
+		requireIgnoredNullable(connection);
 		for (Attribute attribute : attributes) {
 			if (attribute.shape() instanceof Shape.CollectionOf collection && collection.scalar() != null
 					&& collection.scalar().isBoolean()) {
@@ -214,7 +222,7 @@ public final class TypeBinding {
 				}
 			}
 			if (attribute.nested() != null) {
-				attribute.nested().requireSendable(driver);
+				attribute.nested().requireSendable(driver, connection);
 			} else {
 				requireSendableType(attribute);
 			}
@@ -234,6 +242,111 @@ public final class TypeBinding {
 		if (refusal != null) {
 			throw new PlsqlMappingException(where(attribute) + " is " + refusal);
 		}
+	}
+
+	/**
+	 * The fields of this type that are {@code NOT NULL} (#436): asked of PL/SQL once for the proxy's types, none of a
+	 * type that is not a package RECORD.
+	 */
+	private Set<String> notNull(Connection connection) {
+		return types.notNullFields(type, notNullCandidates, connection);
+	}
+
+	/**
+	 * Fails if the class ignores a {@code NOT NULL} field with {@code writesNull}, which would send {@code NULL} there
+	 * on every call, whatever the values (#436): for {@code validate} and a method's first call, as the other checks
+	 * of what a class sends. A mapped field is checked by its value, as it is sent.
+	 */
+	private void requireIgnoredNullable(Connection connection) {
+		if (ignored.isEmpty()) {
+			return;
+		}
+		List<String> refused = ignored.stream().filter(notNull(connection)::contains).toList();
+		if (!refused.isEmpty()) {
+			throw new PlsqlMappingException(fields(refused) + " of " + oracleTypeName.replace("\"", "") + " "
+					+ (refused.size() == 1 ? "is" : "are") + " NOT NULL in PL/SQL, and " + javaType.getSimpleName()
+					+ " ignores " + (refused.size() == 1 ? "it" : "them") + " with @PlsqlIgnoreAttributes"
+					+ (writesNull ? "(writesNull = true)" : "") + ": Penitent would send NULL there on every call. " + NOT_NULL_WHY + " Map "
+					+ (refused.size() == 1 ? "the field" : "the fields") + " and give "
+					+ (refused.size() == 1 ? "it a value" : "each a value") + ", the initial value the type declares"
+					+ " if the routine expects no other; or build the record in a @PlsqlBlock, where it starts at"
+					+ " its initial values, and assign only what Java sends");
+		}
+	}
+
+	/**
+	 * Fails if {@code values}, the Struct's, hold {@code NULL} in a {@code NOT NULL} field (#436): a Java {@code null},
+	 * or what a converter gave, or an ignored field. Asked of PL/SQL only when a field is {@code null}, if
+	 * {@code validate} or the method's first call did not ask already.
+	 */
+	private void requireNotNullFilled(Object[] values, Connection connection) {
+		if (notNullCandidates.isEmpty()) {
+			return;
+		}
+		boolean anyNull = false;
+		for (Object value : values) {
+			anyNull |= value == null;
+		}
+		if (!anyNull) {
+			return;
+		}
+		Set<String> notNull = notNull(connection);
+		List<String> refused = new ArrayList<>();
+		for (int i = 0; i < values.length; i++) {
+			if (values[i] == null && notNull.contains(attributeNames.get(i))) {
+				refused.add(attributeNames.get(i));
+			}
+		}
+		if (refused.isEmpty()) {
+			return;
+		}
+		if (refused.stream().anyMatch(ignored::contains)) {
+			requireIgnoredNullable(connection);
+		}
+		String mapped = refused.stream().map(name -> attributes.stream().filter(a -> a.oracleName().equals(name))
+				.findFirst().map(a -> javaType.getSimpleName() + "." + a.javaName()).orElse(name)).toList().toString();
+		throw new PlsqlMappingException(fields(refused) + " of " + oracleTypeName.replace("\"", "") + " "
+				+ (refused.size() == 1 ? "is" : "are") + " NOT NULL in PL/SQL, and " + mapped.substring(1,
+						mapped.length() - 1) + " " + (refused.size() == 1 ? "is" : "are") + " null: Penitent would send"
+				+ " NULL there. " + NOT_NULL_WHY + " Give " + (refused.size() == 1 ? "it a value" : "each a value")
+				+ ", the initial value the type declares if the routine expects no other");
+	}
+
+	/**
+	 * Fails if this type, sent {@code null} as a field or an element, as a record of {@code NULL} fields (#368), has a
+	 * {@code NOT NULL} field (#436). {@code where} names what was {@code null}.
+	 */
+	void requireNullable(String where, Connection connection) {
+		if (notNullCandidates.isEmpty()) {
+			return;
+		}
+		requireRecordNullable(where, type, notNull(connection));
+	}
+
+	/** Why a {@code NULL} in a {@code NOT NULL} field is refused, for every message of #436. */
+	public static final String NOT_NULL_WHY = "PL/SQL itself never lets a NULL in there, and a routine may read such a"
+			+ " field as if it were not NULL, answering IS NULL and NVL from its declaration: Oracle 12.2 does so by"
+			+ " default, and later versions in a routine compiled at PLSQL_OPTIMIZE_LEVEL 1.";
+
+	/**
+	 * Fails if {@code type}, a record sent {@code null}, as one of {@code NULL} fields, has {@code notNull} fields:
+	 * {@code where} names what was {@code null}.
+	 */
+	public static void requireRecordNullable(String where, CompositeType type, Set<String> notNull) {
+		if (notNull.isEmpty()) {
+			return;
+		}
+		List<String> fields = List.copyOf(notNull);
+		throw new PlsqlMappingException(where + " is null, which Penitent sends as a " + type.qualifiedBindName()
+				.replace("\"", "") + " of NULL fields, as PL/SQL holds a NULL record, and " + fields(fields) + " "
+				+ (fields.size() == 1 ? "is" : "are") + " NOT NULL in PL/SQL. " + NOT_NULL_WHY + " Send a record with"
+				+ " a value in " + (fields.size() == 1 ? "that field" : "those fields"));
+	}
+
+	/** {@code DELAY}, or {@code DELAY and EXPIRATION}, or {@code A, B and C}. */
+	private static String fields(List<String> names) {
+		return names.size() == 1 ? names.get(0)
+				: String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.get(names.size() - 1);
 	}
 
 	/** The attribute, as a message names it: {@code N of SHOP.ORDER_T}. */
@@ -474,7 +587,8 @@ public final class TypeBinding {
 				oracleAttributes.stream().map(OracleAttribute::name).toList(), List.copyOf(ignored),
 				oracleAttributes.stream().filter(a -> ignored.contains(a.name()) && a.isXmlType())
 						.map(OracleAttribute::name).toList(),
-				ignoring != null && ignoring.writesNull(), ctor, EmptyRecord.of(types, dictionary, type));
+				ignoring != null && ignoring.writesNull(), ctor, EmptyRecord.of(types, dictionary, type), types,
+				types.notNullCandidates(type, dictionary));
 	}
 
 	/**
@@ -786,6 +900,7 @@ public final class TypeBinding {
 		for (Attribute attribute : attributes) {
 			values[attribute.attrNo() - 1] = encodeAttribute(attribute, read(source, attribute), connection, asOutput);
 		}
+		requireNotNullFilled(values, connection);
 		try {
 			return connection.createStruct(TypeNameIntegration.compositeNameOf(connection, type),
 					ScalarCodec.forComposite(values));
@@ -827,7 +942,11 @@ public final class TypeBinding {
 		}
 		if (raw == null) {
 			// a RECORD field goes as one of NULL fields, which is what NULL is for a record in PL/SQL (#368)
-			return attribute.isComposite() ? attribute.nested().emptyStruct(connection) : null;
+			if (attribute.isComposite()) {
+				attribute.nested().requireNullable(where(attribute), connection);
+				return attribute.nested().emptyStruct(connection);
+			}
+			return null;
 		}
 		if (attribute.isComposite()) {
 			return attribute.nested().toStruct(raw, connection, asOutput);
@@ -892,7 +1011,12 @@ public final class TypeBinding {
 						connection);
 			} else if (source[i] == null) {
 				// a RECORD element goes as one of NULL fields, as a RECORD field does (#368)
-				encoded[i] = collection.element() != null ? attribute.nested().emptyStruct(connection) : null;
+				if (collection.element() != null) {
+					attribute.nested().requireNullable(position, connection);
+					encoded[i] = attribute.nested().emptyStruct(connection);
+				} else {
+					encoded[i] = null;
+				}
 			} else if (collection.element() != null) {
 				encoded[i] = attribute.nested().toStruct(source[i], connection, asOutput);
 			} else {

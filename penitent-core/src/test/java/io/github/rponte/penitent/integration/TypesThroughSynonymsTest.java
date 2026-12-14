@@ -163,8 +163,9 @@ class TypesThroughSynonymsTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("DBMS_AQ.MESSAGE_PROPERTIES_T through DBMS_AQ's public synonym: IN, OUT, IN OUT and return value")
 	void record_of_oracle_through_its_public_synonym() {
+		// DELAY, EXPIRATION and DELIVERY_MODE are NOT NULL, given the values the record starts with (#436)
 		MessageProperties properties = new MessageProperties(3, 0, -1, "order-7", null, null, null, null, null, null,
-				null);
+				1);
 		PlsqlOut<MessageProperties> out = new PlsqlOut<>();
 		PlsqlOut<MessageProperties> inOut = PlsqlOut.of(properties);
 		assertThat(synonyms.aqProperties(properties, out, inOut).correlation()).isEqualTo("order-7");
