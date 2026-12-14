@@ -259,6 +259,59 @@ class NotNullFieldTest extends OracleIntegrationTest {
 		assertThat(NotNullFields.blocksCompiled()).as("blocks compiled by the calls after validate").isEqualTo(validated);
 	}
 
+	/** FIXTURE_NOT_NULL_CUT.EIGHT_T: 8 NOT NULL fields, then 2 free ones. */
+	record Eight(Integer n1, Integer n2, Integer n3, Integer n4, Integer n5, Integer n6, Integer n7, Integer n8,
+			Integer f9, Integer f10) {
+	}
+
+	@PlsqlPackage("FIXTURE_NOT_NULL_CUT")
+	interface Cut {
+		BigDecimal sumOf(Eight p);
+	}
+
+	@Test
+	@DisplayName("validate asks about every RECORD of the interface in one round trip, nested ones included (#479)")
+	void validate_in_one_round_trip() {
+		NotNulls fresh = pkg(NotNulls.class);
+		long rounds = NotNullFields.roundTrips();
+		long blocks = NotNullFields.blocksCompiled();
+
+		PlsqlPackages.validate(fresh);
+
+		// KINDS_T, OUTER_T and INNER_T, WITH_IB_T, WIDE_T in 2 blocks, MixedRec: no %ROWTYPE
+		assertThat(NotNullFields.roundTrips() - rounds).as("round trips").isEqualTo(1);
+		assertThat(NotNullFields.blocksCompiled() - blocks).as("blocks").isEqualTo(7);
+	}
+
+	@Test
+	@DisplayName("a method's first call asks about every RECORD it sends in one round trip, a nested one included")
+	void first_call_in_one_round_trip() {
+		NotNulls fresh = pkg(NotNulls.class);
+		long rounds = NotNullFields.roundTrips();
+
+		assertThat(fresh.seenOuter(new Outer("a", new Inner(BigDecimal.ONE, null)))).isEqualTo("a/1");
+
+		// OUTER_T and INNER_T
+		assertThat(NotNullFields.roundTrips() - rounds).as("round trips").isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("a block whose errors come back as many as the database may cut is asked again from the field after"
+			+ " the last one reported, in a second round trip: the free fields after it are found free")
+	void a_list_that_may_be_cut() {
+		Cut cut = pkg(Cut.class);
+		long rounds = NotNullFields.roundTrips();
+		long blocks = NotNullFields.blocksCompiled();
+
+		PlsqlPackages.validate(cut);
+
+		assertThat(NotNullFields.roundTrips() - rounds).as("round trips").isEqualTo(2);
+		assertThat(NotNullFields.blocksCompiled() - blocks).as("blocks").isEqualTo(2);
+		assertThat(cut.sumOf(new Eight(1, 1, 1, 1, 1, 1, 1, 1, null, null))).isEqualByComparingTo("8");
+		assertThatThrownBy(() -> cut.sumOf(new Eight(1, 1, 1, 1, 1, 1, 1, null, 1, 1)))
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("N8 of ");
+	}
+
 	@Test
 	@DisplayName("validate passes a record whose NOT NULL fields are all mapped")
 	void validate_passes() {

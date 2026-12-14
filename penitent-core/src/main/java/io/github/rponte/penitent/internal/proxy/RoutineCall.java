@@ -356,9 +356,19 @@ final class RoutineCall {
 	 * on a value: a cursor's columns, and a composite sent as a subclass of the declared type.
 	 */
 	void validate(Method method, Connection connection) {
+		describeToValidate(method, connection);
+		checkTypes(method, connection);
+	}
+
+	/** The first half of {@link #validate}: the routine, read and checked against the method's parameters. */
+	void describeToValidate(Method method, Connection connection) {
 		RoutineMetadata routine = Caches.get(routines, method, m -> describe(m, connection, false));
 		requireToAgree(method, routine, method.getParameterCount());
-		checkTypes(method, routine, connection);
+	}
+
+	/** The second half of {@link #validate}, once {@link #describeToValidate} passed: the types, all the way down. */
+	void checkTypes(Method method, Connection connection) {
+		checkTypes(method, Caches.get(routines, method, m -> describe(m, connection, false)), connection);
 	}
 
 	/**
@@ -370,6 +380,9 @@ final class RoutineCall {
 		if (types.checked(method)) {
 			return;
 		}
+		// which fields are NOT NULL, of every RECORD the method sends, in one round trip, before the checks ask type by
+		// type (#479)
+		askNotNull(List.of(method), connection);
 		java.lang.reflect.Parameter[] javaParameters = method.getParameters();
 		List<Argument> parameters = routine.parameters();
 		for (int i = 0; i < javaParameters.length; i++) {
@@ -395,6 +408,70 @@ final class RoutineCall {
 					connection);
 		}
 		types.markChecked(method);
+	}
+
+	/**
+	 * Asks which fields are {@code NOT NULL} of every package RECORD that {@code methods} send, nested ones and
+	 * collections' elements included, in one round trip (#479), ahead of the checks that would ask type by type: for a
+	 * method's first call, and for {@code validate}, of every method of the interface. A method that does not map is
+	 * left to its checks, which say why.
+	 */
+	void askNotNull(List<Method> methods, Connection connection) {
+		List<TypeBinding> sent = new java.util.ArrayList<>();
+		for (Method method : methods) {
+			try {
+				sent.addAll(sentBindings(method, Caches.get(routines, method, m -> describe(m, connection, false)),
+						connection));
+			} catch (PlsqlMappingException e) {
+				// the method's own checks refuse it, naming what does not map
+			}
+		}
+		if (!sent.isEmpty()) {
+			TypeBinding.askNotNull(sent, connection);
+		}
+	}
+
+	/** The bindings of the composites {@code method} sends, an {@code IN} or an {@code IN OUT}, as checkTypes finds them. */
+	private List<TypeBinding> sentBindings(Method method, RoutineMetadata routine, Connection connection) {
+		List<TypeBinding> sent = new java.util.ArrayList<>();
+		java.lang.reflect.Parameter[] javaParameters = method.getParameters();
+		List<Argument> parameters = routine.parameters();
+		for (int i = 0; i < javaParameters.length && i < parameters.size(); i++) {
+			Argument parameter = parameters.get(i);
+			if (!parameter.isIn()) {
+				continue;
+			}
+			if (parameter.isOut()) {
+				JavaTarget target = JavaTarget.ofOut(method, javaParameters[i], parameter, types.converters());
+				if (target.converter() == null) {
+					sent.addAll(bindingsOf(target.type(), target.generic(), parameter, routine.schema(), connection));
+				}
+			} else if (RoutineMetadata.converterOf(method, javaParameters[i], types.converters()) == null) {
+				sent.addAll(bindingsOf(javaParameters[i].getType(), javaParameters[i].getParameterizedType(), parameter,
+						routine.schema(), connection));
+			}
+		}
+		return sent;
+	}
+
+	/** The binding of a composite argument, or of a collection's composite elements at any depth; none otherwise. */
+	private List<TypeBinding> bindingsOf(Class<?> javaType, java.lang.reflect.Type generic, Argument argument,
+			String schema, Connection connection) {
+		if (argument.isStruct()) {
+			return List.of(types.binding(javaType, argument.compositeType(schema), connection));
+		}
+		if (argument.isCollection()) {
+			CollectionType collection = types.collectionType(argument, schema, connection);
+			java.lang.reflect.Type element = RoutineMetadata.elementTypeOf(generic);
+			while (element != null && collection.compositeElement() == null && collection.collectionElement() != null) {
+				collection = collection.collectionElement();
+				element = RoutineMetadata.elementTypeOf(element);
+			}
+			if (collection.compositeElement() != null && element instanceof Class<?> elementClass) {
+				return List.of(types.binding(elementClass, collection.compositeElement(), connection));
+			}
+		}
+		return List.of();
 	}
 
 	/** What reading the value back would check first, and the composites it would land in. */

@@ -5,6 +5,7 @@ import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 
 import javax.sql.DataSource;
 
@@ -299,6 +300,10 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 		refuseOutsideTheTransaction();
 		try (Connections.Lease lease = connections.acquire()) {
 			Connection connection = DriverBoundary.wrap(lease.connection());
+			// each method's routine first, then which fields are NOT NULL of every RECORD the methods described send, in
+			// one round trip for the whole interface, then each method's types (#479); the errors in the methods' order
+			Map<Method, PlsqlMappingException> refused = new java.util.HashMap<>();
+			List<Method> described = new java.util.ArrayList<>();
 			for (Method method : methods) {
 				try {
 					ReturnType.requireNoOptionalParameter(method);
@@ -306,12 +311,26 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 					if (block != null) {
 						blocks.validate(method, block, connection);
 					} else {
-						routines.validate(method, connection);
+						routines.describeToValidate(method, connection);
+						described.add(method);
 					}
 				} catch (PlsqlMappingException e) {
-					errors.add(MappingMessages.of(method, e));
+					refused.put(method, MappingMessages.of(method, e));
 				}
 			}
+			try {
+				routines.askNotNull(described, connection);
+			} catch (PlsqlMappingException e) {
+				// each method asks again, for what it sends, and fails naming its own type
+			}
+			for (Method method : described) {
+				try {
+					routines.checkTypes(method, connection);
+				} catch (PlsqlMappingException e) {
+					refused.put(method, MappingMessages.of(method, e));
+				}
+			}
+			methods.stream().filter(refused::containsKey).map(refused::get).forEach(errors::add);
 		} catch (DriverFailure e) {
 			throw driverFailure(null, e);
 		} catch (SqlFailure e) {

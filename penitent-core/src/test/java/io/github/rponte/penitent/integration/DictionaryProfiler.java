@@ -237,7 +237,10 @@ final class DictionaryProfiler implements AutoCloseable {
 	}
 
 	private static boolean isDictionary(String sql) {
-		return sql.matches("(?is).*\\b(all_\\w+|sys_context|dbms_utility)\\b.*");
+		// the block that asks which fields of the RECORDs are NOT NULL compiles, and reads no view: its round trip
+		// counts, as any other (#479)
+		return !sql.contains("dbms_utility.format_error_stack")
+				&& sql.matches("(?is).*\\b(all_\\w+|sys_context|dbms_utility)\\b.*");
 	}
 
 	static String viewOf(String sql) {

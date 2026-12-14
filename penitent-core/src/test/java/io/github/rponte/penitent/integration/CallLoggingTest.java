@@ -131,11 +131,14 @@ class CallLoggingTest extends OracleIntegrationTest {
 
 		assertThat(lineStartingWith("DEBUG Read NOT NULL"))
 				.matches("DEBUG Read NOT NULL       : fields of PENITENT_IT_CORE\\.FIXTURE_NOT_NULL\\.MixedRec: camelNn"
-						+ " \\(1 block, \\d+ ms\\)");
-		// the block, SQL alone, its lines below the label as a long SQL's
+						+ " \\(1 block, 1 round trip, \\d+ ms\\)");
+		// the block that compiles them, then each block, SQL alone, its lines below the label as a long SQL's
 		String more = "TRACE " + " ".repeat(22);
-		int block = lines().indexOf("TRACE -> SQL              : begin");
-		assertThat(block).as("the block's first line in %s", lines()).isNotNegative();
+		int round = lines().indexOf("TRACE -> SQL              : declare");
+		assertThat(round).as("the round's first line in %s", lines()).isNotNegative();
+		assertThat(lines().get(round + 1)).isEqualTo(more + "  blocks sys.odcivarchar2list := ?;");
+		int block = lines().indexOf("TRACE -> block 1 of 1     : begin");
+		assertThat(block).as("the block's first line in %s", lines()).isGreaterThan(round);
 		assertThat(lines().subList(block + 1, block + 9)).containsExactly(
 				more + "  if 1 = 0 then",
 				more + "    declare r \"PENITENT_IT_CORE\".\"FIXTURE_NOT_NULL\".\"MixedRec\";",
@@ -150,6 +153,23 @@ class CallLoggingTest extends OracleIntegrationTest {
 		events.list.clear();
 		notNulls.camelOf(new NotNullFieldTest.Mixed(java.math.BigDecimal.TEN, null));
 		assertThat(lines()).noneMatch(l -> l.contains("Read NOT NULL"));
+	}
+
+	@Test
+	@DisplayName("several RECORDs asked in one round trip: a line per type, with its fields, and one with the cost (#479)")
+	void not_null_fields_of_several_types() {
+		enable(CALL, Level.DEBUG);
+
+		pkg(NotNullFieldTest.NotNulls.class).seenOuter(new NotNullFieldTest.Outer("a",
+				new NotNullFieldTest.Inner(java.math.BigDecimal.ONE, null)));
+
+		int first = lines().indexOf(lineStartingWith("DEBUG Read NOT NULL"));
+		String more = "DEBUG " + " ".repeat(22);
+		assertThat(lines().subList(first, first + 3)).satisfiesExactly(
+				line -> assertThat(line).isEqualTo(
+						"DEBUG Read NOT NULL       : fields of PENITENT_IT_CORE.FIXTURE_NOT_NULL.OUTER_T: none"),
+				line -> assertThat(line).isEqualTo(more + "fields of PENITENT_IT_CORE.FIXTURE_NOT_NULL.INNER_T: X"),
+				line -> assertThat(line).matches(more + "2 types, 2 blocks, 1 round trip, \\d+ ms"));
 	}
 
 	@Test

@@ -212,8 +212,8 @@ public final class TypeBinding {
 	public void requireSendable(DriverProfile driver, Connection connection) {
 		requireWritable();
 		// which fields are NOT NULL, asked now, for validate and the method's first call, so that a later call only
-		// reads the answer, whatever its values (#436)
-		notNull(connection);
+		// reads the answer, whatever its values (#436): of this type and every one it holds, in one round trip (#479)
+		askNotNull(List.of(this), connection);
 		requireIgnoredNullable(connection);
 		for (Attribute attribute : attributes) {
 			if (attribute.shape() instanceof Shape.CollectionOf collection && collection.scalar() != null
@@ -244,6 +244,38 @@ public final class TypeBinding {
 		String refusal = TextConversions.sentRefusal(target, sent);
 		if (refusal != null) {
 			throw new PlsqlMappingException(where(attribute) + " is " + refusal);
+		}
+	}
+
+	/**
+	 * Asks which fields are {@code NOT NULL} of every package RECORD of {@code bindings}, nested ones included, that
+	 * was not asked about yet, in one round trip (#479): what a method, or an interface, sends.
+	 */
+	public static void askNotNull(java.util.Collection<TypeBinding> bindings, Connection connection) {
+		Map<CompositeType, List<String>> pending = new java.util.LinkedHashMap<>();
+		java.util.Set<TypeBinding> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		TypeDescriptions types = null;
+		for (TypeBinding binding : bindings) {
+			binding.pending(pending, seen);
+			types = binding.types;
+		}
+		if (types != null) {
+			types.askNotNull(pending, connection);
+		}
+	}
+
+	/** This type's fields to ask about, and those of the types it holds, at any depth, into {@code pending}. */
+	private void pending(Map<CompositeType, List<String>> pending, java.util.Set<TypeBinding> seen) {
+		if (!seen.add(this)) {
+			return;
+		}
+		if (!notNullCandidates.isEmpty()) {
+			pending.putIfAbsent(type, notNullCandidates);
+		}
+		for (Attribute attribute : attributes) {
+			if (attribute.nested() != null) {
+				attribute.nested().pending(pending, seen);
+			}
 		}
 	}
 

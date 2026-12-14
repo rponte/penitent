@@ -31,12 +31,20 @@ DEBUG <- completed        : # ms
 - **`Read NOT NULL`** shows up once for each package RECORD a method sends, on its first call or in `validate`: which
   of its fields PL/SQL declares `NOT NULL`, and so which Penitent refuses to send `null`
   ([Compatibility](compatibility.md#a-null-in-a-records-not-null-field-refused)). No view of the dictionary tells it,
-  so Penitent asks the compiler, with a block that never runs, shown at trace:
+  so Penitent asks the compiler, with a block per type that never runs. Every RECORD a method sends, or an interface in
+  `validate`, is asked in one round trip: a line per type, with its fields, and one with the cost, or the cost on the
+  type's line when there is one. At trace, the block that compiles them, and each block:
 
   <!-- snippet: untested -->
   ```text
-  DEBUG Read NOT NULL       : fields of SHOP.ORDERS_PKG.ORDER_T: ID, PRIORITY (1 block, 1 ms)
-  TRACE -> SQL              : begin
+  DEBUG Read NOT NULL       : fields of SHOP.ORDERS_PKG.ORDER_T: ID, PRIORITY
+  DEBUG                       fields of SHOP.ORDERS_PKG.ITEM_T: QUANTITY
+  DEBUG                       2 types, 2 blocks, 1 round trip, 2 ms
+  TRACE -> SQL              : declare
+  TRACE                         blocks sys.odcivarchar2list := ?;
+  TRACE                         ...
+  TRACE                       end;
+  TRACE -> block 1 of 2     : begin
   TRACE                         if 1 = 0 then
   TRACE                           declare r "SHOP"."ORDERS_PKG"."ORDER_T";
   TRACE                           begin
@@ -46,9 +54,11 @@ DEBUG <- completed        : # ms
   TRACE                           end;
   TRACE                         end if;
   TRACE                       end;
+  TRACE -> block 2 of 2     : begin
+  TRACE                         ...
   ```
 
-  It is SQL alone, at the `call` logger: the block holds no value.
+  It is SQL alone, at the `call` logger: the blocks hold no value.
 
 - **Values are shown as the database sees them:** an OBJECT shows up with its type name and its attributes, in the
   type's order, in both directions.
