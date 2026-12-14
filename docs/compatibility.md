@@ -71,7 +71,7 @@ code from one to another. The whole suite runs against each database below, with
 | Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | ✅ Validated: the whole suite, with the differences below |
 | Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` (19.33) | ✅ Validated: the whole suite, over TLS, with the differences below |
 | Oracle AI Database 26ai on the Autonomous Database | `ghcr.io/oracle/adb-free:26.11.3.1-26ai` (23.26.4.1) | ⚠️ Validated: the whole suite, over TLS, with `ojdbc17` in every build, and with every driver above measured once. See [Cloud](#cloud) |
-| Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261213` (12.2.0.1, AL32UTF8) and `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261213` (12.2.0.1, WE8DEC), built from Oracle's own binaries (`docker/oracle-12.2`) | ⚠️ Validated: the whole suite, in AL32UTF8 with drivers 19 and 23, and in WE8DEC with driver 23, on every build; with every artifact of drivers 19, 21 and 23, in both, on demand ([#445](https://github.com/rponte/penitent/issues/445)); with the differences below ([#256](https://github.com/rponte/penitent/issues/256)), and a RECORD's `NOT NULL` field sent `null`, read wrong there: see [below](#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122); on every pull request and push to `main`, not with every driver |
+| Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261213` (12.2.0.1, AL32UTF8) and `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261213` (12.2.0.1, WE8DEC), built from Oracle's own binaries (`docker/oracle-12.2`) | ⚠️ Validated: the whole suite, in AL32UTF8 with drivers 19 and 23, and in WE8DEC with driver 23, on every build; with every artifact of drivers 19, 21 and 23, in both, on demand ([#445](https://github.com/rponte/penitent/issues/445)); with the differences below ([#256](https://github.com/rponte/penitent/issues/256)), and a RECORD's `NOT NULL` field sent `null`, which 12.2 reads wrong and Penitent refuses: see [below](#a-null-in-a-records-not-null-field-refused); on every pull request and push to `main`, not with every driver |
 | Oracle 12.1 | none | ❔ Not measured: it has the views a package's types are read from, new in 12.1, and is not refused |
 | Oracle 11.2 and older | none | ❌ Refused, on a connection's first use, by `validate` and as the mocks begin, with a message that names the version found ([#450](https://github.com/rponte/penitent/issues/450)): Oracle 11.2 has neither `ALL_PLSQL_TYPES`, `ALL_PLSQL_TYPE_ATTRS` nor `ALL_PLSQL_COLL_TYPES`, which a package's types are read from, as Oracle documents. Its editions, which the mocks are built on, are there, of types too, but enabled for every editionable type at once, without the `FOR` of 12.1 that the mocks write ([#454](https://github.com/rponte/penitent/issues/454)). Its support is [#257](https://github.com/rponte/penitent/issues/257) |
 
@@ -174,14 +174,13 @@ keeps the `null`:
 The second is the block's own: hand the value back as `CASE WHEN flag THEN 'Y' WHEN NOT flag THEN 'N' END`. Where
 the PL/SQL guarantees the value is never `null`, driver 23 works as it is.
 
-### A null in a RECORD's NOT NULL field, read wrong on Oracle 12.2
+### A null in a RECORD's NOT NULL field: refused
 
-A package RECORD's field can be `NOT NULL`: written so (`a NUMBER NOT NULL := 1`), of a subtype that is (`NATURALN`,
-`POSITIVEN`, `SIMPLE_INTEGER`, a `SUBTYPE ... IS NUMBER NOT NULL`), or anchored to an item that is (`g_nn%TYPE`).
-PL/SQL itself never lets a NULL into one. A record sent from Java does: when the Java value is `null`, the driver
-binds the record with that field NULL, and neither the driver nor the database says a word, on any version. Penitent
-does not refuse it yet: [#436](https://github.com/rponte/penitent/issues/436), planned for 0.38.0, will. A
-`%ROWTYPE`'s fields are not affected, since they do not inherit their columns' `NOT NULL`.
+A package RECORD's field can be `NOT NULL`: written so (`a NUMBER NOT NULL := 1`), of a subtype that is
+(`SIMPLE_INTEGER`, a `SUBTYPE ... IS NUMBER NOT NULL`), or anchored to an item that is (`g_nn%TYPE`). PL/SQL itself
+never lets a NULL into one. A record sent through the driver does: when the Java value is `null`, the driver binds the
+record with that field NULL, and neither the driver nor the database says a word, on any version. A `%ROWTYPE`'s fields
+are not affected, since they do not inherit their columns' `NOT NULL`.
 
 What the routine then reads depends on the `PLSQL_OPTIMIZE_LEVEL` the unit that reads the field was compiled at.
 The optimizer answers `p.a IS NULL` and `NVL(p.a, ...)` from the declaration, not from the value, on these:
@@ -193,43 +192,37 @@ The optimizer answers `p.a IS NULL` and `NVL(p.a, ...)` from the declaration, no
 | 2, the default | **reads it as not null** | reads the NULL |
 | 3 | **reads it as not null** | reads the NULL |
 
-So on 12.2, a routine compiled as usual decides wrong without an error. For instance, `NVL(p_options.expiration,
-...)` over `DBMS_AQ.MESSAGE_PROPERTIES_T`, whose `DELAY` and `EXPIRATION` are `NOT NULL`, hands the NULL on, and
-`DBMS_AQ.ENQUEUE` fails with `ORA-25209: invalid value NULL, EXPIRATION should be non-negative or NEVER`.
+So on 12.2, a routine compiled as usual would decide wrong without an error. For instance, `NVL(p_options.expiration,
+...)` over `DBMS_AQ.MESSAGE_PROPERTIES_T`, whose `DELAY` and `EXPIRATION` are `NOT NULL`, handed the NULL on, and
+`DBMS_AQ.ENQUEUE` failed with `ORA-25209: invalid value NULL, EXPIRATION should be non-negative or NEVER`.
 
-Until #436, any of these keeps the NULL out, or reads it right:
+**Penitent refuses such a NULL before the call**, on every version
+([#436](https://github.com/rponte/penitent/issues/436)), naming the field and the property that is `null`:
+
+- in an `IN` and an `IN OUT`, a routine's and a `@PlsqlBlock`'s, a nested RECORD's field and a collection's element;
+- a RECORD sent `null` as a whole, as a parameter, a field or an element, which goes as a record of NULL fields
+  ([#368](https://github.com/rponte/penitent/issues/368));
+- a field the class leaves out with `@PlsqlIgnoreAttributes(writesNull = true)`, which would go NULL on every call:
+  refused by `validate` and by a method's first call, whatever the values;
+- in `penitent-test`, a stub's value, returned, set as an `OUT` or matched.
+
+No view of the dictionary tells which fields are `NOT NULL`, on any version. Penitent asks the compiler: a block that
+assigns NULL to each field, inside `IF 1 = 0`, so that it runs nothing, compiled once per type for the proxy's life,
+when a field is about to go NULL or the class ignores one. It costs about 1 ms per 10 fields, measured on 12.2, 23ai
+and 26ai, and sees what was compiled, a wrapped spec, as `DBMS_AQ`'s, included. An `INDEX BY` field, which the
+compiler answers as one, is left out.
+
+To send such a record:
 
 1. **Fill the field.** Map it with a primitive, such as `int`, or always give it a value: the one the record starts
    with in PL/SQL, such as `DBMS_AQ`'s `NO_DELAY` (0), `NEVER` (-1) and `PERSISTENT` (1). Every `NOT NULL` field has
-   one, since PL/SQL refuses the type without it (`PLS-00218`). Do not leave such a field out of the class with
-   `@PlsqlIgnoreAttributes(writesNull = true)`, which sends it NULL on every call.
-2. **Recompile the unit that reads the field at level 0.** It changes no code, which in many environments makes it
-   the easiest fix:
-
-   <!-- snippet: untested -->
-   ```sql
-   ALTER PACKAGE app.orders_pkg COMPILE BODY PLSQL_OPTIMIZE_LEVEL = 0 REUSE SETTINGS;
-   ```
-
-   `ALL_PLSQL_OBJECT_SETTINGS.PLSQL_OPTIMIZE_LEVEL` tells a unit's level. Measured on 12.2 and 26ai, the body then
-   reads the NULL right, and keeps its level until it is compiled again. Three things to keep in mind:
-
-   - **A later compile resets it.** A plain `ALTER ... COMPILE` without `REUSE SETTINGS`, measured, and a deploy's
-     `CREATE OR REPLACE`, compile at the level of the session that runs them. Have the deploy set
-     `ALTER SESSION SET PLSQL_OPTIMIZE_LEVEL = 0` before it creates the unit, or recompile it after.
-   - **It helps only code that can be recompiled.** A NULL that reaches Oracle's own packages, such as `DBMS_AQ`,
-     still reaches them: fill those fields instead.
-   - **Level 0 gives up the optimizer.** Oracle describes it as keeping "the evaluation order and hence the pattern
-     of side effects, exceptions, and package initializations of Oracle9i and earlier releases"
-     ([PLSQL_OPTIMIZE_LEVEL](https://docs.oracle.com/en/database/oracle/oracle-database/12.2/refrn/PLSQL_OPTIMIZE_LEVEL.html)).
-     Its cost in speed was not measured here.
-
-3. **Build the record in PL/SQL**, with a `@PlsqlBlock`: a record declared in the block, as `l pkg.r;`, starts with
+   one, since PL/SQL refuses the type without it (`PLS-00218`).
+2. **Build the record in PL/SQL**, with a `@PlsqlBlock`: a record declared in the block, as `l pkg.r;`, starts with
    every field at its initial value. The block assigns only the fields Java sends, as `l.id := :id;`, and hands `l` to
    the routine.
 
-On 23ai and 26ai, the same NULL gets in too. A routine compiled at the default level reads it as NULL, and one at
-level 1 reads it wrong, as on 12.2.
+A RECORD with a field of `NATURAL`, `NATURALN`, `POSITIVE`, `POSITIVEN` or `SIGNTYPE` cannot be sent at all: the
+driver fails to describe it, `ORA-17060`, measured on 26ai with driver 23.
 
 ## Cloud
 
@@ -401,7 +394,7 @@ Oracle manages, with `SYS` and the usual network access. Nothing in it is specif
 | A cursor's `%ROWTYPE` ([#350](https://github.com/rponte/penitent/issues/350)), bound as `"SCHEMA".PACKAGE.CURSOR%ROWTYPE`: as parameter, return value, `OUT` and `IN OUT`, a RECORD's field, in a stub, set as `OUT` by one and matched by value in a stub and in `verify`; of another package's cursor from 18c on. Before, every call failed, naming a RECORD `PACKAGE.CURSOR` that does not exist, and a RECORD's field was refused. The driver takes the name with the owner alone in quotes, or none; with every part in quotes, it reads a value back as "an invalid name pattern", measured on drivers 19, 21 and 23 | ✅ Validated |
 | On Oracle 12.2, a table's or a view's `%ROWTYPE` as parameter, return value, `OUT` and `IN OUT` ([#351](https://github.com/rponte/penitent/issues/351)), which the dictionary does not name, only its fields: bound as the `%ROWTYPE` of a table or a view the package depends on, directly or through a synonym, whose columns are those fields, name by name, in their order and of their types, precision, scale and length included ([#429](https://github.com/rponte/penitent/issues/429)), which makes the same call, as Oracle binds a RECORD by its shape. Of two or more such tables, the first by owner and name, which makes the same call too: `penitent-test` then gives them one `%ROWTYPE` package, and logs and messages name that table, not the one declared | ✅ Validated |
 | On Oracle 12.2, a cursor's `%ROWTYPE` ([#350](https://github.com/rponte/penitent/issues/350)), which the dictionary does not name, and whose columns it names `ATTR_1`, `ATTR_2`...: found by its shape among the package's own cursors, after the tables (#351), its columns named as `ALL_ARGUMENTS` lists the fields of what is of its shape in the package's routines, an argument or a RECORD's field at any depth; so a RECORD's field of one is taken too when a routine of its package takes or returns the RECORD. A table or a cursor is taken only of the argument's exact types, precision, scale and length included, as the driver passes the RECORD in the precision of the type it is bound as ([#429](https://github.com/rponte/penitent/issues/429)): `NUMBER` scales, timestamps' and intervals' fractions and precisions, with and without a time zone, string lengths and their semantics, `RAW` lengths. A `NUMBER` without a precision, as a cursor's column of an expression or of a table's `INTEGER`, holds any number in the cursor's `%ROWTYPE`, measured, as the dictionary says. A cursor of another package ([#382](https://github.com/rponte/penitent/issues/382)) is found among the cursors of the packages the spec depends on, directly or through a synonym, of another schema too, its columns named as the argument's fields, which `ALL_ARGUMENTS` lists: as parameter, return value, `OUT` and `IN OUT`, in a stub, set as `OUT` by one and matched by value. A cursor of a package the user cannot see, a RECORD that only a block names, and a cursor's `FLOAT`, whose precision the dictionary does not give and which bound as one of another precision would lose digits, are refused with a clear error, by `validate` and before the call | ⚠️ Validated, with those refused |
-| A RECORD or `%ROWTYPE` field, or a RECORD element of a collection, `null` in Java ([#368](https://github.com/rponte/penitent/issues/368)): sent as a RECORD of `NULL` fields, at any depth, so that what PL/SQL writes into it field by field comes back, in a routine and a block, as `IN` and `IN OUT`, two levels deep, in a collection, of a type whose field has a default (which `NULL` overrides, as in PL/SQL) or is `NOT NULL` (which the bind does not check, as it never did for a RECORD sent `null` at the top); read back as a RECORD of null fields; an OBJECT and a collection field staying `null`; a stub matching `null` and a RECORD of nulls as one | ✅ Validated |
+| A RECORD or `%ROWTYPE` field, or a RECORD element of a collection, `null` in Java ([#368](https://github.com/rponte/penitent/issues/368)): sent as a RECORD of `NULL` fields, at any depth, so that what PL/SQL writes into it field by field comes back, in a routine and a block, as `IN` and `IN OUT`, two levels deep, in a collection, of a type whose field has a default (which `NULL` overrides, as in PL/SQL) or is `NOT NULL`, which is refused since [#436](https://github.com/rponte/penitent/issues/436); read back as a RECORD of null fields; an OBJECT and a collection field staying `null`; a stub matching `null` and a RECORD of nulls as one | ✅ Validated |
 | OBJECT containing OBJECT and collections | ✅ Validated |
 | Mapping to `record` and to JavaBean, matched by attribute name | ✅ Validated |
 | JavaBean with inherited properties, and with extra properties marked `@PlsqlTransient`: a field of its own, a derived getter, a record's component, a primitive's default | ✅ Validated |

@@ -1,6 +1,7 @@
 package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -14,6 +15,7 @@ import io.github.rponte.penitent.PlsqlBlock;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlType;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * A RECORD field sent {@code null} from Java (#368). PL/SQL has no {@code NULL} record: assigning {@code NULL} to one
@@ -175,13 +177,19 @@ class RecordNullFieldTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("a NOT NULL field with a default gets NULL, as a RECORD sent null at the top and one of nulls already did:"
-			+ " the bind does not check the constraint")
+	@DisplayName("a NOT NULL field would get NULL, sent null, as a RECORD of nulls or at the top, which the bind does not"
+			+ " check: refused before the call (#436)")
 	void a_not_null_field() {
-		WithDefault filled = new WithDefault("RJ", new Quote(BigDecimal.ONE, null));
-		assertThat(nulls.fillStrict(new WithDefault("RJ", null))).isEqualTo(filled);
-		assertThat(nulls.fillStrict(new WithDefault("RJ", EMPTY))).isEqualTo(filled);
-		assertThat(nulls.fillStrictTop(null)).isEqualTo(new Quote(BigDecimal.ONE, null));
+		assertThatThrownBy(() -> nulls.fillStrict(new WithDefault("RJ", null)))
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("QUOTE of ")
+				.hasMessageContaining("UF is NOT NULL in PL/SQL");
+		assertThatThrownBy(() -> nulls.fillStrict(new WithDefault("RJ", EMPTY)))
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("UF of ")
+				.hasMessageContaining("is NOT NULL in PL/SQL, and Quote.uf is null");
+		assertThatThrownBy(() -> nulls.fillStrictTop(null))
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("P_VALUE is null");
+		assertThat(nulls.fillStrict(new WithDefault("RJ", new Quote(null, "SP"))))
+				.isEqualTo(new WithDefault("RJ", new Quote(BigDecimal.ONE, "SP")));
 	}
 
 	@Test

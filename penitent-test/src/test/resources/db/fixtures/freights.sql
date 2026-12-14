@@ -1387,3 +1387,17 @@ CREATE OR REPLACE PACKAGE BODY freight_labels AS
   FUNCTION row_of(p_id NUMBER) RETURN freight_label%ROWTYPE IS BEGIN RAISE_APPLICATION_ERROR(-20490, 'real'); END;
 END freight_labels;
 /
+
+-- a RECORD with a NOT NULL field (#436), which a stub returns and matches; the real routines fail
+CREATE OR REPLACE PACKAGE freight_not_null AS
+  TYPE opts_t IS RECORD (delay NUMBER NOT NULL := 0, note VARCHAR2(10));
+  FUNCTION opts_of(p_uf VARCHAR2) RETURN opts_t;
+  FUNCTION takes_opts(p_opts opts_t) RETURN NUMBER;
+END freight_not_null;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_not_null AS
+  FUNCTION opts_of(p_uf VARCHAR2) RETURN opts_t IS BEGIN RAISE_APPLICATION_ERROR(-20450, 'real'); END;
+  FUNCTION takes_opts(p_opts opts_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20450, 'real'); END;
+END freight_not_null;
+/

@@ -306,8 +306,9 @@ Coming next: Oracle's own packages.
   records filled in.
 - **A record of Oracle's own package, both ways:** `PUBLISH` and `NEXT_EVENT` each have a version that takes or hands
   back `DBMS_AQ.MESSAGE_PROPERTIES_T`, which Java maps twice, as two views of one type. `MessageOptions` is the
-  publisher's: a delay, an expiration, a correlation id, the other fields ignored with `@PlsqlIgnoreAttributes` and
-  `writesNull`. `MessageProperties` is the consumer's: the correlation id, the attempts and when it was enqueued, the
+  publisher's: a delay, an expiration, a correlation id and the delivery mode, the fields `NOT NULL` in PL/SQL
+  mapped and filled with the values the record starts with, which Penitent would refuse to send as `NULL`, the other
+  fields ignored with `@PlsqlIgnoreAttributes` and `writesNull`. `MessageProperties` is the consumer's: the correlation id, the attempts and when it was enqueued, the
   other fields skipped when read. A message dequeued by a transaction that rolled back comes again with one attempt
   more, and a PL/SQL RECORD is never `NULL`: when no message came, every field is `null`. The package names the type
   as PL/SQL does, `DBMS_AQ.MESSAGE_PROPERTIES_T`, through the public synonym, and Penitent finds it behind it.

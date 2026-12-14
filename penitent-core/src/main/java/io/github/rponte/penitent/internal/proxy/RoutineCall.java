@@ -431,7 +431,7 @@ final class RoutineCall {
 		if (argument.isStruct()) {
 			TypeBinding binding = types.binding(javaType, argument.compositeType(schema), connection);
 			if (sent) {
-				binding.requireSendable(DriverProfile.of(connection));
+				binding.requireSendable(DriverProfile.of(connection), connection);
 			} else {
 				binding.requireReadable();
 			}
@@ -467,7 +467,7 @@ final class RoutineCall {
 		if (collection.compositeElement() != null && element instanceof Class<?> elementClass) {
 			TypeBinding binding = types.binding(elementClass, collection.compositeElement(), connection);
 			if (sent) {
-				binding.requireSendable(DriverProfile.of(connection));
+				binding.requireSendable(DriverProfile.of(connection), connection);
 			} else {
 				binding.requireReadable();
 			}

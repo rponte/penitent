@@ -398,7 +398,7 @@ final class BlockCall {
 					throw new PlsqlMappingException("parameter " + name + ": " + refusal);
 				}
 				bindingsOf(type, parameter.getParameterizedType(), connection)
-						.forEach(binding -> binding.requireSendable(driver));
+						.forEach(binding -> binding.requireSendable(driver, connection));
 			} else if (sent == PlsqlJson.class) {
 				requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it"
 						+ " in the block, as in json_object_t(:" + name + ")");
@@ -655,6 +655,10 @@ final class BlockCall {
 		}
 		int sqlType = type.isCollection() ? Types.ARRAY : Types.STRUCT;
 		if (value == null) {
+			if (!type.isCollection()) {
+				// a RECORD with a NOT NULL field, which the block would get as NULL fields (#436)
+				types.requireNullable(type.composite(), "parameter " + name, connection);
+			}
 			log.sent(name, null);
 			statement.setNull(position, sqlType, bindNameOf(type, connection));
 			return;
@@ -855,7 +859,7 @@ final class BlockCall {
 		if (refusal != null) {
 			throw new PlsqlMappingException("parameter " + name + ": " + refusal);
 		}
-		bindingsOf(type, generic, connection).forEach(binding -> binding.requireSendable(driver));
+		bindingsOf(type, generic, connection).forEach(binding -> binding.requireSendable(driver, connection));
 	}
 
 	/** Every {@code PlsqlOut} of the block, read back, but not yet set. */

@@ -1,5 +1,7 @@
 package io.github.rponte.penitent.internal.metadata;
 
+import java.sql.Connection;
+
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -39,6 +41,8 @@ public final class TypeDescriptions {
 	private final ConcurrentMap<TypeName, Optional<String>> typecodes = new ConcurrentHashMap<>();
 	private final ConcurrentMap<Dictionary.ObjectName, Optional<Dictionary.ObjectName>> synonyms =
 			new ConcurrentHashMap<>();
+	/** The {@code NOT NULL} fields of each package RECORD asked about (#436), asked of PL/SQL once. */
+	private final ConcurrentMap<CompositeType, Set<String>> notNull = new ConcurrentHashMap<>();
 
 	/** {@code type}'s attributes, none if it is not there; read, with what it refers to, if it was not described yet. */
 	public TypeDescription.Composite composite(CompositeType type, Dictionary dictionary) {
@@ -76,6 +80,47 @@ public final class TypeDescriptions {
 		collections.clear();
 		typecodes.clear();
 		synonyms.clear();
+		notNull.clear();
+	}
+
+	/**
+	 * The fields of {@code type} that may be asked whether they are {@code NOT NULL} (see {@link NotNullFields}): every
+	 * field of a package RECORD, but an {@code INDEX BY} one, which answers as one without a constraint; none of an
+	 * OBJECT, whose attributes cannot be {@code NOT NULL}, nor of a {@code %ROWTYPE}, a cursor's included, whose fields
+	 * do not inherit the columns' constraints.
+	 */
+	public List<String> notNullCandidates(CompositeType type, Dictionary dictionary) {
+		if (type.kind() != CompositeType.Kind.PLSQL_RECORD || type.isCursorRowtype()) {
+			return List.of();
+		}
+		List<String> candidates = new java.util.ArrayList<>();
+		for (Dictionary.Attribute attribute : composite(type, dictionary).attributes()) {
+			TypeName reference = referenceOf(attribute, type.schema());
+			boolean indexBy = reference != null && reference.packageName() != null
+					&& typecode(reference, dictionary).filter("COLLECTION"::equals).isPresent()
+					&& collection(reference, dictionary).indexBy() != null;
+			if (!indexBy) {
+				candidates.add(attribute.name());
+			}
+		}
+		return List.copyOf(candidates);
+	}
+
+	/**
+	 * Which of {@code candidates}, fields of {@code type}, are {@code NOT NULL} (#436): asked of PL/SQL the first time,
+	 * on {@code connection}, then kept while the proxy lives. None to ask, none.
+	 */
+	public Set<String> notNullFields(CompositeType type, List<String> candidates, Connection connection) {
+		if (candidates.isEmpty()) {
+			return Set.of();
+		}
+		Set<String> known = notNull.get(type);
+		if (known != null) {
+			return known;
+		}
+		Set<String> detected = NotNullFields.detect(type, candidates, connection);
+		Set<String> raced = notNull.putIfAbsent(type, detected);
+		return raced != null ? raced : detected;
 	}
 
 	/** The types asked for, as on demand, then what they refer to, ahead. */

@@ -19,9 +19,22 @@ All notable changes to this project are listed here. The format follows
    refused before the call ([#460](https://github.com/rponte/penitent/issues/460)), where it reached the routine with
    `¿` in its place. A test that sends an emoji, a `€` or a Chinese character to a `VARCHAR2` there now gets Penitent's
    refusal: send it to an `NVARCHAR2`, or keep to what the set holds. A database in `AL32UTF8` sees no change.
+3. A `null` sent into a RECORD's field that PL/SQL declares `NOT NULL` is refused before the call, naming the field
+   ([#436](https://github.com/rponte/penitent/issues/436)): in an `IN` or an `IN OUT`, a nested record, a
+   collection's element, a `@PlsqlBlock`'s value and a stub's value, and a RECORD sent `null` as a whole that has such
+   a field. It reached the routine, which on 12.2, by default, read it as if it were not NULL. A class that leaves such
+   a field out with `@PlsqlIgnoreAttributes(writesNull = true)` is refused by `validate` and by the first call. Give
+   the field a value, such as the one the record starts with in PL/SQL: for `DBMS_AQ.MESSAGE_PROPERTIES_T`, `DELAY` 0,
+   `EXPIRATION` -1 and `DELIVERY_MODE` 1.
 
 ### Changed
 
+- A `null` in a RECORD's `NOT NULL` field is refused before the call, on every version
+  ([#436](https://github.com/rponte/penitent/issues/436)): the driver bound it, and the routine got a value PL/SQL
+  itself never lets in, which Oracle 12.2 reads as not NULL by default, as later versions do at
+  `PLSQL_OPTIMIZE_LEVEL` 1. No view of the dictionary tells which fields are `NOT NULL`: Penitent asks the compiler,
+  with a block it never runs, once per type, about 1 ms per 10 fields. An `INDEX BY` field, which the compiler takes
+  for one, is left out; a `%ROWTYPE`, whose fields do not inherit their columns' `NOT NULL`, is not affected.
 - A connection to Oracle 11.2 or older is refused before anything runs on it, on its first use, by `validate` and as
   the mocks begin, as a driver older than 19 is ([#450](https://github.com/rponte/penitent/issues/450)): its
   dictionary has none of the views a package's types are read from, `ALL_PLSQL_TYPES`, `ALL_PLSQL_TYPE_ATTRS` and
@@ -429,7 +442,7 @@ settings of the application's proxy.
   driver nor the database checks it. On Oracle 12.2, a routine compiled at the default `PLSQL_OPTIMIZE_LEVEL` then
   reads it as not null: `IS NULL` is false and `NVL` gives NULL. Fill the field, or recompile the unit that reads it
   with `PLSQL_OPTIMIZE_LEVEL = 0`, as
-  [Compatibility](docs/compatibility.md#a-null-in-a-records-not-null-field-read-wrong-on-oracle-122) shows. Penitent
+  [Compatibility](docs/compatibility.md#a-null-in-a-records-not-null-field-refused) shows. Penitent
   will refuse it in 0.38.0 ([#436](https://github.com/rponte/penitent/issues/436)).
 
 ## [0.36.0]

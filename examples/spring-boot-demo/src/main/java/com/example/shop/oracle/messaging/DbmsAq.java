@@ -37,6 +37,12 @@ public interface DbmsAq {
 	/** {@code DBMS_AQ.PERSISTENT}: a message kept on disk. */
 	int PERSISTENT = 1;
 
+	/** {@code DBMS_AQ.NO_DELAY}: a message a consumer may see at once. */
+	int NO_DELAY = 0;
+
+	/** {@code DBMS_AQ.NEVER}: a message that waits for a consumer forever. */
+	int NEVER = -1;
+
 	/** {@code DBMS_AQ.REMOVE}: a message dequeued is taken off the queue. */
 	int REMOVE = 3;
 
@@ -59,7 +65,7 @@ public interface DbmsAq {
 
 	/** Enqueues {@code payload} in the caller's transaction, with the queue's properties; the message's id. */
 	default byte[] enqueue(String queueName, Map<String, Object> payload) {
-		return enqueue(queueName, payload, new MessageOptions(null, null, null));
+		return enqueue(queueName, payload, MessageOptions.none());
 	}
 
 	/** The same, with the delay, expiration and correlation {@code properties} has. */
