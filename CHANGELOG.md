@@ -72,6 +72,10 @@ All notable changes to this project are listed here. The format follows
   the routine's calls: it then converted another routine's argument, as a number's `24.9` read as a date, which was
   seen once on the 19c Autonomous Database. Each conversion now runs inside a `CASE` on the routine and the edition,
   which Oracle documents as evaluated in order, so another routine's call is never converted, whatever the plan.
+- When the end of a test with mocks fails to drop its edition, the failure says what `ALL_EDITIONS` then held: the
+  edition's row and whether it is usable, or that it had none, and the other editions of the mocks
+  ([#480](https://github.com/rponte/penitent/issues/480)). An edition already gone, `ORA-38802`, which the CI saw once
+  on 21c, no longer blames a connection left open in the test.
 
 ## [0.37.0]
 

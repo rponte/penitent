@@ -161,9 +161,31 @@ public final class MockSession implements RowTypes {
 			drop(connection, ending);
 			MockLog.ended(ending, start);
 		} catch (SQLException e) {
-			throw new IllegalStateException("failed to drop the test's edition " + ending + (TRANSIENT.contains(
-					e.getErrorCode()) ? ", in " + DROP_ATTEMPTS + " attempts" : " (a connection taken in the test may still"
-							+ " be open, and in it)") + ": " + e.getMessage(), e);
+			String cause = TRANSIENT.contains(e.getErrorCode()) ? ", in " + DROP_ATTEMPTS + " attempts"
+					: e.getErrorCode() == EDITION_GONE ? "" : " (a connection taken in the test may still be open, and in it)";
+			throw new IllegalStateException("failed to drop the test's edition " + ending + cause + ": "
+					+ e.getMessage().strip() + "; " + editionsAfter(ending), e);
+		}
+	}
+
+	/** ORA-38802, "edition does not exist": the edition was gone when end dropped it, which #480 saw once. */
+	private static final int EDITION_GONE = 38802;
+
+	/**
+	 * What {@code ALL_EDITIONS} held once dropping {@code edition} failed: its row and whether it is usable, or that it
+	 * had none, and the other editions of the mocks; for a failure seen once to tell more the next time (#480).
+	 */
+	private String editionsAfter(String edition) {
+		try (Connection connection = connection()) {
+			List<String> found = strings(connection, "SELECT EDITION_NAME || ' (USABLE = ' || USABLE || ')'"
+					+ " FROM ALL_EDITIONS WHERE EDITION_NAME LIKE 'PENITENT\\_MOCK\\_%' ESCAPE '\\' ORDER BY EDITION_NAME");
+			String mine = found.stream().filter(row -> row.startsWith(edition + " ")).findFirst().orElse(null);
+			List<String> others = found.stream().filter(row -> !row.startsWith(edition + " ")).toList();
+			return "ALL_EDITIONS then had " + (mine == null ? "no row for " + edition : mine) + ", and "
+					+ (others.isEmpty() ? "no other edition of the mocks" : "these other editions of the mocks: "
+							+ String.join(", ", others));
+		} catch (SQLException | RuntimeException e) {
+			return "ALL_EDITIONS could not be read then: " + e.getMessage();
 		}
 	}
 

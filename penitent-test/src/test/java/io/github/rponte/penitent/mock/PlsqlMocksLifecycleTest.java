@@ -111,6 +111,29 @@ class PlsqlMocksLifecycleTest {
 	}
 
 	@Test
+	@DisplayName("an edition gone before end, as in #480: end fails, saying what ALL_EDITIONS then held, and not blaming"
+			+ " an open connection")
+	void edition_gone_at_end() throws SQLException {
+		PlsqlMocks mocks = PlsqlMocks.on(dataSource);
+		mocks.begin();
+		String edition;
+		try (Connection connection = pool.getConnection(); Statement statement = connection.createStatement();
+				ResultSet result = statement.executeQuery("SELECT EDITION_NAME FROM ALL_EDITIONS"
+						+ " WHERE EDITION_NAME LIKE 'PENITENT\\_MOCK\\_%' ESCAPE '\\'")) {
+			result.next();
+			edition = result.getString(1);
+		}
+		TestDatabase.execute(pool, "DROP EDITION " + edition + " CASCADE");
+
+		assertThatThrownBy(mocks::end)
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("ORA-38802")
+				.hasMessageContaining("ALL_EDITIONS then had no row for " + edition)
+				.hasMessageContaining("no other edition of the mocks")
+				.hasMessageNotContaining("still be open");
+	}
+
+	@Test
 	@DisplayName("a pool with no connection to spare: the stub fails saying the mocks need one of their own")
 	void pool_with_no_connection_to_spare() throws SQLException {
 		com.zaxxer.hikari.HikariDataSource single = TestDatabase.newPool(OracleUnderTest.USER);
