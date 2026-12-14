@@ -121,6 +121,38 @@ class CallLoggingTest extends OracleIntegrationTest {
 	}
 
 	@Test
+	@DisplayName("which fields of a RECORD sent are NOT NULL: the type, the time and the fields at debug, the block at"
+			+ " trace, once per type (#436)")
+	void not_null_fields() {
+		enable(CALL, Level.TRACE);
+		NotNullFieldTest.NotNulls notNulls = pkg(NotNullFieldTest.NotNulls.class);
+
+		notNulls.camelOf(new NotNullFieldTest.Mixed(java.math.BigDecimal.ONE, "secret"));
+
+		assertThat(lineStartingWith("DEBUG Read NOT NULL"))
+				.matches("DEBUG Read NOT NULL       : fields of PENITENT_IT_CORE\\.FIXTURE_NOT_NULL\\.MixedRec: camelNn"
+						+ " \\(1 block, \\d+ ms\\)");
+		// the block, SQL alone, its lines below the label as a long SQL's
+		String more = "TRACE " + " ".repeat(22);
+		int block = lines().indexOf("TRACE -> SQL              : begin");
+		assertThat(block).as("the block's first line in %s", lines()).isNotNegative();
+		assertThat(lines().subList(block + 1, block + 9)).containsExactly(
+				more + "  if 1 = 0 then",
+				more + "    declare r \"PENITENT_IT_CORE\".\"FIXTURE_NOT_NULL\".\"MixedRec\";",
+				more + "    begin",
+				more + "      r.\"camelNn\" := null;",
+				more + "      r.\"free field\" := null;",
+				more + "    end;",
+				more + "  end if;",
+				more + "end;");
+		assertThat(lines()).noneMatch(l -> l.contains("secret"));
+
+		events.list.clear();
+		notNulls.camelOf(new NotNullFieldTest.Mixed(java.math.BigDecimal.TEN, null));
+		assertThat(lines()).noneMatch(l -> l.contains("Read NOT NULL"));
+	}
+
+	@Test
 	@DisplayName("off by default: nothing is logged without configuration")
 	void off_by_default() {
 		// without a level of their own, the loggers inherit the root's, which an application leaves at INFO or WARN

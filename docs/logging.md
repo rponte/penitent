@@ -28,6 +28,28 @@ DEBUG <- completed        : # ms
 
 - **`Read dictionary`** only shows up on the first call of each method, which is why that call takes longer. See
   [How Penitent works](concepts.md#what-happens-in-a-call).
+- **`Read NOT NULL`** shows up once for each package RECORD a method sends, on its first call or in `validate`: which
+  of its fields PL/SQL declares `NOT NULL`, and so which Penitent refuses to send `null`
+  ([Compatibility](compatibility.md#a-null-in-a-records-not-null-field-refused)). No view of the dictionary tells it,
+  so Penitent asks the compiler, with a block that never runs, shown at trace:
+
+  <!-- snippet: untested -->
+  ```text
+  DEBUG Read NOT NULL       : fields of SHOP.ORDERS_PKG.ORDER_T: ID, PRIORITY (1 block, 1 ms)
+  TRACE -> SQL              : begin
+  TRACE                         if 1 = 0 then
+  TRACE                           declare r "SHOP"."ORDERS_PKG"."ORDER_T";
+  TRACE                           begin
+  TRACE                             r."ID" := null;
+  TRACE                             r."CUSTOMER" := null;
+  TRACE                             r."PRIORITY" := null;
+  TRACE                           end;
+  TRACE                         end if;
+  TRACE                       end;
+  ```
+
+  It is SQL alone, at the `call` logger: the block holds no value.
+
 - **Values are shown as the database sees them:** an OBJECT shows up with its type name and its attributes, in the
   type's order, in both directions.
 - **`-> type name`** only shows up when a type is bound by another name, which happens in a test with mocks, for a

@@ -97,6 +97,23 @@ public final class CallLog {
 		}
 	}
 
+	/**
+	 * Which fields of {@code typeName}, a package RECORD, are {@code NOT NULL} (#436), asked of PL/SQL since
+	 * {@code startNanos}: at debug, the type, the time and the fields; at trace, each block compiled to ask, which is
+	 * SQL alone, and never runs.
+	 */
+	public static void notNullFields(String typeName, long startNanos, java.util.Collection<String> fields,
+			List<String> blocks) {
+		if (CALLS.isDebugEnabled()) {
+			CALLS.debug("Read NOT NULL       : fields of {}: {} ({} {}, {} ms)", typeName,
+					fields.isEmpty() ? "none" : String.join(", ", fields), blocks.size(),
+					blocks.size() == 1 ? "block" : "blocks", elapsedMillis(startNanos));
+		}
+		if (CALLS.isTraceEnabled()) {
+			blocks.forEach(block -> lines(CALLS, true, "-> SQL", block));
+		}
+	}
+
 	/** A type given to the driver by another name: see {@code TypeNameIntegration}. */
 	public static void typeRenamed(String name, String renamed) {
 		if (CALLS.isDebugEnabled()) {
