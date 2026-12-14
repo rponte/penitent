@@ -58,6 +58,11 @@ No `CallableStatement`, no `registerOutParameter`, no positions to keep in order
 signatures from the database, and checked that your methods agree with them. Curious what that same call takes
 without Penitent? [See how much boilerplate plain JDBC needs](coming-from-jdbc.md).
 
+!!! info "Not another weekend AI demo."
+
+    Penitent is built for the long run: every feature is tested against real Oracle databases, on several versions,
+    and every release is checked in real applications before it ships.
+
 ## Design principles
 
 Penitent is opinionated by design. It prioritizes:
@@ -68,9 +73,6 @@ Penitent is opinionated by design. It prioritizes:
 - **Clear errors over generic ones** — Three exceptions, by whose fault it is, each naming your method, what the database has, and the fix
 - **Explicit over implicit** — No hidden retries, no silent fallbacks, no commits of its own: a proxy behaves the same from its first call to its last
 - **Plain Java over frameworks** — Interfaces, records and lists; the core needs only the JDK, the Oracle driver and SLF4J's API
-
-**Not another weekend AI demo.** Penitent is a long-term project, built to be maintained: every feature is tested
-against real Oracle databases, on several versions, and every release is checked in real applications before it ships.
 
 ## What else you get
 
