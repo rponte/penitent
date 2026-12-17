@@ -637,6 +637,7 @@ final class RoutineCall {
 			RoutineValidation validation = new RoutineValidation(routine);
 			validation.requireCursorsNotSent(method);
 			validation.requireNoXmlType();
+			validation.requireTypesCarried(method.getParameterCount());
 			// an element's type first: a text read into a date is refused whatever else the collection has (#199)
 			validation.requireTemporalElementsToAgree(method, types.descriptions(), dictionary, types.converters());
 			validation.requireCollectionsToBeSupported(method, types.descriptions(), dictionary, types.converters());

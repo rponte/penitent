@@ -35,6 +35,11 @@ All notable changes to this project are listed here. The format follows
 5. A `null` `Integer` into a routine overloaded between `PLS_INTEGER` and `VARCHAR2` now runs the `PLS_INTEGER`
    version, the one the Java type picks ([#488](https://github.com/rponte/penitent/issues/488)). It ran the `VARCHAR2`
    version before, with no error. A call that relied on it: declare the parameter as a `String`.
+6. A `BFILE`, a `REF` or a `VECTOR` as a routine's parameter or return value is refused by `validate` and before the
+   call, with a `PlsqlMappingException` that names it and a way out
+   ([#490](https://github.com/rponte/penitent/issues/490)). The call failed before at the database, as a
+   `PlsqlExecutionException` with `PLS-00306` or `PLS-00382`. Code that caught that exception for such a routine now
+   gets the refusal: call the routine from a `@PlsqlBlock` that converts the value, as the message shows.
 
 ### Added
 
@@ -47,6 +52,14 @@ All notable changes to this project are listed here. The format follows
   NULL in such a field alone fails to compile in a stub, with a message that says what to stub instead.
 
 ### Changed
+
+- No Oracle type is bound as text by default any more ([#490](https://github.com/rponte/penitent/issues/490)). Each
+  type Penitent sends has its own JDBC type, the texts, a `ROWID` and a `UROWID` named as `VARCHAR`; a type it does
+  not carry, `BFILE`, `REF`, `VECTOR` and those of Oracle's own packages, is refused before the call; and one left
+  out of the binding fails as a bug of Penitent's, where it went as text with no error, as `PLS_INTEGER` did
+  ([#488](https://github.com/rponte/penitent/issues/488)). A parameter of such a type left out of the call, with
+  `DEFAULT`, is not bound, and the call runs. Every type `ALL_ARGUMENTS` gives on 12.2, 19c, 21c, 23ai and 26ai,
+  measured, is either sent or refused.
 
 - A `null` in a RECORD's `NOT NULL` field is refused before the call, on every version
   ([#436](https://github.com/rponte/penitent/issues/436)): the driver bound it, and the routine got a NULL that a
