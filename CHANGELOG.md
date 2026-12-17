@@ -28,6 +28,13 @@ All notable changes to this project are listed here. The format follows
    `DBMS_AQ.MESSAGE_PROPERTIES_T`, `DELAY` 0, `EXPIRATION` -1 and `DELIVERY_MODE` 1. Or, for an application that lives
    with the risk, turn `PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS` off
    ([#483](https://github.com/rponte/penitent/issues/483)), which sends the NULL as before.
+4. An `IN OUT` of `NATURALN`, `POSITIVEN`, `SIMPLE_INTEGER` or another subtype of `PLS_INTEGER` refuses a value its
+   type does not allow, as an `IN` does: a `null`, or a value out of the subtype's range, now gets the routine's
+   `ORA-06502` ([#484](https://github.com/rponte/penitent/issues/484)). It reached the routine before, with no error.
+   A test that sends such a value expecting it to arrive now gets the error: send a value the type allows.
+5. A `null` `Integer` into a routine overloaded between `PLS_INTEGER` and `VARCHAR2` now runs the `PLS_INTEGER`
+   version, the one the Java type picks ([#488](https://github.com/rponte/penitent/issues/488)). It ran the `VARCHAR2`
+   version before, with no error. A call that relied on it: declare the parameter as a `String`.
 
 ### Added
 
@@ -80,6 +87,18 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `PLS_INTEGER` or `BINARY_INTEGER` argument, or one of a subtype of theirs, is bound and registered as a number,
+  no longer as text ([#488](https://github.com/rponte/penitent/issues/488)). As text, an `IN OUT` failed with
+  `ORA-17012` for any value but `null`, the driver refusing an output registered as text for an input bound as a
+  number. And a `null` `IN` ran another version of an overload: the `VARCHAR2` one, with no error, or none, with
+  `ORA-06550` (`PLS-00307`) beside a `DATE` one. Return values and `OUT`s read the same as before, measured on 12.2,
+  19c, 21c, 23ai and 26ai with drivers 19, 21 and 23.
+- An `IN OUT` of a subtype of `PLS_INTEGER` checks the subtype's constraints
+  ([#484](https://github.com/rponte/penitent/issues/484)): a `null` in a `NATURALN`, `POSITIVEN` or `SIMPLE_INTEGER`,
+  and a value out of a `NATURAL`'s, a `POSITIVEN`'s or a `RANGE`'s range, went in with no error. Bound directly,
+  Oracle converts the `NUMBER` it gets and checks none of them; the routine now takes a `PLS_INTEGER` variable, which
+  is checked, and fails with `ORA-06502` before the routine runs, as an `IN` does. Measured on 12.2, 19c, 21c, 23ai
+  and 26ai with drivers 19, 21 and 23. A subtype of `NUMBER` declared `NOT NULL` was already checked.
 - `verify` of a `DATE`, a `TIMESTAMP`, a `TIMESTAMP WITH TIME ZONE` or `WITH LOCAL TIME ZONE`, an interval or a
   `BINARY_DOUBLE` argument no longer fails with an Oracle conversion error, as `ORA-01840` or `ORA-01858`, when other
   routines were called in the same test ([#472](https://github.com/rponte/penitent/issues/472)). Oracle promises no

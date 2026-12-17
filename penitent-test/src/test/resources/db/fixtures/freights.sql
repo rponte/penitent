@@ -902,13 +902,16 @@ END;
 /
 
 -- procedures with IN OUT parameters, which a stub matches by the value that came in and sets with out(value) or
--- inOut(cameIn, goesOut), and verify counts by the value that came in; beside them, a pure OUT and an IN. The real
+-- inOut(cameIn, goesOut), and verify counts by the value that came in; beside them, a pure OUT and an IN, and a
+-- PLS_INTEGER and a NATURALN, which Penitent passes through a PLS_INTEGER variable (#484, #488). The real
 -- procedures fail
 CREATE OR REPLACE PACKAGE freight_stamps AS
   PROCEDURE stamp(p_text IN OUT VARCHAR2);
   PROCEDURE stamp_note(p_note IN OUT CLOB);
   PROCEDURE stamp_item(p_item IN OUT freight_item_t);
   PROCEDURE stamp_both(p_code VARCHAR2, p_text IN OUT VARCHAR2, p_label OUT VARCHAR2);
+  PROCEDURE count_up(p_count IN OUT PLS_INTEGER);
+  PROCEDURE count_up_n(p_count IN OUT NATURALN);
 END freight_stamps;
 /
 
@@ -920,6 +923,8 @@ CREATE OR REPLACE PACKAGE BODY freight_stamps AS
   BEGIN
     RAISE_APPLICATION_ERROR(-20480, 'the real stamp_both');
   END;
+  PROCEDURE count_up(p_count IN OUT PLS_INTEGER) IS BEGIN RAISE_APPLICATION_ERROR(-20480, 'the real count_up'); END;
+  PROCEDURE count_up_n(p_count IN OUT NATURALN) IS BEGIN RAISE_APPLICATION_ERROR(-20480, 'the real count_up_n'); END;
 END freight_stamps;
 /
 
