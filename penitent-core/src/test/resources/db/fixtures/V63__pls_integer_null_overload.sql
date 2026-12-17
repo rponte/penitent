@@ -1,0 +1,23 @@
+--
+-- A null Integer into an overload of PLS_INTEGER (#488). Penitent picks the PLS_INTEGER version by the Java type, but
+-- bound a NULL as VARCHAR, and Oracle then ran another version: the VARCHAR2 one, with no error, or none at all with a
+-- DATE one (ORA-06550). Each function says which version ran, and with what.
+--
+CREATE PACKAGE FIXTURE_PLS_OVERLOAD AS
+	FUNCTION or_text(p_value IN PLS_INTEGER) RETURN VARCHAR2;
+	FUNCTION or_text(p_value IN VARCHAR2) RETURN VARCHAR2;
+	FUNCTION or_date(p_value IN BINARY_INTEGER) RETURN VARCHAR2;
+	FUNCTION or_date(p_value IN DATE) RETURN VARCHAR2;
+	FUNCTION or_natural(p_value IN NATURAL) RETURN VARCHAR2;
+	FUNCTION or_natural(p_value IN VARCHAR2) RETURN VARCHAR2;
+END FIXTURE_PLS_OVERLOAD;
+/
+CREATE PACKAGE BODY FIXTURE_PLS_OVERLOAD AS
+	FUNCTION or_text(p_value IN PLS_INTEGER) RETURN VARCHAR2 IS BEGIN RETURN 'PLS_INTEGER ' || NVL(TO_CHAR(p_value), 'NULL'); END;
+	FUNCTION or_text(p_value IN VARCHAR2) RETURN VARCHAR2 IS BEGIN RETURN 'VARCHAR2 ' || NVL(p_value, 'NULL'); END;
+	FUNCTION or_date(p_value IN BINARY_INTEGER) RETURN VARCHAR2 IS BEGIN RETURN 'BINARY_INTEGER ' || NVL(TO_CHAR(p_value), 'NULL'); END;
+	FUNCTION or_date(p_value IN DATE) RETURN VARCHAR2 IS BEGIN RETURN 'DATE ' || NVL(TO_CHAR(p_value, 'YYYY-MM-DD'), 'NULL'); END;
+	FUNCTION or_natural(p_value IN NATURAL) RETURN VARCHAR2 IS BEGIN RETURN 'NATURAL ' || NVL(TO_CHAR(p_value), 'NULL'); END;
+	FUNCTION or_natural(p_value IN VARCHAR2) RETURN VARCHAR2 IS BEGIN RETURN 'VARCHAR2 ' || NVL(p_value, 'NULL'); END;
+END FIXTURE_PLS_OVERLOAD;
+/

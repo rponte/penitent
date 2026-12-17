@@ -138,7 +138,9 @@ final class Jdbc {
 			case "BOOLEAN", "PL/SQL BOOLEAN" -> ORACLE_PLSQL_BOOLEAN;
 			// numerics always with their real type: as VARCHAR, the database would format the value
 			// using the session's NLS settings, and "1,5" would no longer be a number on this side
-			case "NUMBER", "FLOAT" -> Types.NUMERIC;
+			// PLS_INTEGER too: as VARCHAR, an IN OUT failed with ORA-17012, the output registered as text and the input
+			// bound as a number, and a null ran another version of an overload, of VARCHAR2 or none at all (#488)
+			case "NUMBER", "FLOAT", "BINARY_INTEGER", "PLS_INTEGER" -> Types.NUMERIC;
 			case "BINARY_DOUBLE" -> ORACLE_BINARY_DOUBLE;
 			case "BINARY_FLOAT" -> ORACLE_BINARY_FLOAT;
 			case "DATE" -> Types.DATE;

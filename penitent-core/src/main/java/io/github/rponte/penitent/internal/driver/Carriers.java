@@ -28,7 +28,66 @@ public final class Carriers {
 		if (argument.isBoolean() && argument.isOut() && profile.misreadsNullBooleanOutputs()) {
 			return Optional.of(BooleanAsNumber.INSTANCE);
 		}
+		if (argument.isIn() && argument.isOut() && isPlsInteger(argument)) {
+			return Optional.of(PlsIntegerVariable.INSTANCE);
+		}
 		return Optional.empty();
+	}
+
+	/** {@code PLS_INTEGER}, {@code BINARY_INTEGER} or one of their subtypes, which the dictionary names alike. */
+	private static boolean isPlsInteger(Argument argument) {
+		return "BINARY_INTEGER".equals(argument.dataType()) || "PLS_INTEGER".equals(argument.dataType());
+	}
+
+	/**
+	 * An {@code IN OUT} of {@code PLS_INTEGER} or {@code BINARY_INTEGER}, or of a subtype of theirs, such as
+	 * {@code NATURALN}, {@code POSITIVEN}, {@code SIMPLE_INTEGER} or one with a {@code RANGE}: the routine takes a local
+	 * {@code PLS_INTEGER}, set from a {@code NUMBER} before the call and handed back as one after it.
+	 *
+	 * <p>Bound directly, as a {@code NUMBER}, Oracle converted it to the formal's type and checked none of the
+	 * subtype's constraints (#484): a {@code NULL} went into a {@code NATURALN}, a {@code -1} into a {@code NATURAL},
+	 * with no error, where an {@code IN} gets {@code ORA-06502}. Measured on 12.2, 19c, 21c, 23ai and 26ai, with drivers 19, 21 and 23: an {@code IN OUT}
+	 * checks its type's constraints only when the actual parameter is of the formal's base type, here a
+	 * {@code PLS_INTEGER}. So the variable gets {@code ORA-06502} for a {@code NULL} or a value out of range, and
+	 * {@code ORA-01426} beyond {@code PLS_INTEGER}, before the routine runs, as the routine's error.
+	 *
+	 * <p>The dictionary does not tell a subtype from {@code PLS_INTEGER} itself, both {@code BINARY_INTEGER} in
+	 * {@code ALL_ARGUMENTS}, and needs not: the variable is the base type, and Oracle checks the formal's own
+	 * constraints as it passes it. A subtype of {@code NUMBER}, {@code NOT NULL}, needs no carrier: Oracle checks it
+	 * against the {@code NUMBER} bound.
+	 */
+	private enum PlsIntegerVariable implements BlockCarrier {
+		INSTANCE;
+
+		@Override
+		public String variableType() {
+			return "PLS_INTEGER";
+		}
+
+		@Override
+		public String input(String variable) {
+			return variable + " := ?;";
+		}
+
+		@Override
+		public String output(String variable) {
+			return "? := " + variable + ";";
+		}
+
+		@Override
+		public void bind(CallableStatement statement, int position, Object value) throws SQLException {
+			statement.setObject(position, value, Types.NUMERIC);
+		}
+
+		@Override
+		public void bindNull(CallableStatement statement, int position) throws SQLException {
+			statement.setNull(position, Types.NUMERIC);
+		}
+
+		@Override
+		public void registerOut(CallableStatement statement, int position) throws SQLException {
+			statement.registerOutParameter(position, Types.NUMERIC);
+		}
 	}
 
 	/**

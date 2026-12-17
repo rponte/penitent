@@ -43,6 +43,10 @@ class StubInOutTest {
 		void stampItem(PlsqlOut<FreightItem> pItem);
 
 		void stampBoth(String pCode, PlsqlOut<String> pText, PlsqlOut<String> pLabel);
+
+		void countUp(PlsqlOut<Integer> pCount);
+
+		void countUpN(PlsqlOut<Integer> pCount);
 	}
 
 	private static DataSource dataSource;
@@ -296,5 +300,26 @@ class StubInOutTest {
 						+ " is an OUT parameter, which nothing comes in through: give it new PlsqlOut<>() or any(), not"
 						+ " out(value)");
 		// on an IN parameter, out(value) does not compile: it is a PlsqlOut, and the parameter is not
+	}
+
+	@Test
+	@DisplayName("an IN OUT PLS_INTEGER and NATURALN: matched by what came in, set by the stub, counted by verify; a null"
+			+ " into the NATURALN is the routine's ORA-06502, as with the real routine (#484, #488)")
+	void pls_integer() {
+		Stamps mock = mocks.mock(Stamps.class);
+		doNothing().when(mock).countUp(inOut(5, 50));
+		doNothing().when(mock).countUpN(out(7));
+
+		PlsqlOut<Integer> count = PlsqlOut.of(5);
+		stamps.countUp(count);
+		assertThat(count.get()).isEqualTo(50);
+		PlsqlOut<Integer> counted = PlsqlOut.of(0);
+		stamps.countUpN(counted);
+		assertThat(counted.get()).isEqualTo(7);
+		assertThatThrownBy(() -> stamps.countUpN(new PlsqlOut<>()))
+				.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(6502));
+
+		verify(mock).countUp(PlsqlOut.of(5));
+		verify(mock).countUpN(PlsqlOut.of(0));
 	}
 }
