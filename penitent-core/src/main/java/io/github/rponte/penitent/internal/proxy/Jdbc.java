@@ -164,7 +164,13 @@ final class Jdbc {
 			// convert text to JSON for a bind, so it goes with its own type, as the JSON text
 			case "JSON" -> ORACLE_JSON;
 			case "INTERVAL YEAR TO MONTH" -> ORACLE_INTERVALYM;
-			default -> Types.VARCHAR;
+			// the texts, which a ROWID and a UROWID cross as; PL/SQL takes a ROWID's text unchecked, as it does in a block
+			case "VARCHAR2", "VARCHAR", "CHAR", "LONG", "ROWID", "UROWID" -> Types.VARCHAR;
+			// no type is text by default: one bound as text that is not, as PLS_INTEGER was, ran another version of an
+			// overload with no error (#488); RoutineValidation refuses a type Penitent does not carry before the call
+			// (#490), so one left out here is a bug of Penitent's, and fails as one
+			default -> throw new IllegalStateException("Penitent has no JDBC type for " + argument.dataType() + ", of "
+					+ argument.name() + ", which it should have refused before the call (#490)");
 		};
 	}
 

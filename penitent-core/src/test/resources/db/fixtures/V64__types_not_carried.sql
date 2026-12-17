@@ -1,0 +1,51 @@
+--
+-- Types Penitent does not carry, as a routine's parameter or return value (#490): BFILE and a REF. Bound as text
+-- before, they reached the database and failed there, with PLS-00306 or PLS-00382. VECTOR, which exists only from
+-- 23ai on, is created by the test. An omitted parameter of such a type, with DEFAULT, is not bound, and still works.
+--
+CREATE TYPE FIXTURE_NOT_CARRIED_T AS OBJECT (n NUMBER);
+/
+CREATE TABLE FIXTURE_NOT_CARRIED_TAB OF FIXTURE_NOT_CARRIED_T;
+INSERT INTO FIXTURE_NOT_CARRIED_TAB VALUES (FIXTURE_NOT_CARRIED_T(7));
+CREATE PACKAGE FIXTURE_NOT_CARRIED AS
+	FUNCTION name_of(p_file IN BFILE) RETURN VARCHAR2;
+	PROCEDURE file_out(p_file OUT BFILE);
+	PROCEDURE file_in_out(p_file IN OUT BFILE);
+	FUNCTION file RETURN BFILE;
+	FUNCTION n_of(p_ref IN REF FIXTURE_NOT_CARRIED_T) RETURN NUMBER;
+	FUNCTION ref_to RETURN REF FIXTURE_NOT_CARRIED_T;
+	FUNCTION file_by_default(p_a IN NUMBER, p_file IN BFILE DEFAULT NULL) RETURN VARCHAR2;
+END FIXTURE_NOT_CARRIED;
+/
+CREATE PACKAGE BODY FIXTURE_NOT_CARRIED AS
+	FUNCTION name_of(p_file IN BFILE) RETURN VARCHAR2 IS
+		d VARCHAR2(128);
+		f VARCHAR2(256);
+	BEGIN
+		IF p_file IS NULL THEN
+			RETURN NULL;
+		END IF;
+		DBMS_LOB.FILEGETNAME(p_file, d, f);
+		RETURN d || '/' || f;
+	END;
+	PROCEDURE file_out(p_file OUT BFILE) IS BEGIN p_file := BFILENAME('DATA_PUMP_DIR', 'a.txt'); END;
+	PROCEDURE file_in_out(p_file IN OUT BFILE) IS BEGIN p_file := p_file; END;
+	FUNCTION file RETURN BFILE IS BEGIN RETURN BFILENAME('DATA_PUMP_DIR', 'a.txt'); END;
+	FUNCTION n_of(p_ref IN REF FIXTURE_NOT_CARRIED_T) RETURN NUMBER IS
+		n NUMBER;
+	BEGIN
+		SELECT DEREF(p_ref).n INTO n FROM DUAL;
+		RETURN n;
+	END;
+	FUNCTION ref_to RETURN REF FIXTURE_NOT_CARRIED_T IS
+		r REF FIXTURE_NOT_CARRIED_T;
+	BEGIN
+		SELECT REF(t) INTO r FROM FIXTURE_NOT_CARRIED_TAB t;
+		RETURN r;
+	END;
+	FUNCTION file_by_default(p_a IN NUMBER, p_file IN BFILE DEFAULT NULL) RETURN VARCHAR2 IS
+	BEGIN
+		RETURN p_a || ' ' || NVL(name_of(p_file), 'no file');
+	END;
+END FIXTURE_NOT_CARRIED;
+/

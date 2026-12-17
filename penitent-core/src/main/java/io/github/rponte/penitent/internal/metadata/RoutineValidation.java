@@ -309,6 +309,41 @@ public final class RoutineValidation {
 		});
 	}
 
+	/**
+	 * A type Penitent does not {@linkplain Argument#isCarried carry}, as {@code BFILE}, a {@code REF} or a
+	 * {@code VECTOR}, in a parameter the call binds or the return value, refused before the call (#490). Before, it
+	 * was bound as text, the default of every type the binding did not name, and failed at the database with
+	 * {@code PLS-00306} or {@code PLS-00382}; and a type that Penitent does carry, left out of the binding, went as
+	 * text with no error, as {@code PLS_INTEGER} did (#488). A parameter left out of the call, with {@code DEFAULT}, is
+	 * not bound, and may be of any type. {@code XMLTYPE} has its own refusal, {@link #requireNoXmlType()}.
+	 */
+	public void requireTypesCarried(int givenParameterCount) {
+		List<Argument> params = routine.parameters();
+		for (Argument argument : params.subList(0, Math.min(givenParameterCount, params.size()))) {
+			if (!argument.isCarried()) {
+				throw notCarried(argument);
+			}
+		}
+		routine.returnValue().filter(value -> !value.isCarried()).ifPresent(value -> {
+			throw notCarried(value);
+		});
+	}
+
+	private PlsqlMappingException notCarried(Argument argument) {
+		String type = argument.dataType();
+		String wayOut = switch (type) {
+			case "VECTOR" -> "call the routine from a @PlsqlBlock that converts the vector's text, with TO_VECTOR(:v) to"
+					+ " send it and FROM_VECTOR(...) to read it, as in :result := FROM_VECTOR(pkg.routine(TO_VECTOR(:v)))";
+			case "BFILE" -> "call the routine from a @PlsqlBlock that names the file with BFILENAME(:dir, :name) to send"
+					+ " it, or reads it with DBMS_LOB, as in :result := pkg.routine(BFILENAME(:dir, :name))";
+			case "REF" -> "call the routine from a @PlsqlBlock that selects REF(t) of the row to send it, or DEREF(...)"
+					+ " of the one it gets to read it";
+			default -> "declare it a type Penitent carries in a routine of the application, or call the routine from a"
+					+ " @PlsqlBlock that converts it to one";
+		};
+		return new PlsqlMappingException(nameOf(argument) + " is a " + type + ", which Penitent does not carry: " + wayOut);
+	}
+
 	/** What {@code XMLTYPE} is, for every refusal of it. */
 	public static final String XML_TYPE = "Oracle's XMLTYPE, which Penitent does not carry yet";
 

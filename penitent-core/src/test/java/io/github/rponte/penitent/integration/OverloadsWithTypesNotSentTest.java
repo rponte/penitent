@@ -169,9 +169,12 @@ class OverloadsWithTypesNotSentTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("a routine whose only version takes a BFILE is still chosen, and the database refuses the text")
+	@DisplayName("a routine whose only version takes a BFILE is still chosen, and refused before the call, naming it (#490)")
 	void only_version_is_still_chosen() {
 		assertThatThrownBy(() -> notSent.onlyFile("a"))
-				.isNotInstanceOf(PlsqlMappingException.class);
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("ONLY_FILE")
+				.hasMessageContaining("is a BFILE, which Penitent does not carry")
+				.hasMessageNotContaining("more than one version");
 	}
 }

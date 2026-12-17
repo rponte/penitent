@@ -253,22 +253,32 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		}
 
 		/**
-		 * Whether Penitent sends a value of this Oracle type. The others, such as a {@code BFILE} or an {@code XMLTYPE},
-		 * still {@linkplain #accepts accept} any Java type, but a version that fits only through
-		 * one of them loses to a version that fits through a type Penitent sends (#281): {@code DBMS_LOB}'s versions
-		 * for a {@code BFILE} are not the ones meant by a {@code String} or a {@code byte[]}.
+		 * Whether Penitent carries a value of this Oracle type, both ways: sends it, as an {@code IN}, and reads it, as
+		 * an {@code OUT} or a return value. The others, such as a {@code BFILE} or an {@code XMLTYPE}, still
+		 * {@linkplain #accepts accept} any Java type, but a version that fits only through one of them loses to a
+		 * version that fits through a type Penitent carries (#281): {@code DBMS_LOB}'s versions for a {@code BFILE} are
+		 * not the ones meant by a {@code String} or a {@code byte[]}. In the version chosen, they are refused before the
+		 * call (#490).
 		 */
-		boolean isSent() {
-			return isStruct() || isCollection() || isCursor() || dataType.contains("BOOLEAN") || isJson()
-					|| dataType.contains("CHAR") || dataType.endsWith("CLOB") || dataType.equals("LONG")
-					|| dataType.endsWith("ROWID") || dataType.equals("DATE") || dataType.startsWith("TIMESTAMP")
-					|| dataType.startsWith("INTERVAL") || isNumeric() || dataType.equals("RAW")
-					|| dataType.equals("LONG RAW") || dataType.equals("BLOB");
+		public boolean isCarried() {
+			return isStruct() || isCollection() || isCursor() || isBoolean() || isJson() || isNumeric()
+					|| CARRIED_SCALARS.contains(dataType);
 		}
 
+		/**
+		 * The other scalar types Penitent carries, by their exact names: a type is not carried for looking like one that
+		 * is, as a {@code BINARY_} one a future Oracle might add would look numeric, and pass for one (#490).
+		 */
+		private static final java.util.Set<String> CARRIED_SCALARS = java.util.Set.of("VARCHAR2", "VARCHAR", "CHAR",
+				"NVARCHAR2", "NCHAR", "CLOB", "NCLOB", "LONG", "ROWID", "UROWID", "DATE", "TIMESTAMP",
+				"TIMESTAMP WITH TIME ZONE", "TIMESTAMP WITH LOCAL TIME ZONE", "INTERVAL DAY TO SECOND",
+				"INTERVAL YEAR TO MONTH", "RAW", "LONG RAW", "BLOB");
+
+		private static final java.util.Set<String> NUMERICS = java.util.Set.of("NUMBER", "FLOAT", "BINARY_INTEGER",
+				"PLS_INTEGER", "BINARY_DOUBLE", "BINARY_FLOAT");
+
 		public boolean isNumeric() {
-			return dataType.equals("NUMBER") || dataType.equals("FLOAT") || dataType.contains("BINARY_")
-					|| dataType.contains("PLS_INTEGER");
+			return NUMERICS.contains(dataType);
 		}
 
 		/**
@@ -284,11 +294,11 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		 *
 		 * <p>A {@code PlsqlJson} is exactly Oracle's {@code JSON}, and fits a text after it (#136).
 		 *
-		 * <p>A type Penitent does not {@linkplain #isSent send} comes after all of them, whatever the Java type.
+		 * <p>A type Penitent does not {@linkplain #isCarried carry} comes after all of them, whatever the Java type.
 		 */
 		int permissivenessFor(Parameter parameter, Class<?> javaType) {
-			if (!isSent()) {
-				return NOT_SENT;
+			if (!isCarried()) {
+				return NOT_CARRIED;
 			}
 			if (javaType == PlsqlJson.class) {
 				return isJson() ? 0 : 1;
@@ -316,8 +326,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			return numericLiterals ? 1 : 0;
 		}
 
-		/** After the most permissive of the types Penitent sends, a text for a boolean literal of numbers. */
-		private static final int NOT_SENT = 4;
+		/** After the most permissive of the types Penitent carries, a text for a boolean literal of numbers. */
+		private static final int NOT_CARRIED = 4;
 
 		private static boolean isNumber(String text) {
 			try {
