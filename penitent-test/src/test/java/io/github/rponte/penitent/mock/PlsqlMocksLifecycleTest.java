@@ -3,12 +3,14 @@ package io.github.rponte.penitent.mock;
 import static io.github.rponte.penitent.mock.PlsqlMocks.when;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
 
 import javax.sql.DataSource;
 
@@ -131,6 +133,39 @@ class PlsqlMocksLifecycleTest {
 				.hasMessageContaining("ALL_EDITIONS then had no row for " + edition)
 				.hasMessageContaining("no other edition of the mocks")
 				.hasMessageNotContaining("still be open");
+	}
+
+	@Test
+	@DisplayName("the database's log of the editions' DDL, which the tests keep for #480, tells an edition dropped by"
+			+ " another session from one that Penitent's own session dropped twice")
+	void edition_log_tells_who_dropped() {
+		assumeTrue(TestDatabase.oracle().logsEditions(), "the edition log could not be installed on this database");
+		PlsqlMocks mocks = PlsqlMocks.on(dataSource);
+		mocks.begin();
+		String edition = mockEdition();
+		TestDatabase.oracle().executeAsAdmin("DROP EDITION " + edition + " CASCADE");
+		assertThatThrownBy(mocks::end).hasMessageContaining("ORA-38802");
+
+		List<OracleUnderTest.EditionEvent> log = TestDatabase.oracle().editionLog(edition);
+
+		assertThat(log).extracting(OracleUnderTest.EditionEvent::step).containsExactly(
+				"BEFORE CREATE", "AFTER CREATE", "BEFORE DROP", "AFTER DROP", "BEFORE DROP", "ERROR 38802");
+		// the administrator's drop, done, then Penitent's, failed: two sessions, not one that dropped twice
+		assertThat(log.get(3).user()).isEqualToIgnoringCase(TestDatabase.oracle().adminUser());
+		assertThat(log.get(4).user()).isEqualToIgnoringCase(OracleUnderTest.USER);
+		assertThat(log.get(4).sid()).isEqualTo(log.get(5).sid());
+		assertThat(log.get(4).statement()).contains("DROP EDITION " + edition + " CASCADE");
+	}
+
+	private static String mockEdition() {
+		try (Connection connection = pool.getConnection(); Statement statement = connection.createStatement();
+				ResultSet result = statement.executeQuery("SELECT EDITION_NAME FROM ALL_EDITIONS"
+						+ " WHERE EDITION_NAME LIKE 'PENITENT\\_MOCK\\_%' ESCAPE '\\'")) {
+			result.next();
+			return result.getString(1);
+		} catch (SQLException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	@Test
