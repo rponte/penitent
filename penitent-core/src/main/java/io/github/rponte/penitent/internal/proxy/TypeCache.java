@@ -83,8 +83,11 @@ final class TypeCache {
 
 	TypeBinding binding(Class<?> javaType, CompositeType type, Connection connection) {
 		String key = javaType.getName() + "@" + type.qualifiedBindName();
-		return Caches.get(bindings, key,
+		TypeBinding binding = Caches.get(bindings, key,
 				k -> TypeBinding.of(descriptions, dictionary(connection), javaType, type, converters));
+		// a RECORD the database cannot describe, refused before the call, sent or read (#478)
+		binding.requireDescribable(connection);
+		return binding;
 	}
 
 	/**

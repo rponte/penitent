@@ -43,6 +43,8 @@ public final class TypeDescriptions {
 			new ConcurrentHashMap<>();
 	/** The {@code NOT NULL} fields of each package RECORD asked about (#436), asked of PL/SQL once. */
 	private final ConcurrentMap<CompositeType, Set<String>> notNull = new ConcurrentHashMap<>();
+	/** Whether the database describes each package RECORD with an integer field of PL/SQL to the driver (#478). */
+	private final ConcurrentMap<CompositeType, Boolean> describable = new ConcurrentHashMap<>();
 
 	/** {@code CHECK_NOT_NULL_RECORD_FIELDS}: off, no field is a candidate, so none is asked about or refused (#483). */
 	private final boolean checkNotNull;
@@ -89,6 +91,40 @@ public final class TypeDescriptions {
 		typecodes.clear();
 		synonyms.clear();
 		notNull.clear();
+		describable.clear();
+	}
+
+	/** How the dictionary names a RECORD's field of {@code PLS_INTEGER}, {@code BINARY_INTEGER} or a subtype of theirs. */
+	private static final Set<String> PLSQL_INTEGERS = Set.of("PL/SQL PLS INTEGER", "PL/SQL BINARY INTEGER");
+
+	/**
+	 * The fields of a package RECORD of {@code PLS_INTEGER}, {@code BINARY_INTEGER} or a subtype of theirs, in Oracle's
+	 * order (#478): one of them may be of a subtype with a {@code RANGE}, such as {@code NATURAL}, which the database
+	 * cannot describe to the driver. The dictionary names every such subtype alike, so only the type tells, as a whole.
+	 */
+	public List<String> plsqlIntegerFields(CompositeType type, Dictionary dictionary) {
+		if (type.kind() != CompositeType.Kind.PLSQL_RECORD) {
+			return List.of();
+		}
+		return composite(type, dictionary).attributes().stream().filter(a -> PLSQL_INTEGERS.contains(a.typeName()))
+				.map(Dictionary.Attribute::name).toList();
+	}
+
+	/**
+	 * Whether the database describes {@code type} to the driver: asked with {@code ask} the first time, then kept while
+	 * the proxy lives (#478). An answer of {@code null}, for a failure that says neither, is not kept.
+	 */
+	public boolean describable(CompositeType type, java.util.function.Function<CompositeType, Boolean> ask) {
+		Boolean known = describable.get(type);
+		if (known != null) {
+			return known;
+		}
+		Boolean answer = ask.apply(type);
+		if (answer == null) {
+			return true;
+		}
+		describable.putIfAbsent(type, answer);
+		return answer;
 	}
 
 	/**

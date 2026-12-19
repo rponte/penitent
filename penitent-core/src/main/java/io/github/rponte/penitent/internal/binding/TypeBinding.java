@@ -38,6 +38,7 @@ import io.github.rponte.penitent.internal.metadata.TypeDescription;
 import io.github.rponte.penitent.internal.metadata.TypeDescriptions;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.metadata.RoutineValidation;
+import io.github.rponte.penitent.internal.log.CallLog;
 
 /**
  * The binding between a Java type and an Oracle OBJECT, matched by attribute name and checked
@@ -125,12 +126,17 @@ public final class TypeBinding {
 	private final TypeDescriptions types;
 	/** The fields that may be {@code NOT NULL}, of a package RECORD, in Oracle's order: see {@link TypeDescriptions}. */
 	private final List<String> notNullCandidates;
+	/** The fields of {@code PLS_INTEGER}, {@code BINARY_INTEGER} or a subtype of theirs, of a package RECORD (#478). */
+	private final List<String> plsqlIntegerFields;
+	/** Whether this type, and every one it holds, was found describable: checked once (#478). */
+	private volatile boolean described;
 
 	private TypeBinding(Class<?> javaType, CompositeType type, List<Attribute> attributes, List<String> attributeNames,
 			List<String> ignored, List<String> ignoredXmlTypes, boolean writesNull, Constructor<?> recordConstructor,
-			EmptyRecord empty, TypeDescriptions types, List<String> notNullCandidates) {
+			EmptyRecord empty, TypeDescriptions types, List<String> notNullCandidates, List<String> plsqlIntegerFields) {
 		this.types = types;
 		this.notNullCandidates = notNullCandidates;
+		this.plsqlIntegerFields = plsqlIntegerFields;
 		this.attributeNames = attributeNames;
 		this.ignored = ignored;
 		this.ignoredXmlTypes = ignoredXmlTypes;
@@ -393,6 +399,73 @@ public final class TypeBinding {
 				+ " with a value in " + (fields.size() == 1 ? "that field" : "those fields") + "; " + NOT_NULL_WAY_OUT);
 	}
 
+	/**
+	 * Fails if the database cannot describe this type, or one it holds at any depth, to the driver (#478): a package
+	 * RECORD with a field of an integer subtype of PL/SQL with a {@code RANGE}, such as {@code NATURAL},
+	 * {@code POSITIVE} or {@code SIGNTYPE}, or a {@code SUBTYPE ... IS PLS_INTEGER RANGE 1 .. 10}. The driver asks the
+	 * database for the type's shape, which it does not give for such a record, so the driver fails with
+	 * {@code ORA-17060} whether it sends the record or reads one, measured on 12.2, 23ai and 26ai, with drivers 19 and
+	 * 23. A {@code NOT NULL} constraint, {@code SIMPLE_INTEGER} and a subtype without a {@code RANGE} are described.
+	 *
+	 * <p>The dictionary names every integer subtype alike, so only a type with such a field is asked about, by the
+	 * driver itself, once per type while the proxy lives: before any call, so that a routine that returns the record
+	 * never runs to have its result refused, and by {@code validate}.
+	 */
+	public void requireDescribable(Connection connection) {
+		if (described) {
+			return;
+		}
+		requireDescribable(connection, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+		described = true;
+	}
+
+	private void requireDescribable(Connection connection, Set<TypeBinding> seen) {
+		if (!seen.add(this)) {
+			return;
+		}
+		if (!plsqlIntegerFields.isEmpty() && !types.describable(type, t -> describes(connection))) {
+			throw new PlsqlMappingException(undescribableRefusal(type, plsqlIntegerFields));
+		}
+		for (Attribute attribute : attributes) {
+			if (attribute.nested() != null) {
+				attribute.nested().requireDescribable(connection, seen);
+			}
+		}
+	}
+
+	/** Whether the driver describes the type: {@code null} if it fails otherwise, which says neither. */
+	private Boolean describes(Connection connection) {
+		long start = System.nanoTime();
+		String name = type.qualifiedBindName().replace("\"", "");
+		try {
+			connection.createStruct(TypeNameIntegration.compositeNameOf(connection, type),
+					new Object[attributeNames.size()]);
+			CallLog.driverDescribes(name, "yes", start);
+			return true;
+		} catch (SQLException e) {
+			boolean unresolved = e.getErrorCode() == UNRESOLVED_TYPE;
+			CallLog.driverDescribes(name, unresolved ? "no, ORA-17060" : "not known, " + e.getMessage(), start);
+			return unresolved ? false : null;
+		}
+	}
+
+	/** {@code ORA-17060}: the driver could not describe a type. */
+	private static final int UNRESOLVED_TYPE = 17060;
+
+	/** Why a RECORD the database cannot describe, with {@code fields} of an integer type of PL/SQL, is refused. */
+	static String undescribableRefusal(CompositeType type, List<String> fields) {
+		boolean one = fields.size() == 1;
+		String which = one ? "its field " + fields.get(0)
+				: "one of its fields " + String.join(", ", fields.subList(0, fields.size() - 1)) + " or "
+						+ fields.get(fields.size() - 1);
+		return type.qualifiedBindName().replace("\"", "") + " cannot be sent nor read (ORA-17060): " + which
+				+ " is of an integer subtype with a RANGE, such as NATURAL, POSITIVE or SIGNTYPE, and the database cannot"
+				+ " describe such a RECORD to the driver. Declare " + (one ? fields.get(0) : "that field")
+				+ " PLS_INTEGER, or build the record in a @PlsqlBlock from scalars, as in declare r "
+				+ type.bindName().replace("\"", "") + "; begin r." + fields.get(0) + " := :"
+				+ fields.get(0).toLowerCase(java.util.Locale.ROOT) + "; ... end;";
+	}
+
 	/** {@code DELAY}, or {@code DELAY and EXPIRATION}, or {@code A, B and C}. */
 	private static String fields(List<String> names) {
 		return names.size() == 1 ? names.get(0)
@@ -638,7 +711,7 @@ public final class TypeBinding {
 				oracleAttributes.stream().filter(a -> ignored.contains(a.name()) && a.isXmlType())
 						.map(OracleAttribute::name).toList(),
 				ignoring != null && ignoring.writesNull(), ctor, EmptyRecord.of(types, dictionary, type), types,
-				types.notNullCandidates(type, dictionary));
+				types.notNullCandidates(type, dictionary), types.plsqlIntegerFields(type, dictionary));
 	}
 
 	/**

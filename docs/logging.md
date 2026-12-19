@@ -71,6 +71,18 @@ DEBUG <- completed        : # ms
   TRACE -> block 1 of 1     : begin
   TRACE                         ...
   ```
+- **`Driver describes`** shows up once for each package RECORD with a field of `PLS_INTEGER`, `BINARY_INTEGER` or a
+  subtype of theirs, on the first call of a method that sends or reads it, or in `validate`: whether the driver can
+  describe the type, which it cannot when such a field is of a subtype with a `RANGE`, such as `NATURAL`, and Penitent
+  then refuses the RECORD ([#478](https://github.com/rponte/penitent/issues/478)). Penitent asks the driver to build
+  one of nulls, so no value is sent; the driver asks the database for the type's shape with `SYS.DBMS_PICKLER`, in a
+  round trip, unless the connection already knows it. `not known`, with the failure, says neither, and the call goes on:
+
+  <!-- snippet: untested -->
+  ```text
+  DEBUG Driver describes    : SHOP.ORDERS_PKG.ITEM_T: yes (2 ms)
+  DEBUG Driver describes    : SHOP.ORDERS_PKG.LINE_T: no, ORA-17060 (3 ms)
+  ```
 
 - **Values are shown as the database sees them:** an OBJECT shows up with its type name and its attributes, in the
   type's order, in both directions.
