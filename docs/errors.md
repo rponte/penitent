@@ -138,6 +138,12 @@ routine's error, a `PlsqlRoutineRaisedException`, as if the routine checked it o
 Oracle checks them when it assigns the value, before the routine's first line: the stack shows only `at line 1`. They
 are checked the same way whether the call comes from Java or from PL/SQL.
 
+A RECORD with a field of such a subtype, `NATURAL`, `POSITIVE`, `SIGNTYPE` or another with a `RANGE`, is another
+matter: the database does not describe it to the driver, so Penitent refuses it before the call, with a
+`PlsqlMappingException` that names its integer fields, one of which has the `RANGE`, and the ways out, a field
+declared `PLS_INTEGER` or a `@PlsqlBlock` that builds the record from scalars, where PL/SQL checks each range
+([#478](https://github.com/rponte/penitent/issues/478)).
+
 <div class="admonition warning" markdown>
 <p class="admonition-title">A size or a precision is not checked on a parameter</p>
 

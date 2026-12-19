@@ -156,6 +156,32 @@ class CallLoggingTest extends OracleIntegrationTest {
 	}
 
 	@Test
+	@DisplayName("whether the driver describes a RECORD with an integer field of PL/SQL: the type, the answer and the"
+			+ " time at debug, once per type; none for a RECORD without one (#478)")
+	void driver_describes() {
+		enable(CALL, Level.DEBUG);
+		RecordConstrainedSubtypeTest.Subtypes subtypes = pkg(RecordConstrainedSubtypeTest.Subtypes.class);
+
+		assertThatThrownBy(() -> subtypes.ofNat(new RecordConstrainedSubtypeTest.One(0)));
+		assertThat(lineStartingWith("DEBUG Driver describes")).matches("DEBUG Driver describes    :"
+				+ " PENITENT_IT_CORE\\.FIXTURE_REC_SUBTYPES\\.NAT_T: no, ORA-17060 \\(\\d+ ms\\)");
+
+		events.list.clear();
+		assertThatThrownBy(() -> subtypes.ofNat(new RecordConstrainedSubtypeTest.One(0)));
+		assertThat(lines()).as("asked once per type").noneMatch(l -> l.contains("Driver describes"));
+
+		RecordConstrainedSubtypeTest.Plain plain = new RecordConstrainedSubtypeTest.Plain(1, 2, 3, 4, 5);
+		pkg(RecordConstrainedSubtypeTest.Plains.class).plainEcho(plain);
+		assertThat(lineStartingWith("DEBUG Driver describes")).matches("DEBUG Driver describes    :"
+				+ " PENITENT_IT_CORE\\.FIXTURE_REC_SUBTYPES\\.PLAIN_T: yes \\(\\d+ ms\\)");
+
+		events.list.clear();
+		pkg(NotNullFieldTest.NotNulls.class).camelOf(new NotNullFieldTest.Mixed(java.math.BigDecimal.ONE, null));
+		assertThat(lines()).as("a RECORD without an integer field of PL/SQL")
+				.noneMatch(l -> l.contains("Driver describes"));
+	}
+
+	@Test
 	@DisplayName("several RECORDs asked in one round trip: a line per type, with its fields, and one with the cost (#479)")
 	void not_null_fields_of_several_types() {
 		enable(CALL, Level.DEBUG);

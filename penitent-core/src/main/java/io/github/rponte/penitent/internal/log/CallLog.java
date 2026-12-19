@@ -99,6 +99,17 @@ public final class CallLog {
 	}
 
 	/**
+	 * Whether the driver describes {@code type}, a package RECORD with a field of an integer type of PL/SQL (#478),
+	 * asked since {@code startNanos}: {@code yes}, {@code no, ORA-17060}, or {@code not known} with the failure that
+	 * says neither. The driver asks the database for the type's shape, unless it already knows it; no value is sent.
+	 */
+	public static void driverDescribes(String type, String answer, long startNanos) {
+		if (CALLS.isDebugEnabled()) {
+			CALLS.debug("Driver describes    : {}: {} ({} ms)", type, answer, elapsedMillis(startNanos));
+		}
+	}
+
+	/**
 	 * Which fields of each package RECORD of {@code fields}, by its name, are {@code NOT NULL} (#436), asked of PL/SQL
 	 * since {@code startNanos}, in a round trip for each of {@code rounds}, its blocks (#479): at debug, a line per
 	 * type, with the fields, and one with the cost, or the cost on the type's line when one type was asked; at trace,

@@ -234,8 +234,9 @@ or on the method's first call ([#479](https://github.com/rponte/penitent/issues/
 dictionary of an ERP's size cost about 0.8 ms per interface on 26ai, and nothing measurable on 12.2. An `INDEX BY`
 field and a `%ROWTYPE`'s fields are never `NOT NULL`, and are not asked about.
 
-A RECORD with a field of `NATURAL`, `NATURALN`, `POSITIVE`, `POSITIVEN` or `SIGNTYPE` cannot be sent at all: the
-driver fails to describe it, `ORA-17060`, measured on 26ai with driver 23.
+A RECORD with a field of `NATURAL`, `NATURALN`, `POSITIVE`, `POSITIVEN` or `SIGNTYPE` cannot be sent nor read: the
+database does not describe it to the driver, `ORA-17060`, and Penitent refuses it before the call
+([#478](https://github.com/rponte/penitent/issues/478)), as the table below says.
 
 ## Cloud
 
@@ -295,6 +296,7 @@ Oracle manages, with `SYS` and the usual network access. Nothing in it is specif
 | `NUMBER` | `Short`, `short`, `Byte`, `byte`, `BigInteger`: a value that does not fit, or a fraction in `BigInteger`, is `PlsqlMappingException` instead of being rounded | ✅ Validated |
 | `BINARY_INTEGER`, `PLS_INTEGER` | `Integer` | ✅ Validated |
 | `BINARY_INTEGER`, `PLS_INTEGER` and their subtypes, such as `NATURALN` or `SIMPLE_INTEGER`, as an `IN OUT` ([#488](https://github.com/rponte/penitent/issues/488)): any value but `null` failed with `ORA-17012` before | `Integer`, `Long`, `BigDecimal` | ✅ Validated |
+| A RECORD with a field of an integer subtype with a `RANGE`: `NATURAL`, `NATURALN`, `POSITIVE`, `POSITIVEN` and `SIGNTYPE`, a package's subtype of one, and a `SUBTYPE ... IS PLS_INTEGER RANGE`, even one of `PLS_INTEGER`'s whole range ([#478](https://github.com/rponte/penitent/issues/478)). The database does not describe such a record to the driver, which asks for its shape with `SYS.DBMS_PICKLER`, and the driver fails with `ORA-17060` whether it sends the record or reads it back: an `IN`, an `OUT`, an `IN OUT`, a return value, a collection's element, a nested record and a `@PlsqlBlock`'s value, on 12.2, 23ai and 26ai, with drivers 19 and 23. The dictionary names every integer subtype alike, so Penitent asks the driver to describe a RECORD with such a field, once per type, and refuses it if it cannot, by `validate` and before the call, so that a routine that returns one never runs: the message names its integer fields, one of which is the cause. A field of `PLS_INTEGER`, `BINARY_INTEGER`, `SIMPLE_INTEGER`, `PLS_INTEGER NOT NULL` or a subtype without a `RANGE` is described, and goes | Declare the field `PLS_INTEGER`, or build the record in a `@PlsqlBlock` from scalars, where PL/SQL checks each `RANGE` | ❌ Not supported, with a clear error |
 | `FLOAT`, `BINARY_DOUBLE`, `BINARY_FLOAT` as return value | `BigDecimal`, `Double`, `Float` | ✅ Validated, with `NLS_TERRITORY` `AMERICA` and `BRAZIL` |
 | `BINARY_DOUBLE_NAN` as return value | `Double` | ✅ Validated |
 | `NaN` and the infinities sent to a `BINARY_DOUBLE` or a `BINARY_FLOAT`: as `IN`, `IN OUT`, an attribute of an object type, an element of a collection and a parameter of a block, bound through the driver's `setBinaryDouble` and `setBinaryFloat` | `Double`, `Float` | ✅ Validated, on drivers 23, 21 and 19 |

@@ -40,6 +40,12 @@ All notable changes to this project are listed here. The format follows
    ([#490](https://github.com/rponte/penitent/issues/490)). The call failed before at the database, as a
    `PlsqlExecutionException` with `PLS-00306` or `PLS-00382`. Code that caught that exception for such a routine now
    gets the refusal: call the routine from a `@PlsqlBlock` that converts the value, as the message shows.
+7. A RECORD with a field of `NATURAL`, `NATURALN`, `POSITIVE`, `POSITIVEN`, `SIGNTYPE` or another integer subtype with
+   a `RANGE` is refused by `validate` and before the call, with a `PlsqlMappingException` that names its integer
+   fields, one of which is the cause, and a way out ([#478](https://github.com/rponte/penitent/issues/478)). The
+   database does not describe such a record to the driver, and the call failed before as a `PlsqlExecutionException`
+   with `ORA-17060`; one that read such a record back failed after the routine had run. Declare the field `PLS_INTEGER`, or build the
+   record in a `@PlsqlBlock` from scalars.
 
 ### Added
 
@@ -53,6 +59,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- A RECORD the database cannot describe to the driver, one with a field of an integer subtype with a `RANGE`, such as
+  `NATURAL`, is refused before the call, sent or read, on every version
+  ([#478](https://github.com/rponte/penitent/issues/478)). The dictionary names `NATURAL` and `PLS_INTEGER` alike, so
+  Penitent asks the driver to describe a RECORD with such a field, once per type while the proxy lives, and logs the
+  answer at debug as `Driver describes`; a RECORD without one is asked nothing.
 - No Oracle type is bound as text by default any more ([#490](https://github.com/rponte/penitent/issues/490)). Each
   type Penitent sends has its own JDBC type, the texts, a `ROWID` and a `UROWID` named as `VARCHAR`; a type it does
   not carry, `BFILE`, `REF`, `VECTOR` and those of Oracle's own packages, is refused before the call; and one left
