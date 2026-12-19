@@ -71,6 +71,7 @@ DEBUG <- completed        : # ms
   TRACE -> block 1 of 1     : begin
   TRACE                         ...
   ```
+
 - **`Driver describes`** shows up once for each package RECORD with a field of `PLS_INTEGER`, `BINARY_INTEGER` or a
   subtype of theirs, on the first call of a method that sends or reads it, or in `validate`: whether the driver can
   describe the type, which it cannot when such a field is of a subtype with a `RANGE`, such as `NATURAL`, and Penitent
