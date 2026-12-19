@@ -16,7 +16,7 @@
 	<properties>
 		<automatic-module-name>io.github.rponte.penitent.mock</automatic-module-name>
 		<!-- parses the package bodies, so that only the mocked subprogram is rewritten: not in the Spring Boot BOM -->
-		<islandsql.version>0.26.0</islandsql.version>
+		<islandsql.version>0.26.1</islandsql.version>
 	</properties>
 
 	<dependencies>
