@@ -60,12 +60,16 @@ public final class TextConversions {
 		if (target.isText() && isDateTime(javaType)) {
 			return dateToText(target, articled(javaType));
 		}
+		// a Character too, which the driver sent as a text of one character: 'b' arrived as the byte 0x0B (#496)
+		if (target.isRaw() && isCharacter(javaType)) {
+			return textToRaw(target, javaType);
+		}
 		if (CharSequence.class.isAssignableFrom(javaType)) {
 			if (target.isDateTime()) {
 				return textToDate(target);
 			}
 			if (target.isRaw()) {
-				return textToRaw(target);
+				return textToRaw(target, javaType);
 			}
 			if (target.isBoolean()) {
 				return textToBoolean(target);
@@ -82,8 +86,8 @@ public final class TextConversions {
 	 */
 	public static String readRefusal(OracleScalar source, Class<?> javaType) {
 		if (isRawAsText(source, javaType)) {
-			return source.withArticle() + ", and a String would be read from it as hexadecimal, \"1A\" for one byte:"
-					+ " declare a byte[], and read it as new String(bytes, StandardCharsets.UTF_8), or"
+			return source.withArticle() + ", and " + textName(javaType) + " would be read from it as hexadecimal, \"1A\""
+					+ " for one byte: declare a byte[], and read it as new String(bytes, StandardCharsets.UTF_8), or"
 					+ " HexFormat.of().formatHex(bytes) for hexadecimal";
 		}
 		return textDateRefusal(source, javaType, "would be read from its text");
@@ -95,9 +99,10 @@ public final class TextConversions {
 	 */
 	public static String bothWaysRefusal(OracleScalar source, Class<?> javaType) {
 		if (isRawAsText(source, javaType)) {
-			return source.withArticle() + ", and a String would be written as hexadecimal and read from it as"
-					+ " hexadecimal, \"1A\" for one byte: declare a byte[], as text.getBytes(StandardCharsets.UTF_8)"
-					+ " and new String(bytes, StandardCharsets.UTF_8), or HexFormat for hexadecimal";
+			return source.withArticle() + ", and " + textName(javaType) + " would be written as hexadecimal and read"
+					+ " from it as hexadecimal, \"1A\" for one byte: declare a byte[], as"
+					+ " text.getBytes(StandardCharsets.UTF_8) and new String(bytes, StandardCharsets.UTF_8), or HexFormat"
+					+ " for hexadecimal";
 		}
 		return textDateRefusal(source, javaType, "would be written into its text and read from it");
 	}
@@ -107,7 +112,18 @@ public final class TextConversions {
 	 * where the developer may mean the text they hold; as when sending one, the library does not pick.
 	 */
 	private static boolean isRawAsText(OracleScalar source, Class<?> javaType) {
-		return javaType != null && source.isRaw() && CharSequence.class.isAssignableFrom(javaType);
+		return javaType != null && source.isRaw()
+				&& (CharSequence.class.isAssignableFrom(javaType) || isCharacter(javaType));
+	}
+
+	/** A {@code Character} or a {@code char}, a text of one character to the driver (#496). */
+	private static boolean isCharacter(Class<?> javaType) {
+		return javaType == Character.class || javaType == char.class;
+	}
+
+	/** As a refusal names a text's Java type: {@code a String}, {@code a Character}, {@code a char}. */
+	private static String textName(Class<?> javaType) {
+		return isCharacter(javaType) ? "a " + javaType.getSimpleName() : "a String";
 	}
 
 	private static String textDateRefusal(OracleScalar source, Class<?> javaType, String how) {
@@ -241,9 +257,10 @@ public final class TextConversions {
 				+ " the text in Java with the format it is written in, or declare a converter with @PlsqlConvert";
 	}
 
-	private static String textToRaw(OracleScalar target) {
-		return target.withArticle() + ", and Oracle would read a String as hexadecimal, \"1A\" as one byte: send a"
-				+ " byte[], as text.getBytes(StandardCharsets.UTF_8), or HexFormat.of().parseHex(text) for hexadecimal";
+	private static String textToRaw(OracleScalar target, Class<?> javaType) {
+		return target.withArticle() + ", and Oracle would read " + textName(javaType) + " as hexadecimal, \"1A\" as one"
+				+ " byte" + (isCharacter(javaType) ? ", and 'b' as the byte 0x0B" : "") + ": send a byte[], as"
+				+ " text.getBytes(StandardCharsets.UTF_8), or HexFormat.of().parseHex(text) for hexadecimal";
 	}
 
 	private static String textToBoolean(OracleScalar target) {
