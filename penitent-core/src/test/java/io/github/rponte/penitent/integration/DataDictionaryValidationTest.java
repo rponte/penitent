@@ -146,11 +146,12 @@ class DataDictionaryValidationTest extends OracleIntegrationTest {
 	/** {@code NICKNAMES} is a collection; a raw {@code List} does not say which class the element lands in. */
 	@SuppressWarnings("rawtypes")
 	record CustomerWithRawList(List addresses, Long id, String fullName, String active, String vip,
-			java.time.LocalDate birthday, String status, Object address, List nicknames) {
+			java.time.LocalDate birthday, String status, AddressOfAnotherType address, List nicknames) {
 	}
 
-	record CustomerWithCollectionAsString(String nicknames, List<Object> addresses, Long id, String fullName,
-			String active, String vip, java.time.LocalDate birthday, String status, Object address) {
+	record CustomerWithCollectionAsString(String nicknames, List<AddressOfAnotherType> addresses, Long id,
+			String fullName, String active, String vip, java.time.LocalDate birthday, String status,
+			AddressOfAnotherType address) {
 	}
 
 	@PlsqlPackage("FIXTURE_COMPOSITES")

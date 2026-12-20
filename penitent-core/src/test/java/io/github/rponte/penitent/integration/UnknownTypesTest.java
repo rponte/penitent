@@ -122,17 +122,21 @@ class UnknownTypesTest extends OracleIntegrationTest {
 		@PlsqlRoutine("F_IN")
 		String inCharSequence(CharSequence p);
 
+		@PlsqlRoutine("F_RET")
+		CharSequence retCharSequence();
+
+		@PlsqlRoutine("F_NUM")
+		Number retNumber();
+	}
+
+	/** Object, which names no type: refused by the declaration (#441). */
+	@PlsqlPackage("UTX_PKG")
+	interface ObjectValues {
 		@PlsqlRoutine("F_IN")
 		String inObject(Object p);
 
 		@PlsqlRoutine("F_RET")
-		CharSequence retCharSequence();
-
-		@PlsqlRoutine("F_RET")
 		Object retObject();
-
-		@PlsqlRoutine("F_NUM")
-		Number retNumber();
 	}
 
 	@PlsqlPackage("UTX_PKG")
@@ -332,22 +336,25 @@ class UnknownTypesTest extends OracleIntegrationTest {
 	// --- a type Penitent carries a subtype of: by the value ----------------------------------------------------------
 
 	@Test
-	@DisplayName("CharSequence, Number and Object: what Penitent carries goes, any other value is refused on the call")
+	@DisplayName("CharSequence and Number: what Penitent carries goes, any other value is refused on the call; Object is"
+			+ " refused by the declaration (#441)")
 	void supertypes_by_the_value() {
 		Supertypes supertypes = PlsqlPackages.create(Supertypes.class, ONE);
 
 		assertThat(supertypes.inCharSequence("x")).isEqualTo("[x]");
-		assertThat(supertypes.inObject("x")).isEqualTo("[x]");
 		assertThat(supertypes.retCharSequence()).isEqualTo("2026");
-		assertThat(supertypes.retObject()).isEqualTo("2026");
 		assertThat(supertypes.retNumber()).isEqualTo(new java.math.BigDecimal("1.5"));
 		PlsqlPackages.validate(supertypes);
+		ObjectValues objects = PlsqlPackages.create(ObjectValues.class, ONE);
 		SoftAssertions softly = new SoftAssertions();
 		refusedBeforeTheCall(softly, "a StringBuilder as a CharSequence",
 				() -> supertypes.inCharSequence(new StringBuilder("x")),
 				"is a VARCHAR2, and the value is a StringBuilder, which is not a type Penitent carries");
-		refusedBeforeTheCall(softly, "a record as an Object", () -> supertypes.inObject(new TaxId("x")),
-				"the value is a TaxId, which is not a type Penitent carries");
+		refusedBeforeTheCall(softly, "a String as an Object", () -> objects.inObject("x"), "VARCHAR2", "String",
+				"not Object");
+		refusedBeforeTheCall(softly, "a record as an Object", () -> objects.inObject(new TaxId("x")), "VARCHAR2",
+				"String", "not Object");
+		refusedBeforeTheCall(softly, "an Object returned", objects::retObject, "VARCHAR2", "String", "not Object");
 		softly.assertAll();
 	}
 

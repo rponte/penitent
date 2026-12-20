@@ -552,6 +552,11 @@ public final class TypeBinding {
 		}
 
 		String oracleType = type.bindName();
+		if (javaType == Object.class) {
+			// a collection's element declared Object, of a collection of composites (#441)
+			throw new PlsqlMappingException(oracleType.replace("\"", "") + " is "
+					+ RoutineValidation.COMPOSITE_NOT_OBJECT);
+		}
 		requireDeclaredTypeToAgree(types, dictionary, javaType, type);
 		PlsqlIgnoreAttributes ignoring = javaType.getAnnotation(PlsqlIgnoreAttributes.class);
 		java.util.Set<String> toIgnore = new java.util.LinkedHashSet<>();
@@ -602,6 +607,9 @@ public final class TypeBinding {
 					property.type(), property.elementType(), javaType.getSimpleName() + "." + property.name());
 			requireConverterToFit(applied, attr, oracleType, javaType, property);
 			Class<?> sent = applied == null ? null : applied.databaseType();
+			if (applied == null) {
+				requireNotObject(attr, type, javaType, property);
+			}
 			if (attr.shape() instanceof Shape.CollectionOf collection && collection.indexBy() != null) {
 				String indexByRefusal = RoutineValidation.indexByRefusal(sent != null ? sent : property.elementType());
 				if (indexByRefusal != null) {
@@ -731,6 +739,35 @@ public final class TypeBinding {
 			return of(types, dictionary, attribute.javaElementType(), collection.element(), converters, depth + 1);
 		}
 		return null;
+	}
+
+	/**
+	 * A property declared {@code Object}, refused by the declaration as a parameter is (#441): an attribute that is a
+	 * scalar, a composite, or a collection of scalars as {@code List<Object>}. A collection attribute declared
+	 * {@code Object} is refused before, saying to declare its element.
+	 */
+	private static void requireNotObject(OracleAttribute attr, CompositeType type, Class<?> javaType,
+			JavaProperty property) {
+		String maps = attr.name() + " of " + type.qualifiedBindName().replace("\"", "") + ", which "
+				+ javaType.getSimpleName() + "." + property.name() + " maps, is ";
+		java.lang.reflect.Type declared = property.genericType();
+		boolean object = property.type() == Object.class && RoutineValidation.isObject(declared);
+		if (object && attr.shape() instanceof Shape.Composite composite) {
+			throw new PlsqlMappingException(maps + composite.type().bindName().replace("\"", "") + ", "
+					+ RoutineValidation.compositeNotObject(declared));
+		}
+		if (object && attr.shape() instanceof Shape.Scalar) {
+			OracleScalar scalar = new OracleScalar(attr.typeName(), null, null, null);
+			throw new PlsqlMappingException(maps + RoutineValidation.scalarNotObject(scalar.shown(), scalar,
+					declared));
+		}
+		if (RoutineValidation.isObject(RoutineMetadata.elementTypeOf(declared))
+				&& attr.shape() instanceof Shape.CollectionOf collection
+				&& collection.element() == null && !collection.ofCollections() && collection.scalar() != null) {
+			throw new PlsqlMappingException(maps + collection.bindName().replace("\"", "") + ", a collection of "
+					+ collection.scalar().shown() + ", " + RoutineValidation.elementNotObject(collection.scalar(),
+							RoutineValidation.simpleNameOf(property.genericType())));
+		}
 	}
 
 	/** A composite attribute has its own attributes, and the converter applies to those. */

@@ -638,6 +638,8 @@ final class RoutineCall {
 			validation.requireCursorsNotSent(method);
 			validation.requireNoXmlType();
 			validation.requireTypesCarried(method.getParameterCount());
+			// before any check reads Object as a class of properties, or a value's class as its type (#441)
+			validation.requireNoObject(method, types.converters());
 			// an element's type first: a text read into a date is refused whatever else the collection has (#199)
 			validation.requireTemporalElementsToAgree(method, types.descriptions(), dictionary, types.converters());
 			validation.requireCollectionsToBeSupported(method, types.descriptions(), dictionary, types.converters());

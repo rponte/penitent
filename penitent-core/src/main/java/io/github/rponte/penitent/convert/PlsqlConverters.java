@@ -139,6 +139,18 @@ public final class PlsqlConverters {
 			}
 			typed = new Typed(cast(converter), classOf(arguments[0], converter), classOf(arguments[1], converter));
 		}
+		// Object says nothing of the value (#441): as D, the value crossed as the driver took and gave it, a
+		// java.sql.Date for a DATE; as J, the interface would declare Object, and the converter cast whatever came
+		if (typed.databaseType() == Object.class) {
+			throw new PlsqlMappingException(nameOf(typed) + " converts it to an Object, which says nothing of the Oracle"
+					+ " type it is: D must be the type the value has in Oracle, as String for a VARCHAR2, BigDecimal for a"
+					+ " NUMBER or LocalDateTime for a DATE, not Object");
+		}
+		if (typed.javaType() == Object.class) {
+			throw new PlsqlMappingException(nameOf(typed) + " converts an Object, which says nothing of the value: J must"
+					+ " be the type the methods declare, a class, a record or an interface of the application's, not"
+					+ " Object");
+		}
 		// D is what Penitent carries to the Oracle type; one it does not carry failed with the driver's error (#206)
 		Class<?> d = typed.databaseType();
 		if (!ScalarCodec.isCarried(d) && d != Map.class && d != java.util.List.class) {

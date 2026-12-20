@@ -24,6 +24,13 @@ section. The [compatibility table](compatibility.md) lists every pair of types t
 | `BOOLEAN` | `boolean`, `Boolean` |
 | `JSON`, from Oracle 21c on | `PlsqlJson`, `String`, the JSON text, or `Map<String, Object>`, `List<Object>`, a number or `Boolean`: see [JSON](#json) |
 
+`Object` is none of them. It says nothing of the value, and would leave its Java type to the driver: a
+`java.sql.Date` for a `DATE`, a driver's proxy for a `CLOB`. Penitent refuses it wherever Oracle has a value, a
+parameter, a return value, an attribute, a cursor's column or a collection's element, by `validate` and before the
+call, and names the type to declare:
+`is a DATE, and Object would leave its Java type to the driver; declare LocalDateTime or LocalDate, not Object`.
+`Object` inside a JSON document is another matter: see [As a Map or a List](#as-a-map-or-a-list).
+
 An interval keeps its type's precision, which Penitent reads from the dictionary. A parameter declared without one
 has Oracle's defaults, `DAY(2) TO SECOND(6)` and `YEAR(2)`. A `Duration` that does not fit is refused before the call,
 naming the precision, as `up to 99 days`: one with more digits of a second's fraction than the type keeps, which

@@ -124,6 +124,11 @@ final class BlockCall {
 			}
 			AppliedConverter applied = scalarInBlock(converterOf(parameter), method);
 			Class<?> sent = applied == null ? carriedClassOf(parameter) : applied.databaseType();
+			if (sent == Object.class && parameter.getAnnotation(PlsqlType.class) == null) {
+				// bound by the value's class, whatever it was (#441)
+				throw new PlsqlMappingException("parameter " + BlockMetadata.nameOf(method, parameter) + " is "
+						+ OBJECT_IN_BLOCK);
+			}
 			if (declaredTypeOf(parameter, sent) == null) {
 				// a List or a JavaBean with no Oracle type, as the call refuses it
 				if (output) {
@@ -154,6 +159,10 @@ final class BlockCall {
 			}
 			Class<?> received = applied == null || applied.elementWise() ? ReturnType.of(method)
 					: applied.databaseType();
+			if (received == Object.class && metadata.resultType().isBlank() && !metadata.cursorResult()) {
+				// read as the driver gave it (#441)
+				throw new PlsqlMappingException(":result is " + OBJECT_IN_BLOCK);
+			}
 			if (Map.class.isAssignableFrom(received)) {
 				throw new PlsqlMappingException(":result is " + articled(received) + ", which says nothing of the Oracle"
 						+ " type it is, and a block has no dictionary to say it: declare a String, assign the JSON text to"
@@ -167,6 +176,11 @@ final class BlockCall {
 			}
 		}
 	}
+
+	/** Why {@code Object} is refused for a block's value, after "is" (#441). */
+	private static final String OBJECT_IN_BLOCK = "declared Object, which says nothing of the Oracle type it is, and a"
+			+ " block has no dictionary to say it: declare the Java type of the value, as String for a VARCHAR2,"
+			+ " BigDecimal for a NUMBER or LocalDateTime for a DATE";
 
 	private AppliedConverter converterOf(java.lang.reflect.Parameter parameter) {
 		return ConverterLookup.find(types.converters(), parameter.getAnnotation(PlsqlConvert.class),
@@ -470,6 +484,11 @@ final class BlockCall {
 			return null;
 		}
 		String holder = level.bindName().replace("\"", "");
+		if (level.compositeElement() == null && elementClass == Object.class && level.scalar() != null) {
+			// an element declared Object, read as the driver gave it (#441)
+			return holder + " is a collection of " + level.scalar().shown() + ", " + RoutineValidation.elementNotObject(
+					level.scalar(), "List<Object>");
+		}
 		if (level.compositeElement() != null && !JavaProperties.isComposite(elementClass)) {
 			return holder + " holds " + level.compositeElement().bindName().replace("\"", "")
 					+ ", so its Java element must be its record or JavaBean, not " + element.getTypeName();

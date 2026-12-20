@@ -94,10 +94,12 @@ class JavaTypesTest extends OracleIntegrationTest {
 	private final Types types = pkg(Types.class);
 
 	@Test
-	@DisplayName("Object receives the value as the driver delivers it")
+	@DisplayName("Object is refused for a value, naming the Oracle type and the Java type to declare (#441)")
 	void object() {
-		assertThat(types.echoNumberAsObject(7)).isEqualTo(new BigDecimal("7"));
-		assertThat(types.echoTextAsObject("a")).isEqualTo("a");
+		assertThatThrownBy(() -> types.echoNumberAsObject(7)).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContainingAll("NUMBER", "BigDecimal", "not Object");
+		assertThatThrownBy(() -> types.echoTextAsObject("a")).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContainingAll("VARCHAR2", "String", "not Object");
 	}
 
 	@Test

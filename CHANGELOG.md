@@ -46,6 +46,19 @@ All notable changes to this project are listed here. The format follows
    database does not describe such a record to the driver, and the call failed before as a `PlsqlExecutionException`
    with `ORA-17060`; one that read such a record back failed after the routine had run. Declare the field `PLS_INTEGER`, or build the
    record in a `@PlsqlBlock` from scalars.
+8. `java.lang.Object` declared where Oracle has a value is refused by `validate` and before the call, with a
+   `PlsqlMappingException` that names the Oracle type and the Java types to declare
+   ([#441](https://github.com/rponte/penitent/issues/441)): a parameter, an `OUT`, an `IN OUT`, a return value, a
+   record's or a JavaBean's property for an attribute, a field or a cursor's column, a `List<Object>` for a collection
+   of scalars or a one-column cursor, and a `@PlsqlBlock`'s parameter or `:result` without a declared type. It received
+   the driver's value, which changed with the path, the version and the driver: a `java.sql.Date` for a `DATE`, its time
+   hidden by its `toString()`, where an attribute gave a `LocalDateTime`; a `BigDecimal` for a `BOOLEAN` on 21c and on
+   12.2 with driver 23; a driver's proxy for a LOB. Sent, a value with a time zone went into a `DATE` without it, which
+   the declared type refuses. Declare the type the message names. A type variable, as `<T> T` or an interface's `T`,
+   which compiles to `Object`, is refused the same way. A converter of `Object`, as `PlsqlConverter<TaxId, Object>` or
+   `PlsqlConverter<Object, String>`, is refused when registered: declare `D` as the type the value has in Oracle, and
+   `J` as a type of the application's, an interface if it must take several classes. `Object` inside a JSON document,
+   as `Map<String, Object>`, is unchanged.
 
 ### Added
 
@@ -59,6 +72,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- `Object` where Oracle has a value is refused by its declaration, everywhere, naming the Oracle type and the Java
+  types to declare ([#441](https://github.com/rponte/penitent/issues/441)). An OBJECT in an `Object` is refused as a
+  composite type, to declare as its record or JavaBean, where the message read `Object` as a class with no properties
+  and suggested `@PlsqlAttr`; a collection parameter in an `Object`, which took a `List` and refused a `String` with a
+  message that named no parameter, is refused as a collection, as its return value was.
 - A RECORD the database cannot describe to the driver, one with a field of an integer subtype with a `RANGE`, such as
   `NATURAL`, is refused before the call, sent or read, on every version
   ([#478](https://github.com/rponte/penitent/issues/478)). The dictionary names `NATURAL` and `PLS_INTEGER` alike, so
