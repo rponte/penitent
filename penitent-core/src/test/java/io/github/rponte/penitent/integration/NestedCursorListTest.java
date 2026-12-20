@@ -317,7 +317,9 @@ class NestedCursorListTest extends OracleIntegrationTest {
 					.contains("OrderWithExtra.items: cursor column ITEMS: ItemWithExtra has a property that no column"
 							+ " of the cursor has: [ItemWithExtra.extra]");
 			assertThat(refusal(PlsqlPackages.create(Wrong.class, DATA_SOURCE)::asDates))
-					.endsWith("cursor column ITEMS: cursor column N: cannot convert java.math.BigDecimal to LocalDate");
+					.endsWith("cursor column ITEMS: ItemAsDate.n: cursor column N is a NUMBER, which takes a number, and a"
+							+ " LocalDate is not one: declare BigDecimal, Long or Integer, or a converter with @PlsqlConvert"
+							+ " whose database type is one of them");
 		}
 
 		@Test

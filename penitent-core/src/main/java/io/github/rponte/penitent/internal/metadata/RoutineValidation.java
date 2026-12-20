@@ -609,8 +609,11 @@ public final class RoutineValidation {
 					+ " driver does not send, ORA-17072 whatever its size: declare the element a RAW(32767) or a BLOB;"
 					+ " a collection of LONG RAW read works");
 		}
-		String textRefusal = argument.isIn() && !argument.isOut() ? TextConversions.sentRefusal(scalar, element)
-				: TextConversions.readRefusal(scalar, element);
+		// an IN OUT's elements are sent and read: what both take (#507)
+		String textRefusal = argument.isIn() ? TextConversions.sentRefusal(scalar, element) : null;
+		if (textRefusal == null && argument.isOut()) {
+			textRefusal = TextConversions.readRefusal(scalar, element);
+		}
 		if (textRefusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is a collection whose element is " + textRefusal);
 		}
