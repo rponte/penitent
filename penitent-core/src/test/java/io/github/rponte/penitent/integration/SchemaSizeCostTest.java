@@ -195,10 +195,50 @@ class SchemaSizeCostTest extends OracleIntegrationTest {
 			statement.setString(1, OWNER);
 			try (ResultSet rs = statement.executeQuery()) {
 				rs.next();
-				assertThat(rs.getInt(1)).as("the describes' queries in V$SQL").isPositive();
+				int found = rs.getInt(1);
+				assertThat(found).as(() -> "the describes' queries in V$SQL"
+						+ (found == 0 ? "; what the shared pool holds: " + sharedPoolDiagnosis() : "")).isPositive();
 				assertThat(rs.getInt(2)).as("of them, by the objects' numbers").isEqualTo(rs.getInt(1));
 			}
 		}
+	}
+
+	/**
+	 * Where the describes' queries went, when none is found of the measured owner: who parsed the queries of that text,
+	 * what the measured session ran last, and how much of the shared pool is free.
+	 */
+	private static String sharedPoolDiagnosis() {
+		StringBuilder diagnosis = new StringBuilder();
+		appendRows(diagnosis, "by parsing schema", """
+				select parsing_schema_name, count(*), sum(executions), max(last_active_time)
+				  from v$sql where sql_text like 'with versions%' group by parsing_schema_name""");
+		appendRows(diagnosis, "last of the measured session", """
+				select s.prev_sql_id, q.parsing_schema_name, substr(q.sql_text, 1, 60)
+				  from v$session s left join v$sql q on q.sql_id = s.prev_sql_id and q.child_number = s.prev_child_number
+				 where s.sid = """ + sid);
+		appendRows(diagnosis, "free shared pool", """
+				select round(bytes / 1048576) || ' MB of '
+				       || (select round(sum(bytes) / 1048576) from v$sgastat where pool = 'shared pool') || ' MB'
+				  from v$sgastat where pool = 'shared pool' and name = 'free memory'""");
+		appendRows(diagnosis, "cursors in V$SQL", "select count(*) from v$sql");
+		return diagnosis.toString();
+	}
+
+	private static void appendRows(StringBuilder diagnosis, String label, String sql) {
+		diagnosis.append('[').append(label).append(':');
+		try (Statement statement = admin.createStatement(); ResultSet rs = statement.executeQuery(sql)) {
+			int columns = rs.getMetaData().getColumnCount();
+			while (rs.next()) {
+				diagnosis.append(" (");
+				for (int i = 1; i <= columns; i++) {
+					diagnosis.append(i > 1 ? ", " : "").append(rs.getString(i));
+				}
+				diagnosis.append(')');
+			}
+		} catch (SQLException e) {
+			diagnosis.append(" unreadable: ").append(e.getMessage());
+		}
+		diagnosis.append("] ");
 	}
 
 	private static boolean canReadTheSharedPool() {
