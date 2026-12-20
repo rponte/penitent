@@ -11,19 +11,35 @@ section. The [compatibility table](compatibility.md) lists every pair of types t
 
 | Oracle type | Java types |
 |---|---|
-| `NUMBER`, `BINARY_INTEGER`, `PLS_INTEGER` | `BigDecimal`, `Integer`, `Long`, `Double`, and their primitives |
-| `BINARY_DOUBLE`, `BINARY_FLOAT`, `FLOAT` | `Double`, `Float`, `BigDecimal` |
-| `VARCHAR2`, `CHAR`, `NVARCHAR2`, `ROWID` | `String`, an enum by its `name()`, `UUID`; `PlsqlJson`, for JSON kept as text |
-| `CLOB` | `String`, `java.sql.Clob`; `PlsqlJson`, for JSON kept as text |
+| `NUMBER`, `BINARY_INTEGER`, `PLS_INTEGER` | `BigDecimal`, `BigInteger`, `Integer`, `Long`, `Short`, `Byte`, `Double`, `Float`, and their primitives |
+| `BINARY_DOUBLE`, `BINARY_FLOAT`, `FLOAT` | `Double`, `Float`, `BigDecimal`, and the other numbers above |
+| `VARCHAR2`, `CHAR`, `NVARCHAR2` | `String`, `Character`, an enum by its `name()`, `UUID`; `PlsqlJson`, for JSON kept as text |
+| `ROWID` | `String` |
+| `CLOB` | `String`, `Character`, an enum, `UUID`, `java.sql.Clob`; `PlsqlJson`, for JSON kept as text |
 | `BLOB` | `byte[]`, `java.sql.Blob` |
 | `RAW` | `byte[]` only |
 | `LONG`, `LONG RAW`, Oracle's legacy types | `String` for a `LONG`, `byte[]` only for a `LONG RAW`: see [Limits](#limits-of-oracles-types) |
-| `DATE` | `LocalDate`, `LocalDateTime`, `java.sql.Date` |
-| `TIMESTAMP` | `LocalDateTime` |
+| `DATE` | `LocalDate`, `LocalDateTime`, `java.sql.Date`, `java.sql.Timestamp`, `java.util.Date` |
+| `TIMESTAMP` | `LocalDateTime`, and the others of a `DATE` |
 | `TIMESTAMP WITH TIME ZONE`, `TIMESTAMP WITH LOCAL TIME ZONE` | `OffsetDateTime`, `ZonedDateTime`, `Instant` |
-| `INTERVAL DAY TO SECOND`, `INTERVAL YEAR TO MONTH` | `Duration`, `Period` |
+| `INTERVAL DAY TO SECOND` | `Duration` |
+| `INTERVAL YEAR TO MONTH` | `Period` |
 | `BOOLEAN` | `boolean`, `Boolean` |
 | `JSON`, from Oracle 21c on | `PlsqlJson`, `String`, the JSON text, or `Map<String, Object>`, `List<Object>`, a number or `Boolean`: see [JSON](#json) |
+
+Each Oracle type takes the Java types of its row, and refuses every other one by [validation](validation.md) and
+before the call, on every path ([#507](https://github.com/rponte/penitent/issues/507)): a `Character` for a `NUMBER`,
+a `Duration` for a `VARCHAR2`, an `Integer` for a `BOOLEAN`, a `Period` for an `INTERVAL DAY TO SECOND`. The driver
+let such a pair through, and some arrived as another value without an error, as an `Integer` 42 in a `BOOLEAN`
+`IN OUT` as `FALSE` on 12.2. The message names the types to declare:
+`is a NUMBER, which takes a number, and a Character is not one: declare BigDecimal, Long or Integer, or a converter
+with @PlsqlConvert whose database type is one of them`. Besides its row, a text takes an integer, written as its
+digits, and a `Boolean`, by its [literals](#booleans); a number takes a numeric text and a `Boolean` of numeric
+literals; an interval takes its text, as [below](#a-value-of-another-kind-than-its-oracle-type). Read, a `String`
+takes any of them, in [one form](#a-value-of-another-kind-than-its-oracle-type), but bytes and a `BOOLEAN`, whose text
+the driver gave as `true` for a parameter and `1` for an attribute: declare a `Boolean`, or a converter whose database
+type is `Boolean`, as a `PlsqlConverter<String, Boolean>` that writes the text you choose. A
+[converter](converters.md) is checked by its database type only: converting is the application's.
 
 `Object` is none of them. It says nothing of the value, and would leave its Java type to the driver: a
 `java.sql.Date` for a `DATE`, a driver's proxy for a `CLOB`. Penitent refuses it wherever Oracle has a value, a
@@ -173,6 +189,7 @@ before the call, saying how to state the format, where only you know it:
 | more days or years than the type's leading precision holds: `"P100D"` to a `DAY(2)` | an interval | **refuses it**, naming the precision, as `up to 99 days` |
 | more digits of a second's fraction than the type keeps: `"PT0.1234567S"` to a `SECOND(6)` | an `INTERVAL DAY TO SECOND` | **refuses it**, rather than let Oracle round it |
 | days or a time: `"P1Y2M3D"`, `"PT1H"` | an `INTERVAL YEAR TO MONTH` | **refuses it**, rather than let Oracle drop them, which makes `"P1Y2M3D"` a year and two months, and `"PT1H"` zero |
+| anything else of another family: a `Character`, a `UUID` or a date to a number, a `Duration`, a `Period` or a `byte[]` to a text, a number to a `BOOLEAN`, a `Period` to an `INTERVAL DAY TO SECOND` | any type | **refuses it** ([#507](https://github.com/rponte/penitent/issues/507)): some arrived as another value, as a `byte[]` in a `VARCHAR2` element as its `toString()`. Declare a type of the target's row in [Scalars](#scalars), or a converter to one |
 
 The rules are the same wherever the value goes: a parameter, an `IN OUT`, an attribute of an OBJECT, a field of a
 RECORD, a collection's element, and a stub of [penitent-test](testing.md). A pair refused whatever the value, as a

@@ -71,6 +71,18 @@ All notable changes to this project are listed here. The format follows
     the offset `+00:00`, as drivers 21 and 23 store it, no longer in the region `UTC` ([#501](https://github.com/rponte/penitent/issues/501)). The instant is the
     same, but a routine's `TO_CHAR(p, 'TZR')` gives `+00:00` instead of `UTC`, and `EXTRACT(TIMEZONE_REGION FROM p)`
     `UNKNOWN` instead of `UTC`. To keep the region, send a `ZonedDateTime` at `ZoneId.of("UTC")`.
+12. Each Oracle type takes the Java types of its family only, as [Types](docs/types.md#scalars) lists them, and every
+    other one is refused by `validate` and before the call, on every path, with a `PlsqlMappingException` that names
+    the Oracle type, the Java type and the types to declare ([#507](https://github.com/rponte/penitent/issues/507)).
+    A pair no rule named went to the driver before. Some arrived as another value, without an error: a `Period` in an
+    `INTERVAL DAY TO SECOND` attribute, a `byte[]` in a `VARCHAR2` element as its `toString()`, an `Integer` 42 in a
+    `BOOLEAN` `IN OUT` as `FALSE` on 12.2 and 21c with driver 23, a `Character` `'7'` in a `NUMBER` as 7, a `Duration`
+    in a `VARCHAR2` as Oracle's text of it. The others failed with the driver's or Oracle's error, as
+    `ORA-17012: Parameter type conflict`, or as the routine's own, `ORA-06502`. Read, a `BOOLEAN` into an `Integer`
+    or a `String`, whose text was `true` as a parameter and `1` as an attribute or an element, and a `BLOB` into a
+    `String` are refused too, and a cursor's column as the cursor opens. Declare a type the message
+    names, or a converter with `@PlsqlConvert` whose database type is one of them, which is accepted whatever its Java
+    type.
 
 ### Added
 
@@ -151,6 +163,13 @@ All notable changes to this project are listed here. The format follows
 - An enum or a `Boolean` sent to a `RAW` no longer reaches the routine as other bytes ([#503](https://github.com/rponte/penitent/issues/503)): it went as its text,
   which Oracle read as hexadecimal, `CAFE` as `0xCAFE`, and `@PlsqlBoolean("1", "0")`'s `true` as `0x01`. A `RAW` and
   a `LONG RAW` take only a `byte[]`, or a converter to one, and every other type is refused before the call.
+- A Java type its Oracle type does not take no longer reaches the driver
+  ([#507](https://github.com/rponte/penitent/issues/507)): a `Period` arrived in an `INTERVAL DAY TO SECOND`
+  attribute as another value on each call, a `Duration` of 26 hours in an `INTERVAL YEAR TO MONTH` attribute as a year
+  and two months, a `byte[]` in a `BINARY_DOUBLE` attribute as `-1.776E+106`, and an `Integer` 42 in a `BOOLEAN`
+  `IN OUT` as `FALSE`. Each Oracle type takes the Java types of its family only, and refuses the others before the
+  call, naming the types to declare ([#497](https://github.com/rponte/penitent/issues/497),
+  [#498](https://github.com/rponte/penitent/issues/498), [#499](https://github.com/rponte/penitent/issues/499)).
 - A `PLS_INTEGER` or `BINARY_INTEGER` argument, or one of a subtype of theirs, is bound and registered as a number,
   no longer as text ([#488](https://github.com/rponte/penitent/issues/488)). As text, an `IN OUT` failed with
   `ORA-17012` for any value but `null`, the driver refusing an output registered as text for an input bound as a

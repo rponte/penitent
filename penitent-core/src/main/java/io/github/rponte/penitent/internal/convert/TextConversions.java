@@ -13,9 +13,11 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoField;
+import java.util.List;
 import java.util.Locale;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.json.PlsqlJson;
 
 /**
  * A value sent as another kind than the Oracle type it goes to, a text to a number, a number to a text, a date to a
@@ -79,7 +81,7 @@ public final class TextConversions {
 		if (target.isRaw() && isNotBytes(javaType)) {
 			return notBytes(target, javaType, true);
 		}
-		return null;
+		return familyRefusal(target, javaType, false);
 	}
 
 	/**
@@ -97,7 +99,8 @@ public final class TextConversions {
 		if (source.isRaw() && isNotBytes(javaType)) {
 			return notBytes(source, javaType, false);
 		}
-		return textDateRefusal(source, javaType, "would be read from its text");
+		String textDate = textDateRefusal(source, javaType, "would be read from its text");
+		return textDate != null ? textDate : familyRefusal(source, javaType, true);
 	}
 
 	/**
@@ -114,7 +117,118 @@ public final class TextConversions {
 		if (source.isRaw() && isNotBytes(javaType)) {
 			return notBytes(source, javaType, true);
 		}
-		return textDateRefusal(source, javaType, "would be written into its text and read from it");
+		String textDate = textDateRefusal(source, javaType, "would be written into its text and read from it");
+		if (textDate != null) {
+			return textDate;
+		}
+		// an attribute's binding serves both ways, and a value sent is checked again as it is (#507): a String reads a
+		// DATE attribute, and is refused when it would write one
+		String sent = familyRefusal(source, javaType, false);
+		return sent == null || familyRefusal(source, javaType, true) == null ? null : sent;
+	}
+
+	/** The Java types a number takes, sent and read: a numeric text and a Boolean of numeric literals too. */
+	private static final List<Class<?>> NUMBER_TAKES = List.of(Integer.class, Long.class, Short.class, Byte.class,
+			BigInteger.class, BigDecimal.class, Double.class, Float.class, String.class, Boolean.class);
+
+	/** A text's: an integer is written as its digits, a Boolean as its literal, an enum by its name. */
+	private static final List<Class<?>> TEXT_TAKES = List.of(String.class, Character.class, Enum.class,
+			java.util.UUID.class, PlsqlJson.class, Integer.class, Long.class, Short.class, Byte.class, BigInteger.class,
+			BigDecimal.class, Double.class, Float.class, Boolean.class);
+
+	private static final List<Class<?>> LOCAL_TAKES = List.of(LocalDate.class, LocalDateTime.class,
+			java.util.Date.class);
+
+	private static final List<Class<?>> ZONED_TAKES = List.of(OffsetDateTime.class, ZonedDateTime.class,
+			Instant.class);
+
+	/**
+	 * The Java types {@code oracle} takes, by its family (#507), or {@code null} for a type this does not check: an
+	 * OBJECT, a collection, a {@code JSON}, a {@code RAW}, which {@link #notBytes} checks.
+	 */
+	private static List<Class<?>> takes(OracleScalar oracle) {
+		if (oracle.isNumber()) {
+			return NUMBER_TAKES;
+		}
+		if (oracle.isClob()) {
+			List<Class<?>> clob = new java.util.ArrayList<>(TEXT_TAKES);
+			clob.add(java.sql.Clob.class);
+			return clob;
+		}
+		if (oracle.isText()) {
+			return TEXT_TAKES;
+		}
+		if (oracle.isRowid()) {
+			return List.of(String.class);
+		}
+		if (oracle.isDateTime()) {
+			return oracle.type().toUpperCase(Locale.ROOT).contains(" WITH ") ? ZONED_TAKES : LOCAL_TAKES;
+		}
+		if (oracle.isDayToSecond()) {
+			return List.of(java.time.Duration.class, String.class);
+		}
+		if (oracle.isYearToMonth()) {
+			return List.of(java.time.Period.class, String.class);
+		}
+		if (oracle.isBlob()) {
+			return List.of(byte[].class, java.sql.Blob.class);
+		}
+		if (oracle.isBoolean()) {
+			return List.of(Boolean.class);
+		}
+		return null;
+	}
+
+	/**
+	 * Why {@code oracle} does not take {@code javaType}, or {@code null} (#507): each Oracle type takes the Java types
+	 * of its family, and, read, a {@code String} too, the text of any value but bytes and a {@code BOOLEAN} (#199). Before, a pair no refusal
+	 * named went to the driver: a {@code Period} reached an {@code INTERVAL DAY TO SECOND} attribute as another value on
+	 * each call, a {@code byte[]} a {@code VARCHAR2} element as its {@code toString()}, an {@code Integer} 42 a
+	 * {@code BOOLEAN} {@code IN OUT} as {@code FALSE} on 12.2; the others failed with the driver's or Oracle's error,
+	 * naming neither type. A declared supertype, as {@code Number} or {@code CharSequence}, is taken where one of its
+	 * subtypes is, and its value checked when sent; {@code Object} has its own refusal (#441).
+	 *
+	 * @param read whether the value is only read: an {@code OUT}, a return value, a cursor's column
+	 */
+	private static String familyRefusal(OracleScalar oracle, Class<?> javaType, boolean read) {
+		List<Class<?>> takes = takes(oracle);
+		if (takes == null || javaType == null || javaType == Object.class) {
+			return null;
+		}
+		Class<?> type = boxed(javaType);
+		// a BOOLEAN's text was "true" as a parameter and "1" as an attribute or an element: not one form (#507)
+		if (read && type == String.class && !oracle.isBlob() && !oracle.isBoolean()) {
+			return null;
+		}
+		// read, a supertype holds what the database gives: a CharSequence a text's String, a Number a number's
+		boolean narrowed = read && ((type == CharSequence.class && !oracle.isText())
+				|| (type == Number.class && !oracle.isNumber()));
+		for (Class<?> taken : takes) {
+			if (taken.isAssignableFrom(type) || (type.isAssignableFrom(taken) && !narrowed)) {
+				return null;
+			}
+		}
+		if (oracle.type() != null && ScalarCodec.temporalRefusal(oracle.type().toUpperCase(Locale.ROOT), type) != null) {
+			// a date or a time with a time zone, or without one, has a refusal of its own, which every path checks
+			return null;
+		}
+		String kind = oracle.isNumber() ? "a number" : oracle.isText() ? "a text" : oracle.isRowid() ? "a ROWID's text"
+				: oracle.isDateTime() ? "a date and a time" : oracle.isBlob() ? "bytes"
+						: "a " + oracle.javaTypeFor();
+		return oracle.withArticle() + ", which takes " + kind + ", and " + articled(javaType) + " is not one: declare "
+				+ OracleScalar.either(oracle.javaTypesToDeclare())
+				+ (oracle.isText() ? ", formatting the value in Java as the routine expects it," : ",")
+				+ " or a converter with @PlsqlConvert whose database type is one of them";
+	}
+
+	private static Class<?> boxed(Class<?> type) {
+		if (!type.isPrimitive()) {
+			return type;
+		}
+		return type == int.class ? Integer.class : type == long.class ? Long.class : type == double.class
+				? Double.class : type == float.class ? Float.class : type == boolean.class ? Boolean.class
+						: type == char.class ? Character.class : type == short.class ? Short.class
+								: type == byte.class ? Byte.class : type;
 	}
 
 	/**

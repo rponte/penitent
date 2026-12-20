@@ -1,0 +1,171 @@
+-- Each Oracle type takes the Java types of its family only (#507): routines of each scalar type, on every path, and a
+-- count of the calls that ran, to tell a refusal before the call from a failure in it.
+CREATE OR REPLACE TYPE TYPF_OBJ AS OBJECT (
+	ds INTERVAL DAY(2) TO SECOND(6),
+	ym INTERVAL YEAR(2) TO MONTH,
+	bd BINARY_DOUBLE,
+	vc VARCHAR2(100),
+	dt DATE
+);
+/
+
+CREATE OR REPLACE TYPE TYPF_DS_LIST AS TABLE OF INTERVAL DAY(2) TO SECOND(6);
+/
+
+CREATE OR REPLACE TYPE TYPF_VC_LIST AS TABLE OF VARCHAR2(100);
+/
+
+CREATE OR REPLACE TYPE TYPF_DT_LIST AS TABLE OF DATE;
+/
+
+CREATE OR REPLACE PACKAGE FIXTURE_TYPE_FAMILIES AS
+	TYPE TYPF_REC IS RECORD (ds INTERVAL DAY(2) TO SECOND(6), vc VARCHAR2(100));
+
+	FUNCTION calls RETURN NUMBER;
+
+	FUNCTION seen_number(p NUMBER) RETURN VARCHAR2;
+
+	PROCEDURE inout_number(p IN OUT NUMBER);
+
+	FUNCTION seen_text(p VARCHAR2) RETURN VARCHAR2;
+
+	PROCEDURE inout_text(p IN OUT VARCHAR2);
+
+	FUNCTION seen_date(p DATE) RETURN VARCHAR2;
+
+	FUNCTION seen_rowid(p ROWID) RETURN VARCHAR2;
+
+	PROCEDURE inout_flag(p IN OUT BOOLEAN);
+
+	FUNCTION give_flag RETURN BOOLEAN;
+
+	FUNCTION give_date RETURN DATE;
+
+	FUNCTION give_number RETURN NUMBER;
+
+	FUNCTION seen_obj(o TYPF_OBJ) RETURN VARCHAR2;
+
+	FUNCTION give_obj RETURN TYPF_OBJ;
+
+	FUNCTION seen_ds_list(c TYPF_DS_LIST) RETURN VARCHAR2;
+
+	FUNCTION seen_vc_list(c TYPF_VC_LIST) RETURN VARCHAR2;
+
+	PROCEDURE inout_dt_list(c IN OUT TYPF_DT_LIST);
+
+	FUNCTION seen_rec(r TYPF_REC) RETURN VARCHAR2;
+
+	FUNCTION dates RETURN SYS_REFCURSOR;
+END FIXTURE_TYPE_FAMILIES;
+/
+
+CREATE OR REPLACE PACKAGE BODY FIXTURE_TYPE_FAMILIES AS
+	g_calls NUMBER := 0;
+
+	FUNCTION calls RETURN NUMBER IS
+	BEGIN
+		RETURN g_calls;
+	END;
+
+	FUNCTION seen_number(p NUMBER) RETURN VARCHAR2 IS
+	BEGIN
+		g_calls := g_calls + 1;
+		RETURN TO_CHAR(p, 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''');
+	END;
+
+	PROCEDURE inout_number(p IN OUT NUMBER) IS
+	BEGIN
+		g_calls := g_calls + 1;
+		p := p + 1;
+	END;
+
+	FUNCTION seen_text(p VARCHAR2) RETURN VARCHAR2 IS
+	BEGIN
+		g_calls := g_calls + 1;
+		RETURN p;
+	END;
+
+	PROCEDURE inout_text(p IN OUT VARCHAR2) IS
+	BEGIN
+		g_calls := g_calls + 1;
+		p := p || '!';
+	END;
+
+	FUNCTION seen_date(p DATE) RETURN VARCHAR2 IS
+	BEGIN
+		g_calls := g_calls + 1;
+		RETURN TO_CHAR(p, 'YYYY-MM-DD HH24:MI:SS');
+	END;
+
+	FUNCTION seen_rowid(p ROWID) RETURN VARCHAR2 IS
+	BEGIN
+		g_calls := g_calls + 1;
+		RETURN ROWIDTOCHAR(p);
+	END;
+
+	PROCEDURE inout_flag(p IN OUT BOOLEAN) IS
+	BEGIN
+		g_calls := g_calls + 1;
+		p := NOT p;
+	END;
+
+	FUNCTION give_flag RETURN BOOLEAN IS
+	BEGIN
+		RETURN TRUE;
+	END;
+
+	FUNCTION give_date RETURN DATE IS
+	BEGIN
+		RETURN TO_DATE('2026-12-20 13:30:00', 'YYYY-MM-DD HH24:MI:SS');
+	END;
+
+	FUNCTION give_number RETURN NUMBER IS
+	BEGIN
+		RETURN 42;
+	END;
+
+	FUNCTION seen_obj(o TYPF_OBJ) RETURN VARCHAR2 IS
+	BEGIN
+		g_calls := g_calls + 1;
+		RETURN TO_CHAR(o.ds) || ' ' || TO_CHAR(o.ym) || ' ' || TO_CHAR(o.bd) || ' ' || o.vc || ' '
+				|| TO_CHAR(o.dt, 'YYYY-MM-DD HH24:MI:SS');
+	END;
+
+	FUNCTION give_obj RETURN TYPF_OBJ IS
+	BEGIN
+		RETURN TYPF_OBJ(INTERVAL '1 02:03:04' DAY TO SECOND, INTERVAL '1-2' YEAR TO MONTH, 42.5d, 'text',
+				TO_DATE('2026-12-20 13:30:00', 'YYYY-MM-DD HH24:MI:SS'));
+	END;
+
+	FUNCTION seen_ds_list(c TYPF_DS_LIST) RETURN VARCHAR2 IS
+	BEGIN
+		g_calls := g_calls + 1;
+		RETURN TO_CHAR(c(1));
+	END;
+
+	FUNCTION seen_vc_list(c TYPF_VC_LIST) RETURN VARCHAR2 IS
+	BEGIN
+		g_calls := g_calls + 1;
+		RETURN c(1);
+	END;
+
+	PROCEDURE inout_dt_list(c IN OUT TYPF_DT_LIST) IS
+	BEGIN
+		g_calls := g_calls + 1;
+		c := TYPF_DT_LIST(TO_DATE('2026-12-20', 'YYYY-MM-DD'));
+	END;
+
+	FUNCTION seen_rec(r TYPF_REC) RETURN VARCHAR2 IS
+	BEGIN
+		g_calls := g_calls + 1;
+		RETURN TO_CHAR(r.ds) || ' ' || r.vc;
+	END;
+
+	FUNCTION dates RETURN SYS_REFCURSOR IS
+		c SYS_REFCURSOR;
+	BEGIN
+		OPEN c FOR SELECT TO_DATE('2026-12-20 13:30:00', 'YYYY-MM-DD HH24:MI:SS') AS d FROM dual;
+		RETURN c;
+	END;
+END FIXTURE_TYPE_FAMILIES;
+/

@@ -66,12 +66,27 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 		return BLANKS.matcher(PRECISION.matcher(upper).replaceAll("")).replaceAll(" ").trim();
 	}
 
+	/** An {@code INTERVAL DAY TO SECOND}, or {@code INTERVALDS}, as a cursor's metadata names it. */
 	public boolean isDayToSecond() {
-		return base().equals("INTERVAL DAY TO SECOND");
+		return base().equals("INTERVAL DAY TO SECOND") || base().equals("INTERVALDS");
 	}
 
+	/** An {@code INTERVAL YEAR TO MONTH}, or {@code INTERVALYM}, as a cursor's metadata names it. */
 	public boolean isYearToMonth() {
-		return base().equals("INTERVAL YEAR TO MONTH");
+		return base().equals("INTERVAL YEAR TO MONTH") || base().equals("INTERVALYM");
+	}
+
+	public boolean isBlob() {
+		return base().equals("BLOB");
+	}
+
+	/** A {@code CLOB} or an {@code NCLOB}, which a {@code java.sql.Clob} goes to. */
+	public boolean isClob() {
+		return base().equals("CLOB") || base().equals("NCLOB");
+	}
+
+	public boolean isRowid() {
+		return base().endsWith("ROWID");
 	}
 
 	/** An interval's leading precision, of its days or its years: 2 when the type declares none, as Oracle's default. */
@@ -213,7 +228,8 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 		if (base.equals("PL/SQL BINARY INTEGER")) {
 			return "BINARY_INTEGER";
 		}
-		if (base.equals("PL/SQL LONG") || base.equals("PL/SQL LONG RAW")) {
+		// as a package's type spells them, and a parameter's before 23ai: a BOOLEAN is one on every version
+		if (base.equals("PL/SQL LONG") || base.equals("PL/SQL LONG RAW") || base.equals("PL/SQL BOOLEAN")) {
 			return base.substring("PL/SQL ".length());
 		}
 		if (isDayToSecond()) {

@@ -155,9 +155,11 @@ class InvalidConversionTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("BLOB and OBJECT have no text: it is an error, not the driver's toString")
 	void no_text_in_cursor() {
+		// refused by the column's type as the cursor opens (#507), where the value failed to convert before
 		assertThatThrownBy(cursors::blobAsText)
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("to String");
+				.hasMessageContaining("cursor column BYTES is a BLOB, which takes bytes, and a String is not one: declare"
+						+ " byte[]");
 		assertThatThrownBy(cursors::objectAsText)
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("to String");
