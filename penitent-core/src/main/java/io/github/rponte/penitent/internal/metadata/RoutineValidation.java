@@ -273,6 +273,132 @@ public final class RoutineValidation {
 	}
 
 	/**
+	 * {@code Object} declared for a parameter or the return value, refused by the declaration, before anything else
+	 * looks at its type (#441): it says nothing of the value, and left the Java type to the driver, which gave a
+	 * {@code java.sql.Date} for a {@code DATE}, its time hidden, a {@code BigDecimal} for a {@code BOOLEAN} on some
+	 * versions and a driver's proxy for a LOB, and let a value with a time zone into a {@code DATE}. A type variable is
+	 * {@code Object} once compiled, a method's own or an interface's, which Penitent does not resolve. A converter is
+	 * never one of {@code Object}: {@link io.github.rponte.penitent.convert.PlsqlConverters} refuses it, and a
+	 * {@code @PlsqlConvert} of one is refused first, as its own refusal says more.
+	 */
+	public void requireNoObject(Method method, PlsqlConverters converters) {
+		Parameter[] javaParameters = method.getParameters();
+		List<Argument> params = routine.parameters();
+		for (int i = 0; i < javaParameters.length && i < params.size(); i++) {
+			boolean holder = OutParameters.isDeclaredBy(javaParameters[i]);
+			if (holder != params.get(i).isOut()) {
+				continue; // an OUT without PlsqlOut, or the reverse, has its own refusal, on the call
+			}
+			java.lang.reflect.Type declared = holder ? OutParameters.valueTypeOf(javaParameters[i])
+					: javaParameters[i].getParameterizedType();
+			if (isObject(declared)) {
+				// a converter of Object named by @PlsqlConvert has its own refusal, which says more
+				RoutineMetadata.converterOf(method, javaParameters[i], converters);
+				throw new PlsqlMappingException(nameOf(params.get(i)) + " is " + objectRefusal(params.get(i), declared));
+			}
+		}
+		java.lang.reflect.Type returned = ReturnType.of(method) == void.class ? null : ReturnType.genericOf(method);
+		if (isObject(returned)) {
+			RoutineMetadata.converterOfReturn(method, converters);
+			routine.returnValue().ifPresent(value -> {
+				throw new PlsqlMappingException(nameOf(value) + " is " + objectRefusal(value, returned));
+			});
+		}
+	}
+
+	/**
+	 * Whether {@code declared} says nothing of the value: {@code Object}, or a type variable or a wildcard bounded by it
+	 * alone, which compiles to {@code Object}.
+	 */
+	public static boolean isObject(java.lang.reflect.Type declared) {
+		if (declared instanceof java.lang.reflect.TypeVariable<?> variable) {
+			return variable.getBounds().length == 1 && variable.getBounds()[0] == Object.class;
+		}
+		if (declared instanceof java.lang.reflect.WildcardType wildcard) {
+			return wildcard.getLowerBounds().length == 0 && wildcard.getUpperBounds()[0] == Object.class;
+		}
+		return declared == Object.class;
+	}
+
+	/** How a refusal names what was declared, after "not": {@code Object}, or the type variable, {@code T}. */
+	private static String declaredName(java.lang.reflect.Type declared) {
+		return declared instanceof Class<?> ? "Object" : declared.getTypeName();
+	}
+
+	/** As the subject of "would leave": {@code Object}, or {@code T, a type variable,}. */
+	private static String subject(java.lang.reflect.Type declared) {
+		return declared instanceof java.lang.reflect.TypeVariable<?> ? declared.getTypeName() + ", a type variable,"
+				: declared instanceof java.lang.reflect.WildcardType ? declared.getTypeName() + ", a wildcard,"
+						: "Object";
+	}
+
+	/** Why {@code Object} does not fit the argument, and what to declare, after "is". */
+	private String objectRefusal(Argument argument, java.lang.reflect.Type declared) {
+		String not = declaredName(declared);
+		if (argument.isStruct()) {
+			return argument.compositeType(routine.schema()).bindName().replace("\"", "") + ", "
+					+ compositeNotObject(declared);
+		}
+		if (argument.isCollection()) {
+			return "a collection, " + (argument.typeSubname() != null ? argument.typeName() + "." + argument.typeSubname()
+					: argument.typeName()) + "; declare List<T> or T[], of what it holds, not " + not;
+		}
+		if (argument.isCursor()) {
+			return "a cursor; declare List<T>, of its rows, not " + not;
+		}
+		if (argument.isJson()) {
+			return "Oracle's JSON type; " + JSON_NOT_OBJECT.replace(", not Object", ", not " + not);
+		}
+		OracleScalar scalar = new OracleScalar(argument.dataType(), argument.plsType(), null, null);
+		return scalarNotObject(scalar.shown(), scalar, declared);
+	}
+
+	/** Why a composite is refused in an {@code Object}, after its name. */
+	public static final String COMPOSITE_NOT_OBJECT = "a composite type; declare its record or JavaBean, not Object";
+
+	/** As {@link #COMPOSITE_NOT_OBJECT}, naming what was declared, {@code Object} or a type variable. */
+	public static String compositeNotObject(java.lang.reflect.Type declared) {
+		return COMPOSITE_NOT_OBJECT.replace(", not Object", ", not " + declaredName(declared));
+	}
+
+	/** What to declare for a JSON value, instead of {@code Object}. */
+	public static final String JSON_NOT_OBJECT = "declare String for its text, Map<String, Object> for an object,"
+			+ " List<Object> for an array, or PlsqlJson, not Object";
+
+	/**
+	 * Why a scalar is refused in an {@code Object}, after "is": {@code a DATE, and Object would leave its Java type to
+	 * the driver; declare LocalDateTime or LocalDate, not Object}; for a type variable, {@code and T, a type variable,
+	 * would leave ...; ..., not T}.
+	 */
+	public static String scalarNotObject(String shown, OracleScalar scalar, java.lang.reflect.Type declared) {
+		return articled(shown) + ", and " + subject(declared) + " would leave its Java type to the driver; declare "
+				+ OracleScalar.either(scalar.javaTypesToDeclare()) + ", not " + declaredName(declared);
+	}
+
+	/**
+	 * As {@link #scalarNotObject}, for an element of a collection or a one-column cursor: {@code List<Object>} would
+	 * leave the elements' Java type to the driver; {@code declare List<LocalDateTime>, not List<Object>}.
+	 */
+	public static String elementNotObject(OracleScalar scalar, String declared) {
+		return "and " + declared + " would leave its elements' Java type to the driver; declare "
+				+ OracleScalar.either(scalar.javaTypesToDeclare().stream().map(t -> "List<" + t + ">").toList())
+				+ ", not " + declared;
+	}
+
+	/** A declared type as the code says it: {@code List<Object>}, not {@code java.util.List<java.lang.Object>}. */
+	public static String simpleNameOf(java.lang.reflect.Type type) {
+		return type.getTypeName().replaceAll("\\b[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*\\.(?=[A-Z])", "");
+	}
+
+	/** {@code a DATE}, {@code an INTERVAL DAY TO SECOND}, {@code an NCLOB}. */
+	public static String articled(String type) {
+		// NVARCHAR2, NCHAR and NCLOB are spelled out, "en"
+		boolean vowel = "AEIOU".indexOf(Character.toUpperCase(type.charAt(0))) >= 0
+				|| type.startsWith("NVARCHAR") || type.startsWith("NCHAR") || type.startsWith("NCLOB");
+		return (vowel ? "an " : "a ") + type;
+	}
+
+	/**
 	 * A cursor is read whole during the call and never sent (#358): a cursor {@code IN} or {@code IN OUT} would have to be
 	 * open, on the call's own connection, and not yet fetched, which a {@code List} is not, nor anything Penitent hands
 	 * out. Whatever the Java type, so before anything else looks at it; it failed in the driver ({@code ORA-17004},
@@ -456,6 +582,16 @@ public final class RoutineValidation {
 			AppliedConverter applied, TypeDescriptions types, Dictionary dictionary, PlsqlConverters converters) {
 		Class<?> element = applied != null && applied.elementWise() ? applied.databaseType()
 				: RoutineMetadata.elementClassOf(declared);
+		// an element declared Object, or a type variable, of a collection of scalars: refused by the declaration (#441)
+		if (argument.isCollection() && declared != null && applied == null
+				&& isObject(RoutineMetadata.elementTypeOf(declared))) {
+			CollectionType collection = RoutineMetadata.collectionTypeOf(types, dictionary, argument, routine.schema());
+			if (collection.holdsScalars() && collection.scalar() != null) {
+				throw new PlsqlMappingException(nameOf(argument) + " is " + collection.bindName().replace("\"", "")
+						+ ", a collection of " + collection.scalar().shown() + ", "
+						+ elementNotObject(collection.scalar(), simpleNameOf(declared)));
+			}
+		}
 		if (!argument.isCollection() || element == null) {
 			return;
 		}

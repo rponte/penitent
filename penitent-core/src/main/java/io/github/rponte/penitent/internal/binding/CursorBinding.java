@@ -21,6 +21,7 @@ import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
+import io.github.rponte.penitent.internal.metadata.RoutineValidation;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
@@ -139,7 +140,7 @@ public final class CursorBinding {
 				continue;
 			}
 			requireReadable(metadata, column.index(), applied == null || applied.elementWise() ? property.type()
-					: applied.databaseType(), what);
+					: applied.databaseType(), what, applied == null ? property.genericType() : null);
 		}
 		java.util.Set<String> claimed = new java.util.HashSet<>();
 		columns.forEach(column -> claimed.add(column.property().name()));
@@ -318,8 +319,8 @@ public final class CursorBinding {
 	 * none: an {@code XMLTYPE} (#386), a collection (#409), a nested cursor outside a {@code List} (#389), and a text
 	 * column read into a date or a time (#199), whose format is the developer's to know.
 	 */
-	private void requireReadable(ResultSetMetaData metadata, int column, Class<?> type, String what)
-			throws SQLException {
+	private void requireReadable(ResultSetMetaData metadata, int column, Class<?> type, String what,
+			java.lang.reflect.Type declared) throws SQLException {
 		if (isXmlType(metadata, column)) {
 			// before, a NoClassDefFoundError without Oracle's XML jars, and an XMLType's toString() with them (#386)
 			String label = metadata.getColumnLabel(column);
@@ -343,6 +344,11 @@ public final class CursorBinding {
 					+ " List property of a record or a JavaBean: declare the cursor's rows as one, with a List of the"
 					+ " child rows' type");
 		}
+		if (type == Object.class) {
+			// a property's, as Object or a type variable, or a one-column cursor's element, as List<Object>
+			throw new PlsqlMappingException(what + " is " + objectRefusal(metadata, column,
+					declared == null ? null : RoutineValidation.isObject(declared) ? declared : Object.class));
+		}
 		OracleScalar source = OracleScalar.of(metadata.getColumnTypeName(column));
 		// a type Penitent does not carry, refused by the column's type (#206)
 		String unknown = TextConversions.unknownRefusal(source, type, ConverterLookup.javaTypes(converters));
@@ -353,6 +359,35 @@ public final class CursorBinding {
 		if (refusal != null) {
 			throw new PlsqlMappingException(what + " is " + refusal);
 		}
+	}
+
+	/**
+	 * Why a column is refused in an {@code Object}, a property's or a one-column cursor's {@code List<Object>}, by the
+	 * column's type, after "is" (#441): the driver's value, as a {@code java.sql.Date} for a {@code DATE} or a
+	 * {@code Struct} for an OBJECT, is not Penitent's to hand out.
+	 */
+	private static String objectRefusal(ResultSetMetaData metadata, int column, java.lang.reflect.Type declared)
+			throws SQLException {
+		// no property: a one-column cursor's element
+		boolean element = declared == null;
+		String name = metadata.getColumnTypeName(column);
+		if (metadata.getColumnType(column) == java.sql.Types.STRUCT) {
+			return name + ", " + (element ? "a composite type; declare List of its record or JavaBean, not List<Object>"
+					: RoutineValidation.compositeNotObject(declared));
+		}
+		if ("JSON".equals(name)) {
+			return "Oracle's JSON type; " + (element ? RoutineValidation.JSON_NOT_OBJECT.replace(", not Object",
+					", as the List's element, not Object") : RoutineValidation.JSON_NOT_OBJECT);
+		}
+		// as the driver names an interval's column
+		String type = switch (name) {
+			case "INTERVALDS" -> "INTERVAL DAY TO SECOND";
+			case "INTERVALYM" -> "INTERVAL YEAR TO MONTH";
+			default -> name;
+		};
+		OracleScalar scalar = OracleScalar.of(type);
+		return element ? RoutineValidation.articled(type) + ", " + RoutineValidation.elementNotObject(scalar, "List<Object>")
+				: RoutineValidation.scalarNotObject(type, scalar, declared);
 	}
 
 	/**
@@ -400,7 +435,8 @@ public final class CursorBinding {
 					+ ". Select a single column, or declare a record or JavaBean, matched by column name");
 		}
 		String label = metadata.getColumnLabel(1);
-		requireReadable(metadata, 1, converter == null ? javaType : converter.databaseType(), "cursor column " + label);
+		requireReadable(metadata, 1, converter == null ? javaType : converter.databaseType(), "cursor column " + label,
+				null);
 		List<Object> rows = new ArrayList<>();
 		while (rs.next()) {
 			Object raw = ScalarCodec.read(rs, 1, converter == null ? javaType : converter.databaseType());

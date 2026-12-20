@@ -1,5 +1,6 @@
 package io.github.rponte.penitent.internal.convert;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.Set;
@@ -155,6 +156,44 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 			return "Boolean";
 		}
 		return "byte[]";
+	}
+
+	/**
+	 * The Java types to declare for a value of this type, the usual one first, for a refusal of {@code Object} (#441):
+	 * {@code LocalDateTime} and {@code LocalDate} for a {@code DATE}. A type that is not {@linkplain #isSimple simple}
+	 * gets {@link #javaTypeFor}'s.
+	 */
+	public List<String> javaTypesToDeclare() {
+		String base = base();
+		if (base.equals("BINARY_FLOAT")) {
+			return List.of("Float");
+		}
+		if (base.equals("BINARY_DOUBLE")) {
+			return List.of("Double");
+		}
+		if (INTEGERS.contains(base) || (plsType != null && INTEGERS.contains(plsType))) {
+			return List.of("Integer", "Long");
+		}
+		if (isNumber()) {
+			return List.of("BigDecimal", "Long", "Integer");
+		}
+		if (base.equals("DATE")) {
+			return List.of("LocalDateTime", "LocalDate");
+		}
+		if (isDateTime()) {
+			return base.contains(" WITH ") ? List.of("OffsetDateTime", "ZonedDateTime", "Instant")
+					: List.of("LocalDateTime");
+		}
+		if (isBoolean()) {
+			return List.of("Boolean");
+		}
+		return List.of(javaTypeFor());
+	}
+
+	/** {@link #javaTypesToDeclare}, as a message says them: {@code LocalDateTime or LocalDate}. */
+	public static String either(List<String> types) {
+		return types.size() == 1 ? types.get(0)
+				: String.join(", ", types.subList(0, types.size() - 1)) + " or " + types.get(types.size() - 1);
 	}
 
 	public boolean isBinaryFloatingPoint() {
