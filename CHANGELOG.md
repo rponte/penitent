@@ -59,6 +59,9 @@ All notable changes to this project are listed here. The format follows
    `PlsqlConverter<Object, String>`, is refused when registered: declare `D` as the type the value has in Oracle, and
    `J` as a type of the application's, an interface if it must take several classes. `Object` inside a JSON document,
    as `Map<String, Object>`, is unchanged.
+9. A `char` or a `Character` for a `RAW` or a `LONG RAW` is refused by `validate` and before the call, as a `String`
+   is ([#496](https://github.com/rponte/penitent/issues/496)). Sent, it reached the routine as the byte its character
+   spells in hexadecimal, `'b'` as `0x0B`, without an error. Declare a `byte[]`.
 
 ### Added
 
@@ -129,6 +132,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `Character` sent to a `RAW` no longer reaches the routine as another byte
+  ([#496](https://github.com/rponte/penitent/issues/496)): the driver sent it as text, which Oracle read as
+  hexadecimal, `'b'` as `0x0B`. It is refused, sent and read, in every path, as a `String` is.
 - A `PLS_INTEGER` or `BINARY_INTEGER` argument, or one of a subtype of theirs, is bound and registered as a number,
   no longer as text ([#488](https://github.com/rponte/penitent/issues/488)). As text, an `IN OUT` failed with
   `ORA-17012` for any value but `null`, the driver refusing an output registered as text for an input bound as a
