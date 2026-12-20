@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Timestamp;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 
 import org.junit.jupiter.api.DisplayName;
@@ -20,9 +21,18 @@ class OffsetDateTimeConverterTest {
 	private final OffsetDateTimeConverter converter = new OffsetDateTimeConverter();
 
 	@Test
-	@DisplayName("writes as is")
+	@DisplayName("writes an offset other than zero as is")
 	void writes() {
 		assertThat(converter.toDatabase(VALUE)).isSameAs(VALUE);
+	}
+
+	@Test
+	@DisplayName("writes an offset of zero as a ZonedDateTime at ZoneOffset.UTC, which every driver stores at +00:00")
+	void writes_offset_zero() {
+		// driver 19 stored an OffsetDateTime of offset zero in the region UTC (#501)
+		OffsetDateTime z = OffsetDateTime.parse("2018-01-15T10:30:00Z");
+		assertThat(converter.toDatabase(z)).isEqualTo(ZonedDateTime.parse("2018-01-15T10:30:00Z"));
+		assertThat(((ZonedDateTime) converter.toDatabase(z)).getZone()).isEqualTo(ZoneOffset.UTC);
 	}
 
 	@Test

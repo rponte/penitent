@@ -457,7 +457,10 @@ convert in Java, as in `value.toLocalDateTime()`.
 
 A few more details:
 
-- **An `Instant` is stored in UTC,** and that is what the routine sees in a `TO_CHAR` or an `EXTRACT`.
+- **An `Instant` is stored in UTC,** at the offset `+00:00`, and that is what the routine sees in a `TO_CHAR` or an
+  `EXTRACT`: `TO_CHAR(p, 'TZR')` is `+00:00`, and `EXTRACT(TIMEZONE_REGION FROM p)` is `UNKNOWN`. An `OffsetDateTime`
+  at `Z` is stored the same way, with every driver ([#501](https://github.com/rponte/penitent/issues/501)): driver 19 stored both in the region `UTC`, and drivers 21
+  and 23 at `+00:00`. For the region, send a `ZonedDateTime` at `ZoneId.of("UTC")`, which keeps it.
 - **The result does not depend on the machine.** A `LocalDateTime` or `LocalDate` crosses the driver as a local date
   and time, never through the JVM's time zone, so a time that the zone skips when daylight saving time starts, such
   as 02:30, arrives unchanged. The session's language and territory, which the driver takes from the JVM's locale, do
