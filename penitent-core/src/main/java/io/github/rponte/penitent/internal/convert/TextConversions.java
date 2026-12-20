@@ -75,6 +75,10 @@ public final class TextConversions {
 				return textToBoolean(target);
 			}
 		}
+		// any other type but byte[] (#503): an enum or a Boolean went as its text, which Oracle read as hexadecimal
+		if (target.isRaw() && isNotBytes(javaType)) {
+			return notBytes(target, javaType, true);
+		}
 		return null;
 	}
 
@@ -90,6 +94,9 @@ public final class TextConversions {
 					+ " for one byte: declare a byte[], and read it as new String(bytes, StandardCharsets.UTF_8), or"
 					+ " HexFormat.of().formatHex(bytes) for hexadecimal";
 		}
+		if (source.isRaw() && isNotBytes(javaType)) {
+			return notBytes(source, javaType, false);
+		}
 		return textDateRefusal(source, javaType, "would be read from its text");
 	}
 
@@ -104,7 +111,32 @@ public final class TextConversions {
 					+ " text.getBytes(StandardCharsets.UTF_8) and new String(bytes, StandardCharsets.UTF_8), or HexFormat"
 					+ " for hexadecimal";
 		}
+		if (source.isRaw() && isNotBytes(javaType)) {
+			return notBytes(source, javaType, true);
+		}
 		return textDateRefusal(source, javaType, "would be written into its text and read from it");
+	}
+
+	/**
+	 * A {@code RAW} or a {@code LONG RAW} takes only a {@code byte[]} (#503); {@code Object} has its own refusal (#441),
+	 * and a converter is checked by its database type, the application's to convert to.
+	 */
+	private static boolean isNotBytes(Class<?> javaType) {
+		return javaType != null && javaType != byte[].class && javaType != Object.class;
+	}
+
+	/**
+	 * Why a {@code RAW} or a {@code LONG RAW} is refused for {@code javaType}: before, an enum and a {@code Boolean}
+	 * went as their text, which Oracle read as hexadecimal, {@code CAFE} as the bytes {@code 0xCAFE}, without an
+	 * error; a read failed after the routine had run; the others failed with the driver's or Oracle's error.
+	 */
+	private static String notBytes(OracleScalar raw, Class<?> javaType, boolean sent) {
+		boolean asText = javaType.isEnum() || javaType == Boolean.class || javaType == boolean.class
+				|| javaType == java.util.UUID.class;
+		return raw.withArticle() + ", which Penitent carries only as a byte[], and " + articled(javaType)
+				+ " is not one" + (sent && asText ? ": it would go as its text, which Oracle reads as hexadecimal,"
+						+ " \"CAFE\" as the bytes 0xCAFE;" : ":")
+				+ " declare a byte[], or a converter with @PlsqlConvert whose database type is byte[]";
 	}
 
 	/**

@@ -62,6 +62,11 @@ All notable changes to this project are listed here. The format follows
 9. A `char` or a `Character` for a `RAW` or a `LONG RAW` is refused by `validate` and before the call, as a `String`
    is ([#496](https://github.com/rponte/penitent/issues/496)). Sent, it reached the routine as the byte its character
    spells in hexadecimal, `'b'` as `0x0B`, without an error. Declare a `byte[]`.
+10. A `RAW` or a `LONG RAW` takes only a `byte[]`: any other type is refused by `validate` and before the call, in
+    every path, a `java.sql.Blob` included ([#503](https://github.com/rponte/penitent/issues/503)). An enum or a `Boolean` reached the routine as the bytes its text
+    spells in hexadecimal, an enum's `CAFE` as `0xCAFE`, without an error; a number, a date or a `Blob` failed with
+    the driver's or Oracle's error, or, read, after the routine had run. Declare a `byte[]`, or a converter with
+    `@PlsqlConvert` whose database type is `byte[]`, which is accepted whatever its Java type.
 
 ### Added
 
@@ -135,6 +140,9 @@ All notable changes to this project are listed here. The format follows
 - A `Character` sent to a `RAW` no longer reaches the routine as another byte
   ([#496](https://github.com/rponte/penitent/issues/496)): the driver sent it as text, which Oracle read as
   hexadecimal, `'b'` as `0x0B`. It is refused, sent and read, in every path, as a `String` is.
+- An enum or a `Boolean` sent to a `RAW` no longer reaches the routine as other bytes ([#503](https://github.com/rponte/penitent/issues/503)): it went as its text,
+  which Oracle read as hexadecimal, `CAFE` as `0xCAFE`, and `@PlsqlBoolean("1", "0")`'s `true` as `0x01`. A `RAW` and
+  a `LONG RAW` take only a `byte[]`, or a converter to one, and every other type is refused before the call.
 - A `PLS_INTEGER` or `BINARY_INTEGER` argument, or one of a subtype of theirs, is bound and registered as a number,
   no longer as text ([#488](https://github.com/rponte/penitent/issues/488)). As text, an `IN OUT` failed with
   `ORA-17012` for any value but `null`, the driver refusing an output registered as text for an input bound as a
