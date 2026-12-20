@@ -15,8 +15,9 @@ section. The [compatibility table](compatibility.md) lists every pair of types t
 | `BINARY_DOUBLE`, `BINARY_FLOAT`, `FLOAT` | `Double`, `Float`, `BigDecimal` |
 | `VARCHAR2`, `CHAR`, `NVARCHAR2`, `ROWID` | `String`, an enum by its `name()`, `UUID`; `PlsqlJson`, for JSON kept as text |
 | `CLOB` | `String`, `java.sql.Clob`; `PlsqlJson`, for JSON kept as text |
-| `BLOB`, `RAW` | `byte[]`, and `java.sql.Blob` for a `BLOB` |
-| `LONG`, `LONG RAW`, Oracle's legacy types | `String`, `byte[]`: see [Limits](#limits-of-oracles-types) |
+| `BLOB` | `byte[]`, `java.sql.Blob` |
+| `RAW` | `byte[]` only |
+| `LONG`, `LONG RAW`, Oracle's legacy types | `String` for a `LONG`, `byte[]` only for a `LONG RAW`: see [Limits](#limits-of-oracles-types) |
 | `DATE` | `LocalDate`, `LocalDateTime`, `java.sql.Date` |
 | `TIMESTAMP` | `LocalDateTime` |
 | `TIMESTAMP WITH TIME ZONE`, `TIMESTAMP WITH LOCAL TIME ZONE` | `OffsetDateTime`, `ZonedDateTime`, `Instant` |
@@ -165,6 +166,7 @@ before the call, saying how to state the format, where only you know it:
 | a date or a time: `LocalDate`, `LocalDateTime`, `OffsetDateTime`, `Date`, `Timestamp` | a text | **refuses it**: the routine expects a format of its own, which only you know |
 | a `String` | a `DATE`, a `TIMESTAMP`, one `WITH (LOCAL) TIME ZONE` | **refuses it**: send a `java.time` value, parsing the text in Java with its format |
 | a `String` | a `RAW` | **refuses it**: Oracle would read it as hexadecimal, `"1A"` as one byte. Send a `byte[]` |
+| anything but a `byte[]`: an enum, a `Boolean`, a `UUID`, a number, a date, a `Blob` | a `RAW`, a `LONG RAW` | **refuses it**, sent and read: an enum went as its text, read as hexadecimal, `CAFE` as `0xCAFE`. Send a `byte[]`, or declare a converter whose database type is `byte[]` |
 | a `String` | a `BOOLEAN` | **refuses it**: send a `Boolean`, or declare the text's literals with [`@PlsqlBoolean`](#booleans) |
 | a text in Oracle's literal, `"+01 02:03:04.5"`, `"-01-02"`, or in ISO 8601, `"P1DT2H3M4.5S"`, `"PT26H"`, `"P14M"` | an `INTERVAL DAY TO SECOND`, an `INTERVAL YEAR TO MONTH` | reads it as Oracle reads it, the same on every session: hours, minutes and seconds of the literal up to 23 and 59, its months up to 11; ISO 8601 in upper case, a fraction on the seconds only, a field carried into the next, `PT26H` as a day and 2 hours. An empty text is `NULL` |
 | any other text: `"02:03:04"`, `"1 day"`, `"04,5"`, `"P1W"`, `"p1d"`, `"1 24:00:00"`, `"01-12"` | an interval | **refuses it**, where Oracle would refuse it as the routine's error, in the session's language. Write one of the two forms, or send a `Duration` or a `Period` |
@@ -1500,6 +1502,12 @@ What Oracle cannot store is refused before the call, in Java, with one message o
   `validate`: Oracle reads a text as hexadecimal and gives the bytes back as hexadecimal, `"CAFE"` as two bytes, where
   you may mean the text's own. Declare a `byte[]`, and convert it as you mean it, `new String(bytes, UTF_8)` or
   `HexFormat.of().formatHex(bytes)`.
+
+  A `RAW` and a `LONG RAW` take only a `byte[]` ([#503](https://github.com/rponte/penitent/issues/503)): any other type, an enum, a `Boolean`, a `UUID`, a number, a
+  date or a `java.sql.Blob`, is refused the same way. An enum or a `Boolean` went as its text, which Oracle read as
+  hexadecimal, an enum's `CAFE` as the bytes `0xCAFE`, without an error. To keep a type of yours in a `RAW`, as a
+  `UUID` in a `RAW(16)`, declare a converter whose database type is `byte[]`: Penitent checks the converter's
+  database type, and the conversion is yours.
 
 - **A date beyond Oracle's range fails before the call,** with a `PlsqlMappingException` that names the value and
   where it is: a parameter, an attribute, an element or a block's bind. Oracle's dates go from January 1, 4712 BC to
