@@ -45,7 +45,7 @@ class ScalarCodecTest {
 
 		assertThat(write(Status.NEW)).isEqualTo("NEW");
 		assertThat(write(true)).isEqualTo("Y");
-		assertThat(write(instant)).isEqualTo(instant.atOffset(ZoneOffset.UTC));
+		assertThat(write(instant)).isEqualTo(instant.atZone(ZoneOffset.UTC));
 		assertThat(write(LocalDate.parse("2018-01-15"))).isEqualTo(LocalDate.parse("2018-01-15"));
 		assertThat(write(LocalDateTime.parse("2018-01-15T10:30:00"))).isEqualTo(LocalDateTime.parse("2018-01-15T10:30:00"));
 	}

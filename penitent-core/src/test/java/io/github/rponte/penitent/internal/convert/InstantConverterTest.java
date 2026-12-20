@@ -7,6 +7,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,10 +22,11 @@ class InstantConverterTest {
 	private final InstantConverter converter = new InstantConverter();
 
 	@Test
-	@DisplayName("writes in UTC, because the driver does not accept Instant")
+	@DisplayName("writes in UTC, at the offset +00:00 with every driver, because the driver does not accept Instant")
 	void writes() {
-		assertThat(converter.toDatabase(INSTANT)).isEqualTo(OffsetDateTime.parse("2018-01-15T10:30:00Z"));
-		assertThat(((OffsetDateTime) converter.toDatabase(INSTANT)).getOffset()).isEqualTo(ZoneOffset.UTC);
+		// a ZonedDateTime at ZoneOffset.UTC: driver 19 stored an OffsetDateTime of offset zero in the region UTC (#501)
+		assertThat(converter.toDatabase(INSTANT)).isEqualTo(ZonedDateTime.parse("2018-01-15T10:30:00Z"));
+		assertThat(((ZonedDateTime) converter.toDatabase(INSTANT)).getZone()).isEqualTo(ZoneOffset.UTC);
 	}
 
 	@Test

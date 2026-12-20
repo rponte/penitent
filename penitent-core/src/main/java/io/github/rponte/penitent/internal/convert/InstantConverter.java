@@ -5,10 +5,12 @@ import java.time.ZoneOffset;
 
 final class InstantConverter implements BuiltInConverter<Instant> {
 
-	// the driver does not accept Instant, and without an offset there is nothing to store: it goes as UTC
+	// the driver does not accept Instant, and without an offset there is nothing to store: it goes as UTC, at the
+	// offset +00:00 with every driver, as a ZonedDateTime; as an OffsetDateTime, driver 19 stored it in the region UTC
+	// (#501)
 	@Override
 	public Object toDatabase(Instant value) {
-		return value.atOffset(ZoneOffset.UTC);
+		return value.atZone(ZoneOffset.UTC);
 	}
 
 	@Override

@@ -67,6 +67,10 @@ All notable changes to this project are listed here. The format follows
     spells in hexadecimal, an enum's `CAFE` as `0xCAFE`, without an error; a number, a date or a `Blob` failed with
     the driver's or Oracle's error, or, read, after the routine had run. Declare a `byte[]`, or a converter with
     `@PlsqlConvert` whose database type is `byte[]`, which is accepted whatever its Java type.
+11. With driver 19, an `Instant`, or an `OffsetDateTime` at `Z`, sent to a `TIMESTAMP WITH TIME ZONE` is stored at
+    the offset `+00:00`, as drivers 21 and 23 store it, no longer in the region `UTC` ([#501](https://github.com/rponte/penitent/issues/501)). The instant is the
+    same, but a routine's `TO_CHAR(p, 'TZR')` gives `+00:00` instead of `UTC`, and `EXTRACT(TIMEZONE_REGION FROM p)`
+    `UNKNOWN` instead of `UTC`. To keep the region, send a `ZonedDateTime` at `ZoneId.of("UTC")`.
 
 ### Added
 
@@ -137,6 +141,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- An `Instant`, or an `OffsetDateTime` at `Z`, reaches a routine at the offset `+00:00` with every driver
+  ([#501](https://github.com/rponte/penitent/issues/501)): driver 19 stored it in the region `UTC`, and drivers 21 and 23 at `+00:00`, so the same instant was shown
+  and extracted otherwise by PL/SQL, and a routine changed what it stored or decided with the driver. It goes as a
+  `ZonedDateTime` at `ZoneOffset.UTC`, which every driver stores at `+00:00`, in every path.
 - A `Character` sent to a `RAW` no longer reaches the routine as another byte
   ([#496](https://github.com/rponte/penitent/issues/496)): the driver sent it as text, which Oracle read as
   hexadecimal, `'b'` as `0x0B`. It is refused, sent and read, in every path, as a `String` is.
