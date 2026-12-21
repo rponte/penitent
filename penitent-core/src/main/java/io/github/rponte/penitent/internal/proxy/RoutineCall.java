@@ -896,6 +896,12 @@ final class RoutineCall {
 			// text failed above 32,767 bytes there, 10,922 characters of three bytes, though the parameter holds
 			// 16,383; and a database of a character set other than Unicode loses what it cannot hold (#215)
 			statement.setNString(position, text);
+		} else if (parameter.isOut() && "TIMESTAMP WITH LOCAL TIME ZONE".equals(parameter.dataType())) {
+			// an IN OUT as the type it is registered with, the instant's local time in the database's zone, as an
+			// element's: as a TIMESTAMP WITH TIME ZONE, the driver failed with ORA-17012 (#510). An IN goes as one,
+			// which Oracle converts
+			statement.setObject(position, io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec
+					.forComposite(parameter.dataType(), bindable, connection));
 		} else {
 			// as the parameter's type, which an IN OUT is registered with (#204)
 			statement.setObject(position, ScalarCodec.forDriver(bindable, parameter.dataType()));
