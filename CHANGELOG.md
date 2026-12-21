@@ -160,6 +160,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `TIMESTAMP WITH LOCAL TIME ZONE` `IN OUT` is sent, with each Java type it takes
+  ([#510](https://github.com/rponte/penitent/issues/510)): it was bound as a `TIMESTAMP WITH TIME ZONE` and registered
+  as the local one, and the driver failed with `ORA-17012` before the call. It is bound as the type it is registered
+  with, the instant's local time in the database's time zone, as an element of a collection is.
 - A `Boolean` sent to a `CLOB` or an `NCLOB` `IN OUT` goes as its literal
   ([#511](https://github.com/rponte/penitent/issues/511)): the literal was bound as a `VARCHAR2`, the parameter
   registered as the LOB, and the driver failed with `ORA-17012` before the call. It goes in a temporary LOB, as a
