@@ -334,8 +334,11 @@ final class ArrayBinder {    // a collection: each element by element.type(), a 
 ## Migration
 
 In steps, each changing no behavior, each guarded by the full battery and by the matrix of #507
-(`internal.convert.TypeFamiliesTest`, 3,332 cases), and each merged on its own:
+(`internal.convert.TypeFamiliesTest`, 3,332 cases), each measured against the budget
+[below](#cost-and-how-it-is-measured), and each merged on its own:
 
+0. **The baseline** ([#516](https://github.com/rponte/penitent/issues/516)): benchmarks of the paths the migration
+   touches, and their numbers and noise on `main`, before any code of it.
 1. **The interface and the classes, with `refusal` only.** The table of #507 and the refusals of `TextConversions`
    move into the classes. A structural change: the matrix proves that nothing changes.
 2. **`checked`, and the way to `D`.** The limits, the declared length and the character set move into `checked`;
@@ -347,9 +350,46 @@ In steps, each changing no behavior, each guarded by the full battery and by the
    `Array`, delegating it to the leaves; the descriptions become one sealed family.
 5. **The dialect.** The comparisons of a version above move into `OracleDialect` and its strategies, as the rules that
    ask them move, and before 11g adds to them.
-6. **Measured before and after:** the allocations and the time of a call, as for
-   [#236](https://github.com/rponte/penitent/issues/236), where reading a type's name on each check was most of what a
-   call allocated. Resolving the type once, as the routine is described, should allocate less than today.
+6. **Measured before and after,** at every step, as below.
+
+## Cost, and how it is measured
+
+Classes, a hierarchy and typed values cost something on the path every call runs, and that cost is measured, not
+assumed. `penitent-benchmarks` ([#160](https://github.com/rponte/penitent/issues/160)) measures a call's own cost
+against a fake JDBC driver, with JDBC by hand as the floor. After #160 and
+[#236](https://github.com/rponte/penitent/issues/236), where reading a type's name on each check was 93% of a call's
+72 KB, a scalar call costs about 0.34 µs and 1 KB; a round trip to Oracle costs hundreds of microseconds or more.
+
+**Where the design may cost:**
+
+- **CPU:** a call on an interface of thirteen classes may find its call site megamorphic, which the JIT neither
+  inlines nor predicts, where an `if` costs nothing; most sites see one type or two, a parameter's type being fixed,
+  and a `switch` over the sealed type is the way out where one does not. And a value crosses more layers: its
+  converter, `checked`, `bind`.
+- **Memory:** a `Where` per value and per call; a value made its `D`, as a `Long` made a `BigDecimal`; an `Optional`
+  or an intermediate object the JIT's escape analysis does not remove.
+- **And where it may save:** the type resolved once, as the routine is described, instead of a type's name read again
+  on each check; a refusal's message built only when shown.
+
+**The budget of each step:**
+
+- **Allocation: no byte more per call on a scalar path, and none per element of a collection or row of a cursor,**
+  checked with `-prof gc`. Against 1 KB, a `Where` of 32 bytes or a `BigDecimal` of 40 is already a few percent, so
+  the rule is one of design: a `Where` built once per position as the method is described, an element's and a
+  column's only for a refusal, the position an `int` until then; a message only when shown; `OracleNumber`'s `D`
+  chosen not to convert a `Long` for nothing. Allocation is what a high throughput pays for, in garbage collection,
+  which is why #160 was done.
+- **Time: at most 10% or 50 ns more per call, whichever is larger, and only beyond the measured noise.** 5% of
+  0.34 µs is 17 ns, within the 2% to 5% a run of JMH on one machine varies by: a budget below the noise would judge
+  the noise. Above the budget, the step's pull request shows where, with a JFR profile, or changes.
+- **The first call,** describe and validation, measured apart, in JMH's single-shot mode, is expected to improve, the
+  type being resolved once; a worse one is a sign of a mistake in the design.
+
+**How:** the baseline on `main`, three runs on one machine, records each scenario's `ns/op`, bytes per call and the
+spread between the runs; each step reruns them on the same machine, and its pull request shows both. The scenarios
+cover the paths the migration touches: a scalar of each family, an `OUT` and an `IN OUT`, an OBJECT's attribute, a
+collection of a few elements and of 1,000, a cursor's column. The full battery and the applications that use
+Penitent are timed as well, as a check that nothing escaped the benchmarks, not as the measure.
 
 ## Alternatives considered
 
@@ -372,7 +412,8 @@ In steps, each changing no behavior, each guarded by the full battery and by the
 - A type's rules are in one class, and a fix in it holds on every path.
 - A new scalar type is one class, its tests, and its entry in `OracleType.of`.
 - The paths get shorter, and lose their `if`s on types; they keep what is theirs, the order of a call.
-- The migration touches the code every call runs. It is done in steps that change no behavior, and measured.
+- The migration touches the code every call runs. It is done in steps that change no behavior, each within a
+  budget measured against a baseline taken first.
 - `TextConversions` shrinks to what is not a type's: the text of a value read into a `String` (#199).
 - A version's differences are read in its dialect, and a new version, 11g or the next, is one class.
 - A value inside an OBJECT, a RECORD or a collection follows the rules of its type as a parameter does, by
