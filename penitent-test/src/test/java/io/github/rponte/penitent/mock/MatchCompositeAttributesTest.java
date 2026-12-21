@@ -206,6 +206,47 @@ class MatchCompositeAttributesTest {
 	}
 
 	@Test
+	@DisplayName("a BINARY_DOUBLE beyond NUMBER's range, very large or very small, told apart by eq and eqIgnoringFields")
+	void binary_double_beyond_number() {
+		// NUMBER holds about 1E-130 to 1E+126: as one, 1E+200 and 1E+308 were the same, and 1E-200 and 0 (#357)
+		double[] weights = { 1e200, Double.MAX_VALUE, 1e-200, Double.MIN_VALUE, 0d };
+		for (int i = 0; i < weights.length; i++) {
+			if (i > 0) {
+				// a test's edition per weight, so that each verify counts its own calls
+				mocks.end();
+				begin();
+			}
+			Measure value = weighing(weights[i]);
+			Measure[] others = new Measure[weights.length - 1];
+			for (int j = 0, k = 0; j < weights.length; j++) {
+				if (j != i) {
+					others[k++] = weighing(weights[j]);
+				}
+			}
+			matches(Args.class, args, Args::takesMeasure, value, others);
+			mocks.end();
+			begin();
+
+			Args mock = mocks.mock(Args.class);
+			when(mock.takesMeasure(PlsqlMocks.eqIgnoringFields(value, "amount"))).thenReturn(BigDecimal.TEN);
+			assertThat(args.takesMeasure(value)).isEqualByComparingTo("10");
+			for (Measure other : others) {
+				assertThatThrownBy(() -> args.takesMeasure(other)).as("%s against %s", other.weight(), value.weight())
+						.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class,
+								e -> assertThat(e.getCode()).isEqualTo(20999));
+			}
+			verify(mock).takesMeasure(PlsqlMocks.eqIgnoringFields(value, "amount"));
+			for (Measure other : others) {
+				verify(mock).takesMeasure(PlsqlMocks.eqIgnoringFields(other, "amount"));
+			}
+		}
+	}
+
+	private static Measure weighing(double weight) {
+		return new Measure(1L, BigDecimal.ONE, Duration.ZERO, Period.ZERO, weight, 1f, "ABC", "n", "note");
+	}
+
+	@Test
 	@DisplayName("a number by its value, whatever its scale in Java, and a CHAR whatever its padding")
 	void equal_as_the_database_holds_them() {
 		Args mock = mocks.mock(Args.class);

@@ -1854,8 +1854,9 @@ public final class MockSession implements RowTypes {
 	 * SQL {@code NULL}; or {@code null} for a type it does not write so far. Two values the database holds as equal are
 	 * written as the same text: a number as a number, so its scale in Java does not count; a date, a timestamp and an
 	 * interval by fixed formats, to the fraction the type keeps, a year BC with its sign; a time zone as the instant in
-	 * UTC, as {@code =} compares it; a {@code BINARY_DOUBLE} and a {@code BINARY_FLOAT} as a number, or as
-	 * {@code "NaN"}, {@code "Infinity"} or {@code "-Infinity"}; bytes as hexadecimal, and national text as that of its
+	 * UTC, as {@code =} compares it; a {@code BINARY_DOUBLE} and a {@code BINARY_FLOAT} as a number, as a string of
+	 * its digits beyond the range of a {@code NUMBER}, or as {@code "NaN"}, {@code "Infinity"} or {@code "-Infinity"};
+	 * bytes as hexadecimal, and national text as that of its
 	 * bytes, under {@link #NATIONAL} (see {@link #HEX_FUNCTIONS}). Written by the library, not by
 	 * {@code JSON_OBJECT_T}, whose {@code put} of a {@code CLOB} over 32,767 characters fails before 19c (#343).
 	 */
@@ -1873,7 +1874,11 @@ public final class MockSession implements RowTypes {
 			case "INTERVAL DAY TO SECOND", "INTERVAL YEAR TO MONTH" -> JsonText.plain("TO_CHAR(" + value + ")");
 			case "BINARY_DOUBLE", "BINARY_FLOAT" -> "CASE WHEN " + value + " IS NULL THEN 'null' WHEN " + value
 					+ " IS NAN THEN '\"NaN\"' WHEN " + value + " IS INFINITE THEN CASE WHEN " + value
-					+ " > 0 THEN '\"Infinity\"' ELSE '\"-Infinity\"' END ELSE "
+					+ " > 0 THEN '\"Infinity\"' ELSE '\"-Infinity\"' END"
+					// beyond NUMBER's range, which a CAST would overflow or turn into 0, and JSON's parser, which
+					// reads a number as a NUMBER, as well: its own digits, as a string (#357)
+					+ " WHEN ABS(" + value + ") >= 1E126D OR (" + value + " <> 0 AND ABS(" + value + ") < 1E-130D)"
+					+ " THEN '\"' || " + writer.scalar("BINARY_DOUBLE", value) + " || '\"' ELSE "
 					+ writer.number("CAST(" + value + " AS NUMBER)") + " END";
 			case "RAW", "BLOB" -> writer.bytes(type, value);
 			case "NVARCHAR2", "NCHAR" -> "CASE WHEN " + value + " IS NULL THEN TO_CLOB('null')"

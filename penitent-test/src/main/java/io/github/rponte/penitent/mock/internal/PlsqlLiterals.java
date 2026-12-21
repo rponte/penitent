@@ -59,6 +59,17 @@ public final class PlsqlLiterals {
 		return oracleYear + String.format(Locale.ROOT, "-%02d-%02d", date.getMonthValue(), date.getDayOfMonth());
 	}
 
+	/**
+	 * Whether a finite double is beyond the magnitudes a {@code NUMBER} holds, from {@code 1E-130} to just under
+	 * {@code 1E+126}: a decimal literal of it is a {@code NUMBER}, which overflowed, {@code PLS-00569}, or became 0, so
+	 * it goes as a {@code BINARY_DOUBLE} literal, which only a {@code BINARY_DOUBLE} holds anyway (#357). One within
+	 * keeps its decimal, which a {@code NUMBER} takes as it is.
+	 */
+	private static boolean beyondNumber(double number) {
+		double magnitude = Math.abs(number);
+		return magnitude >= 1e126 || (magnitude != 0 && magnitude < 1e-130);
+	}
+
 	/** {@code NaN} or an infinity, as the constant of {@code BINARY_DOUBLE} or {@code BINARY_FLOAT}. */
 	private static String notFinite(double number, String type) {
 		return Double.isNaN(number) ? "BINARY_" + type + "_NAN"
@@ -136,7 +147,10 @@ public final class PlsqlLiterals {
 			return value.toString();
 		}
 		if (value instanceof Double number) {
-			return Double.isFinite(number) ? new BigDecimal(value.toString()).toPlainString() : notFinite(number, "DOUBLE");
+			if (!Double.isFinite(number)) {
+				return notFinite(number, "DOUBLE");
+			}
+			return beyondNumber(number) ? number + "d" : new BigDecimal(value.toString()).toPlainString();
 		}
 		if (value instanceof Float number) {
 			return Float.isFinite(number) ? new BigDecimal(value.toString()).toPlainString()

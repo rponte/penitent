@@ -160,6 +160,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `BINARY_DOUBLE` beyond the range of a `NUMBER` is told apart by the mocks
+  ([#357](https://github.com/rponte/penitent/issues/357)): as a stub's value or an argument matched by value, `1E+200`
+  made the mocked body fail to compile, with `PLS-00569`; as an attribute of a composite matched by `eq`
+  or `eqIgnoringFields`, it was written as a `NUMBER`, so that `1E+200` matched `1E+308` and `1E-200` matched `0`. It
+  goes as a `BINARY_DOUBLE`, and a composite's attribute as its own digits.
 - A `BINARY_DOUBLE` or `BINARY_FLOAT` attribute of an object type, field of a RECORD or element of a collection
   takes any number a parameter takes ([#508](https://github.com/rponte/penitent/issues/508)): it took only the type's
   own `Double` or `Float`, and any other, `42` as a `Long`, an `Integer` or a `BigDecimal`, a numeric `String` or a
