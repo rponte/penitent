@@ -160,6 +160,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A collection of `CLOB`, `NCLOB` or `BLOB` is sent ([#509](https://github.com/rponte/penitent/issues/509)): each
+  element failed in the driver with `ORA-17059`, whatever its value, as an `IN`, an `IN OUT`, an attribute, a field
+  and a block's bind. Each element goes in a temporary LOB, as an attribute of the same type does.
 - A `TIMESTAMP WITH LOCAL TIME ZONE` `IN OUT` is sent, with each Java type it takes
   ([#510](https://github.com/rponte/penitent/issues/510)): it was bound as a `TIMESTAMP WITH TIME ZONE` and registered
   as the local one, and the driver failed with `ORA-17012` before the call. It is bound as the type it is registered

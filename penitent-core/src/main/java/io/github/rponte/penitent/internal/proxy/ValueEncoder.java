@@ -213,7 +213,10 @@ final class ValueEncoder {
 				DeclaredLength.requireWithin(encodedElement, type.scalar(), position, connection);
 				// a character the database's character set has not, which Oracle would replace, silently (#460)
 				DatabaseCharset.requireHeld(encodedElement, type.scalar(), position, connection);
-				encoded[i] = OracleTimeZoneCodec.forComposite(type.scalarElement(), encodedElement, connection);
+				// a CLOB, an NCLOB or a BLOB element in a temporary LOB, as an attribute: as a text or bytes, the
+				// driver failed with ORA-17059 (#509)
+				encoded[i] = TemporaryLobs.forLob(type.scalarElement(),
+						OracleTimeZoneCodec.forComposite(type.scalarElement(), encodedElement, connection), connection);
 			}
 		}
 		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, type.bindName()),
