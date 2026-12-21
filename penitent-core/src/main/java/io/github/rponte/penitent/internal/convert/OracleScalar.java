@@ -211,6 +211,11 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 				: String.join(", ", types.subList(0, types.size() - 1)) + " or " + types.get(types.size() - 1);
 	}
 
+	/** A {@code BINARY_FLOAT}, binary floating point of single precision, as Java's {@code float}. */
+	public boolean isBinaryFloat() {
+		return base().equals("BINARY_FLOAT");
+	}
+
 	public boolean isBinaryFloatingPoint() {
 		return base().equals("BINARY_DOUBLE") || base().equals("BINARY_FLOAT");
 	}

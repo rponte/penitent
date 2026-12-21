@@ -10,6 +10,7 @@ import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.binding.TemporaryLobs;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
+import io.github.rponte.penitent.internal.convert.BinaryFloatingPoint;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.convert.DeclaredLength;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
@@ -228,8 +229,10 @@ final class ValueEncoder {
 					: ScalarCodec.encode(element, ValueConversion.from(literals));
 			if (!OracleNumberLimits.isBinaryFloatingPoint(type.scalarElement())) {
 				OracleNumberLimits.requireWithinIfNumber(encoded);
+				return encoded;
 			}
-			return encoded;
+			// as the driver takes it, a Double or a Float, a flag's literal included (#508)
+			return BinaryFloatingPoint.encoded(encoded, type.scalarElement());
 		} catch (ScalarCodec.ConversionException e) {
 			throw new PlsqlMappingException("element " + (index + 1) + " of " + type.bindName() + ": " + e.getMessage(),
 					e);
