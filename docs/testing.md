@@ -890,7 +890,7 @@ The first mock above then logs its test from beginning to end:
 
 <!-- snippet: untested -->
 ```text
-DEBUG Began mocks         : edition PENITENT_MOCK_5F2A91C3D4E6 in 18 ms
+DEBUG Began mocks         : edition PENITENT_MOCK_5F2A91C3D4E6 created in 18 ms
 DEBUG Stubbed routine     : SHOP.FREIGHTS.CALCULATE('SP', 'CE') -> RETURN 24.90 in 11 ms
 DEBUG Calling routine     : SHOP.FREIGHTS.CALCULATE <- Freights.calculate
 DEBUG -> SQL              : {? = call SHOP.FREIGHTS.CALCULATE(P_ORIGIN => ?, P_DESTINATION => ?)}

@@ -461,7 +461,7 @@ Coming next: Oracle's own packages.
   of errors to HTTP. A stub is PL/SQL, compiled in an edition of the test's own, which only the test sees and which
   goes when it ends, so the application calls the routine as always, and the database answers with the stub:
   ```text
-  Began mocks         : edition PENITENT_MOCK_CA419128694E in 48 ms
+  Began mocks         : edition PENITENT_MOCK_CA419128694E created in 48 ms
   Stubbed routine     : SHOP.COUPONS_PKG.REDEEM('NOPE') -> RAISE_APPLICATION_ERROR(-20101, 'coupon NOPE does not exist') in 1011 ms
   Calling routine     : SHOP.COUPONS_PKG.REDEEM <- Coupons.redeem
   Ended mocks         : edition PENITENT_MOCK_CA419128694E dropped in 66 ms
