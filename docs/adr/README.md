@@ -11,3 +11,4 @@ old one, which stays as history.
 |---|---|
 | [0001. Mocking PL/SQL in integration tests with editions](0001-mocking-plsql-with-editions.md) | Accepted |
 | [0002. Each scalar Oracle type as a class of its own](0002-oracle-types-as-classes.md) | Proposed |
+| [0003. A call as a plan compiled once and run in phases](0003-a-call-as-a-compiled-plan.md) | Proposed |

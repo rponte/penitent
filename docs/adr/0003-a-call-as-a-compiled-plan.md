@@ -1,0 +1,153 @@
+# 0003. A call as a plan compiled once and run in phases
+
+- **Status:** Proposed, 2026-12-20. To discuss in [#518](https://github.com/rponte/penitent/issues/518) before any code.
+- **Module:** `penitent-core`, and `penitent-test` through it.
+- **Builds on:** [0002. Each scalar Oracle type as a class of its own](0002-oracle-types-as-classes.md).
+
+## Context
+
+A call of a method goes through steps, some on its first call only, some on every call:
+
+| Step | When | Where today |
+|---|---|---|
+| resolve the method to its routine, describe it from the dictionary | first call, and again when the routine changes ([#165](https://github.com/rponte/penitent/issues/165)) | `RoutineCall.describe`, its caches of routines and signatures |
+| validate it: the arity, the `PlsqlOut`s, the types, the composites | first call | `requireToAgree`, `checkTypes`, `resolveComposites`, `RoutineValidation` |
+| build its SQL and where each value is bound and read | first call, per driver | `CallPlans`, `CallPlan` ([#160](https://github.com/rponte/penitent/issues/160), [#230](https://github.com/rponte/penitent/issues/230)) |
+| convert each argument, Java to JDBC | every call | `RoutineCall.toDatabase`, `ValueEncoder`, `TextConversions.toSend` |
+| bind it, and register each output | every call | `RoutineCall.bindValue`, `registerOut` |
+| execute | every call | `Jdbc.execute` |
+| read the outputs and the return value, JDBC to Java | every call | `readOutParameters`, `ValueDecoder` |
+| translate a failure, log the call, join a transaction | every call | `explainChange`, `StaleTypes`, `CallLog`, `TransactionScope` |
+
+The steps are there, but entwined. `RoutineCall.call` does most of them in one method, deciding as it goes: on every
+call it reads the method's parameters by reflection, looks up each one's `@PlsqlBoolean`, asks the connection for
+its `DriverProfile`, and tells an `IN OUT` from an `IN` and a LOB from a text. `BlockCall` repeats much of it, with
+its own variations. `CallPlan` already keeps what a first call decides about the SQL and the positions; nothing else
+of what it decides.
+
+Penitent's public API already names the phases a call fails in: `PlsqlFailure.Phase`'s `CONNECTION`, `DICTIONARY`,
+`PREPARATION`, `EXECUTION`, `RESULT` and `TRANSACTION`. And `CallLog` already logs a call by its events: the values
+sent, executing, the outputs read, completed, failed.
+
+## Decision
+
+Proposed: a call is a plan, compiled once per method and run in phases on every call.
+
+<!-- snippet: untested -->
+```java
+/** What a method's first call decides, kept for every call after it: compiled again only when the routine changes. */
+record CallPlan(CallStatement statement, Slot result, List<Slot> slots) {
+}
+
+/**
+ * One argument, or the return value, resolved: where it is bound and read, its type and its place (decision 0002),
+ * how its Java value becomes the type's D and back, and the literals of a flag.
+ */
+record Slot(int in, int out, OracleType<?> type, Where where, ToDatabase toDatabase, FromDatabase fromDatabase) {
+}
+
+/** Every call: a fixed sequence over the plan, deciding nothing. */
+final class PlanRun {
+    Object run(CallPlan plan, Object[] arguments, Connection connection, CallListener listener) {
+        // convert → bind and register → execute → read → map, each slot by what the plan resolved
+    }
+}
+```
+
+1. **Compiling, once per method.** Resolve, describe, validate, and build a complete plan: each slot with its
+   `OracleType`, its `Where` and its converter resolved (decision 0002), its literals, whether it is sent as a LOB from
+   its size, its registration. What a call decides today on every call, as the reflection on the method, is decided
+   here. A plan is compiled again when the routine changes, as a description is today.
+2. **Running, on every call.** A fixed, typed sequence over the plan: convert each argument to its type's `D`, bind it
+   and register each output, execute, read each output and the return value, map them to Java. It follows the plan
+   and decides nothing: no `if` on a type, no reflection, no lookup.
+3. **Phases, as the API names them.** The run's sequence is the phases `PlsqlFailure.Phase` already names:
+   `PREPARATION` (convert, bind, register), `EXECUTION`, `RESULT` (read, map). A failure says which, as it does today.
+4. **What is around a call listens to the phases,** out of the data's way, as jOOQ's `ExecuteListener`
+   (`executeStart`, `bindStart`, `fetchEnd`, `exception`) and Hibernate's event listeners do: a `CallListener`, as
+   [below](#the-listener).
+5. **One run for a routine and a block.** `RoutineCall` compiles its plan from the dictionary, `BlockCall` from the
+   block's text and its binds; the run is the same. What differs is the compiling.
+6. **Not layers.** Each step is a method of the run, not a layer that calls the next through a generic abstraction.
+
+### The listener
+
+<!-- snippet: untested -->
+```java
+interface CallListener {
+    default void preparing(CallPlan plan) {}
+    default void sent(Slot slot, Object value) {}
+    default void executing(CallPlan plan) {}
+    default void read(Slot slot, Object value) {}
+    default void completed(CallPlan plan, Object result) {}
+    default void failed(CallPlan plan, PlsqlFailure.Phase phase, RuntimeException e) {}
+}
+```
+
+`CallLog` becomes the first listener, as it already logs by these events. Timing, and the error translation that
+needs no other step, may follow. A listener is internal: an application's own listeners are not proposed here.
+
+### Why a plan, and not layers
+
+- **The steps are not independent.** Converting needs the slot's type; binding needs what converting gave; reading
+  needs what was registered. A layer that takes and gives an `Object` would lose the types of decision 0002, and pass
+  between layers what the plan holds once.
+- **The order is fixed.** No call needs a step replaced, reordered or added at run time; a chain that allows it would
+  be flexibility no one uses.
+- **The cost is on the path every call runs.** A chain of layers per call adds indirections and objects; the budget
+  of decision 0002 has no room for them. A plan moves work out of that path instead: what is decided once is not
+  decided again.
+- **A compiler, not a stack.** The shape is a compiler's: a front end that reads the source, the dictionary or a
+  block's text, and checks it, and a back end that runs what it produced. The front ends differ; the back end is one.
+
+## What it changes
+
+- **On every call,** what is decided now once moves out: the reflection on the method, the `@PlsqlBoolean` per
+  parameter, the `DriverProfile` per call, the tests of a parameter's mode and size. Measured against the budget of
+  decision 0002, it is expected to cost less, not more.
+- **A first call** does what it does today, and keeps more of it.
+- **`RoutineCall` and `BlockCall`** shrink to their compiling; the run, and what it fixes, is shared.
+- **Each phase is tested on its own:** a plan without a database, from a description; a run against `FakeJdbc`, as
+  the benchmarks do; a listener by the events it gets.
+- **`penitent-test`** may stub a call at the level of its plan, which knows its slots and their types, instead of
+  reading the routine again.
+
+## Migration
+
+In steps, each changing no behavior, each guarded by the full battery and measured against the budget of decision
+0002 on the benchmarks of [#516](https://github.com/rponte/penitent/issues/516):
+
+1. **The listener.** `CallLog`'s events become `CallListener`'s, and `RoutineCall` and `BlockCall` call it where they
+   log today. A structural change, which the call log's tests guard.
+2. **The plan holds more.** What a call decides on every call moves into the slot, one thing at a time: the method's
+   parameters and their annotations, the driver's profile, the mode, the LOB.
+3. **The run.** `RoutineCall`'s sequence becomes `PlanRun`, reading only the plan.
+4. **The block.** `BlockCall` compiles a plan of its own, and runs it with `PlanRun`.
+5. **The types.** As decision 0002's steps land, a slot holds an `OracleType`, a `Where` and a typed converter.
+
+## Alternatives considered
+
+- **Layers, or an interceptor chain,** each step a link that calls the next, as a servlet filter chain does. It suits
+  steps that are independent and replaceable; these are neither, and a chain costs on every call.
+- **Keeping it as it is,** with `CallPlan` growing as a cache, one field at a time, when a benchmark finds a cost.
+  It is what #160 did, and it works, but each cache is found and added apart, and `RoutineCall` keeps deciding.
+- **A public listener, for an application's own,** as jOOQ's `ExecuteListener` is: timing and metrics of an
+  application's calls. Not proposed now. An internal listener first, and a public one when an application needs it.
+- **A plan compiled into code,** as a generated class per method. It would remove the last indirections, at the cost
+  of generating and loading classes at run time; nothing measured asks for it.
+
+## Consequences
+
+- A call's per-call work is only what each call needs, which the plan makes visible and measurable.
+- A routine and a block share how they run, and a fix in it holds for both.
+- A first call keeps more; a plan is one more thing compiled again when the routine changes, as a description is.
+- What is around a call is a listener, and the data's path carries only data.
+
+## Open questions
+
+- **Where the plan is kept,** and how it is compiled again: today `CallPlans` keeps it per method, description and
+  driver.
+- **A cursor's rows,** read lazily or all at once: whether reading a row is a phase of its own, with its own events.
+- **The transaction:** `TransactionScope` decides on which connection a call runs, before a plan is run; whether it
+  is a phase, or stays around the run.
+- **A public `CallListener`,** and what it would promise.

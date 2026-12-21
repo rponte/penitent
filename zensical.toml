@@ -39,6 +39,7 @@ nav = [
       { "Overview" = "adr/README.md" },
       { "0001. Mocking PL/SQL with editions" = "adr/0001-mocking-plsql-with-editions.md" },
       { "0002. Oracle types as classes" = "adr/0002-oracle-types-as-classes.md" },
+      { "0003. A call as a compiled plan" = "adr/0003-a-call-as-a-compiled-plan.md" },
     ] },
     { "Javadoc" = "api/index.html" },
   ] },
