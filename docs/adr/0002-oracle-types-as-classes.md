@@ -92,6 +92,8 @@ sealed interface OracleType permits OracleNumber, OracleBinaryFloat, OracleText,
    whose database type the Oracle type checks, as #503 decided: converting is the application's.
 5. **A driver's and a database's differences** are facts a type asks of the connection's profiles, as
    [below](#drivers-and-database-versions): the rule stays in the type.
+6. **An OBJECT, a RECORD, a `%ROWTYPE` and a collection** keep the rules of their shape, and hand each value they hold
+   to its leaf's type, as [below](#composites-and-collections).
 
 ### Why the description and the behavior apart
 
@@ -199,6 +201,61 @@ sealed interface OracleDialect permits Oracle12, Oracle18, Oracle19, Oracle21, O
 - **Chosen once per connection**, from the database's version that the driver knows without a round trip, as
   `DriverProfile` is today.
 
+### Composites and collections
+
+A scalar type is a leaf of a tree whose nodes are an OBJECT, a package RECORD, a `%ROWTYPE` and a collection, a
+`TABLE OF`, a `VARRAY` or an `INDEX BY`. Their descriptions exist today, from the dictionary, each its own record:
+
+| Node | Description | What it holds |
+|---|---|---|
+| OBJECT, RECORD, `%ROWTYPE` | `CompositeType`, and `TypeDescription.Composite` with its attributes | its kind, owner, package, name and bind name; each attribute a scalar's `OracleScalar` or another node, by name ([#178](https://github.com/rponte/penitent/issues/178)) |
+| a collection | `CollectionType`, and `TypeDescription.Collection` | its bind name and what it holds: an `OracleScalar`, a `CompositeType` or another `CollectionType`; its `INDEX BY` |
+
+No type is common to the three: a collection tells what it holds by which of its fields is not `null`. And the
+binding's `Shape` decides, for an attribute, whether it crosses as itself, as a `Struct` or as an `Array`, while the
+rules of a leaf inside a `Struct` or an `Array` are applied there again, apart from a parameter's: which is how #508
+and #509 happened.
+
+jOOQ and Hibernate, by their public documentation, keep composites and collections in the same system of types as
+scalars, and let a node delegate its values to its leaves:
+
+- **jOOQ:** every type is a `DataType`, which tells a UDT or an array apart. An OBJECT, and a package RECORD, becomes a
+  generated `UDTRecord`, each attribute a field of its own `DataType`; a `TABLE OF` or a `VARRAY`, an `ArrayRecord`.
+  A UDT's `Binding` writes each attribute to an `SQLOutput` and reads it from an `SQLInput` through that attribute's
+  own binding. The description comes from a code generator, at build time.
+- **Hibernate 6:** a tree of mapping types, a `BasicType` for a leaf, an embeddable for a composite, a plural type for
+  a collection. An Oracle OBJECT is an `@Embeddable` with `@Struct`, bound by a struct `JdbcType` that takes each
+  attribute through its own `JdbcType`; an `ARRAY` of basics or of structs, by an array `JdbcType`. A PL/SQL RECORD
+  and a `%ROWTYPE` have no counterpart: Hibernate maps tables. The description comes from the developer's annotations.
+
+Proposed, on the same lines:
+
+<!-- snippet: untested -->
+```java
+/** A type as the dictionary describes it: a leaf, or a node of the tree. */
+sealed interface OracleTypeDescription permits OracleScalar, CompositeDescription, CollectionDescription {
+}
+
+// a node's behavior is its shape only, and each value it holds goes through its leaf's OracleType
+final class StructBinder {   // an OBJECT, a RECORD, a %ROWTYPE: each attribute by attribute.type()
+}
+
+final class ArrayBinder {    // a collection: each element by element.type(), a nested Array for a collection of them
+}
+```
+
+- **One sealed family of descriptions,** as `Shape` already is on the binding's side: an attribute has one
+  description, and whoever uses it decides by a `switch`, instead of by the fields that are `null`.
+- **A node holds no rule of a value.** It walks its attributes or its elements, and hands each value to the leaf's
+  `OracleType`, the same one a parameter of that type uses. A `BINARY_FLOAT` attribute (#508) and a `CLOB` element
+  (#509) then take what a parameter takes, by construction.
+- **A node keeps the rules of its shape,** which are its own: the attributes a class maps, by name
+  ([#178](https://github.com/rponte/penitent/issues/178)); a RECORD's `NOT NULL` fields
+  ([#436](https://github.com/rponte/penitent/issues/436)); a collection of collections, level by level; an
+  `INDEX BY`'s key; a `LONG RAW` that a RECORD does not carry ([#124](https://github.com/rponte/penitent/issues/124)).
+- **What is Penitent's own stays:** a description read from the dictionary at run time, with no code generated, and a
+  package RECORD and a `%ROWTYPE` as nodes like an OBJECT, which Hibernate does not have.
+
 ## Migration
 
 In steps, each changing no behavior, each guarded by the full battery and by the matrix of #507
@@ -209,9 +266,11 @@ In steps, each changing no behavior, each guarded by the full battery and by the
 2. **`toSend`.** The limits, the declared length, the character set, a text to a number or an interval.
 3. **The paths.** `bind`, `toStructOrArray` and `read`, one path at a time. #508 to #511 are the first users, and the
    proof of the design: each becomes a change in one class, which then holds on every path.
-4. **The dialect.** The comparisons of a version above move into `OracleDialect` and its strategies, as the rules that
+4. **The nodes.** `StructBinder` and `ArrayBinder` take what `TypeBinding` does for a value inside a `Struct` or an
+   `Array`, delegating it to the leaves; the descriptions become one sealed family.
+5. **The dialect.** The comparisons of a version above move into `OracleDialect` and its strategies, as the rules that
    ask them move, and before 11g adds to them.
-5. **Measured before and after:** the allocations and the time of a call, as for
+6. **Measured before and after:** the allocations and the time of a call, as for
    [#236](https://github.com/rponte/penitent/issues/236), where reading a type's name on each check was most of what a
    call allocated. Resolving the type once, as the routine is described, should allocate less than today.
 
@@ -239,6 +298,8 @@ In steps, each changing no behavior, each guarded by the full battery and by the
 - The migration touches the code every call runs. It is done in steps that change no behavior, and measured.
 - `TextConversions` shrinks to what is not a type's: the text of a value read into a `String` (#199).
 - A version's differences are read in its dialect, and a new version, 11g or the next, is one class.
+- A value inside an OBJECT, a RECORD or a collection follows the rules of its type as a parameter does, by
+  construction; a node's own code is its shape.
 
 ## Open questions
 
@@ -246,8 +307,8 @@ In steps, each changing no behavior, each guarded by the full battery and by the
   would be both, with no second object. It costs the separation above: one class per family would parse its own
   spellings from each source.
 - **Where the type is resolved and kept:** in `Argument`, in a `TypeBinding`'s attribute, in a cursor's column, once.
-- **`JSON`, `XMLTYPE`, OBJECTs and collections** are not scalars, and keep their own code. Whether `JSON`, which a
-  scalar `String` or `PlsqlJson` also maps, joins later.
+- **`JSON` and `XMLTYPE`** keep their own code. Whether `JSON`, which a `String`, a `PlsqlJson`, a `Map` or a `List`
+  maps, becomes a leaf, or a node of its own, as a document of objects and arrays is.
 - **Minor versions and release updates:** a query of the dictionary costs differently on 12.2 than on 19c
   ([#354](https://github.com/rponte/penitent/issues/354), [#360](https://github.com/rponte/penitent/issues/360)),
   and 19c's release updates add features. Whether a dialect is by major version, with facts that read the minor
