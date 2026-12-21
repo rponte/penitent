@@ -160,6 +160,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `Boolean` sent to a `CLOB` or an `NCLOB` `IN OUT` goes as its literal
+  ([#511](https://github.com/rponte/penitent/issues/511)): the literal was bound as a `VARCHAR2`, the parameter
+  registered as the LOB, and the driver failed with `ORA-17012` before the call. It goes in a temporary LOB, as a
+  `String` does.
 - A `BINARY_DOUBLE` beyond the range of a `NUMBER` is told apart by the mocks
   ([#357](https://github.com/rponte/penitent/issues/357)): as a stub's value or an argument matched by value, `1E+200`
   made the mocked body fail to compile, with `PLS-00569`; as an attribute of a composite matched by `eq`
