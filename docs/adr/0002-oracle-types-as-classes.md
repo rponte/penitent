@@ -56,26 +56,29 @@ gives.
 record OracleScalar(String type, String plsType, Integer precision, Integer scale, Integer length, String charUsed) {
 }
 
-sealed interface OracleType permits OracleNumber, OracleBinaryFloat, OracleText, OracleClob, OracleRowid,
+sealed interface OracleType<D> permits OracleNumber, OracleBinaryFloat, OracleText, OracleClob, OracleRowid,
         OracleDate, OracleTimestamp, OracleTimestampTz, OracleIntervalDs, OracleIntervalYm, OracleRaw,
         OracleBlob, OracleBoolean {
 
     /** The type a description is, resolved once, as the routine is described, and kept with it. */
-    static OracleType of(OracleScalar declared) { ... }
+    static OracleType<?> of(OracleScalar declared) { ... }
 
     /** As a message names it: "a NUMBER(10,0)", "an INTERVAL DAY(2) TO SECOND(6)". */
     String shown();
 
-    // the type: what it takes, sent, read or both ways, with the refusals of its own and their messages
-    String refusal(Class<?> javaType, Direction direction);
+    /** The one Java type its values are, on the database's side: BigDecimal for a NUMBER, String for a VARCHAR2. */
+    Class<D> databaseType();
 
-    // the value: its range, precision, declared length, character set, exactness; a text to a number or an interval
-    Object toSend(Object value, Where where);
+    // the type: what it takes, sent, read or both ways, with the refusals of its own
+    Optional<Refusal> refusal(Class<?> javaType, Direction direction);
+
+    // the value: its range, precision, declared length, character set, exactness
+    D checked(D value, Where where);
 
     // the path: how a value goes in and comes out of each context, as jOOQ's Binding does
-    void bind(ParameterSlot slot, Object value);             // a CallableStatement's parameter, IN, OUT, IN OUT
-    Object toStructOrArray(Object value, Connection connection); // an attribute, a field, an element
-    Object read(Object raw, Class<?> target, Where where);   // a return value, an OUT, an attribute, an element, a column
+    void bind(ParameterSlot slot, D value);                  // a CallableStatement's parameter, IN, OUT, IN OUT
+    Object toStructOrArray(D value, Session session);        // an attribute, a field, an element
+    D read(Object raw, Where where);                         // a return value, an OUT, an attribute, an element, a column
 }
 ```
 
@@ -94,6 +97,78 @@ sealed interface OracleType permits OracleNumber, OracleBinaryFloat, OracleText,
    [below](#drivers-and-database-versions): the rule stays in the type.
 6. **An OBJECT, a RECORD, a `%ROWTYPE` and a collection** keep the rules of their shape, and hand each value they hold
    to its leaf's type, as [below](#composites-and-collections).
+
+### Typed values and refusals
+
+The methods above are typed: the values a type checks and binds are of its database type `D`, and a refusal is a
+value, not a text. Today a rule takes an `Object` and tests what it is, as `hasFraction`, `integral` and `isFinite`
+do, and a refusal is a `String`, built whether it is shown or not.
+
+**One database type per family:**
+
+| Family | `D` |
+|---|---|
+| `OracleNumber` | `BigDecimal` |
+| `OracleBinaryFloat` | `Double` |
+| `OracleText`, `OracleClob`, `OracleRowid` | `String` |
+| `OracleDate`, `OracleTimestamp` | `LocalDateTime` |
+| `OracleTimestampTz` | `OffsetDateTime` |
+| `OracleIntervalDs`, `OracleIntervalYm` | `Duration`, `Period` |
+| `OracleRaw`, `OracleBlob` | `byte[]` |
+| `OracleBoolean` | `Boolean` |
+
+A value goes from the application's type to `D` once, by a built-in converter or by the application's
+`PlsqlConverter<J, D>`, and from there every rule is written on one type: the exactness of #508 is a method on a
+`Double`. Hibernate's `JdbcType` hands out a `ValueBinder<X>` and a `ValueExtractor<X>`, and jOOQ's `Binding<T, U>`
+is generic the same way.
+
+**A refusal as a value:**
+
+<!-- snippet: untested -->
+```java
+sealed interface Refusal permits NotOfFamily, DateToText, TextToDate, TimeZone, NotBytes, ObjectValue {
+    /** Built only when it is shown, after "is": "P_ID of SHOP.PKG.F is a NUMBER, which takes a number, ..." */
+    String message();
+}
+
+record NotOfFamily(OracleScalar oracle, Class<?> javaType, List<String> declare) implements Refusal {
+}
+```
+
+A test asserts the kind of a refusal and its fields, and the wording once, in one place; `penitent-test` takes the
+same refusal; and nothing is built for a pair that is taken, which is every pair of a call that goes.
+
+**Where a value is, as a value too.** A rule and a message need to know where a value is: today a `String` built
+before the call, `"P_VALUE of SHOP.PKG.F"`, passed as `what` to `TextConversions.toSend`. `Where` replaces it:
+
+<!-- snippet: untested -->
+```java
+sealed interface Where permits Parameter, ReturnValue, Attribute, Element, Column {
+    Session session();      // the connection's driver and dialect, which a type asks its facts of
+    String shown();         // "P_VALUE of SHOP.PKG.F", "element 2 of TAGS of SHOP.ORDER_T": built only when shown
+}
+
+record Parameter(RoutineName routine, String name, InOut mode, Session session) implements Where {}
+record ReturnValue(RoutineName routine, Session session) implements Where {}
+record Attribute(CompositeType owner, String name, Where parent, Session session) implements Where {}  // or a field
+record Element(CollectionType owner, int position, Where parent, Session session) implements Where {}  // from 1
+record Column(String cursor, String name, Session session) implements Where {}
+```
+
+- **A rule that depends on the path** reads it by a `switch`: a declared length holds for an attribute and an element,
+  not for a parameter, which PL/SQL does not constrain
+  ([#431](https://github.com/rponte/penitent/issues/431)).
+- **A nested value is named by its parents,** as `element 2 of TAGS of SHOP.ORDER_T`, which is joined by hand today.
+- **The connection comes with it,** so that a type asks its facts without another parameter.
+- **Nothing is built** for a value that goes.
+
+**Where `Object` stays,** at the edges that are untyped by nature: a method's arguments, which reach the proxy by
+reflection, until their converter gives a `D`; what the driver hands back, `getObject` or a `Struct`'s attributes,
+until `read` gives a `D`; and what a `Struct` or an `Array` is built from, an `Object[]`, as JDBC takes it.
+
+**To measure:** a value made a `D` may allocate where today it goes as it is, a `Long` made a `BigDecimal` before the
+driver binds it. Either the measure of the migration finds it does not matter, or `OracleNumber` keeps `D` as
+`Number`, its checks by subtype in one place.
 
 ### Why the description and the behavior apart
 
@@ -263,7 +338,9 @@ In steps, each changing no behavior, each guarded by the full battery and by the
 
 1. **The interface and the classes, with `refusal` only.** The table of #507 and the refusals of `TextConversions`
    move into the classes. A structural change: the matrix proves that nothing changes.
-2. **`toSend`.** The limits, the declared length, the character set, a text to a number or an interval.
+2. **`checked`, and the way to `D`.** The limits, the declared length and the character set move into `checked`;
+   a text to a number or an interval becomes the conversion of a `String` to the type's `D`, and the refusals become
+   `Refusal` values.
 3. **The paths.** `bind`, `toStructOrArray` and `read`, one path at a time. #508 to #511 are the first users, and the
    proof of the design: each becomes a change in one class, which then holds on every path.
 4. **The nodes.** `StructBinder` and `ArrayBinder` take what `TypeBinding` does for a value inside a `Struct` or an
@@ -306,6 +383,8 @@ In steps, each changing no behavior, each guarded by the full battery and by the
 - **The description and the behavior in one class?** A `record OracleNumber(Integer precision, Integer scale)`
   would be both, with no second object. It costs the separation above: one class per family would parse its own
   spellings from each source.
+- **`OracleNumber`'s `D`:** `BigDecimal`, which a `Long` or an `Integer` becomes before it is bound, or `Number`, as
+  [Typed values and refusals](#typed-values-and-refusals) leaves to the measure.
 - **Where the type is resolved and kept:** in `Argument`, in a `TypeBinding`'s attribute, in a cursor's column, once.
 - **`JSON` and `XMLTYPE`** keep their own code. Whether `JSON`, which a `String`, a `PlsqlJson`, a `Map` or a `List`
   maps, becomes a leaf, or a node of its own, as a document of objects and arrays is.
