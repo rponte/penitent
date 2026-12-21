@@ -88,7 +88,9 @@ final class ValueEncoder {
 			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection);
 		}
 		if (value instanceof Boolean flag) {
-			return encodeBoolean(flag, target, literals);
+			// a literal for a CLOB or an NCLOB in a temporary LOB, as a text: as a VARCHAR2, an IN OUT, registered as
+			// the LOB, failed in the driver, ORA-17012 (#511)
+			return TemporaryLobs.forLob(target.dataType(), encodeBoolean(flag, target, literals), connection);
 		}
 		requireWithinNumber(value, target);
 		return TemporaryLobs.forLob(target.dataType(), encodeScalar(value, target), connection);
