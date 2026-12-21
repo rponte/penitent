@@ -1165,10 +1165,12 @@ public final class TypeBinding {
 			String where = "an element of " + where(attribute);
 			String position = "element " + (i + 1) + " of " + where(attribute);
 			if (attribute.converter() != null) {
-				encoded[i] = OracleTimeZoneCodec.forComposite(collection.elementTypeName(),
-						withContext(attribute, () -> withinElementLength(withinNumber(collection.elementTypeName(),
-								ScalarCodec.encode(TextConversions.toSend(attribute.converter().toDatabase(element),
-										elementType, where), attribute.conversion())), elementType, position, connection)),
+				// a LOB element in a temporary LOB, as a LOB attribute (#509)
+				encoded[i] = TemporaryLobs.forLob(collection.elementTypeName(), OracleTimeZoneCodec.forComposite(
+						collection.elementTypeName(), withContext(attribute, () -> withinElementLength(withinNumber(
+								collection.elementTypeName(), ScalarCodec.encode(TextConversions.toSend(
+										attribute.converter().toDatabase(element), elementType, where),
+										attribute.conversion())), elementType, position, connection)), connection),
 						connection);
 			} else if (source[i] == null) {
 				// a RECORD element goes as one of NULL fields, as a RECORD field does (#368)
@@ -1183,10 +1185,11 @@ public final class TypeBinding {
 			} else {
 				// the element inherits the attribute's conversion: that is how a List<Enum> becomes a VARCHAR2_LIST
 				Object sent = TextConversions.toSend(element, elementType, where);
-				encoded[i] = OracleTimeZoneCodec.forComposite(collection.elementTypeName(),
-						withContext(attribute, () -> withinElementLength(withinNumber(collection.elementTypeName(),
-								ScalarCodec.encode(sent, attribute.conversion())), elementType, position, connection)),
-						connection);
+				// a LOB element in a temporary LOB, as a LOB attribute (#509)
+				encoded[i] = TemporaryLobs.forLob(collection.elementTypeName(), OracleTimeZoneCodec.forComposite(
+						collection.elementTypeName(), withContext(attribute, () -> withinElementLength(withinNumber(
+								collection.elementTypeName(), ScalarCodec.encode(sent, attribute.conversion())),
+								elementType, position, connection)), connection), connection);
 			}
 		}
 		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, collection.bindName()),
