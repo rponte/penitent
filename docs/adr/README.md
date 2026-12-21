@@ -10,3 +10,4 @@ old one, which stays as history.
 | Record | Status |
 |---|---|
 | [0001. Mocking PL/SQL in integration tests with editions](0001-mocking-plsql-with-editions.md) | Accepted |
+| [0002. Each scalar Oracle type as a class of its own](0002-oracle-types-as-classes.md) | Proposed |
