@@ -116,16 +116,17 @@ A type varies by version in two ways, and each has its place:
   23ai, `INTERVALDS` in a cursor's metadata. It is resolved once, as a description becomes a type in
   `OracleType.of`, and no rule sees it.
 - **What is done with a value of the type** varies with the driver and the database. A type asks the connection's
-  profiles, which answer facts, never rules:
+  profiles, the driver's and the database's dialect, [below](#a-dialect-for-each-oracle-version), which answer
+  facts, never rules:
 
 <!-- snippet: untested -->
 ```java
 /** What a connection is: its driver and its database, known as it is first used. */
-record Session(DriverProfile driver, DatabaseProfile database) {
+record Session(DriverProfile driver, OracleDialect dialect) {
 }
 
-// DriverProfile:   major(), sendsBooleanElements(), readsBooleanColumns(), storesUtcAsRegion(), ...
-// DatabaseProfile: major(), charset(), nationalCharset(), hasSqlBoolean(), timeZoneFileVersion(), ...
+// DriverProfile: major(), sendsBooleanElements(), readsBooleanColumns(), storesUtcAsRegion(), ...
+// OracleDialect: major(), charset(), nationalCharset(), hasSqlBoolean(), timeZoneFileVersion(), ...
 ```
 
 `Session` reaches a type with the path's context, `Where` and `ParameterSlot`. The differences measured so far, each
@@ -137,10 +138,10 @@ a fact of one profile and a rule of one type:
 | Drivers before 23 do not read a `BOOLEAN` column of a cursor | `OracleBoolean` | `driver.readsBooleanColumns()` |
 | Driver 21 reads a `NULL` `BOOLEAN` as `false` | `OracleBoolean` | `driver.major()` |
 | Driver 19 stored an offset of zero in the region `UTC` ([#501](https://github.com/rponte/penitent/issues/501)) | `OracleTimestampTz` | `driver.storesUtcAsRegion()` |
-| A database in `WE8DEC` puts `¿` for a character it cannot hold ([#460](https://github.com/rponte/penitent/issues/460)) | `OracleText` | `database.charset()` |
-| A `BOOLEAN` attribute of an OBJECT exists from 23ai on | `OracleBoolean` | `database.hasSqlBoolean()` |
-| A `LONG` field of a RECORD fails on 12.2 ([#341](https://github.com/rponte/penitent/issues/341)) | `OracleText` | `database.major()` |
-| The 12.2 image's time zone file has old rules ([#500](https://github.com/rponte/penitent/issues/500)) | `OracleTimestampTz` | `database.timeZoneFileVersion()` |
+| A database in `WE8DEC` puts `¿` for a character it cannot hold ([#460](https://github.com/rponte/penitent/issues/460)) | `OracleText` | `dialect.charset()` |
+| A `BOOLEAN` attribute of an OBJECT exists from 23ai on | `OracleBoolean` | `dialect.hasSqlBoolean()` |
+| A `LONG` field of a RECORD fails on 12.2 ([#341](https://github.com/rponte/penitent/issues/341)) | `OracleText` | `dialect.carriesLongInRecord()` |
+| The 12.2 image's time zone file has old rules ([#500](https://github.com/rponte/penitent/issues/500)) | `OracleTimestampTz` | `dialect.timeZoneFileVersion()` |
 
 - **Not a class per version,** as an `OracleBoolean19` and an `OracleBoolean23`: the differences cross two axes, the
   driver and the database, and a class per pair would multiply four databases by three drivers. The rule stays in one
@@ -150,6 +151,53 @@ a fact of one profile and a rule of one type:
   driver, and is tested on its own; the rule is tested with each answer of the fact.
 - **Today** the facts are partly in `DriverProfile` and `DatabaseCharset`, and partly in comparisons of a version
   where they are needed. The migration gathers them as the rules move.
+
+### A dialect for each Oracle version
+
+jOOQ's `SQLDialect` and Hibernate's `Dialect` gather what varies between databases: the SQL a library writes, what
+a database supports, and which types it has. Both also tell the versions of a database apart, as jOOQ's `ORACLE12C`
+to `ORACLE23AI`. Penitent speaks only Oracle, but the same three things vary between its versions, and are decided
+today by comparing a version where each is needed:
+
+| Where | What varies | Of a dialect, it is |
+|---|---|---|
+| `Dictionary`, the hints of a query | before 18 only | the SQL written |
+| `Dictionary`, an `IN` list of binds ([#354](https://github.com/rponte/penitent/issues/354)) | before 19 | the SQL written |
+| `Dictionary`, another query of the dictionary | before 19 | the SQL written |
+| `TypeBinding`, a `LONG` field of a RECORD ([#341](https://github.com/rponte/penitent/issues/341)) | before 18 | what it supports |
+| `BlockCall`, the `JSON` type | from 21 on | what it supports, its types |
+| `DriverProfile.databaseRefusal`, the oldest version ([#450](https://github.com/rponte/penitent/issues/450)) | before 12 | what it supports |
+
+Oracle 11g, which [0.38.0 prepares](https://github.com/rponte/penitent/issues/450), adds to the three: another
+dictionary, fewer features, fewer types. The database's profile above is that dialect:
+
+<!-- snippet: untested -->
+```java
+sealed interface OracleDialect permits Oracle12, Oracle18, Oracle19, Oracle21, Oracle23 {   // Oracle11 when it comes
+
+    // what the version supports: facts
+    boolean hasSqlBoolean();          // 23 on
+    boolean hasJsonType();            // 21 on
+    boolean carriesLongInRecord();    // 18 on
+
+    // the SQL Penitent writes: a small strategy for each statement that varies, not a method each
+    DictionaryQueries dictionary();   // the hints before 18, the IN list before 19 (#354)
+
+    // the types the version has: JSON from 21 on, VECTOR from 23 on
+    OracleType typeOf(OracleScalar declared);
+}
+```
+
+- **One class per major version, each inheriting the one before** and overriding what changed: `Oracle19` is an
+  `Oracle18` with another query of the dictionary. A version's differences are then read in one class, where they
+  are scattered `if`s today; 11g becomes a class of its own, not a comparison in each place that differs.
+- **The driver is not part of it.** jOOQ and Hibernate leave the driver to JDBC; Oracle's is not transparent, as the
+  facts above show, and a 23ai database with driver 19 is a combination the probes measure. It stays an axis of its
+  own, `DriverProfile`, beside the dialect.
+- **Not a god object.** Hibernate's `Dialect` has hundreds of methods. The SQL that varies goes in small strategies,
+  as `DictionaryQueries`, which a dialect hands out, and the types in `typeOf`; the dialect itself answers facts.
+- **Chosen once per connection**, from the database's version that the driver knows without a round trip, as
+  `DriverProfile` is today.
 
 ## Migration
 
@@ -161,7 +209,9 @@ In steps, each changing no behavior, each guarded by the full battery and by the
 2. **`toSend`.** The limits, the declared length, the character set, a text to a number or an interval.
 3. **The paths.** `bind`, `toStructOrArray` and `read`, one path at a time. #508 to #511 are the first users, and the
    proof of the design: each becomes a change in one class, which then holds on every path.
-4. **Measured before and after:** the allocations and the time of a call, as for
+4. **The dialect.** The comparisons of a version above move into `OracleDialect` and its strategies, as the rules that
+   ask them move, and before 11g adds to them.
+5. **Measured before and after:** the allocations and the time of a call, as for
    [#236](https://github.com/rponte/penitent/issues/236), where reading a type's name on each check was most of what a
    call allocated. Resolving the type once, as the routine is described, should allocate less than today.
 
@@ -175,6 +225,9 @@ In steps, each changing no behavior, each guarded by the full battery and by the
 - **Classes by Java type only,** as the built-in converters are. The Java side is not where the bugs are: a
   `Double` to a `BINARY_FLOAT` works as a parameter and fails as an attribute, so the rule belongs to the Oracle type
   and the path.
+- **A dialect for everything, as Hibernate's.** One object for the SQL, the features, the types and the functions of
+  a database grows without bound; here the dialect answers facts and hands out small strategies, and the rules stay
+  in the types.
 - **An open SPI, for an application's own Oracle types.** A converter already maps an application's type to one
   Penitent carries; a new Oracle type, as `VECTOR`, is Penitent's to add, as one class.
 
@@ -185,6 +238,7 @@ In steps, each changing no behavior, each guarded by the full battery and by the
 - The paths get shorter, and lose their `if`s on types; they keep what is theirs, the order of a call.
 - The migration touches the code every call runs. It is done in steps that change no behavior, and measured.
 - `TextConversions` shrinks to what is not a type's: the text of a value read into a `String` (#199).
+- A version's differences are read in its dialect, and a new version, 11g or the next, is one class.
 
 ## Open questions
 
@@ -194,4 +248,8 @@ In steps, each changing no behavior, each guarded by the full battery and by the
 - **Where the type is resolved and kept:** in `Argument`, in a `TypeBinding`'s attribute, in a cursor's column, once.
 - **`JSON`, `XMLTYPE`, OBJECTs and collections** are not scalars, and keep their own code. Whether `JSON`, which a
   scalar `String` or `PlsqlJson` also maps, joins later.
+- **Minor versions and release updates:** a query of the dictionary costs differently on 12.2 than on 19c
+  ([#354](https://github.com/rponte/penitent/issues/354), [#360](https://github.com/rponte/penitent/issues/360)),
+  and 19c's release updates add features. Whether a dialect is by major version, with facts that read the minor
+  version or the release, or by release.
 - **`penitent-test`**, which writes a value as a PL/SQL literal: whether the literal becomes a method of the type too.
