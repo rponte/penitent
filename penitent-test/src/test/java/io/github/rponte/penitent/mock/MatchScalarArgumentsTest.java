@@ -150,6 +150,16 @@ class MatchScalarArgumentsTest {
 	}
 
 	@Test
+	@DisplayName("a BINARY_DOUBLE beyond NUMBER's range, very large or very small")
+	void binary_double_beyond_number() {
+		// a NUMBER holds about 1E-130 to 1E+126: as one, the stub's value did not compile, PLS-00569 (#357)
+		matches(Args::takesDouble, 1e200, Double.MAX_VALUE);
+		matches(Args::takesDouble, Double.MAX_VALUE, 1e200);
+		matches(Args::takesDouble, 1e-200, 0d);
+		matches(Args::takesDouble, -Double.MIN_VALUE, Double.MIN_VALUE);
+	}
+
+	@Test
 	@DisplayName("through the parameter's mapping: an enum, a UUID, a boolean by its literals, a java.util.Date and a"
 			+ " converter")
 	void through_the_mapping() {

@@ -173,6 +173,20 @@ class StubScalarMappingTest {
 	}
 
 	@Test
+	@DisplayName("a stub returns a BINARY_DOUBLE beyond NUMBER's range, very large or very small")
+	void binary_double_beyond_number() {
+		// a NUMBER holds about 1E-130 to 1E+126: as one, the stub's value did not compile, PLS-00569 (#357)
+		Types mock = mocks.mock(Types.class);
+		when(mock.ratioOf(BigDecimal.ONE)).thenReturn(Double.MAX_VALUE);
+		when(mock.ratioOf(BigDecimal.TEN)).thenReturn(-Double.MIN_VALUE);
+		when(mock.ratioOf(new BigDecimal("2"))).thenReturn(1e-200);
+
+		assertThat(types.ratioOf(BigDecimal.ONE)).isEqualTo(Double.MAX_VALUE);
+		assertThat(types.ratioOf(BigDecimal.TEN)).isEqualTo(-Double.MIN_VALUE);
+		assertThat(types.ratioOf(new BigDecimal("2"))).isEqualTo(1e-200);
+	}
+
+	@Test
 	@DisplayName("a stub returns a value through the converter declared on the method")
 	void method_converter() {
 		when(mocks.mock(Types.class).codeOf(BigDecimal.ONE)).thenReturn(new Code("42"));
