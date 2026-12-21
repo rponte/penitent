@@ -21,8 +21,14 @@ import io.github.rponte.penitent.PlsqlType;
  */
 class LobCollectionsTest extends OracleIntegrationTest {
 
-	/** Above the 32 KB a PL/SQL text holds, with characters of two and three bytes and one beyond the BMP. */
-	static final String LONG_TEXT = "çã€😀".repeat(10_000);
+	/**
+	 * Above the 32 KB a PL/SQL text holds, in characters of two bytes in AL32UTF8, which WE8DEC holds too: a CLOB is in
+	 * the database's character set, and one it has not is refused before the call (#460).
+	 */
+	static final String LONG_TEXT = "çãé".repeat(12_000);
+
+	/** Above 32 KB, with a character beyond the BMP, which an NCLOB holds in the national character set. */
+	static final String LONG_NATIONAL = "çã€😀".repeat(10_000);
 
 	static final byte[] LONG_BYTES = bytes(40_000);
 
@@ -66,12 +72,14 @@ class LobCollectionsTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("a TABLE OF CLOB, of NCLOB and of BLOB as an IN, short, empty, NULL and above 32 KB")
+	@DisplayName("a TABLE OF CLOB, of NCLOB and of BLOB as an IN, short, empty, NULL and above 32 KB, an NCLOB's with"
+			+ " characters beyond the database's character set")
 	void parameters() {
 		// an empty text is an empty LOB, apart from NULL, as for a LOB attribute
 		List<String> texts = Arrays.asList("42", "", null, LONG_TEXT);
 		assertThat(lobs.echoClobs(texts)).isEqualTo(texts);
-		assertThat(lobs.echoNclobs(texts)).isEqualTo(texts);
+		List<String> national = Arrays.asList("42", "", null, LONG_NATIONAL);
+		assertThat(lobs.echoNclobs(national)).isEqualTo(national);
 		assertThat(lobs.echoArray(texts)).isEqualTo(texts);
 		assertThat(lobs.echoPkgClobs(texts)).isEqualTo(texts);
 		assertThat(lobs.lengths(List.of("42", LONG_TEXT))).isEqualTo("2;" + LONG_TEXT.length() + ";");
