@@ -21,6 +21,7 @@ import io.github.rponte.penitent.internal.driver.DriverBoundary;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
+import io.github.rponte.penitent.internal.convert.BinaryFloatingPoint;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
@@ -1307,13 +1308,16 @@ public final class TypeBinding {
 	/**
 	 * A number beyond {@code NUMBER}'s range, for an attribute or an element whose Oracle type holds no more: refused
 	 * here, with the attribute named by {@link #withContext}, rather than as the driver's {@code ORA-17059}. A
-	 * {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT} holds it (see {@code OracleNumberLimits}).
+	 * {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT} holds it (see {@code OracleNumberLimits}), and takes it as its
+	 * {@code Double} or {@code Float}.
 	 */
 	private static Object withinNumber(String oracleType, Object encoded) {
 		if (!OracleNumberLimits.isBinaryFloatingPoint(oracleType)) {
 			OracleNumberLimits.requireWithinIfNumber(encoded);
+			return encoded;
 		}
-		return encoded;
+		// as the driver takes it, a Double or a Float, a flag's literal included (#508)
+		return BinaryFloatingPoint.encoded(encoded, oracleType);
 	}
 
 	private Object withContext(Attribute attribute, java.util.function.Supplier<Object> conversion) {

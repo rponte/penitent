@@ -83,6 +83,13 @@ All notable changes to this project are listed here. The format follows
     `String` are refused too, and a cursor's column as the cursor opens. Declare a type the message
     names, or a converter with `@PlsqlConvert` whose database type is one of them, which is accepted whatever its Java
     type.
+13. A number sent to a `BINARY_DOUBLE` or a `BINARY_FLOAT` that the type does not hold exactly is refused before the
+    call, on every path, with a `PlsqlMappingException` that names the value and what it would arrive as
+    ([#508](https://github.com/rponte/penitent/issues/508)). It arrived as the nearest value the type holds, without an
+    error: a `Long` `9007199254740993` as `9007199254740992`, a `BigDecimal` `1.23456789` in a `BINARY_FLOAT` as
+    `1.2345679`, a `Double` `1e300` in a `BINARY_FLOAT` as an infinity. The shortest decimal of a value the type holds
+    goes, as `0.1`, and so do a `Double` to a `BINARY_DOUBLE` and a `Float` to either. Send a `Double`, as
+    `value.doubleValue()`, or a `Float`, if the approximation is meant, or declare the parameter a `NUMBER`.
 
 ### Added
 
@@ -153,6 +160,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `BINARY_DOUBLE` or `BINARY_FLOAT` attribute of an object type, field of a RECORD or element of a collection
+  takes any number a parameter takes ([#508](https://github.com/rponte/penitent/issues/508)): it took only the type's
+  own `Double` or `Float`, and any other, `42` as a `Long`, an `Integer` or a `BigDecimal`, a numeric `String` or a
+  `Boolean`, failed in the driver with `ORA-17059` or `ORA-17068`. The value goes as the type's `Double` or `Float`.
 - An `Instant`, or an `OffsetDateTime` at `Z`, reaches a routine at the offset `+00:00` with every driver
   ([#501](https://github.com/rponte/penitent/issues/501)): driver 19 stored it in the region `UTC`, and drivers 21 and 23 at `+00:00`, so the same instant was shown
   and extracted otherwise by PL/SQL, and a routine changed what it stored or decided with the driver. It goes as a

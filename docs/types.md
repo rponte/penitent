@@ -41,6 +41,18 @@ the driver gave as `true` for a parameter and `1` for an attribute: declare a `B
 type is `Boolean`, as a `PlsqlConverter<String, Boolean>` that writes the text you choose. A
 [converter](converters.md) is checked by its database type only: converting is the application's.
 
+A `BINARY_DOUBLE` or a `BINARY_FLOAT` is binary floating point, as Java's `double` and `float`, and holds a decimal
+only approximately: a `BINARY_DOUBLE` whole numbers up to 2⁵³ and about 15 to 17 significant digits, a
+`BINARY_FLOAT` whole numbers up to 2²⁴ and about 7 ([#508](https://github.com/rponte/penitent/issues/508)). A
+number sent to one goes as the `double` or the `float` it holds when the type holds it exactly, or when it is the
+shortest decimal of that value, as `0.1`, which is what the routine would get from the literal `0.1`. Any other is
+refused before the call, on every path, as it would arrive as another value without an error, an identifier of 18
+digits with other last digits: `is a BINARY_DOUBLE, binary floating point, which does not hold 9007199254740993 and
+would get 9007199254740992 instead, silently: send a Double, as value.doubleValue(), if the approximation is meant,
+or declare it a NUMBER in PL/SQL, if it is the application's`. A `Double` to a `BINARY_DOUBLE` and a `Float` to
+either always go, `NaN` and the infinities too, and a `BINARY_FLOAT` takes the `Double` whose shortest decimal it
+holds, as `0.1`, but not `1e300`, which it would get as an infinity.
+
 `Object` is none of them. It says nothing of the value, and would leave its Java type to the driver: a
 `java.sql.Date` for a `DATE`, a driver's proxy for a `CLOB`. Penitent refuses it wherever Oracle has a value, a
 parameter, a return value, an attribute, a cursor's column or a collection's element, by `validate` and before the

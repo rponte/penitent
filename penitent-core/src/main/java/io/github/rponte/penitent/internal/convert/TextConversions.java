@@ -364,7 +364,8 @@ public final class TextConversions {
 			}
 			return integral(value).toPlainString();
 		}
-		return value;
+		// a number a BINARY_DOUBLE or a BINARY_FLOAT does not hold exactly, refused, rather than approximated (#508)
+		return BinaryFloatingPoint.sent(value, target, what);
 	}
 
 	private static PlsqlMappingException refused(String what, String why) {
