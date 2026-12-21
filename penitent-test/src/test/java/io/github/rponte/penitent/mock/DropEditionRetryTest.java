@@ -33,6 +33,9 @@ class DropEditionRetryTest {
 	private final AtomicInteger failures = new AtomicInteger();
 	private volatile int errorCode = 60;
 
+	/** Whether the failing drop runs first, and fails after: the edition gone, as #480 showed on 21c XE. */
+	private volatile boolean afterDropping;
+
 	private ListAppender<ILoggingEvent> logged;
 
 	@BeforeEach
@@ -80,6 +83,9 @@ class DropEditionRetryTest {
 				(proxy, method, args) -> {
 					if (method.getName().equals("execute") && args != null && args[0] instanceof String sql
 							&& sql.startsWith("DROP EDITION") && failures.getAndDecrement() > 0) {
+						if (afterDropping) {
+							invoke(method, statement, args);
+						}
 						throw new SQLException("ORA-" + String.format("%05d", errorCode) + ": injected", "61000",
 								errorCode);
 					}
@@ -157,5 +163,39 @@ class DropEditionRetryTest {
 		PlsqlMocks next = PlsqlMocks.on(PlsqlMocks.wrap(TestDatabase.pool()));
 		next.begin();
 		next.end();
+	}
+
+	@Test
+	@DisplayName("ORA-38802 from a drop that dropped the edition, as 21c XE answers now and then (#480): the edition is"
+			+ " gone, so end() is done, and says so")
+	void edition_gone_by_its_own_drop() {
+		PlsqlMocks mocks = PlsqlMocks.on(PlsqlMocks.wrap(failingDrops()));
+		mocks.begin();
+		errorCode = 38802;
+		afterDropping = true;
+		failures.set(1);
+
+		mocks.end();
+
+		assertThat(TestKit.editionsLeft(TestDatabase.pool())).isZero();
+		assertThat(logged.list).extracting(ILoggingEvent::getFormattedMessage)
+				.anySatisfy(line -> assertThat(line).contains("Dropped despite").contains("ORA-38802"));
+	}
+
+	@Test
+	@DisplayName("ORA-38802 from a drop that left the edition there fails end(), as any other error")
+	void edition_still_there_after_38802_fails() {
+		PlsqlMocks mocks = PlsqlMocks.on(PlsqlMocks.wrap(failingDrops()));
+		mocks.begin();
+		errorCode = 38802;
+		failures.set(1);
+
+		assertThatThrownBy(mocks::end)
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("ORA-38802");
+		PlsqlMocks next = PlsqlMocks.on(PlsqlMocks.wrap(TestDatabase.pool()));
+		next.begin();
+		next.end();
+		assertThat(TestKit.editionsLeft(TestDatabase.pool())).isZero();
 	}
 }

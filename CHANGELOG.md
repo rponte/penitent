@@ -160,6 +160,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- The end of a test that mocks no longer fails now and then on Oracle 21c XE with `ORA-38802`, "edition does not
+  exist" ([#480](https://github.com/rponte/penitent/issues/480)): the drop of the test's edition removed it and then
+  answered the error, in the same session, with no other session dropping it. When the edition was there before the
+  drop and is gone after it, the drop is done, and logged as `Dropped despite`; an edition another session dropped
+  first still fails, saying so.
 - A collection of `CLOB`, `NCLOB` or `BLOB` is sent ([#509](https://github.com/rponte/penitent/issues/509)): each
   element failed in the driver with `ORA-17059`, whatever its value, as an `IN`, an `IN OUT`, an attribute, a field
   and a block's bind. Each element goes in a temporary LOB, as an attribute of the same type does.
