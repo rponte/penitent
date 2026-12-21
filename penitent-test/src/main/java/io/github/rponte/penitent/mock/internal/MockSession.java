@@ -168,7 +168,10 @@ public final class MockSession implements RowTypes {
 		}
 	}
 
-	/** ORA-38802, "edition does not exist": the edition was gone when end dropped it, which #480 saw once. */
+	/**
+	 * ORA-38802, "edition does not exist": from a drop that removed the edition itself, on 21c XE now and then, which is
+	 * done; or the edition was gone before the drop, dropped by another session, which fails (#480).
+	 */
 	private static final int EDITION_GONE = 38802;
 
 	/**
@@ -223,11 +226,18 @@ public final class MockSession implements RowTypes {
 	 * {@value #DROP_ATTEMPTS} attempts, each one logged; any other fails at once.
 	 */
 	private static void drop(Connection connection, String edition) throws SQLException {
+		boolean existed = exists(connection, edition);
 		for (int attempt = 1;; attempt++) {
 			try {
 				EditionDataSource.execute(connection, "DROP EDITION " + edition + " CASCADE");
 				break;
 			} catch (SQLException e) {
+				if (e.getErrorCode() == EDITION_GONE && existed && !exists(connection, edition)) {
+					// the drop's own: 21c XE answers ORA-38802 now and then to a drop that removed the edition, with
+					// no other session dropping it, as the database's log of the editions' DDL showed (#480)
+					MockLog.droppedDespite(edition, e);
+					break;
+				}
 				if (attempt == DROP_ATTEMPTS || !TRANSIENT.contains(e.getErrorCode())) {
 					throw e;
 				}
@@ -242,6 +252,18 @@ public final class MockSession implements RowTypes {
 		}
 		if (!connection.getAutoCommit()) {
 			connection.commit();
+		}
+	}
+
+	/** Whether {@code ALL_EDITIONS} has {@code edition}. */
+	private static boolean exists(Connection connection, String edition) throws SQLException {
+		try (PreparedStatement query = connection.prepareStatement(
+				"SELECT COUNT(*) FROM ALL_EDITIONS WHERE EDITION_NAME = ?")) {
+			query.setString(1, edition);
+			try (java.sql.ResultSet result = query.executeQuery()) {
+				result.next();
+				return result.getInt(1) > 0;
+			}
 		}
 	}
 

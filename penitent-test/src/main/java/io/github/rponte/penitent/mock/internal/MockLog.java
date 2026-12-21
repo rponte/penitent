@@ -42,6 +42,11 @@ final class MockLog {
 				failure.getMessage().strip().replace('\n', ' '));
 	}
 
+	static void droppedDespite(String edition, java.sql.SQLException failure) {
+		LOG.warn("{}: {}, which the drop removed though it answered {}", label("Dropped despite"), edition,
+				failure.getMessage().strip().replace('\n', ' '));
+	}
+
 	static void leftover(String edition) {
 		LOG.warn("{}: {}, left by a run that died before ending its mocks", label("Dropped edition"), edition);
 	}
