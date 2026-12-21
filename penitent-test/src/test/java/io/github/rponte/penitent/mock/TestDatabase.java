@@ -101,11 +101,6 @@ public final class TestDatabase {
 		return adminPool;
 	}
 
-	/** The database, if a test started it in this JVM; null otherwise, without starting it. */
-	static synchronized OracleUnderTest started() {
-		return oracle;
-	}
-
 	static OracleUnderTest oracle() {
 		pool();
 		return oracle;
