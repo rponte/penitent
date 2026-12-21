@@ -131,7 +131,7 @@ class MockLoggingTest {
 		}
 
 		assertThat(lines()).hasSize(4);
-		assertThat(lines().get(0)).matches("DEBUG Began mocks         : edition PENITENT_MOCK_\\w+ in \\d+ ms");
+		assertThat(lines().get(0)).matches("DEBUG Began mocks         : edition PENITENT_MOCK_\\w+ created in \\d+ ms");
 		assertThat(lines().get(1)).matches(
 				"DEBUG Stubbed routine     : PENITENT_IT_MOCKS\\.FREIGHTS\\.CALCULATE\\('SP', 'CE'\\) -> RETURN 24\\.90 in \\d+ ms");
 		assertThat(lines().get(2)).isEqualTo(

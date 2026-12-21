@@ -27,7 +27,7 @@ final class MockLog {
 
 	static void began(String edition, long start) {
 		if (LOG.isDebugEnabled()) {
-			LOG.debug("{}: edition {} in {} ms", label("Began mocks"), edition, elapsed(start));
+			LOG.debug("{}: edition {} created in {} ms", label("Began mocks"), edition, elapsed(start));
 		}
 	}
 

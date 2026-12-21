@@ -103,6 +103,8 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- The mocks' `Began mocks` line at `DEBUG` says the edition was created, `edition PENITENT_MOCK_... created in 18
+  ms`, as `Ended mocks` says it was dropped ([#480](https://github.com/rponte/penitent/issues/480)).
 - `Object` where Oracle has a value is refused by its declaration, everywhere, naming the Oracle type and the Java
   types to declare ([#441](https://github.com/rponte/penitent/issues/441)). An OBJECT in an `Object` is refused as a
   composite type, to declare as its record or JavaBean, where the message read `Object` as a class with no properties
