@@ -38,8 +38,12 @@ import io.github.rponte.penitent.internal.log.CallLog;
  */
 final class NullBooleanOutputs {
 
-	/** Each method is checked once, whatever the answer: the check reads the connection's metadata. */
-	private static final Set<Method> CHECKED = ConcurrentHashMap.newKeySet();
+	/**
+	 * The methods warned about, each once. A method is checked on each call until then, from the connection's metadata,
+	 * with no round trip: the same method may reach a database of 23ai and one before it, through two proxies or a
+	 * routing pool, and the first to call must not keep the other from warning (#440).
+	 */
+	private static final Set<Method> WARNED = ConcurrentHashMap.newKeySet();
 
 	private NullBooleanOutputs() {
 	}
@@ -49,13 +53,13 @@ final class NullBooleanOutputs {
 	 *        {@code "PKG.F returns a BOOLEAN"}
 	 */
 	static void warnIfMisread(Method method, String what, Connection connection) {
-		if (!CHECKED.add(method)) {
+		if (WARNED.contains(method)) {
 			return;
 		}
 		try {
 			DatabaseMetaData metadata = connection.getMetaData();
 			int database = metadata.getDatabaseMajorVersion();
-			if (metadata.getDriverMajorVersion() >= 23 && database < 23) {
+			if (metadata.getDriverMajorVersion() >= 23 && database < 23 && WARNED.add(method)) {
 				CallLog.nullBooleanOutputMisread(what, metadata.getDriverVersion(), database);
 			}
 		} catch (SQLException e) {
