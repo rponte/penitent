@@ -102,6 +102,12 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		}
 
 		/** Oracle's {@code XMLTYPE}, which the dictionary gives as {@code OPAQUE/XMLTYPE}: not carried yet (#122). */
+		/** A JSON document in Java: a {@code Map}, a {@code List} or a {@code PlsqlJson}, which no XMLTYPE takes. */
+		public static boolean isJsonDocument(Class<?> javaType) {
+			return Map.class.isAssignableFrom(javaType) || Collection.class.isAssignableFrom(javaType)
+					|| javaType == PlsqlJson.class;
+		}
+
 		public boolean isXmlType() {
 			return "OPAQUE/XMLTYPE".equals(dataType);
 		}
@@ -248,6 +254,10 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			}
 			if (dataType.equals("RAW") || dataType.equals("LONG RAW") || dataType.equals("BLOB")) {
 				return javaType == byte[].class;
+			}
+			if (isXmlType() && isJsonDocument(javaType)) {
+				// a JSON document is no XML: its version, from 21c on, or none, rather than XMLTYPE's refusal (#437)
+				return false;
 			}
 			return true;
 		}
@@ -455,9 +465,47 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		if (byName) {
 			return chooseByName(routines, method, converters).requireNamedTypes(method);
 		}
-		return (routines.size() == 1 ? routines.get(0) : chooseVersion(routines, method, converters, false))
-				.requireNamedTypes(method)
-				.requireNamedParams(method);
+		RoutineMetadata chosen;
+		try {
+			chosen = routines.size() == 1 ? routines.get(0) : chooseVersion(routines, method, converters, false);
+		} catch (PlsqlMappingException e) {
+			String json = jsonNotTaken(routines, method, dictionary.database());
+			if (json == null || !e.getMessage().startsWith("no version of")) {
+				throw e;
+			}
+			throw new PlsqlMappingException(e.getMessage() + ". " + json, e);
+		}
+		return chosen.requireNamedTypes(method).requireNamedParams(method);
+	}
+
+	/**
+	 * Why no version takes a JSON document of the method, a {@code Map}, a {@code List} or a {@code PlsqlJson}, when
+	 * none takes it at its place, or {@code null}: it goes to Oracle's JSON type, which came with 21c, or as a
+	 * {@code PlsqlJson} to a text. It went to an {@code XMLTYPE} version, as {@code DBMS_AQ.ENQUEUE}'s on 12.2, and was
+	 * refused as XML (#437). A {@code List} that a version's collection takes is no JSON document there.
+	 */
+	private static String jsonNotTaken(List<RoutineMetadata> versions, Method method, int database) {
+		Class<?>[] javaTypes = method.getParameterTypes();
+		for (int i = 0; i < javaTypes.length; i++) {
+			int position = i;
+			Class<?> javaType = javaTypes[i];
+			if (!Argument.isJsonDocument(javaType) || versions.stream().anyMatch(version ->
+					position < version.parameters().size() && version.parameters().get(position).accepts(javaType))) {
+				continue;
+			}
+			String name = versions.stream().filter(version -> position < version.parameters().size())
+					.map(version -> version.parameters().get(position).name()).findFirst().orElse(javaNameOf(
+							method.getParameters()[position]));
+			return name + " is a " + javaType.getSimpleName() + ", a JSON document, which no version takes there: it"
+					+ " goes to " + jsonType(database) + ", or, as a PlsqlJson, to a CLOB or a VARCHAR2 as its text";
+		}
+		return null;
+	}
+
+	/** Oracle's JSON type, from 21c on, said of {@code database}. */
+	public static String jsonType(int database) {
+		return database < 21 ? "Oracle's JSON type, and Oracle " + database + " has no JSON type, which came with 21c"
+				: "a parameter of Oracle's JSON type";
 	}
 
 	/**

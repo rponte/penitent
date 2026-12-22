@@ -103,6 +103,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- A JSON document in Java, a `Map`, a `List` or a `PlsqlJson`, is refused as JSON, not as XML, where a routine has
+  no JSON parameter for it ([#437](https://github.com/rponte/penitent/issues/437)): it went to an `XMLTYPE` version or
+  parameter, and the refusal said how to send XML, as for `DBMS_AQ.ENQUEUE` with a `Map` payload on Oracle 12.2. It
+  says that the document goes to Oracle's JSON type, which a database before 21c has not, or as a `PlsqlJson` to a
+  `CLOB` or a `VARCHAR2`.
 - `ORA-06502` raised at the call, before the routine ran, says so and names the null arguments
   ([#438](https://github.com/rponte/penitent/issues/438)): a null sent to a parameter of a `NOT NULL` subtype, as
   `NATURALN`, `POSITIVEN`, `SIMPLE_INTEGER` or a `SUBTYPE ... NOT NULL`, failed with `value or conversion error` alone,

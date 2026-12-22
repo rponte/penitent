@@ -424,11 +424,22 @@ public final class RoutineValidation {
 	 * (#386): before, {@code validate} passed, and the call failed with {@code PLS-00306} or {@code PLS-00382}, sent
 	 * and asked for as text, whatever the Java type and with Oracle's XML jars too.
 	 */
-	public void requireNoXmlType() {
-		for (Argument argument : routine.parameters()) {
-			if (argument.isXmlType()) {
-				throw new PlsqlMappingException(nameOf(argument) + " is " + XML_TYPE + ": " + XML_TYPE_WAY_OUT);
+	public void requireNoXmlType(Method method, int database) {
+		List<Argument> parameters = routine.parameters();
+		for (int i = 0; i < parameters.size(); i++) {
+			Argument argument = parameters.get(i);
+			if (!argument.isXmlType()) {
+				continue;
 			}
+			Class<?> javaType = i < method.getParameterCount() ? method.getParameterTypes()[i] : null;
+			if (javaType != null && Argument.isJsonDocument(javaType)) {
+				// a JSON document, not XML: said so, rather than how to send XML (#437)
+				throw new PlsqlMappingException(nameOf(argument) + " is Oracle's XMLTYPE, and a "
+						+ javaType.getSimpleName() + " is a JSON document, not XML: it goes to "
+						+ RoutineMetadata.jsonType(database) + ", or, as a PlsqlJson, to a CLOB or a VARCHAR2 as its"
+						+ " text; declare such a parameter in a routine of the application");
+			}
+			throw new PlsqlMappingException(nameOf(argument) + " is " + XML_TYPE + ": " + XML_TYPE_WAY_OUT);
 		}
 		routine.returnValue().filter(Argument::isXmlType).ifPresent(value -> {
 			throw new PlsqlMappingException(nameOf(value) + " is " + XML_TYPE + ": " + XML_TYPE_WAY_OUT);
