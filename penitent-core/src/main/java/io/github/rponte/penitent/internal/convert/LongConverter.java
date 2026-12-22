@@ -4,6 +4,6 @@ final class LongConverter implements BuiltInConverter<Long> {
 
 	@Override
 	public Long fromDatabase(Object raw) {
-		return BigDecimalConverter.read(raw).longValueExact();
+		return BigDecimalConverter.readWhole(raw).longValueExact();
 	}
 }

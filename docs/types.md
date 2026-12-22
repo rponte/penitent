@@ -51,7 +51,10 @@ digits with other last digits: `is a BINARY_DOUBLE, binary floating point, which
 would get 9007199254740992 instead, silently: send a Double, as value.doubleValue(), if the approximation is meant,
 or declare it a NUMBER in PL/SQL, if it is the application's`. A `Double` to a `BINARY_DOUBLE` and a `Float` to
 either always go, `NaN` and the infinities too, and a `BINARY_FLOAT` takes the `Double` whose shortest decimal it
-holds, as `0.1`, but not `1e300`, which it would get as an infinity.
+holds, as `0.1`, but not `1e300`, which it would get as an infinity. Read into an integer type, a `Long`, an
+`Integer` or a `BigInteger`, a whole value is the one the type holds, 2⁶⁰ as `1152921504606846976`, on every path
+([#520](https://github.com/rponte/penitent/issues/520)); read into a `BigDecimal`, it is its shortest decimal, `0.1`
+as `0.1`.
 
 `Object` is none of them. It says nothing of the value, and would leave its Java type to the driver: a
 `java.sql.Date` for a `DATE`, a driver's proxy for a `CLOB`. Penitent refuses it wherever Oracle has a value, a

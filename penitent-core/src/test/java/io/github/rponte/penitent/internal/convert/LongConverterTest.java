@@ -49,4 +49,19 @@ class LongConverterTest {
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("NULL does not fit in long; declare Long");
 	}
+
+	@Test
+	@DisplayName("a whole double or float, as a BINARY_DOUBLE or a BINARY_FLOAT arrives, by its value, not its shortest"
+			+ " decimal's digits (#520); a fraction and NaN still fail")
+	void binary_floating_point() {
+		assertThat(converter.fromDatabase((double) (1L << 60))).isEqualTo(1L << 60);
+		assertThat(converter.fromDatabase((double) ((1L << 53) + 2))).isEqualTo((1L << 53) + 2);
+		assertThat(converter.fromDatabase(-(double) (1L << 60))).isEqualTo(-(1L << 60));
+		assertThat(converter.fromDatabase((float) (1L << 40))).isEqualTo(1L << 40);
+		assertThat(converter.fromDatabase(42d)).isEqualTo(42L);
+		assertThatThrownBy(() -> converter.fromDatabase(2.5d)).isInstanceOf(ArithmeticException.class);
+		assertThatThrownBy(() -> converter.fromDatabase(0.1d)).isInstanceOf(ArithmeticException.class);
+		assertThatThrownBy(() -> converter.fromDatabase(0x1p63)).isInstanceOf(ArithmeticException.class);
+		assertThatThrownBy(() -> converter.fromDatabase(Double.NaN)).isInstanceOf(NumberFormatException.class);
+	}
 }

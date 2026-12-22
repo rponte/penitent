@@ -37,4 +37,11 @@ class BigIntegerConverterTest {
 		assertThat(ScalarCodec.encode(null, ValueConversion.DEFAULT)).isNull();
 		assertThat(ScalarCodec.decode(null, BigInteger.class, ValueConversion.DEFAULT, null)).isNull();
 	}
+
+	@Test
+	@DisplayName("a whole double, as a BINARY_DOUBLE arrives, by its value, beyond a long's range too (#520)")
+	void binary_floating_point() {
+		assertThat(new BigIntegerConverter().fromDatabase(0x1p100)).isEqualTo(BigInteger.TWO.pow(100));
+		assertThat(new BigIntegerConverter().fromDatabase(0x1p63)).isEqualTo(BigInteger.TWO.pow(63));
+	}
 }

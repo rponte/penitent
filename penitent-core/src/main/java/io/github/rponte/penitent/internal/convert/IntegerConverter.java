@@ -4,6 +4,6 @@ final class IntegerConverter implements BuiltInConverter<Integer> {
 
 	@Override
 	public Integer fromDatabase(Object raw) {
-		return BigDecimalConverter.read(raw).intValueExact();
+		return BigDecimalConverter.readWhole(raw).intValueExact();
 	}
 }

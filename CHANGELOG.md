@@ -162,6 +162,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A whole `BINARY_DOUBLE` or `BINARY_FLOAT` read into an integer type is the value the type holds
+  ([#520](https://github.com/rponte/penitent/issues/520)): beyond 2⁵³, or 2²⁴ for a `BINARY_FLOAT`, it was read
+  through its shortest decimal, and arrived with other last digits without an error, 2⁶⁰ as `1152921504606847000`
+  and 2⁴⁰ as `1099511600000`. A `Long`, an `Integer`, a `Short`, a `Byte` and a `BigInteger` read the double by its
+  exact value, on every path; a `BigDecimal` keeps its shortest decimal.
 - The end of a test that mocks no longer fails now and then on Oracle 21c XE with `ORA-38802`, "edition does not
   exist" ([#480](https://github.com/rponte/penitent/issues/480)): the drop of the test's edition removed it and then
   answered the error, in the same session, with no other session dropping it. When the edition was there before the

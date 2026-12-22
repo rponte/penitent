@@ -14,6 +14,6 @@ final class BigIntegerConverter implements BuiltInConverter<BigInteger> {
 	/** A fraction is an error, instead of being truncated. */
 	@Override
 	public BigInteger fromDatabase(Object raw) {
-		return BigDecimalConverter.read(raw).toBigIntegerExact();
+		return BigDecimalConverter.readWhole(raw).toBigIntegerExact();
 	}
 }
