@@ -32,7 +32,7 @@ class CallPlansTest {
 	private static final DriverProfile DRIVER_23 = new DriverProfile(23, 23);
 	private static final DriverProfile DRIVER_19 = new DriverProfile(19, 23);
 
-	private final CallPlans plans = new CallPlans();
+	private final CallPlans<CallPlan> plans = new CallPlans<>();
 	private final AtomicInteger built = new AtomicInteger();
 
 	/** Builds a new plan on each call, counting them, as {@link RoutineMetadata#callPlan} does. */

@@ -61,7 +61,7 @@ final class RoutineCall {
 	private final ConcurrentMap<Method, RoutineMetadata> routines = new ConcurrentHashMap<>();
 
 	/** Each method's call plan, built once per description and driver (#160). */
-	private final CallPlans plans = new CallPlans();
+	private final CallPlans<CallPlan> plans = new CallPlans<>();
 
 	/** Where the package, or the standalone routines, were found: resolved once, not per method (#169). */
 	private final RoutineMetadata.Names names = new RoutineMetadata.Names();
