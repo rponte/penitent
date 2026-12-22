@@ -1509,6 +1509,14 @@ What Oracle cannot store is refused before the call, in Java, with one message o
   as Oracle does: `12345678901234567890123456789012345678909` arrives as `…678900`.
 - **Large values:** a `CLOB` above 32 KB is sent in a temporary LOB, freed when the call ends. A `Clob` or `Blob`
   read from the database is a copy in memory, so you can use it after the connection is gone.
+- **A temporary LOB that a routine puts in a RECORD cannot be read**
+  ([#529](https://github.com/rponte/penitent/issues/529)): Oracle frees it as it hands the RECORD or the `%ROWTYPE` to
+  the driver, whatever its duration, and reading it fails with `ORA-22922`, with plain JDBC as well, on every version
+  and driver. This holds for a `CLOB`, an `NCLOB` and a `BLOB` field, in a nested RECORD and in a collection inside
+  the RECORD. Penitent fails after the call, naming the field and saying so. A LOB read from a table and one the
+  application sent are read, as is an OBJECT's LOB attribute. Declare an OBJECT type instead of the RECORD, or hand
+  the LOB back in an `OUT` of its own. Reading it from the RECORD is
+  [#532](https://github.com/rponte/penitent/issues/532).
 - **What a routine's parameter holds** ([#215](https://github.com/rponte/penitent/issues/215)): PL/SQL holds 32,767
   bytes in a `VARCHAR2`, a `CHAR`, a `LONG`, a `RAW` and a `LONG RAW`, a text counted in the database's character set,
   so that 16,384 characters `ã`, of two bytes each in `AL32UTF8`, are already too many; and 32,767 bytes in the
