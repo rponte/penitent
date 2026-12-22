@@ -17,12 +17,15 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
 /**
  * A routine's call, compiled once for a method, the routine's description and the connection's profile, and run on
- * every call (architecture decision 0003): the statement and each argument's positions, the {@link StatementLayout};
- * and, for each argument, its {@link Slot}, and for the return value its target and carrier, what a call would
- * otherwise resolve again each time, from the method by reflection and from the description. {@link CallPlans} keeps it, and builds it again when the description changes. What depends
- * on the value, whether a text goes as a LOB and whether it is null, is decided by each call.
+ * every call by {@link PlanRun} (architecture decision 0003): the method and the description it was compiled from;
+ * the statement and each argument's positions, the {@link StatementLayout}; and, for each argument, its {@link Slot},
+ * and for the return value its target and carrier, what a call would otherwise resolve again each time, from the
+ * method by reflection and from the description. {@link CallPlans} keeps it, and builds it again when the
+ * description changes. What depends on the value, whether a text goes as a LOB and whether it is null, is decided by
+ * each run.
  */
-record CallPlan(StatementLayout layout, List<Slot> slots, JavaTarget result, Carrier resultCarrier) {
+record CallPlan(Method method, RoutineMetadata routine, StatementLayout layout, List<Slot> slots, JavaTarget result,
+		Carrier resultCarrier) {
 
 	CallPlan {
 		slots = List.copyOf(slots);
@@ -51,13 +54,13 @@ record CallPlan(StatementLayout layout, List<Slot> slots, JavaTarget result, Car
 					carriers));
 		}
 		boolean returns = layout.result() != StatementLayout.Positions.NONE;
-		return new CallPlan(layout, slots, returns ? JavaTarget.ofReturn(method, converters) : null,
+		return new CallPlan(method, routine, layout, slots, returns ? JavaTarget.ofReturn(method, converters) : null,
 				returns ? routine.returnValue().flatMap(carriers::of).orElse(null) : null);
 	}
 
 	/**
-	 * The plan of {@code java}, {@code method}'s parameter that binds {@code argument} at {@code positions}; without a carrier
-	 * when {@code carriers} is {@code null}, for a value that is written elsewhere, not bound.
+	 * The slot of {@code java}, {@code method}'s parameter that binds {@code argument} at {@code positions}; without a
+	 * carrier when {@code carriers} is {@code null}, for a value that is written elsewhere, not bound.
 	 */
 	static Slot slot(Method method, Parameter java, Argument argument, StatementLayout.Positions positions,
 			PlsqlConverters converters, Carriers carriers) {

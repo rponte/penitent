@@ -46,7 +46,7 @@ class JsonBindTest {
 	@DisplayName("the text goes with the JSON type, OracleTypes.JSON, 2016")
 	void binds_the_json_type() throws SQLException {
 		List<Object> bound = new ArrayList<>();
-		RoutineCall.bindJson(throwing(null, bound), 1, "{\"a\":1}", DOC);
+		PlanRun.bindJson(throwing(null, bound), 1, "{\"a\":1}", DOC);
 		assertThat(bound).containsExactly("{\"a\":1}", 2016);
 	}
 
@@ -56,7 +56,7 @@ class JsonBindTest {
 	void driver_23_json_codes() {
 		SQLException keyTooLong = new SQLException("ORA-26338: The keys of a JSON object may not exceed 65,535 bytes",
 				"99999", 26338);
-		assertThatThrownBy(() -> RoutineCall.bindJson(throwing(keyTooLong, null), 1, "{}", DOC))
+		assertThatThrownBy(() -> PlanRun.bindJson(throwing(keyTooLong, null), 1, "{}", DOC))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessage("P_DOC is Oracle's JSON type, and the driver refused the text while binding it, at a limit of"
 						+ " its own: SQLException: ORA-26338: The keys of a JSON object may not exceed 65,535 bytes")
@@ -69,7 +69,7 @@ class JsonBindTest {
 	void driver_21_internal_error() {
 		SQLException keyTooLong = new SQLException("the UTF-8 encoded key length must not be greater than 256 bytes",
 				"99999", 17001);
-		assertThatThrownBy(() -> RoutineCall.bindJson(throwing(keyTooLong, null), 1, "{}", DOC))
+		assertThatThrownBy(() -> PlanRun.bindJson(throwing(keyTooLong, null), 1, "{}", DOC))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("at a limit of its own: SQLException: the UTF-8 encoded key length must not be"
 						+ " greater than 256 bytes");
@@ -80,12 +80,12 @@ class JsonBindTest {
 			+ " levels of nesting, or an IllegalArgumentException, becomes a mapping failure instead of escaping")
 	void runtime_exceptions() {
 		ArrayIndexOutOfBoundsException deep = new ArrayIndexOutOfBoundsException("Index -128 out of bounds for length 256");
-		assertThatThrownBy(() -> RoutineCall.bindJson(throwing(deep, null), 1, "[]", DOC))
+		assertThatThrownBy(() -> PlanRun.bindJson(throwing(deep, null), 1, "[]", DOC))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("at a limit of its own: ArrayIndexOutOfBoundsException: Index -128 out of bounds"
 						+ " for length 256")
 				.hasCause(deep);
-		assertThatThrownBy(() -> RoutineCall.bindJson(throwing(new IllegalArgumentException(), null), 1, "{}", DOC))
+		assertThatThrownBy(() -> PlanRun.bindJson(throwing(new IllegalArgumentException(), null), 1, "{}", DOC))
 				.isInstanceOf(PlsqlMappingException.class);
 	}
 
@@ -93,8 +93,8 @@ class JsonBindTest {
 	@DisplayName("any other failure while binding is not the driver's JSON, and goes as it is: a closed statement, say")
 	void other_failures_go_as_they_are() {
 		SQLException closed = new SQLException("Closed Statement", "99999", 17009);
-		assertThatThrownBy(() -> RoutineCall.bindJson(throwing(closed, null), 1, "{}", DOC)).isSameAs(closed);
-		assertThatCode(() -> RoutineCall.bindJson(throwing(null, new ArrayList<>()), 1, "{}", DOC))
+		assertThatThrownBy(() -> PlanRun.bindJson(throwing(closed, null), 1, "{}", DOC)).isSameAs(closed);
+		assertThatCode(() -> PlanRun.bindJson(throwing(null, new ArrayList<>()), 1, "{}", DOC))
 				.doesNotThrowAnyException();
 	}
 }
