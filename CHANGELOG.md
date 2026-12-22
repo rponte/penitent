@@ -162,6 +162,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A temporary LOB that a routine puts in a RECORD or a `%ROWTYPE`, which Oracle frees before the driver can read
+  it, fails naming the field and saying why ([#529](https://github.com/rponte/penitent/issues/529)): it said only
+  `ORA-22922: LOB value does not exist`, which plain JDBC gets too, on every version and driver. The message says to
+  declare an OBJECT type instead, or to hand the LOB back in an `OUT` of its own. Reading it is
+  [#532](https://github.com/rponte/penitent/issues/532). An element of a collection attribute that fails to convert
+  is named by its attribute, as a scalar attribute is.
 - A `CLOB` or an `NCLOB` read into a number, a `Character`, an enum, a `UUID` or a `Boolean` is read from its text,
   as a `VARCHAR2` is ([#523](https://github.com/rponte/penitent/issues/523)): `validate` took it, and the read failed
   after the routine had run, with `cannot convert jdk.proxy2.$Proxy... to BigDecimal`, the driver's `Clob` converted

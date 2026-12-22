@@ -1328,8 +1328,34 @@ public final class TypeBinding {
 			return conversion.get();
 		} catch (ScalarCodec.ConversionException e) {
 			throw new ScalarCodec.ConversionException("attribute " + attribute.oracleName() + " of "
-					+ oracleTypeName + ": " + e.getMessage(), e);
+					+ oracleTypeName + ": " + e.getMessage() + temporaryLobGone(e), e);
 		}
+	}
+
+	/** {@code ORA-22922}, "LOB value does not exist": the LOB was gone when its value was read. */
+	private static final int LOB_GONE = 22922;
+
+	/** The explanation, said once however deep the RECORD that held the LOB. */
+	private static final String LOB_GONE_WHY = "a temporary LOB that the routine put in a RECORD";
+
+	/**
+	 * Why a LOB read from a RECORD or a {@code %ROWTYPE} was gone, or nothing: a temporary LOB that the routine put in
+	 * it, which Oracle and the driver free when they convert the RECORD for the driver, before it can be read, whatever
+	 * its duration, as plain JDBC shows on every version and driver (#529). A persistent LOB, read from a table, and one
+	 * the application sent, are read; an OBJECT's attribute too. Reading it from the RECORD is #532.
+	 */
+	private String temporaryLobGone(ScalarCodec.ConversionException e) {
+		if (type.kind() == CompositeType.Kind.OBJECT || e.getMessage().contains(LOB_GONE_WHY)) {
+			return "";
+		}
+		for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+			if (cause instanceof SQLException sql && sql.getErrorCode() == LOB_GONE) {
+				return ". It is " + LOB_GONE_WHY + ", which Oracle frees as it hands the RECORD to the driver, before the"
+						+ " LOB can be read, whatever its duration: declare an OBJECT type instead of the RECORD, whose LOBs"
+						+ " are read, or hand the LOB back in an OUT of its own";
+			}
+		}
+		return "";
 	}
 
 	/** The target is what Java declares: {@code List<T>} or {@code T[]}. */
@@ -1351,7 +1377,9 @@ public final class TypeBinding {
 			} else if (collection.element() != null) {
 				decoded.add(attribute.nested().fromStruct((Struct) element, connection));
 			} else {
-				decoded.add(ScalarCodec.decode(element, attribute.javaElementType(), attribute.conversion(), connection));
+				// named by its attribute, as a scalar attribute is: a LOB gone, of a RECORD's collection, says why (#529)
+				decoded.add(withContext(attribute, () -> ScalarCodec.decode(element, attribute.javaElementType(),
+						attribute.conversion(), connection)));
 			}
 		}
 

@@ -19,7 +19,7 @@ final class StringConverter implements BuiltInConverter<String> {
 			try {
 				return clob.getSubString(1, Math.toIntExact(clob.length()));
 			} catch (SQLException e) {
-				throw new ScalarCodec.ConversionException("failed to read a CLOB: " + e.getMessage());
+				throw new ScalarCodec.ConversionException("failed to read a CLOB: " + e.getMessage(), e);
 			}
 		}
 		if (raw instanceof Blob || raw instanceof Struct || raw instanceof java.sql.Array
