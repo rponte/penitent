@@ -15,7 +15,7 @@ import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
-import io.github.rponte.penitent.internal.log.CallLog;
+import io.github.rponte.penitent.internal.log.CallListener;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
@@ -35,7 +35,7 @@ final class ValueDecoder {
 	 * them: a cursor cannot be read twice.
 	 */
 	Object decodeValue(CallableStatement statement, int position, Argument argument, JavaTarget target,
-			RoutineMetadata routine, Connection connection, CallLog log, String outName) throws SQLException {
+			RoutineMetadata routine, Connection connection, CallListener log, String outName) throws SQLException {
 
 		if (argument.isStruct()) {
 			Struct struct = (Struct) statement.getObject(position);
@@ -119,7 +119,7 @@ final class ValueDecoder {
 	}
 
 	/** A null {@code outName} means the function's return value. */
-	private static void received(CallLog log, String outName, Object value) {
+	private static void received(CallListener log, String outName, Object value) {
 		if (outName == null) {
 			log.resultRead(value);
 		} else {
@@ -152,7 +152,7 @@ final class ValueDecoder {
 
 	/** The element type comes from the declared {@code List<T>}, not from a cast at the end. */
 	private Object decodeCollection(CallableStatement statement, int position, Argument argument,
-			JavaTarget target, RoutineMetadata routine, Connection connection, CallLog log, String outName)
+			JavaTarget target, RoutineMetadata routine, Connection connection, CallListener log, String outName)
 			throws SQLException {
 
 		requireList(target, routine.qualifiedName(), "a collection");

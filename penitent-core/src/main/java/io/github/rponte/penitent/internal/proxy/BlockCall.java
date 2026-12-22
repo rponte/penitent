@@ -33,6 +33,7 @@ import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
+import io.github.rponte.penitent.internal.log.CallListener;
 import io.github.rponte.penitent.internal.log.CallLog;
 import io.github.rponte.penitent.internal.metadata.BlockMetadata;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
@@ -258,7 +259,7 @@ final class BlockCall {
 
 		boolean expectsResult = ReturnType.of(method) != void.class;
 
-		CallLog log = CallLog.block(method, metadata.sql());
+		CallListener log = CallLog.block(method, metadata.sql());
 		try {
 			// one per call: it reads the session's schema once, for the check and the call alike
 			SessionTypes sessionTypes = new SessionTypes(connection);
@@ -275,7 +276,7 @@ final class BlockCall {
 
 	private Object call(Method method, BlockMetadata metadata, Map<String, Object> byName,
 			Map<String, java.lang.reflect.Parameter> parametersByName, boolean expectsResult, SessionTypes sessionTypes,
-			Connection connection, CallLog log) {
+			Connection connection, CallListener log) {
 		try (CallableStatement statement = connection.prepareCall(metadata.sql())) {
 
 			List<String> placeholders = metadata.placeholders();
@@ -561,7 +562,7 @@ final class BlockCall {
 	 */
 	private void bindParameter(CallableStatement statement, int position, String name, Object declaredValue,
 			java.lang.reflect.Parameter parameter, Method method, SessionTypes sessionTypes, Connection connection,
-			CallLog log) throws SQLException {
+			CallListener log) throws SQLException {
 		PlsqlBoolean literals = parameter.getAnnotation(PlsqlBoolean.class);
 		AppliedConverter applied = scalarInBlock(converterOf(parameter), method);
 		Object value = applied == null ? declaredValue : applied.toDatabase(declaredValue);
@@ -659,7 +660,7 @@ final class BlockCall {
 	/** A null still needs the type's name: without it, Oracle does not know what the block receives. */
 	private void bindDeclared(CallableStatement statement, int position, String name, Object value,
 			BlockMetadata.DeclaredType type, Class<?> javaType, java.lang.reflect.Type generic, PlsqlBoolean literals,
-			Connection connection, CallLog log) throws SQLException {
+			Connection connection, CallListener log) throws SQLException {
 		boolean many = value instanceof Collection<?> || (value != null && value.getClass().isArray());
 		if (type.isCollection()) {
 			String refusal = RoutineValidation.nestingRefusal(type.collection(), RoutineMetadata.elementTypeOf(generic));
@@ -784,7 +785,7 @@ final class BlockCall {
 	 */
 	private void bindOutput(CallableStatement statement, int position, String name, PlsqlOut<?> holder,
 			java.lang.reflect.Parameter parameter, Method method, BlockMetadata metadata, SessionTypes sessionTypes,
-			Connection connection, CallLog log) throws SQLException {
+			Connection connection, CallListener log) throws SQLException {
 		Object value = holder.get();
 		if (metadata.isCursorOutput(name)) {
 			if (value != null) {
@@ -884,7 +885,7 @@ final class BlockCall {
 	/** Every {@code PlsqlOut} of the block, read back, but not yet set. */
 	private Map<PlsqlOut<?>, Object> readOutputs(CallableStatement statement, Method method, BlockMetadata metadata,
 			Map<String, Object> byName, Map<String, java.lang.reflect.Parameter> parametersByName,
-			SessionTypes sessionTypes, Connection connection, CallLog log) throws SQLException {
+			SessionTypes sessionTypes, Connection connection, CallListener log) throws SQLException {
 		Map<PlsqlOut<?>, Object> outputs = new java.util.IdentityHashMap<>();
 		List<String> placeholders = metadata.placeholders();
 		for (int i = 0; i < placeholders.size(); i++) {
