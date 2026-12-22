@@ -20,9 +20,13 @@ jobs:
   matrix:
     # the builds to run (#293). A pull request runs each database once, on Java 21 with its own driver, and two
     # crossings: Java 17, the minimum, and the driver 23 on a database before 23ai, where its null BOOLEAN output came
-    # back as true or false; 21c behaves as 19c there, in a third of the time. 6 jobs fit in the account's runners at
-    # once, and the run takes as long as the 19c job. A push to main, and a run on demand, run the whole matrix: each
-    # database with Java 17 and 21 on the ojdbc17 artifact of the driver, each other artifact of the same driver
+    # back as true or false; 21c behaves as 19c there, in a third of the time. The run takes as long as the 19c job.
+    # On a pull request, on main and on demand alike, one job of Java 25, the LTS after 21, where applications move and
+    # a break would reach them before the build (#448): on the newest database, the fastest, with the newest driver,
+    # ojdbc17, still compiled for Java 17. What Java 25 can break is the JVM's side, the class files, Unsafe, the test
+    # tools, the JDK's locale and time zone data, which no database version changes, so it is not crossed with each
+    # one. A push to main, and a run on demand, run the whole matrix: each database with Java 17 and 21 on the ojdbc17
+    # artifact of the driver, each other artifact of the same driver
     # version on Java 21, and drivers 21 and 19 in each of their artifacts (neither has ojdbc17). Without version, the
     # driver is the Spring Boot BOM's. Oracle AI Database 26ai is the tests' default; 19c is Oracle's Autonomous
     # Database Free; and, last, as the least likely to find something, Oracle Database 23ai's last release update,
@@ -98,6 +102,8 @@ jobs:
              {"database": "23ai Free", "java": "21", "artifact": "ojdbc17"},
              {"database": "21c XE", "java": "21", "artifact": "ojdbc11", "version": "21.24.0.0"},
              {"database": "21c XE", "java": "21", "artifact": "ojdbc17"}]
+          LATEST_JAVA: >-
+            [{"database": "26ai Free", "java": "25", "artifact": "ojdbc17"}]
           AUTONOMOUS: >-
             [{"database": "26ai Autonomous", "java": "21", "artifact": "ojdbc17",
               "image": "ghcr.io/oracle/adb-free:26.11.3.1-26ai"}]
@@ -110,12 +116,13 @@ jobs:
               "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261213"}]
         run: |
           builds=$(jq -nc --arg event "$EVENT" --argjson images "$IMAGES" --argjson drivers "$DRIVERS" \
-            --argjson pull_request "$PULL_REQUEST" --argjson autonomous "$AUTONOMOUS" --argjson oracle12c "$ORACLE_12C" \
+            --argjson pull_request "$PULL_REQUEST" --argjson latest_java "$LATEST_JAVA" --argjson autonomous "$AUTONOMOUS" --argjson oracle12c "$ORACLE_12C" \
             --arg docs_only "$DOCS_ONLY" '
               if $docs_only == "true" then {include: [{database: "26ai Free", image: "", java: "21", artifact: "ojdbc17"}]}
               else
               if $event == "pull_request" then $pull_request
               else [$images | keys_unsorted[] as $database | $drivers[] | {database: $database} + .] end
+              | . + $latest_java
               | map(. + {image: $images[.database]})
               | map(select(.database == "19c Autonomous")) + $autonomous + map(select(.database != "19c Autonomous"))
               | . + $oracle12c
