@@ -238,6 +238,25 @@ A RECORD with a field of `NATURAL`, `NATURALN`, `POSITIVE`, `POSITIVEN` or `SIGN
 database does not describe it to the driver, `ORA-17060`, and Penitent refuses it before the call
 ([#478](https://github.com/rponte/penitent/issues/478)), as the table below says.
 
+### Time zone files
+
+Each database works out a region's offset, as `America/Sao_Paulo`'s, with its own time zone file, which only Oracle's
+time zone patches and `DBMS_DST` update; Java does it with the JVM's. The images the build runs have these files,
+measured with `V$TIMEZONE_FILE` ([#500](https://github.com/rponte/penitent/issues/500)):
+
+| Database | Image | Time zone file | Brazil after 2019 |
+|---|---|---|---|
+| Oracle AI Database 26ai | `gvenzl/oracle-free:23.26.4-slim-faststart` | version 46 | without daylight saving time, as the JVM |
+| Oracle Database 23ai | `gvenzl/oracle-free:23.9-slim-faststart` | version 43 | without daylight saving time, as the JVM |
+| Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` | version 35 | without daylight saving time, as the JVM |
+| Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-*-slim-20261213` | version 26 | with daylight saving time: an hour off in the months it covered, as December |
+
+The 12.2 images keep the file that 12.2.0.1 shipped with, as a 12.2 database without the time zone patches has it.
+The instant is kept on every version, so a value that only goes through PL/SQL and comes back is read right. What
+differs is what PL/SQL sees of the wall time, as `TO_CHAR`, `EXTRACT` or a conversion to a `DATE` give it. Keep the
+database's file current, with `DBMS_DST`, as Oracle's Globalization Support Guide describes; Penitent cannot tell
+which of the two files is right.
+
 ## Cloud
 
 Oracle's cloud runs Oracle two ways that matter here: the **Autonomous Database**, serverless or dedicated, and the
@@ -353,6 +372,7 @@ Oracle manages, with `SYS` and the usual network access. Nothing in it is specif
 | `TIMESTAMP WITH TIME ZONE` | `OffsetDateTime`, `ZonedDateTime` (keeps the region), `Instant` (stored in UTC, at the offset `+00:00`) | ✅ Validated |
 | `TIMESTAMP WITH TIME ZONE` of offset zero, an `Instant` or an `OffsetDateTime` at `Z` ([#501](https://github.com/rponte/penitent/issues/501)): stored at the offset `+00:00`, its region `UNKNOWN`, with drivers 19, 21 and 23, as a parameter, an `IN OUT`, an OBJECT's attribute, a RECORD's field, a collection's element and a block's bind, on 23ai, 26ai, 21c and 12.2; an `IN OUT` reads back the instant sent, and a `WITH LOCAL TIME ZONE` gets the same instant. Driver 19 stored both in the region `UTC`, and drivers 21 and 23 at `+00:00`: the same instant, but `TO_CHAR(p, 'TZR')`, `EXTRACT(TIMEZONE_REGION FROM p)` and the text of an implicit conversion told another. Another offset and a region go as they are | `Instant`, `OffsetDateTime` | ✅ Validated |
 | `TIMESTAMP WITH LOCAL TIME ZONE` | `OffsetDateTime`, `ZonedDateTime`, `Instant`, in the session time zone | ✅ Validated |
+| `TIMESTAMP WITH TIME ZONE` in a region whose rules changed after the database's time zone file, as `America/Sao_Paulo` after 2019, when Brazil abolished daylight saving time ([#500](https://github.com/rponte/penitent/issues/500)): the instant is kept both ways, and Java reads it back as it was sent, but PL/SQL works out the wall time with the database's file. On Oracle 12.2, whose file still has that daylight saving time, `2026-12-12T10:30:15` in São Paulo is `11:30:15` to the routine; on 21c and later it is `10:30:15`. An offset, as `-03:00`, and a date both files agree on are not affected. Penitent cannot tell which file is right: keep the database's current, as the [time zone files](#time-zone-files) below say | `ZonedDateTime` | ⚠️ Validated, as the database's file has it |
 | `TIMESTAMP WITH LOCAL TIME ZONE` as an `IN OUT` ([#510](https://github.com/rponte/penitent/issues/510)): the instant the routine gets and the one read back, on sessions in UTC and in `Asia/Tokyo`, and `NULL`. Before, it was bound as a `TIMESTAMP WITH TIME ZONE` and registered as the local one, and the driver failed with `ORA-17012`, before the call | `OffsetDateTime`, `ZonedDateTime`, `Instant` | ✅ Validated |
 | `TIMESTAMP WITH TIME ZONE`, `TIMESTAMP WITH LOCAL TIME ZONE` | `LocalDateTime`, `LocalDate`, `java.util.Date`, `java.sql.Date` and `java.sql.Timestamp`, which have no time zone, are refused with `PlsqlMappingException` before the call, as a parameter, an attribute or an element. Before #204, an element of the last three was let through | ❌ Not supported, with a clear error |
 | `DATE` or `TIMESTAMP` in `Instant`, `OffsetDateTime` or `ZonedDateTime` | Rejected with `PlsqlMappingException`, before the call | ✅ Validated |
