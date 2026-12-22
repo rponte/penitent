@@ -268,7 +268,7 @@ final class RoutineCall {
 		RoutineMetadata routine = describeOnce(method, connection);
 		Argument target = routine.parameters().get(index);
 		RoutinePlan.ArgumentPlan argument = RoutinePlan.argument(method, method.getParameters()[index], target,
-				new CallPlan.Slot(CallPlan.Slot.NONE, CallPlan.Slot.NONE), types.converters());
+				new CallPlan.Slot(CallPlan.Slot.NONE, CallPlan.Slot.NONE), types.converters(), null);
 		Object encoded = encoder.encodeForWriting(toDatabase(value, argument, routine), target, argument.literals(),
 				routine.schema(), connection);
 		if (!target.isJson() && !target.isStruct() && !target.isCollection()) {
@@ -678,12 +678,14 @@ final class RoutineCall {
 			Connection connection) {
 		// a type that the driver does not know, such as JSON with driver 19, is converted in the database
 		DriverProfile profile = DriverProfile.of(connection);
-		Carriers carriers = Carriers.of(profile);
-		RoutinePlan plan = plans.of(method, routine, profile, p -> RoutinePlan.of(method, routine,
-				routine.callPlan(args.length, expectsResult, carriers), types.converters()));
+		RoutinePlan plan = plans.of(method, routine, profile, p -> {
+			Carriers carriers = Carriers.of(p);
+			return RoutinePlan.of(method, routine, routine.callPlan(args.length, expectsResult, carriers),
+					types.converters(), carriers);
+		});
 		CallListener log = CallLog.routine(routine.qualifiedName(), method, plan.call().statement());
 		try {
-			Object result = call(routine, method, args, expectsResult, connection, plan, log, carriers);
+			Object result = call(routine, method, args, expectsResult, connection, plan, log);
 			log.afterSuccess();
 			return result;
 		} catch (RuntimeException e) {
@@ -693,15 +695,15 @@ final class RoutineCall {
 	}
 
 	private Object call(RoutineMetadata routine, Method method, Object[] args, boolean expectsResult,
-			Connection connection, RoutinePlan plan, CallListener log, Carriers carriers) {
+			Connection connection, RoutinePlan plan, CallListener log) {
 		String sql = plan.call().statement().sql();
 
 		try (CallableStatement statement = connection.prepareCall(sql)) {
 
 			if (expectsResult) {
 				try {
-					registerOut(statement, plan.call().result(), routine.returnValue().orElseThrow(), routine.schema(),
-							connection, carriers);
+					registerOut(statement, plan.call().result(), routine.returnValue().orElseThrow(),
+							plan.resultCarrier(), routine.schema(), connection);
 				} catch (DriverFailure e) {
 					throw bindingFailure(e, "the return value of " + routine.qualifiedName(), sql);
 				}
@@ -721,18 +723,18 @@ final class RoutineCall {
 						boolean sentAsLob = false;
 						if (parameter.isIn()) {
 							Object bound = bindValue(statement, slot.in(), toDatabase(((PlsqlOut<?>) args[i]).get(),
-									argument, routine), argument, literals, routine, connection, log, carriers);
+									argument, routine), argument, literals, routine, connection, log);
 							sentAsLob = PlsqlSizes.sentAsLob(bound, parameter, connection);
 						}
 						if (sentAsLob) {
 							statement.registerOutParameter(slot.out(), parameter.dataType().endsWith("RAW") ? Types.BLOB
 									: Types.CLOB);
 						} else {
-							registerOut(statement, slot.out(), parameter, routine.schema(), connection, carriers);
+							registerOut(statement, slot.out(), parameter, argument.carrier(), routine.schema(), connection);
 						}
 					} else {
 						bindValue(statement, slot.in(), toDatabase(args[i], argument, routine), argument, literals,
-								routine, connection, log, carriers);
+								routine, connection, log);
 					}
 				} catch (DriverFailure e) {
 					throw bindingFailure(e, parameter.name() + " of " + routine.qualifiedName(), sql);
@@ -843,11 +845,10 @@ final class RoutineCall {
 		}
 	}
 
-	private static void registerOut(CallableStatement statement, int position, Argument argument, String schema,
-			Connection connection, Carriers carriers) throws SQLException {
-		Optional<Carrier> carrier = carriers.of(argument);
-		if (carrier.isPresent()) {
-			carrier.get().registerOut(statement, position);
+	private static void registerOut(CallableStatement statement, int position, Argument argument, Carrier carrier,
+			String schema, Connection connection) throws SQLException {
+		if (carrier != null) {
+			carrier.registerOut(statement, position);
 		} else if (argument.isStruct() || argument.isCollection()) {
 			statement.registerOutParameter(position, Jdbc.sqlTypeOf(argument),
 					bindTypeNameOf(argument, schema, connection));
@@ -867,7 +868,7 @@ final class RoutineCall {
 
 	/** Binds {@code value} to {@code parameter}, and returns it as bound. */
 	private Object bindValue(CallableStatement statement, int position, Object value, RoutinePlan.ArgumentPlan argument,
-			PlsqlBoolean literals, RoutineMetadata routine, Connection connection, CallListener log, Carriers carriers)
+			PlsqlBoolean literals, RoutineMetadata routine, Connection connection, CallListener log)
 			throws SQLException {
 		Argument parameter = argument.argument();
 		String schema = routine.schema();
@@ -880,11 +881,11 @@ final class RoutineCall {
 				? ScalarCodec.encode(value, ScalarCodec.ValueConversion.DEFAULT) : bindable, argument.scalar(),
 				parameter.name() + " of " + routine.qualifiedName(), connection);
 		log.bound(parameter.name(), bindable);
-		Optional<Carrier> carrier = carriers.of(parameter);
+		Carrier carrier = argument.carrier();
 		if (bindable == null) {
-			bindNull(statement, position, parameter, schema, connection, carriers);
-		} else if (carrier.isPresent()) {
-			carrier.get().bind(statement, position, bindable);
+			bindNull(statement, position, parameter, carrier, schema, connection);
+		} else if (carrier != null) {
+			carrier.bind(statement, position, bindable);
 		} else if (parameter.isBoolean() && bindable instanceof Boolean) {
 			statement.setObject(position, bindable, Jdbc.ORACLE_PLSQL_BOOLEAN);
 		} else if (parameter.isJson()) {
@@ -954,11 +955,10 @@ final class RoutineCall {
 	 * A null needs its type: that is what Oracle uses to resolve the version of an overloaded
 	 * routine, and without the name a composite or a collection yields {@code PLS-00306}.
 	 */
-	private static void bindNull(CallableStatement statement, int position, Argument target, String schema,
-			Connection connection, Carriers carriers) throws SQLException {
-		Optional<Carrier> carrier = carriers.of(target);
-		if (carrier.isPresent()) {
-			carrier.get().bindNull(statement, position);
+	private static void bindNull(CallableStatement statement, int position, Argument target, Carrier carrier,
+			String schema, Connection connection) throws SQLException {
+		if (carrier != null) {
+			carrier.bindNull(statement, position);
 		} else if (target.isStruct() || target.isCollection()) {
 			statement.setNull(position, Jdbc.sqlTypeOf(target), bindTypeNameOf(target, schema, connection));
 		} else {

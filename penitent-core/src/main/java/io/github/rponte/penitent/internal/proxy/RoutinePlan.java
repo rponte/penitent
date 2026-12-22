@@ -9,6 +9,8 @@ import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
+import io.github.rponte.penitent.internal.driver.Carrier;
+import io.github.rponte.penitent.internal.driver.Carriers;
 import io.github.rponte.penitent.internal.metadata.CallPlan;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
@@ -20,7 +22,7 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
  * and from the description. {@link CallPlans} keeps it, and builds it again when the description changes. What depends
  * on the value, whether a text goes as a LOB and whether it is null, is decided by each call.
  */
-record RoutinePlan(CallPlan call, List<ArgumentPlan> arguments, JavaTarget result) {
+record RoutinePlan(CallPlan call, List<ArgumentPlan> arguments, JavaTarget result, Carrier resultCarrier) {
 
 	RoutinePlan {
 		arguments = List.copyOf(arguments);
@@ -28,29 +30,40 @@ record RoutinePlan(CallPlan call, List<ArgumentPlan> arguments, JavaTarget resul
 
 	/**
 	 * One argument: its Java parameter, its description, its positions, its {@code @PlsqlBoolean}, its converter, its
-	 * Oracle type as the conversions decide by, and, for an {@code OUT} or an {@code IN OUT}, the target its value is
-	 * read into.
+	 * Oracle type as the conversions decide by, for an {@code OUT} or an {@code IN OUT} the target its value is read
+	 * into, and the carrier the connection's driver takes it through, or {@code null} where the driver binds it as it
+	 * is.
 	 */
 	record ArgumentPlan(Parameter java, Argument argument, CallPlan.Slot slot, PlsqlBoolean literals,
-			AppliedConverter converter, OracleScalar scalar, JavaTarget out) {
+			AppliedConverter converter, OracleScalar scalar, JavaTarget out, Carrier carrier) {
 	}
 
-	/** {@code method}'s plan for {@code routine}, its statement and positions {@code call}. */
-	static RoutinePlan of(Method method, RoutineMetadata routine, CallPlan call, PlsqlConverters converters) {
+	/**
+	 * {@code method}'s plan for {@code routine}, its statement and positions {@code call}, with the carriers of the
+	 * connection's driver profile, which the plan is kept for.
+	 */
+	static RoutinePlan of(Method method, RoutineMetadata routine, CallPlan call, PlsqlConverters converters,
+			Carriers carriers) {
 		Parameter[] parameters = method.getParameters();
 		List<ArgumentPlan> arguments = new ArrayList<>(parameters.length);
 		for (int i = 0; i < parameters.length; i++) {
-			arguments.add(argument(method, parameters[i], routine.parameters().get(i), call.slot(i), converters));
+			arguments.add(argument(method, parameters[i], routine.parameters().get(i), call.slot(i), converters,
+					carriers));
 		}
-		JavaTarget result = call.result() == CallPlan.Slot.NONE ? null : JavaTarget.ofReturn(method, converters);
-		return new RoutinePlan(call, arguments, result);
+		boolean returns = call.result() != CallPlan.Slot.NONE;
+		return new RoutinePlan(call, arguments, returns ? JavaTarget.ofReturn(method, converters) : null,
+				returns ? routine.returnValue().flatMap(carriers::of).orElse(null) : null);
 	}
 
-	/** The plan of {@code java}, {@code method}'s parameter that binds {@code argument} at {@code slot}. */
+	/**
+	 * The plan of {@code java}, {@code method}'s parameter that binds {@code argument} at {@code slot}; without a carrier
+	 * when {@code carriers} is {@code null}, for a value that is written elsewhere, not bound.
+	 */
 	static ArgumentPlan argument(Method method, Parameter java, Argument argument, CallPlan.Slot slot,
-			PlsqlConverters converters) {
+			PlsqlConverters converters, Carriers carriers) {
 		return new ArgumentPlan(java, argument, slot, java.getAnnotation(PlsqlBoolean.class),
 				RoutineMetadata.converterOf(method, java, converters), RoutineCall.scalarOf(argument),
-				argument.isOut() ? JavaTarget.ofOut(method, java, argument, converters) : null);
+				argument.isOut() ? JavaTarget.ofOut(method, java, argument, converters) : null,
+				carriers == null ? null : carriers.of(argument).orElse(null));
 	}
 }
