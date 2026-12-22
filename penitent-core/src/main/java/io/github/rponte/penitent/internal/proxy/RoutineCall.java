@@ -636,7 +636,7 @@ final class RoutineCall {
 		if (method.getParameterCount() <= routine.parameters().size()) {
 			RoutineValidation validation = new RoutineValidation(routine);
 			validation.requireCursorsNotSent(method);
-			validation.requireNoXmlType();
+			validation.requireNoXmlType(method, dictionary.database());
 			validation.requireTypesCarried(method.getParameterCount());
 			// before any check reads Object as a class of properties, or a value's class as its type (#441)
 			validation.requireNoObject(method, types.converters());
