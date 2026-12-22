@@ -125,6 +125,25 @@ the field of a RECORD and a block's `:result`, with `true`, `false` and `null`.
 | with driver 23 or later, a `null` `BOOLEAN` that comes back, as a return value, an `OUT` or an `IN OUT`, reads as `true` or `false` | Calls the routine inside an anonymous block that hands the `BOOLEAN` back as a number, and reads it right, `null` included ([#138](https://github.com/rponte/penitent/issues/138)): see [below](#a-null-boolean-from-driver-23-before-23ai) | ✅ Validated |
 | with driver 23 or later, a `null` `BOOLEAN` that a `@PlsqlBlock` hands back as its `:result` reads as `true` or `false` | Warns, once per method, in the `io.github.rponte.penitent.call` log, at `WARN`: the block's PL/SQL is yours, and is not rewritten. See [below](#a-null-boolean-from-driver-23-before-23ai) for the ways around it | ⚠️ Validated with a caveat |
 
+### Two databases of different versions
+
+An application may call an Oracle AI Database 26ai and an Oracle 12.2 from the same JVM, with one driver
+([#440](https://github.com/rponte/penitent/issues/440)). Each call reads the versions of its own connection, so each
+database takes its own path: on 12.2, a table's `%ROWTYPE` is found by its shape and a `BOOLEAN` that comes back goes
+through a block with driver 23; on 26ai, neither.
+
+| Two databases… | What the library does | Status |
+|---|---|---|
+| a proxy, or a set of `@EnablePlsqlPackages` interfaces, per database, each with its own `DataSource` | Each call takes its database's path: an OBJECT, a table's `%ROWTYPE`, a cursor and a `BOOLEAN`, `null` included, called on both alternately; in Spring, two `@EnablePlsqlPackages` naming their `DataSource`, validated on startup, each set joining the transaction of its own `DataSource`'s manager. Measured on 12.2 with 26ai, with drivers 19 and 23 | ✅ Validated |
+| one proxy whose `DataSource` routes each call to either database, as Spring's `AbstractRoutingDataSource` does, with the same schema on both | The proxy describes each routine once, on whichever database comes first, and the description serves the other: the same calls pass in either order, a `%ROWTYPE` described by its shape on 12.2 sent by its name on 26ai and the other way around. The schemas must be the same: a routine that differs between the two is called as the first database has it | ⚠️ Validated, with the same schema |
+| a `@PlsqlBlock` whose `BOOLEAN` `:result` comes back `null`, through one interface called on both | Warns, once per method, for the database before 23ai with driver 23, whichever database called the method first. Before, the first call decided, and a method called first on 26ai never warned for 12.2 | ✅ Validated |
+| mocks of `penitent-test` on both, in one test | Not measured: each `PlsqlMocks` works on its own `DataSource`, with an edition of its own in each database, and the mocks on 12.2 are best-effort | ❔ Not measured |
+
+The driver serves both databases. Oracle's matrix lists drivers 19 and 21 for 12.2, and its JDBC Developer's Guide for
+26ai, 21c and 19c, so they are the ones Oracle supports for both; driver 23 passes the whole suite on 12.2 too, without
+Oracle's support, as [Database versions](#database-versions) says. The two tests above run in the build's 12.2 jobs,
+which start a 26ai beside it.
+
 ### A null BOOLEAN from driver 23 before 23ai
 
 Driver 23 talks to a database before 23ai in a format of its own for a `null` `BOOLEAN`, and then reads the answer

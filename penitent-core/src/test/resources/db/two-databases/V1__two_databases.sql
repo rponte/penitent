@@ -1,0 +1,66 @@
+-- The same schema on two databases of different versions, as an application that calls a current Oracle and a legacy
+-- one has it (#440): created on the tests' database and on a second one, which TwoDatabasesTest starts. Each routine
+-- takes a path that depends on the version: an OBJECT, a table's %ROWTYPE (found by its shape on 12.2), a cursor and
+-- a BOOLEAN that comes back (through a block with driver 23 before 23ai).
+CREATE TABLE TWO_DB_ITEMS
+(
+	ID   NUMBER(10) PRIMARY KEY,
+	NAME VARCHAR2(30)
+);
+
+INSERT INTO TWO_DB_ITEMS (ID, NAME) VALUES (1, 'one');
+INSERT INTO TWO_DB_ITEMS (ID, NAME) VALUES (2, 'two');
+
+CREATE OR REPLACE TYPE TWO_DB_ITEM_T AS OBJECT
+(
+	ID   NUMBER(10),
+	NAME VARCHAR2(30)
+);
+/
+
+CREATE OR REPLACE PACKAGE TWO_DB_PKG AS
+	FUNCTION version RETURN NUMBER;
+	FUNCTION echo_item(p TWO_DB_ITEM_T) RETURN TWO_DB_ITEM_T;
+	FUNCTION item_row(p_id NUMBER) RETURN TWO_DB_ITEMS%ROWTYPE;
+	FUNCTION name_of(p TWO_DB_ITEMS%ROWTYPE) RETURN VARCHAR2;
+	FUNCTION items RETURN SYS_REFCURSOR;
+	FUNCTION negate(p BOOLEAN) RETURN BOOLEAN;
+END;
+/
+
+CREATE OR REPLACE PACKAGE BODY TWO_DB_PKG AS
+	FUNCTION version RETURN NUMBER IS
+	BEGIN
+		RETURN DBMS_DB_VERSION.VERSION;
+	END;
+
+	FUNCTION echo_item(p TWO_DB_ITEM_T) RETURN TWO_DB_ITEM_T IS
+	BEGIN
+		RETURN p;
+	END;
+
+	FUNCTION item_row(p_id NUMBER) RETURN TWO_DB_ITEMS%ROWTYPE IS
+		r TWO_DB_ITEMS%ROWTYPE;
+	BEGIN
+		SELECT * INTO r FROM TWO_DB_ITEMS WHERE ID = p_id;
+		RETURN r;
+	END;
+
+	FUNCTION name_of(p TWO_DB_ITEMS%ROWTYPE) RETURN VARCHAR2 IS
+	BEGIN
+		RETURN p.ID || ':' || p.NAME;
+	END;
+
+	FUNCTION items RETURN SYS_REFCURSOR IS
+		c SYS_REFCURSOR;
+	BEGIN
+		OPEN c FOR SELECT ID, NAME FROM TWO_DB_ITEMS ORDER BY ID;
+		RETURN c;
+	END;
+
+	FUNCTION negate(p BOOLEAN) RETURN BOOLEAN IS
+	BEGIN
+		RETURN NOT p;
+	END;
+END;
+/

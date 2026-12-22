@@ -93,6 +93,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- [Two databases of different versions](docs/compatibility.md#two-databases-of-different-versions), as a 26ai and a
+  12.2 called from one JVM with one driver, proved by tests in the core and in Spring
+  ([#440](https://github.com/rponte/penitent/issues/440)): a proxy per database, two `@EnablePlsqlPackages` with
+  their own `DataSource` and transactions, and one proxy routed to either, with the same schema on both.
 - `PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS`, on by default, and `penitent.features.check-not-null-record-fields` in
   Spring Boot ([#483](https://github.com/rponte/penitent/issues/483)): off, Penitent neither asks which fields of a
   RECORD are `NOT NULL` nor refuses a `null` in one, and sends what PL/SQL itself would, a record of NULL fields for a
@@ -177,6 +181,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- The warning that driver 23 reads a `@PlsqlBlock`'s `null` `BOOLEAN` `:result` as `true` or `false` before 23ai is
+  given for such a database even when the method was called first on 23ai or later
+  ([#440](https://github.com/rponte/penitent/issues/440)), as an interface used against a 26ai and a 12.2 is. Each
+  method was checked once, whatever its database, so the first call decided.
 - A temporary LOB that a routine puts in a RECORD or a `%ROWTYPE`, which Oracle frees before the driver can read
   it, fails naming the field and saying why ([#529](https://github.com/rponte/penitent/issues/529)): it said only
   `ORA-22922: LOB value does not exist`, which plain JDBC gets too, on every version and driver. The message says to
