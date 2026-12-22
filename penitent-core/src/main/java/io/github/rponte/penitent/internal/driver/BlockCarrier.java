@@ -4,7 +4,7 @@ package io.github.rponte.penitent.internal.driver;
  * A carrier that needs a PL/SQL variable between the routine and the bind, which a {@code {call}} cannot have: the call
  * goes inside an anonymous block, with a local variable of the routine's type for the argument, converted to a type
  * the driver reads right before the call, for an input, and after it, for an output (#138). The plan of the call
- * (see {@code RoutineMetadata.callPlan}) writes the block and places the binds where it has them.
+ * (see {@code RoutineMetadata.statementLayout}) writes the block and places the binds where it has them.
  */
 public interface BlockCarrier extends Carrier {
 

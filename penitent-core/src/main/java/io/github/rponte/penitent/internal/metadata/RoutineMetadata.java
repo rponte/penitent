@@ -1073,24 +1073,24 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 * with driver 19: the database converts the value, and the driver sees only a type it knows. One that needs a
 	 * variable between the routine and the bind, a {@link BlockCarrier}, puts the call inside an anonymous block.
 	 */
-	public CallPlan callPlan(int providedArgumentCount, boolean expectsResult, Carriers carriers) {
+	public StatementLayout statementLayout(int providedArgumentCount, boolean expectsResult, Carriers carriers) {
 		List<Argument> given = parameters().subList(0, providedArgumentCount);
 		boolean inBlock = given.stream().anyMatch(p -> carriers.of(p).orElse(null) instanceof BlockCarrier)
 				|| expectsResult && returnValue().flatMap(carriers::of).orElse(null) instanceof BlockCarrier;
 		if (inBlock) {
-			return blockPlan(given, expectsResult, carriers);
+			return blockLayout(given, expectsResult, carriers);
 		}
 		// one placeholder per argument, after the return value's: an IN OUT is bound and read at the same one
 		int offset = expectsResult ? 1 : 0;
-		List<CallPlan.Slot> slots = new java.util.ArrayList<>(providedArgumentCount);
+		List<StatementLayout.Positions> slots = new java.util.ArrayList<>(providedArgumentCount);
 		for (int i = 0; i < providedArgumentCount; i++) {
 			Argument parameter = parameters().get(i);
 			int position = i + 1 + offset;
-			slots.add(new CallPlan.Slot(parameter.isIn() ? position : CallPlan.Slot.NONE,
-					parameter.isOut() ? position : CallPlan.Slot.NONE));
+			slots.add(new StatementLayout.Positions(parameter.isIn() ? position : StatementLayout.Positions.NONE,
+					parameter.isOut() ? position : StatementLayout.Positions.NONE));
 		}
-		return new CallPlan(callStatement(providedArgumentCount, expectsResult, carriers),
-				expectsResult ? 1 : CallPlan.Slot.NONE, slots);
+		return new StatementLayout(callStatement(providedArgumentCount, expectsResult, carriers),
+				expectsResult ? 1 : StatementLayout.Positions.NONE, slots);
 	}
 
 	/**
@@ -1121,7 +1121,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 *
 	 * If the routine raises, no output is assigned, as with the direct call.
 	 */
-	private CallPlan blockPlan(List<Argument> given, boolean expectsResult, Carriers carriers) {
+	private StatementLayout blockLayout(List<Argument> given, boolean expectsResult, Carriers carriers) {
 		List<String> declarations = new java.util.ArrayList<>();
 		List<String> before = new java.util.ArrayList<>();
 		List<String> after = new java.util.ArrayList<>();
@@ -1138,7 +1138,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 				}
 			}
 		}
-		int result = CallPlan.Slot.NONE;
+		int result = StatementLayout.Positions.NONE;
 		BlockCarrier returned = null;
 		String assignment = "";
 		String[] around = { "", "" };
@@ -1167,8 +1167,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 				arguments.add(new CallStatement.Argument(quoted(parameter.name()),
 						carrier.map(Carrier::placeholder).orElse("?")));
 				int at = ++position;
-				in[i] = parameter.isIn() ? at : CallPlan.Slot.NONE;
-				out[i] = parameter.isOut() ? at : CallPlan.Slot.NONE;
+				in[i] = parameter.isIn() ? at : StatementLayout.Positions.NONE;
+				out[i] = parameter.isOut() ? at : StatementLayout.Positions.NONE;
 			}
 		}
 		if (returned != null) {
@@ -1181,11 +1181,11 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 				out[i] = ++position;
 			}
 		}
-		List<CallPlan.Slot> slots = new java.util.ArrayList<>(given.size());
+		List<StatementLayout.Positions> slots = new java.util.ArrayList<>(given.size());
 		for (int i = 0; i < given.size(); i++) {
-			slots.add(new CallPlan.Slot(in[i], out[i]));
+			slots.add(new StatementLayout.Positions(in[i], out[i]));
 		}
-		return new CallPlan(CallStatement.block(declarations, before, assignment, around[0], callName(), arguments,
+		return new StatementLayout(CallStatement.block(declarations, before, assignment, around[0], callName(), arguments,
 				around[1], after), result, slots);
 	}
 
