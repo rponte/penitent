@@ -260,16 +260,17 @@ final class BlockCall {
 		boolean expectsResult = ReturnType.of(method) != void.class;
 
 		CallListener log = CallLog.block(method, metadata.sql());
+		log.beforeRun();
 		try {
 			// one per call: it reads the session's schema once, for the check and the call alike
 			SessionTypes sessionTypes = new SessionTypes(connection);
 			checkTypes(method, metadata, parameters, sessionTypes, connection);
 			Object result = call(method, metadata, byName, parametersByName, expectsResult, sessionTypes, connection,
 					log);
-			log.afterSuccess();
+			log.afterRun();
 			return result;
 		} catch (RuntimeException e) {
-			log.afterFailure(e);
+			log.afterRunFailure(e);
 			throw e;
 		}
 	}
@@ -300,8 +301,9 @@ final class BlockCall {
 				}
 			}
 
-			log.beforeExecute();
+			log.beforeRoundTrip();
 			Jdbc.execute(statement, metadata.sql(), blockOf(method));
+			log.afterRoundTrip();
 			try {
 				// all read before any is set: a failure reading one leaves every PlsqlOut as it was
 				Map<PlsqlOut<?>, Object> outputs = readOutputs(statement, method, metadata, byName, parametersByName,
