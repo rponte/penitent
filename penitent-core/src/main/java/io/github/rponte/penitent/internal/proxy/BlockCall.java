@@ -265,10 +265,10 @@ final class BlockCall {
 			checkTypes(method, metadata, parameters, sessionTypes, connection);
 			Object result = call(method, metadata, byName, parametersByName, expectsResult, sessionTypes, connection,
 					log);
-			log.completed();
+			log.afterSuccess();
 			return result;
 		} catch (RuntimeException e) {
-			log.failed(e);
+			log.afterFailure(e);
 			throw e;
 		}
 	}
@@ -299,7 +299,7 @@ final class BlockCall {
 				}
 			}
 
-			log.executing();
+			log.beforeExecute();
 			Jdbc.execute(statement, metadata.sql(), blockOf(method));
 			try {
 				// all read before any is set: a failure reading one leaves every PlsqlOut as it was
@@ -308,7 +308,7 @@ final class BlockCall {
 				Object result = expectsResult ? decodeResult(statement, method, metadata, sessionTypes, connection) : null;
 				outputs.forEach(PlsqlOutAccess::set);
 				if (expectsResult) {
-					log.result(result);
+					log.resultRead(result);
 				}
 				return result;
 			} catch (ScalarCodec.ConversionException e) {
@@ -576,7 +576,7 @@ final class BlockCall {
 		if (javaType == PlsqlJson.class) {
 			requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it in the"
 					+ " block, as in json_object_t(:" + name + ")");
-			log.sent(name, value);
+			log.bound(name, value);
 			if (value == null) {
 				statement.setNull(position, Jdbc.ORACLE_JSON);
 			} else {
@@ -584,7 +584,7 @@ final class BlockCall {
 				statement.setObject(position, ((PlsqlJson) value).text(), Jdbc.ORACLE_JSON);
 			}
 		} else if (literals == null && (javaType == boolean.class || javaType == Boolean.class)) {
-			log.sent(name, value);
+			log.bound(name, value);
 			statement.setObject(position, value, Jdbc.ORACLE_PLSQL_BOOLEAN);
 		} else {
 			Object bindable;
@@ -594,7 +594,7 @@ final class BlockCall {
 				// such as a date beyond Oracle's range, named as the block's other refusals are
 				throw new PlsqlMappingException("parameter " + name + ": " + e.getMessage(), e);
 			}
-			log.sent(name, bindable);
+			log.bound(name, bindable);
 			if (bindable instanceof Double number && !Double.isFinite(number)) {
 				// a block's parameter has no declared type, and the driver binds a double as a NUMBER, which holds
 				// no NaN nor infinity: a BINARY_DOUBLE does, and a finite double keeps its NUMBER
@@ -678,14 +678,14 @@ final class BlockCall {
 				// a RECORD with a NOT NULL field, which the block would get as NULL fields (#436)
 				types.requireNullable(type.composite(), "parameter " + name, connection);
 			}
-			log.sent(name, null);
+			log.bound(name, null);
 			statement.setNull(position, sqlType, bindNameOf(type, connection));
 			return;
 		}
 		Object bindable = type.isCollection()
 				? encoder.encodeCollection(value, type.collection(), literals, connection)
 				: types.binding(value.getClass(), type.composite(), connection).toStruct(value, connection);
-		log.sent(name, bindable);
+		log.bound(name, bindable);
 		statement.setObject(position, bindable);
 	}
 
@@ -899,10 +899,10 @@ final class BlockCall {
 					: applied.databaseType();
 			Object value = decodeOutput(statement, i + 1, JavaTarget.ofBlockOutput(parameter, name, applied), cursor,
 					cursor ? null : declaredTypeOf(parameter, javaType), method, sessionTypes, connection);
-			log.out(name, value);
+			log.outRead(name, value);
 			outputs.put((PlsqlOut<?>) byName.get(name), value);
 		}
-		log.outsRead();
+		log.afterOuts();
 		return outputs;
 	}
 }
