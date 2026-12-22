@@ -103,6 +103,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- `ORA-06502` raised at the call, before the routine ran, says so and names the null arguments
+  ([#438](https://github.com/rponte/penitent/issues/438)): a null sent to a parameter of a `NOT NULL` subtype, as
+  `NATURALN`, `POSITIVEN`, `SIMPLE_INTEGER` or a `SUBTYPE ... NOT NULL`, failed with `value or conversion error` alone,
+  which read as the routine's own error. The message now adds that the routine did not run, which arguments were null
+  or `OUT`s, or that none was, and a value was out of the subtype's range. Its code and Oracle's message are kept. An
+  `ORA-06502` of the routine's body stays as it is.
 - The mocks' `Began mocks` line at `DEBUG` says the edition was created, `edition PENITENT_MOCK_... created in 18
   ms`, as `Ended mocks` says it was dropped ([#480](https://github.com/rponte/penitent/issues/480)).
 - `Object` where Oracle has a value is refused by its declaration, everywhere, naming the Oracle type and the Java
