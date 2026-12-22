@@ -255,6 +255,14 @@ All notable changes to this project are listed here. The format follows
   ([#480](https://github.com/rponte/penitent/issues/480)). An edition already gone, `ORA-38802`, which the CI saw once
   on 21c, no longer blames a connection left open in the test.
 
+### Known issues
+
+- A region whose rules changed after the database's time zone file is seen by PL/SQL with the old rules
+  ([#500](https://github.com/rponte/penitent/issues/500)): on Oracle 12.2, whose file is version 26, a `ZonedDateTime`
+  of `10:30` in `America/Sao_Paulo` after 2019 is `11:30` to the routine, as the file still has Brazil's daylight
+  saving time. The instant is kept both ways, and an offset is not affected. Keep the database's file current, with
+  `DBMS_DST`; [Compatibility](docs/compatibility.md#time-zone-files) lists the file of each version the build runs.
+
 ## [0.37.0]
 
 Penitent runs on Oracle Database 12.2, the core and `penitent-test` alike, measured on every pull request with drivers
