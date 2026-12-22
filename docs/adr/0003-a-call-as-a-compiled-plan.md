@@ -1,6 +1,9 @@
 # 0003. A call as a plan compiled once and run in phases
 
-- **Status:** Proposed, 2026-12-20. To discuss in [#518](https://github.com/rponte/penitent/issues/518) before any code.
+- **Status:** Accepted, 2026-12-22, after the discussion in [#518](https://github.com/rponte/penitent/issues/518).
+  It supersedes the earlier design of a per-method plan in [#225](https://github.com/rponte/penitent/issues/225), and
+  is implemented first, in 0.38.0, before decision 0002, whose types its slots will hold: see
+  [Order](#order-with-decision-0002).
 - **Module:** `penitent-core`, and `penitent-test` through it.
 - **Builds on:** [0002. Each scalar Oracle type as a class of its own](0002-oracle-types-as-classes.md).
 
@@ -125,6 +128,20 @@ In steps, each changing no behavior, each guarded by the full battery and measur
 4. **The block.** `BlockCall` compiles a plan of its own, and runs it with `PlanRun`.
 5. **The types.** As decision 0002's steps land, a slot holds an `OracleType`, a `Where` and a typed converter.
 
+Step 2 includes resolving `@PlsqlBoolean` per point into a strategy when the method is described
+([#457](https://github.com/rponte/penitent/issues/457)), which #225 had planned as its fourth step.
+
+### Order with decision 0002
+
+This decision is implemented before [0002](0002-oracle-types-as-classes.md): the plan's slot is where a type
+resolved once is kept, so 0002's types have one place to go instead of being resolved in an argument, an attribute
+and a column, and moved again. The order, each step a pull request of its own, merged before the next one starts:
+
+1. Steps 1 to 4 of this decision: the listener, the plan holding more, the run, the block.
+2. Step 5 of decision 0002, the dialect, brought forward: it does not depend on the types, and is what Oracle 11g,
+   in 0.39.0, builds on.
+3. Steps 1 to 4 of decision 0002: `refusal`, `checked`, the paths, the nodes; and step 5 of this decision with them.
+
 ## Alternatives considered
 
 - **Layers, or an interceptor chain,** each step a link that calls the next, as a servlet filter chain does. It suits
@@ -143,11 +160,14 @@ In steps, each changing no behavior, each guarded by the full battery and measur
 - A first call keeps more; a plan is one more thing compiled again when the routine changes, as a description is.
 - What is around a call is a listener, and the data's path carries only data.
 
-## Open questions
+## Decided after the discussion
 
-- **Where the plan is kept,** and how it is compiled again: today `CallPlans` keeps it per method, description and
-  driver.
-- **A cursor's rows,** read lazily or all at once: whether reading a row is a phase of its own, with its own events.
-- **The transaction:** `TransactionScope` decides on which connection a call runs, before a plan is run; whether it
-  is a phase, or stays around the run.
-- **A public `CallListener`,** and what it would promise.
+- **Where the plan is kept,** and how it is compiled again: in `CallPlans`, as today, per method, per description of
+  the routine and per connection profile, the driver's and, with decision 0002's step 5, the database's dialect. A
+  plan is compiled again when the description changes, as the description is read again today.
+- **A cursor's rows** are read within the `RESULT` phase, as today, without a phase or events of their own. Reading
+  rows lazily is not part of this decision.
+- **The transaction** stays around the run: `TransactionScope` decides on which connection a call runs, before the
+  plan runs, and is not a phase.
+- **The `CallListener`** is internal. A public one, for an application's own timing or metrics, waits until an
+  application needs it.
