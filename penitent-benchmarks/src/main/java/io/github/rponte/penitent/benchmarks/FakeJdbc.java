@@ -35,9 +35,22 @@ final class FakeJdbc {
 	private final int driver;
 	private final Connection connection;
 
+	/** Oracle's own connection, which builds a {@code Struct}, an {@code Array} or a LOB to send; or {@code null}. */
+	private OracleConnection builder;
+
 	/** A driver of version 23, the one the benchmarks build with. */
 	FakeJdbc(Answers answers) {
 		this(answers, 23);
+	}
+
+	/**
+	 * Builds what a call sends of a composite type, an OBJECT's {@code Struct} or a collection's {@code Array}, with
+	 * Oracle's own driver on {@code oracle}, as a call does: those objects hold the type's descriptor, which only the
+	 * driver makes. Its statements still run on the fake.
+	 */
+	FakeJdbc buildingWith(Connection oracle) throws java.sql.SQLException {
+		this.builder = oracle.unwrap(OracleConnection.class);
+		return this;
 	}
 
 	/**
@@ -80,7 +93,14 @@ final class FakeJdbc {
 		});
 	}
 
-	private Object connection(Object self, Method method, Object[] args) {
+	private Object connection(Object self, Method method, Object[] args) throws Throwable {
+		if (builder != null && method.getName().startsWith("create") && !method.getName().equals("createStatement")) {
+			try {
+				return method.invoke(builder, args);
+			} catch (java.lang.reflect.InvocationTargetException e) {
+				throw e.getCause();
+			}
+		}
 		return switch (method.getName()) {
 			case "prepareCall" -> statement((String) args[0]);
 			case "getMetaData" -> metadata();
