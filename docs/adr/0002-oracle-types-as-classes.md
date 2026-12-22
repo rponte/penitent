@@ -358,7 +358,10 @@ Classes, a hierarchy and typed values cost something on the path every call runs
 assumed. `penitent-benchmarks` ([#160](https://github.com/rponte/penitent/issues/160)) measures a call's own cost
 against a fake JDBC driver, with JDBC by hand as the floor. After #160 and
 [#236](https://github.com/rponte/penitent/issues/236), where reading a type's name on each check was 93% of a call's
-72 KB, a scalar call costs about 0.34 µs and 1 KB; a round trip to Oracle costs hundreds of microseconds or more.
+72 KB, and after #230's plan was kept per method, a scalar call by position cost 1.4 µs and 4.9 KB. The baseline of
+[#516](https://github.com/rponte/penitent/issues/516), taken on `main` before the migration, measures 1.9 µs and
+5.2 KB, against 33 ns and 208 bytes for the same call with JDBC by hand on the same fake; a round trip to Oracle costs
+hundreds of microseconds or more.
 
 **Where the design may cost:**
 
@@ -374,14 +377,14 @@ against a fake JDBC driver, with JDBC by hand as the floor. After #160 and
 **The budget of each step:**
 
 - **Allocation: no byte more per call on a scalar path, and none per element of a collection or row of a cursor,**
-  checked with `-prof gc`. Against 1 KB, a `Where` of 32 bytes or a `BigDecimal` of 40 is already a few percent, so
-  the rule is one of design: a `Where` built once per position as the method is described, an element's and a
+  checked with `-prof gc`. Against 5 KB, a `Where` of 32 bytes or a `BigDecimal` of 40 is under one percent, but one
+  per value, per element of 1,000 and per row adds up, so the rule is one of design: a `Where` built once per position as the method is described, an element's and a
   column's only for a refusal, the position an `int` until then; a message only when shown; `OracleNumber`'s `D`
   chosen not to convert a `Long` for nothing. Allocation is what a high throughput pays for, in garbage collection,
   which is why #160 was done.
-- **Time: at most 10% or 50 ns more per call, whichever is larger, and only beyond the measured noise.** 5% of
-  0.34 µs is 17 ns, within the 2% to 5% a run of JMH on one machine varies by: a budget below the noise would judge
-  the noise. Above the budget, the step's pull request shows where, with a JFR profile, or changes.
+- **Time: at most 10% or 50 ns more per call, whichever is larger, and only beyond the measured noise.** 10% of a
+  scalar call's 1.9 µs is 190 ns; the spread between three runs of #516's baseline was 1% to 14% by scenario, 8% for
+  that call: a budget below the noise would judge the noise. Above the budget, the step's pull request shows where, with a JFR profile, or changes.
 - **The first call,** describe and validation, measured apart, in JMH's single-shot mode, is expected to improve, the
   type being resolved once; a worse one is a sign of a mistake in the design.
 
