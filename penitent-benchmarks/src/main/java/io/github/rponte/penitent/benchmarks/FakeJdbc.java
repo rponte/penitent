@@ -97,6 +97,7 @@ final class FakeJdbc {
 		return proxy(DatabaseMetaData.class, (self, method, args) -> switch (method.getName()) {
 			case "getDriverMajorVersion" -> driver;
 			case "getDatabaseMajorVersion" -> 23;
+			case "getDatabaseMinorVersion" -> 26;
 			case "getDriverVersion" -> driver == 23 ? "23.26.3.0.0" : driver + ".0.0.0.0";
 			case "getDatabaseProductVersion" -> "Oracle AI Database 23.26.0.0.0";
 			default -> defaultOf(method);
@@ -126,13 +127,29 @@ final class FakeJdbc {
 		if (type == boolean.class) {
 			return false;
 		}
-		if (type == int.class || type == long.class || type == short.class || type == byte.class) {
-			return type == long.class ? 0L : type == short.class ? (short) 0 : type == byte.class ? (byte) 0 : 0;
+		// one return per type: a conditional expression of them would widen every one to a long or a double
+		if (type == int.class) {
+			return 0;
 		}
-		if (type == double.class || type == float.class) {
-			return type == float.class ? 0f : 0d;
+		if (type == long.class) {
+			return 0L;
 		}
-		return type == char.class ? '\0' : null;
+		if (type == short.class) {
+			return (short) 0;
+		}
+		if (type == byte.class) {
+			return (byte) 0;
+		}
+		if (type == double.class) {
+			return 0d;
+		}
+		if (type == float.class) {
+			return 0f;
+		}
+		if (type == char.class) {
+			return '\0';
+		}
+		return null;
 	}
 
 	@SuppressWarnings("unchecked")
