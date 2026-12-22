@@ -684,12 +684,13 @@ final class RoutineCall {
 					types.converters(), carriers);
 		});
 		CallListener log = CallLog.routine(routine.qualifiedName(), method, plan.layout().statement());
+		log.beforeRun();
 		try {
 			Object result = call(routine, method, args, expectsResult, connection, plan, log);
-			log.afterSuccess();
+			log.afterRun();
 			return result;
 		} catch (RuntimeException e) {
-			log.afterFailure(e);
+			log.afterRunFailure(e);
 			throw e;
 		}
 	}
@@ -741,12 +742,13 @@ final class RoutineCall {
 				}
 			}
 
-			log.beforeExecute();
+			log.beforeRoundTrip();
 			try {
 				Jdbc.execute(statement, sql, routine.qualifiedName());
 			} catch (SqlFailure e) {
 				throw RefusedAtTheCall.explained(e, routine, args);
 			}
+			log.afterRoundTrip();
 			try {
 				readOutParameters(statement, routine, args, plan, connection, log);
 				log.afterOuts();

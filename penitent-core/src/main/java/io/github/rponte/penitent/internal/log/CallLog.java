@@ -207,6 +207,17 @@ public final class CallLog implements CallListener {
 		}
 	}
 
+	/** Logged as the call log is created, by {@link #routine} or {@link #block}, with what each has at hand. */
+	@Override
+	public void beforeRun() {
+		// the plan reaches the listener from decision 0003's step 4; until then the factory logs what it has
+	}
+
+	/** Nothing to log: the elapsed time is logged as the run ends. */
+	@Override
+	public void afterRoundTrip() {
+	}
+
 	/** All the {@code OUT} values in a single entry, like the values sent. */
 	@Override
 	public void afterOuts() {
@@ -215,9 +226,9 @@ public final class CallLog implements CallListener {
 		}
 	}
 
-	/** Before executing, because that is when everything that was sent is known. */
+	/** Before the round trip, because that is when everything that was sent is known. */
 	@Override
-	public void beforeExecute() {
+	public void beforeRoundTrip() {
 		if (sent != null) {
 			lines(BINDS, true, "-> with bind values", sent.isEmpty() ? "(none)" : values(sent));
 		}
@@ -260,7 +271,7 @@ public final class CallLog implements CallListener {
 	}
 
 	@Override
-	public void afterSuccess() {
+	public void afterRun() {
 		if (CALLS.isDebugEnabled()) {
 			CALLS.debug("<- completed        : {} ms", elapsedMillis(start));
 		}
@@ -268,7 +279,7 @@ public final class CallLog implements CallListener {
 
 	/** One line, without a stack trace: the exception already reaches the caller. */
 	@Override
-	public void afterFailure(RuntimeException e) {
+	public void afterRunFailure(RuntimeException e) {
 		if (CALLS.isDebugEnabled()) {
 			Throwable cause = e instanceof Dictionary.SqlFailure && e.getCause() != null ? e.getCause() : e;
 			CALLS.debug("<- failed           : {} ms: {}: {}", elapsedMillis(start), cause.getClass().getSimpleName(),
