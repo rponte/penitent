@@ -192,10 +192,27 @@ public final class ScalarCodec {
 				// an instant, written in UTC: in the session's zone, which is the JVM's, it would differ by machine (#199)
 				return TextConversions.isoText(unwrapOracleTimestamp(value, connection), true);
 			}
-			return convert(unwrapOracleTimestamp(value, connection), targetType, conversion);
+			return convert(unwrapOracleTimestamp(lobText(value, targetType), connection), targetType, conversion);
 		} catch (IllegalArgumentException | ArithmeticException e) {
 			throw new ConversionException("cannot convert '" + value + "' to " + targetType.getName()
 					+ ": " + e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * A {@code CLOB} or an {@code NCLOB} read into a Java type other than a {@code Clob}: its text, as a {@code VARCHAR2}
+	 * gives it, for a number, a {@code Character}, an enum, a {@code UUID} or a {@code Boolean} to read from it. The
+	 * driver's {@code Clob} went to their converters as an object, and the read failed after the routine had run (#523).
+	 */
+	private static Object lobText(Object value, Class<?> targetType) {
+		if (!(value instanceof java.sql.Clob clob) || java.sql.Clob.class.isAssignableFrom(targetType)
+				|| targetType == Object.class) {
+			return value;
+		}
+		try {
+			return clob.getSubString(1, Math.toIntExact(clob.length()));
+		} catch (SQLException e) {
+			throw new ConversionException("failed to read a CLOB: " + e.getMessage(), e);
 		}
 	}
 
