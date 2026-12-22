@@ -61,7 +61,7 @@ final class RoutineCall {
 	private final ConcurrentMap<Method, RoutineMetadata> routines = new ConcurrentHashMap<>();
 
 	/** Each method's call plan, built once per description and driver (#160). */
-	private final CallPlans<CallPlan> plans = new CallPlans<>();
+	private final CallPlans<RoutinePlan> plans = new CallPlans<>();
 
 	/** Where the package, or the standalone routines, were found: resolved once, not per method (#169). */
 	private final RoutineMetadata.Names names = new RoutineMetadata.Names();
@@ -267,9 +267,10 @@ final class RoutineCall {
 	Object encodeParameter(Method method, int index, Object value, Connection connection) throws SQLException {
 		RoutineMetadata routine = describeOnce(method, connection);
 		Argument target = routine.parameters().get(index);
-		java.lang.reflect.Parameter javaParameter = method.getParameters()[index];
-		Object encoded = encoder.encodeForWriting(toDatabase(value, method, javaParameter, target, routine), target,
-				javaParameter.getAnnotation(PlsqlBoolean.class), routine.schema(), connection);
+		RoutinePlan.ArgumentPlan argument = RoutinePlan.argument(method, method.getParameters()[index], target,
+				new CallPlan.Slot(CallPlan.Slot.NONE, CallPlan.Slot.NONE), types.converters());
+		Object encoded = encoder.encodeForWriting(toDatabase(value, argument, routine), target, argument.literals(),
+				routine.schema(), connection);
 		if (!target.isJson() && !target.isStruct() && !target.isCollection()) {
 			// a value a call could not send (#460)
 			DatabaseCharset.requireHeld(encoded, scalarOf(target), target.name() + " of " + routine.qualifiedName(),
@@ -678,8 +679,9 @@ final class RoutineCall {
 		// a type that the driver does not know, such as JSON with driver 19, is converted in the database
 		DriverProfile profile = DriverProfile.of(connection);
 		Carriers carriers = Carriers.of(profile);
-		CallPlan plan = plans.of(method, routine, profile, p -> routine.callPlan(args.length, expectsResult, carriers));
-		CallListener log = CallLog.routine(routine.qualifiedName(), method, plan.statement());
+		RoutinePlan plan = plans.of(method, routine, profile, p -> RoutinePlan.of(method, routine,
+				routine.callPlan(args.length, expectsResult, carriers), types.converters()));
+		CallListener log = CallLog.routine(routine.qualifiedName(), method, plan.call().statement());
 		try {
 			Object result = call(routine, method, args, expectsResult, connection, plan, log, carriers);
 			log.afterSuccess();
@@ -691,25 +693,24 @@ final class RoutineCall {
 	}
 
 	private Object call(RoutineMetadata routine, Method method, Object[] args, boolean expectsResult,
-			Connection connection, CallPlan plan, CallListener log, Carriers carriers) {
-		List<Argument> parameters = routine.parameters();
-		String sql = plan.statement().sql();
+			Connection connection, RoutinePlan plan, CallListener log, Carriers carriers) {
+		String sql = plan.call().statement().sql();
 
 		try (CallableStatement statement = connection.prepareCall(sql)) {
 
 			if (expectsResult) {
 				try {
-					registerOut(statement, plan.result(), routine.returnValue().orElseThrow(), routine.schema(),
+					registerOut(statement, plan.call().result(), routine.returnValue().orElseThrow(), routine.schema(),
 							connection, carriers);
 				} catch (DriverFailure e) {
 					throw bindingFailure(e, "the return value of " + routine.qualifiedName(), sql);
 				}
 			}
-			java.lang.reflect.Parameter[] javaParameters = method.getParameters();
 			for (int i = 0; i < args.length; i++) {
-				Argument parameter = parameters.get(i);
-				CallPlan.Slot slot = plan.slot(i);
-				PlsqlBoolean literals = javaParameters[i].getAnnotation(PlsqlBoolean.class);
+				RoutinePlan.ArgumentPlan argument = plan.arguments().get(i);
+				Argument parameter = argument.argument();
+				CallPlan.Slot slot = argument.slot();
+				PlsqlBoolean literals = argument.literals();
 				try {
 					if (parameter.isOut()) {
 						if (args[i] == null) {
@@ -720,8 +721,7 @@ final class RoutineCall {
 						boolean sentAsLob = false;
 						if (parameter.isIn()) {
 							Object bound = bindValue(statement, slot.in(), toDatabase(((PlsqlOut<?>) args[i]).get(),
-									method, javaParameters[i], parameter, routine), parameter, literals, routine,
-									connection, log, carriers);
+									argument, routine), argument, literals, routine, connection, log, carriers);
 							sentAsLob = PlsqlSizes.sentAsLob(bound, parameter, connection);
 						}
 						if (sentAsLob) {
@@ -731,8 +731,8 @@ final class RoutineCall {
 							registerOut(statement, slot.out(), parameter, routine.schema(), connection, carriers);
 						}
 					} else {
-						bindValue(statement, slot.in(), toDatabase(args[i], method, javaParameters[i], parameter,
-								routine), parameter, literals, routine, connection, log, carriers);
+						bindValue(statement, slot.in(), toDatabase(args[i], argument, routine), argument, literals,
+								routine, connection, log, carriers);
 					}
 				} catch (DriverFailure e) {
 					throw bindingFailure(e, parameter.name() + " of " + routine.qualifiedName(), sql);
@@ -746,14 +746,14 @@ final class RoutineCall {
 				throw RefusedAtTheCall.explained(e, routine, args);
 			}
 			try {
-				readOutParameters(statement, routine, method, args, plan, connection, log);
+				readOutParameters(statement, routine, args, plan, connection, log);
 				log.afterOuts();
 				if (!expectsResult) {
 					return null;
 				}
 				try {
-					return decoder.decodeValue(statement, plan.result(), routine.returnValue().orElseThrow(),
-							JavaTarget.ofReturn(method, types.converters()), routine, connection, log, null);
+					return decoder.decodeValue(statement, plan.call().result(), routine.returnValue().orElseThrow(),
+							plan.result(), routine, connection, log, null);
 				} catch (ScalarCodec.ConversionException e) {
 					throw new PlsqlMappingException("the return value of " + routine.qualifiedName() + ": "
 							+ e.getMessage(), e);
@@ -785,14 +785,13 @@ final class RoutineCall {
 	 * The value that actually goes to the database. A whole collection that is null does not go through the converter.
 	 * A JSON value goes as its text, which {@link JsonCodec#text} writes from a {@code Map}, a {@code List} or a scalar.
 	 */
-	private Object toDatabase(Object value, Method method, java.lang.reflect.Parameter javaParameter,
-			Argument parameter, RoutineMetadata routine) {
-		Object converted = textOfDocument(converted(RoutineMetadata.converterOf(method, javaParameter,
-				types.converters()), value, parameter.name(), routine));
+	private static Object toDatabase(Object value, RoutinePlan.ArgumentPlan argument, RoutineMetadata routine) {
+		Argument parameter = argument.argument();
+		Object converted = textOfDocument(converted(argument.converter(), value, parameter.name(), routine));
 		if (!parameter.isJson()) {
 			// a scalar of another kind than its target's, converted in Java or refused, whatever the session (#199)
 			return parameter.isStruct() || parameter.isCollection() ? converted
-					: TextConversions.toSend(converted, scalarOf(parameter),
+					: TextConversions.toSend(converted, argument.scalar(),
 							parameter.name() + " of " + routine.qualifiedName());
 		}
 		try {
@@ -827,19 +826,17 @@ final class RoutineCall {
 		}
 	}
 
-	private void readOutParameters(CallableStatement statement, RoutineMetadata routine, Method method,
-			Object[] args, CallPlan plan, Connection connection, CallListener log) throws SQLException {
-		List<Argument> parameters = routine.parameters();
-		java.lang.reflect.Parameter[] javaParameters = method.getParameters();
-
+	private void readOutParameters(CallableStatement statement, RoutineMetadata routine, Object[] args,
+			RoutinePlan plan, Connection connection, CallListener log) throws SQLException {
 		for (int i = 0; i < args.length; i++) {
-			if (parameters.get(i).isOut()) {
-				JavaTarget target = JavaTarget.ofOut(method, javaParameters[i], parameters.get(i), types.converters());
+			RoutinePlan.ArgumentPlan argument = plan.arguments().get(i);
+			if (argument.out() != null) {
+				Argument parameter = argument.argument();
 				try {
-					PlsqlOutAccess.set((PlsqlOut<?>) args[i], decoder.decodeValue(statement, plan.slot(i).out(),
-							parameters.get(i), target, routine, connection, log, parameters.get(i).name()));
+					PlsqlOutAccess.set((PlsqlOut<?>) args[i], decoder.decodeValue(statement, argument.slot().out(),
+							parameter, argument.out(), routine, connection, log, parameter.name()));
 				} catch (ScalarCodec.ConversionException e) {
-					throw new PlsqlMappingException(parameters.get(i).name() + " of " + routine.qualifiedName() + ": "
+					throw new PlsqlMappingException(parameter.name() + " of " + routine.qualifiedName() + ": "
 							+ e.getMessage(), e);
 				}
 			}
@@ -869,9 +866,10 @@ final class RoutineCall {
 	}
 
 	/** Binds {@code value} to {@code parameter}, and returns it as bound. */
-	private Object bindValue(CallableStatement statement, int position, Object value, Argument parameter,
+	private Object bindValue(CallableStatement statement, int position, Object value, RoutinePlan.ArgumentPlan argument,
 			PlsqlBoolean literals, RoutineMetadata routine, Connection connection, CallListener log, Carriers carriers)
 			throws SQLException {
+		Argument parameter = argument.argument();
 		String schema = routine.schema();
 		Object bindable = encoder.encode(value, parameter, literals, schema, connection);
 		// what PL/SQL cannot hold, before the call (#215)
@@ -879,7 +877,7 @@ final class RoutineCall {
 		// a character the database's character set has not, which Oracle would replace, silently (#460)
 		// a CLOB's text is checked as it goes in the temporary LOB, which the encoder made of it
 		DatabaseCharset.requireHeld(bindable instanceof java.sql.Clob && !(bindable instanceof java.sql.NClob)
-				? ScalarCodec.encode(value, ScalarCodec.ValueConversion.DEFAULT) : bindable, scalarOf(parameter),
+				? ScalarCodec.encode(value, ScalarCodec.ValueConversion.DEFAULT) : bindable, argument.scalar(),
 				parameter.name() + " of " + routine.qualifiedName(), connection);
 		log.bound(parameter.name(), bindable);
 		Optional<Carrier> carrier = carriers.of(parameter);
