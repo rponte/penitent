@@ -31,7 +31,7 @@ class CallStatementTest {
 	}
 
 	private static CallStatement statement(RoutineMetadata routine, int arguments, boolean function, Carriers carriers) {
-		CallStatement statement = routine.callPlan(arguments, function, carriers).statement();
+		CallStatement statement = routine.statementLayout(arguments, function, carriers).statement();
 		// whatever the layout, the log shows the SQL that was sent
 		assertThat(statement.prettySql().replaceAll("\\s", "")).isEqualTo(statement.sql().replaceAll("\\s", ""));
 		return statement;

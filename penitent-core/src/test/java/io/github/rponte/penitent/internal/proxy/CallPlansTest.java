@@ -11,7 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.internal.driver.DriverProfile;
-import io.github.rponte.penitent.internal.metadata.CallPlan;
+import io.github.rponte.penitent.internal.metadata.StatementLayout;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
@@ -32,13 +32,13 @@ class CallPlansTest {
 	private static final DriverProfile DRIVER_23 = new DriverProfile(23, 23);
 	private static final DriverProfile DRIVER_19 = new DriverProfile(19, 23);
 
-	private final CallPlans<CallPlan> plans = new CallPlans<>();
+	private final CallPlans<StatementLayout> plans = new CallPlans<>();
 	private final AtomicInteger built = new AtomicInteger();
 
-	/** Builds a new plan on each call, counting them, as {@link RoutineMetadata#callPlan} does. */
-	private final Function<DriverProfile, CallPlan> build = profile -> {
+	/** Builds a new plan on each call, counting them, as {@link RoutineMetadata#statementLayout} does. */
+	private final Function<DriverProfile, StatementLayout> build = profile -> {
 		built.incrementAndGet();
-		return new CallPlan(null, CallPlan.Slot.NONE, List.of());
+		return new StatementLayout(null, StatementLayout.Positions.NONE, List.of());
 	};
 
 	@Test
@@ -46,8 +46,8 @@ class CallPlansTest {
 	void reused() {
 		RoutineMetadata routine = routine("PLACE");
 
-		CallPlan first = plans.of(PLACE, routine, DRIVER_23, build);
-		CallPlan second = plans.of(PLACE, routine, DRIVER_23, build);
+		StatementLayout first = plans.of(PLACE, routine, DRIVER_23, build);
+		StatementLayout second = plans.of(PLACE, routine, DRIVER_23, build);
 
 		assertThat(second).isSameAs(first);
 		assertThat(built).hasValue(1);
@@ -58,9 +58,9 @@ class CallPlansTest {
 	void described_again() {
 		RoutineMetadata before = routine("PLACE");
 		RoutineMetadata again = routine("PLACE");
-		CallPlan first = plans.of(PLACE, before, DRIVER_23, build);
+		StatementLayout first = plans.of(PLACE, before, DRIVER_23, build);
 
-		CallPlan second = plans.of(PLACE, again, DRIVER_23, build);
+		StatementLayout second = plans.of(PLACE, again, DRIVER_23, build);
 
 		assertThat(again).isEqualTo(before);
 		assertThat(second).isNotSameAs(first);
@@ -75,8 +75,8 @@ class CallPlansTest {
 	void two_drivers() {
 		RoutineMetadata routine = routine("PLACE");
 
-		CallPlan for23 = plans.of(PLACE, routine, DRIVER_23, build);
-		CallPlan for19 = plans.of(PLACE, routine, DRIVER_19, build);
+		StatementLayout for23 = plans.of(PLACE, routine, DRIVER_23, build);
+		StatementLayout for19 = plans.of(PLACE, routine, DRIVER_19, build);
 
 		assertThat(for19).isNotSameAs(for23);
 		assertThat(plans.of(PLACE, routine, DRIVER_23, build)).isSameAs(for23);
@@ -87,8 +87,8 @@ class CallPlansTest {
 	@Test
 	@DisplayName("each method keeps its own plan")
 	void two_methods() {
-		CallPlan place = plans.of(PLACE, routine("PLACE"), DRIVER_23, build);
-		CallPlan cancel = plans.of(CANCEL, routine("CANCEL"), DRIVER_23, build);
+		StatementLayout place = plans.of(PLACE, routine("PLACE"), DRIVER_23, build);
+		StatementLayout cancel = plans.of(CANCEL, routine("CANCEL"), DRIVER_23, build);
 
 		assertThat(cancel).isNotSameAs(place);
 		assertThat(built).hasValue(2);
@@ -101,7 +101,7 @@ class CallPlansTest {
 
 		plans.of(PLACE, routine("PLACE"), DRIVER_19, profile -> {
 			given[0] = profile;
-			return new CallPlan(null, CallPlan.Slot.NONE, List.of());
+			return new StatementLayout(null, StatementLayout.Positions.NONE, List.of());
 		});
 
 		assertThat(given[0]).isEqualTo(DRIVER_19);

@@ -35,7 +35,7 @@ import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.log.CallListener;
 import io.github.rponte.penitent.internal.log.CallLog;
 import io.github.rponte.penitent.internal.metadata.Dictionary.SqlFailure;
-import io.github.rponte.penitent.internal.metadata.CallPlan;
+import io.github.rponte.penitent.internal.metadata.StatementLayout;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.Dictionary;
 import io.github.rponte.penitent.internal.metadata.OutParameters;
@@ -268,7 +268,7 @@ final class RoutineCall {
 		RoutineMetadata routine = describeOnce(method, connection);
 		Argument target = routine.parameters().get(index);
 		RoutinePlan.ArgumentPlan argument = RoutinePlan.argument(method, method.getParameters()[index], target,
-				new CallPlan.Slot(CallPlan.Slot.NONE, CallPlan.Slot.NONE), types.converters(), null);
+				new StatementLayout.Positions(StatementLayout.Positions.NONE, StatementLayout.Positions.NONE), types.converters(), null);
 		Object encoded = encoder.encodeForWriting(toDatabase(value, argument, routine), target, argument.literals(),
 				routine.schema(), connection);
 		if (!target.isJson() && !target.isStruct() && !target.isCollection()) {
@@ -680,10 +680,10 @@ final class RoutineCall {
 		DriverProfile profile = DriverProfile.of(connection);
 		RoutinePlan plan = plans.of(method, routine, profile, p -> {
 			Carriers carriers = Carriers.of(p);
-			return RoutinePlan.of(method, routine, routine.callPlan(args.length, expectsResult, carriers),
+			return RoutinePlan.of(method, routine, routine.statementLayout(args.length, expectsResult, carriers),
 					types.converters(), carriers);
 		});
-		CallListener log = CallLog.routine(routine.qualifiedName(), method, plan.call().statement());
+		CallListener log = CallLog.routine(routine.qualifiedName(), method, plan.layout().statement());
 		try {
 			Object result = call(routine, method, args, expectsResult, connection, plan, log);
 			log.afterSuccess();
@@ -696,13 +696,13 @@ final class RoutineCall {
 
 	private Object call(RoutineMetadata routine, Method method, Object[] args, boolean expectsResult,
 			Connection connection, RoutinePlan plan, CallListener log) {
-		String sql = plan.call().statement().sql();
+		String sql = plan.layout().statement().sql();
 
 		try (CallableStatement statement = connection.prepareCall(sql)) {
 
 			if (expectsResult) {
 				try {
-					registerOut(statement, plan.call().result(), routine.returnValue().orElseThrow(),
+					registerOut(statement, plan.layout().result(), routine.returnValue().orElseThrow(),
 							plan.resultCarrier(), routine.schema(), connection);
 				} catch (DriverFailure e) {
 					throw bindingFailure(e, "the return value of " + routine.qualifiedName(), sql);
@@ -711,7 +711,7 @@ final class RoutineCall {
 			for (int i = 0; i < args.length; i++) {
 				RoutinePlan.ArgumentPlan argument = plan.arguments().get(i);
 				Argument parameter = argument.argument();
-				CallPlan.Slot slot = argument.slot();
+				StatementLayout.Positions slot = argument.positions();
 				PlsqlBoolean literals = argument.literals();
 				try {
 					if (parameter.isOut()) {
@@ -754,7 +754,7 @@ final class RoutineCall {
 					return null;
 				}
 				try {
-					return decoder.decodeValue(statement, plan.call().result(), routine.returnValue().orElseThrow(),
+					return decoder.decodeValue(statement, plan.layout().result(), routine.returnValue().orElseThrow(),
 							plan.result(), routine, connection, log, null);
 				} catch (ScalarCodec.ConversionException e) {
 					throw new PlsqlMappingException("the return value of " + routine.qualifiedName() + ": "
@@ -835,7 +835,7 @@ final class RoutineCall {
 			if (argument.out() != null) {
 				Argument parameter = argument.argument();
 				try {
-					PlsqlOutAccess.set((PlsqlOut<?>) args[i], decoder.decodeValue(statement, argument.slot().out(),
+					PlsqlOutAccess.set((PlsqlOut<?>) args[i], decoder.decodeValue(statement, argument.positions().out(),
 							parameter, argument.out(), routine, connection, log, parameter.name()));
 				} catch (ScalarCodec.ConversionException e) {
 					throw new PlsqlMappingException(parameter.name() + " of " + routine.qualifiedName() + ": "
