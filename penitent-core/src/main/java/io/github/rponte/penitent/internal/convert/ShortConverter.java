@@ -4,6 +4,6 @@ final class ShortConverter implements BuiltInConverter<Short> {
 
 	@Override
 	public Short fromDatabase(Object raw) {
-		return BigDecimalConverter.read(raw).shortValueExact();
+		return BigDecimalConverter.readWhole(raw).shortValueExact();
 	}
 }

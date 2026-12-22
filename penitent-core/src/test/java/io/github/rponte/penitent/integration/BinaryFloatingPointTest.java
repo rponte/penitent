@@ -157,7 +157,8 @@ class BinaryFloatingPointTest extends OracleIntegrationTest {
 	@DisplayName("a parameter takes a value the type holds, of any numeric type, as that value")
 	void parameters_take_what_the_type_holds() {
 		assertThat(binary.longToDouble(1L << 53)).isEqualTo(1L << 53);
-		// read as a Double: as a Long, it reads back as 1152921504606847000, a bug of reading of its own
+		// read back into a Long as the value the type holds, not its shortest decimal's digits (#520)
+		assertThat(binary.longToDouble(1L << 60)).isEqualTo(1L << 60);
 		assertThat(binary.longAsDouble(1L << 60)).isEqualTo((double) (1L << 60));
 		assertThat(binary.decimalToDouble(new BigDecimal("0.1"))).isEqualByComparingTo("0.1");
 		assertThat(binary.bigIntegerToDouble(BigInteger.valueOf(42))).isEqualByComparingTo("42");
