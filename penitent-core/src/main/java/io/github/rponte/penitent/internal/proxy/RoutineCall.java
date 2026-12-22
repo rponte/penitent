@@ -739,7 +739,11 @@ final class RoutineCall {
 			}
 
 			log.executing();
-			Jdbc.execute(statement, sql, routine.qualifiedName());
+			try {
+				Jdbc.execute(statement, sql, routine.qualifiedName());
+			} catch (SqlFailure e) {
+				throw RefusedAtTheCall.explained(e, routine, args);
+			}
 			try {
 				readOutParameters(statement, routine, method, args, plan, connection, log);
 				log.outsRead();
