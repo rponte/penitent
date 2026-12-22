@@ -32,6 +32,7 @@ import io.github.rponte.penitent.internal.driver.Carrier;
 import io.github.rponte.penitent.internal.driver.Carriers;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
+import io.github.rponte.penitent.internal.log.CallListener;
 import io.github.rponte.penitent.internal.log.CallLog;
 import io.github.rponte.penitent.internal.metadata.Dictionary.SqlFailure;
 import io.github.rponte.penitent.internal.metadata.CallPlan;
@@ -678,7 +679,7 @@ final class RoutineCall {
 		DriverProfile profile = DriverProfile.of(connection);
 		Carriers carriers = Carriers.of(profile);
 		CallPlan plan = plans.of(method, routine, profile, p -> routine.callPlan(args.length, expectsResult, carriers));
-		CallLog log = CallLog.routine(routine.qualifiedName(), method, plan.statement());
+		CallListener log = CallLog.routine(routine.qualifiedName(), method, plan.statement());
 		try {
 			Object result = call(routine, method, args, expectsResult, connection, plan, log, carriers);
 			log.afterSuccess();
@@ -690,7 +691,7 @@ final class RoutineCall {
 	}
 
 	private Object call(RoutineMetadata routine, Method method, Object[] args, boolean expectsResult,
-			Connection connection, CallPlan plan, CallLog log, Carriers carriers) {
+			Connection connection, CallPlan plan, CallListener log, Carriers carriers) {
 		List<Argument> parameters = routine.parameters();
 		String sql = plan.statement().sql();
 
@@ -827,7 +828,7 @@ final class RoutineCall {
 	}
 
 	private void readOutParameters(CallableStatement statement, RoutineMetadata routine, Method method,
-			Object[] args, CallPlan plan, Connection connection, CallLog log) throws SQLException {
+			Object[] args, CallPlan plan, Connection connection, CallListener log) throws SQLException {
 		List<Argument> parameters = routine.parameters();
 		java.lang.reflect.Parameter[] javaParameters = method.getParameters();
 
@@ -869,7 +870,7 @@ final class RoutineCall {
 
 	/** Binds {@code value} to {@code parameter}, and returns it as bound. */
 	private Object bindValue(CallableStatement statement, int position, Object value, Argument parameter,
-			PlsqlBoolean literals, RoutineMetadata routine, Connection connection, CallLog log, Carriers carriers)
+			PlsqlBoolean literals, RoutineMetadata routine, Connection connection, CallListener log, Carriers carriers)
 			throws SQLException {
 		String schema = routine.schema();
 		Object bindable = encoder.encode(value, parameter, literals, schema, connection);
