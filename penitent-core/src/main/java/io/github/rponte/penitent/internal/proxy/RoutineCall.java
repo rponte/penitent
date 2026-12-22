@@ -681,10 +681,10 @@ final class RoutineCall {
 		CallLog log = CallLog.routine(routine.qualifiedName(), method, plan.statement());
 		try {
 			Object result = call(routine, method, args, expectsResult, connection, plan, log, carriers);
-			log.completed();
+			log.afterSuccess();
 			return result;
 		} catch (RuntimeException e) {
-			log.failed(e);
+			log.afterFailure(e);
 			throw e;
 		}
 	}
@@ -738,7 +738,7 @@ final class RoutineCall {
 				}
 			}
 
-			log.executing();
+			log.beforeExecute();
 			try {
 				Jdbc.execute(statement, sql, routine.qualifiedName());
 			} catch (SqlFailure e) {
@@ -746,7 +746,7 @@ final class RoutineCall {
 			}
 			try {
 				readOutParameters(statement, routine, method, args, plan, connection, log);
-				log.outsRead();
+				log.afterOuts();
 				if (!expectsResult) {
 					return null;
 				}
@@ -880,7 +880,7 @@ final class RoutineCall {
 		DatabaseCharset.requireHeld(bindable instanceof java.sql.Clob && !(bindable instanceof java.sql.NClob)
 				? ScalarCodec.encode(value, ScalarCodec.ValueConversion.DEFAULT) : bindable, scalarOf(parameter),
 				parameter.name() + " of " + routine.qualifiedName(), connection);
-		log.sent(parameter.name(), bindable);
+		log.bound(parameter.name(), bindable);
 		Optional<Carrier> carrier = carriers.of(parameter);
 		if (bindable == null) {
 			bindNull(statement, position, parameter, schema, connection, carriers);

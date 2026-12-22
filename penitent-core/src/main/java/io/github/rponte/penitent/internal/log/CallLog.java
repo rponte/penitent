@@ -42,7 +42,7 @@ import io.github.rponte.penitent.internal.metadata.Dictionary;
  * A line break inside a value is shown as {@code \n}, so that no value can create a line that looks
  * like a record from the library.
  */
-public final class CallLog {
+public final class CallLog implements CallListener {
 
 	static final String CALL = "io.github.rponte.penitent.call";
 	static final String BIND = "io.github.rponte.penitent.bind";
@@ -186,33 +186,38 @@ public final class CallLog {
 				javaType.getSimpleName(), String.join(", ", names), typeName);
 	}
 
-	public void sent(String name, Object value) {
+	@Override
+	public void bound(String name, Object value) {
 		if (sent != null) {
 			sent.add(new String[] { name, format(value) });
 		}
 	}
 
-	public void result(Object value) {
+	@Override
+	public void resultRead(Object value) {
 		if (BINDS.isTraceEnabled()) {
 			lines(BINDS, true, "<- result", format(value));
 		}
 	}
 
-	public void out(String name, Object value) {
+	@Override
+	public void outRead(String name, Object value) {
 		if (outs != null) {
 			outs.add(new String[] { name, format(value) });
 		}
 	}
 
 	/** All the {@code OUT} values in a single entry, like the values sent. */
-	public void outsRead() {
+	@Override
+	public void afterOuts() {
 		if (outs != null && !outs.isEmpty()) {
 			lines(BINDS, true, "<- OUT values", values(outs));
 		}
 	}
 
 	/** Before executing, because that is when everything that was sent is known. */
-	public void executing() {
+	@Override
+	public void beforeExecute() {
 		if (sent != null) {
 			lines(BINDS, true, "-> with bind values", sent.isEmpty() ? "(none)" : values(sent));
 		}
@@ -254,14 +259,16 @@ public final class CallLog {
 		}
 	}
 
-	public void completed() {
+	@Override
+	public void afterSuccess() {
 		if (CALLS.isDebugEnabled()) {
 			CALLS.debug("<- completed        : {} ms", elapsedMillis(start));
 		}
 	}
 
 	/** One line, without a stack trace: the exception already reaches the caller. */
-	public void failed(RuntimeException e) {
+	@Override
+	public void afterFailure(RuntimeException e) {
 		if (CALLS.isDebugEnabled()) {
 			Throwable cause = e instanceof Dictionary.SqlFailure && e.getCause() != null ? e.getCause() : e;
 			CALLS.debug("<- failed           : {} ms: {}: {}", elapsedMillis(start), cause.getClass().getSimpleName(),

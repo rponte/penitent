@@ -121,9 +121,9 @@ final class ValueDecoder {
 	/** A null {@code outName} means the function's return value. */
 	private static void received(CallLog log, String outName, Object value) {
 		if (outName == null) {
-			log.result(value);
+			log.resultRead(value);
 		} else {
-			log.out(outName, value);
+			log.outRead(outName, value);
 		}
 	}
 
