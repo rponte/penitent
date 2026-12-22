@@ -56,11 +56,12 @@ scripts/benchmark-baseline.sh
 ```
 
 It runs every benchmark three times, each on a new database, with `-prof gc`, and prints for each one the median of
-the runs, their spread, which is the noise a change is judged above, and the bytes allocated per call. Run it on `main`
-and on the change, and compare the two summaries. `RUNS=5` runs it more times; a benchmark's name runs only that one.
+the runs, their spread, which is the noise a change is judged above, and the bytes allocated per call, as the median of
+the runs and their range. Run it on `main` and on the change, and compare the two summaries. `RUNS=5` runs it more times; a benchmark's name runs only that one.
 
-A step's budget: no byte more per call on a scalar path, and none per element of a collection or row of a cursor; at
-most 10% or 50 ns more per call, whichever is larger, and only beyond the spread. A first call is expected to cost
+A step's budget: no byte more per call on a scalar path, and none per element of a collection or row of a cursor,
+beyond the range the same code allocates in from one run to the next, some tens of bytes; at most 10% or 50 ns more
+per call, whichever is larger, and only beyond the spread. A first call is expected to cost
 less, not more.
 
 ## Reading the numbers
