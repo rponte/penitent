@@ -1,6 +1,6 @@
 # Compatibility
 
-Status of version `0.37.0`, measured on Java 17 and 21, with Oracle AI Database 26ai
+Status of version `0.37.0`, measured on Java 17, 21 and 25, with Oracle AI Database 26ai
 (`gvenzl/oracle-free:23.26.4`) and `ojdbc17`, version 23.26.4; the whole suite also runs with drivers 21.24.0.0
 and 19.33.0.0, as [Driver versions](#driver-versions) details, and against
 Oracle Database 23ai (23.9), Oracle 21c (21.3) and Oracle 19c (19.33) with every one of those drivers, and Oracle 12.2
@@ -27,6 +27,13 @@ for, not the driver version, and each driver version comes in its own set: `ojdb
 in 19. The artifacts of a version are the same code, so the build tests each version with its newest artifact, the
 first one in the table; no difference between the artifacts of a version has ever shown up
 ([#304](https://github.com/rponte/penitent/issues/304)).
+
+The build compiles for Java 17 and runs the whole suite on Java 17 and 21 with `ojdbc17` on every database, and on
+Java 25 with `ojdbc17` on Oracle AI Database 26ai, as what Java 25 can change is the JVM's side, not the database's;
+the other artifacts run on Java 21 ([#448](https://github.com/rponte/penitent/issues/448)). Oracle's JDBC Developer's Guide
+lists `ojdbc17` for JDK 17, 19 and 21, `ojdbc11` of driver 21 up to JDK 19, and `ojdbc10` of driver 19 up to JDK 17:
+Java 25 is measured, with driver 23, not listed by Oracle. On Java 25, the only warning is from the tests' own
+libraries, ByteBuddy calling `sun.misc.Unsafe`; none from the driver, HikariCP or Spring.
 
 | Driver | Artifacts | Status |
 |---|---|---|

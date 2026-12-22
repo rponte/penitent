@@ -283,7 +283,7 @@ in the [roadmap](docs/roadmap.md#by-design).
 ## Compatibility
 
 <!-- runs-on -->
-Java 17 or 21, and Oracle JDBC driver 19, 21 or 23, from `ojdbc8` to `ojdbc17`, against:
+Java 17, 21 or 25, and Oracle JDBC driver 19, 21 or 23, from `ojdbc8` to `ojdbc17`, against:
 
 | Oracle JDBC driver | Oracle 26ai | Oracle 23ai | Oracle 21c | Oracle 19c | Oracle 12.2 |
 |---|:---:|:---:|:---:|:---:|:---:|

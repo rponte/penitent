@@ -103,6 +103,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- The build runs on Java 25 too ([#448](https://github.com/rponte/penitent/issues/448)), the LTS after 21: the whole
+  suite on Oracle AI Database 26ai with `ojdbc17`, on every pull request and on `main`, still compiled for Java 17.
+  It passes with no change to the library. Oracle's JDBC Developer's Guide lists `ojdbc17` for JDK 17, 19 and 21, so
+  Java 25 is stated as measured.
 - A JSON document in Java, a `Map`, a `List` or a `PlsqlJson`, is refused as JSON, not as XML, where a routine has
   no JSON parameter for it ([#437](https://github.com/rponte/penitent/issues/437)): it went to an `XMLTYPE` version or
   parameter, and the refusal said how to send XML, as for `DBMS_AQ.ENQUEUE` with a `Map` payload on Oracle 12.2. It
