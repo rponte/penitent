@@ -61,7 +61,7 @@ final class RoutineCall {
 	private final ConcurrentMap<Method, RoutineMetadata> routines = new ConcurrentHashMap<>();
 
 	/** Each method's call plan, built once per description and driver (#160). */
-	private final CallPlans<RoutinePlan> plans = new CallPlans<>();
+	private final CallPlans<CallPlan> plans = new CallPlans<>();
 
 	/** Where the package, or the standalone routines, were found: resolved once, not per method (#169). */
 	private final RoutineMetadata.Names names = new RoutineMetadata.Names();
@@ -267,7 +267,7 @@ final class RoutineCall {
 	Object encodeParameter(Method method, int index, Object value, Connection connection) throws SQLException {
 		RoutineMetadata routine = describeOnce(method, connection);
 		Argument target = routine.parameters().get(index);
-		RoutinePlan.ArgumentPlan argument = RoutinePlan.argument(method, method.getParameters()[index], target,
+		CallPlan.Slot argument = CallPlan.slot(method, method.getParameters()[index], target,
 				new StatementLayout.Positions(StatementLayout.Positions.NONE, StatementLayout.Positions.NONE), types.converters(), null);
 		Object encoded = encoder.encodeForWriting(toDatabase(value, argument, routine), target, argument.literals(),
 				routine.schema(), connection);
@@ -678,9 +678,9 @@ final class RoutineCall {
 			Connection connection) {
 		// a type that the driver does not know, such as JSON with driver 19, is converted in the database
 		DriverProfile profile = DriverProfile.of(connection);
-		RoutinePlan plan = plans.of(method, routine, profile, p -> {
+		CallPlan plan = plans.of(method, routine, profile, p -> {
 			Carriers carriers = Carriers.of(p);
-			return RoutinePlan.of(method, routine, routine.statementLayout(args.length, expectsResult, carriers),
+			return CallPlan.of(method, routine, routine.statementLayout(args.length, expectsResult, carriers),
 					types.converters(), carriers);
 		});
 		CallListener log = CallLog.routine(routine.qualifiedName(), method, plan.layout().statement());
@@ -696,7 +696,7 @@ final class RoutineCall {
 	}
 
 	private Object call(RoutineMetadata routine, Method method, Object[] args, boolean expectsResult,
-			Connection connection, RoutinePlan plan, CallListener log) {
+			Connection connection, CallPlan plan, CallListener log) {
 		String sql = plan.layout().statement().sql();
 
 		try (CallableStatement statement = connection.prepareCall(sql)) {
@@ -710,7 +710,7 @@ final class RoutineCall {
 				}
 			}
 			for (int i = 0; i < args.length; i++) {
-				RoutinePlan.ArgumentPlan argument = plan.arguments().get(i);
+				CallPlan.Slot argument = plan.slots().get(i);
 				Argument parameter = argument.argument();
 				StatementLayout.Positions slot = argument.positions();
 				PlsqlBoolean literals = argument.literals();
@@ -789,7 +789,7 @@ final class RoutineCall {
 	 * The value that actually goes to the database. A whole collection that is null does not go through the converter.
 	 * A JSON value goes as its text, which {@link JsonCodec#text} writes from a {@code Map}, a {@code List} or a scalar.
 	 */
-	private static Object toDatabase(Object value, RoutinePlan.ArgumentPlan argument, RoutineMetadata routine) {
+	private static Object toDatabase(Object value, CallPlan.Slot argument, RoutineMetadata routine) {
 		Argument parameter = argument.argument();
 		Object converted = textOfDocument(converted(argument.converter(), value, parameter.name(), routine));
 		if (!parameter.isJson()) {
@@ -831,9 +831,9 @@ final class RoutineCall {
 	}
 
 	private void readOutParameters(CallableStatement statement, RoutineMetadata routine, Object[] args,
-			RoutinePlan plan, Connection connection, CallListener log) throws SQLException {
+			CallPlan plan, Connection connection, CallListener log) throws SQLException {
 		for (int i = 0; i < args.length; i++) {
-			RoutinePlan.ArgumentPlan argument = plan.arguments().get(i);
+			CallPlan.Slot argument = plan.slots().get(i);
 			if (argument.out() != null) {
 				Argument parameter = argument.argument();
 				try {
@@ -869,7 +869,7 @@ final class RoutineCall {
 	}
 
 	/** Binds {@code value} to {@code parameter}, and returns it as bound. */
-	private Object bindValue(CallableStatement statement, int position, Object value, RoutinePlan.ArgumentPlan argument,
+	private Object bindValue(CallableStatement statement, int position, Object value, CallPlan.Slot argument,
 			PlsqlBoolean literals, RoutineMetadata routine, Connection connection, CallListener log)
 			throws SQLException {
 		Argument parameter = argument.argument();

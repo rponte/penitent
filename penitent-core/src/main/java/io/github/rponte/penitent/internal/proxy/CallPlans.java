@@ -6,7 +6,6 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.function.Function;
 
 import io.github.rponte.penitent.internal.driver.DriverProfile;
-import io.github.rponte.penitent.internal.metadata.StatementLayout;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 
 /**
@@ -26,7 +25,7 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
  * not change a plan, which depends on the routine's parameters and the driver only.
  *
  * <p>Two threads may build the same plan at once; the first stored wins, as in {@link Caches}. A plan, as a
- * {@link StatementLayout}, is immutable, and is shared by the calls on every thread.
+ * {@link CallPlan}, is immutable, and is shared by the calls on every thread.
  *
  * @param <P> the plan kept: what a method's call resolves once, from its description and the driver
  */
