@@ -1,6 +1,8 @@
 # 0002. Each scalar Oracle type as a class of its own
 
-- **Status:** Proposed, 2026-12-20. To discuss in [#513](https://github.com/rponte/penitent/issues/513) before any code.
+- **Status:** Accepted, 2026-12-22, after the discussion in [#513](https://github.com/rponte/penitent/issues/513).
+  Implemented in 0.38.0, after decision 0003's plan, with the dialect brought forward: see
+  [Migration](#migration).
 - **Module:** `penitent-core`, and `penitent-test` through it.
 
 ## Context
@@ -352,6 +354,11 @@ In steps, each changing no behavior, each guarded by the full battery and by the
    ask them move, and before 11g adds to them.
 6. **Measured before and after,** at every step, as below.
 
+These steps come after decision [0003](0003-a-call-as-a-compiled-plan.md)'s first four, whose plan's slot is where a
+type resolved once is kept ([Order with decision 0002](0003-a-call-as-a-compiled-plan.md#order-with-decision-0002)).
+Step 5, the dialect, is brought forward, before step 1: it does not depend on the types, and Oracle 11g, in 0.39.0,
+builds on it.
+
 ## Cost, and how it is measured
 
 Classes, a hierarchy and typed values cost something on the path every call runs, and that cost is measured, not
@@ -422,18 +429,22 @@ Penitent are timed as well, as a check that nothing escaped the benchmarks, not 
 - A value inside an OBJECT, a RECORD or a collection follows the rules of its type as a parameter does, by
   construction; a node's own code is its shape.
 
+## Decided after the discussion
+
+- **The description and the behavior stay apart:** `OracleScalar` describes, `OracleType` behaves, as
+  [Why the description and the behavior apart](#why-the-description-and-the-behavior-apart) says, since a description
+  comes from several sources.
+- **`OracleNumber`'s `D` is `Number`:** a `Long` or an `Integer` goes as it came, with no `BigDecimal` made for it,
+  which the allocation budget asks; the rules of the type handle each kind of number inside the one class. Step 2's
+  measure confirms it, or, if a `BigDecimal` costs nothing measurable, changes it for the uniformity.
+- **The type is resolved once and kept in the plan's slot** of decision 0003, for a parameter and a return value; an
+  attribute's, a field's, an element's and a column's in the node's description that holds them.
+- **`JSON` and `XMLTYPE` keep their own code,** out of this migration's steps; whether `JSON` becomes a leaf or a node
+  is for after them.
+- **A dialect per major version,** whose facts read the minor version or the release where a fact depends on it, as
+  the queries of #354 and #360 do.
+
 ## Open questions
 
-- **The description and the behavior in one class?** A `record OracleNumber(Integer precision, Integer scale)`
-  would be both, with no second object. It costs the separation above: one class per family would parse its own
-  spellings from each source.
-- **`OracleNumber`'s `D`:** `BigDecimal`, which a `Long` or an `Integer` becomes before it is bound, or `Number`, as
-  [Typed values and refusals](#typed-values-and-refusals) leaves to the measure.
-- **Where the type is resolved and kept:** in `Argument`, in a `TypeBinding`'s attribute, in a cursor's column, once.
-- **`JSON` and `XMLTYPE`** keep their own code. Whether `JSON`, which a `String`, a `PlsqlJson`, a `Map` or a `List`
-  maps, becomes a leaf, or a node of its own, as a document of objects and arrays is.
-- **Minor versions and release updates:** a query of the dictionary costs differently on 12.2 than on 19c
-  ([#354](https://github.com/rponte/penitent/issues/354), [#360](https://github.com/rponte/penitent/issues/360)),
-  and 19c's release updates add features. Whether a dialect is by major version, with facts that read the minor
-  version or the release, or by release.
 - **`penitent-test`**, which writes a value as a PL/SQL literal: whether the literal becomes a method of the type too.
+  Decided in step 3, as the paths move.
