@@ -1,0 +1,66 @@
+-- A CLOB or an NCLOB read into a Java type a text takes besides String (#523): a number, a Character, an enum, a UUID,
+-- a Boolean by its literals. It failed after the routine had run, the driver's Clob converted as an object. Routines
+-- that give back the text they got, on every path a value is read on.
+CREATE OR REPLACE TYPE CLOBR_OBJ AS OBJECT (c CLOB, n NCLOB);
+/
+
+CREATE OR REPLACE TYPE CLOBR_LIST AS TABLE OF CLOB;
+/
+
+CREATE OR REPLACE PACKAGE FIXTURE_CLOB_READS AS
+	FUNCTION echo_clob(p CLOB) RETURN CLOB;
+
+	FUNCTION echo_nclob(p NCLOB) RETURN NCLOB;
+
+	PROCEDURE give(v VARCHAR2, p OUT CLOB, n OUT NCLOB);
+
+	PROCEDURE inout_clob(p IN OUT CLOB);
+
+	FUNCTION obj_of(v VARCHAR2) RETURN CLOBR_OBJ;
+
+	FUNCTION list_of(v VARCHAR2) RETURN CLOBR_LIST;
+
+	FUNCTION rows_of(v VARCHAR2) RETURN SYS_REFCURSOR;
+END FIXTURE_CLOB_READS;
+/
+
+CREATE OR REPLACE PACKAGE BODY FIXTURE_CLOB_READS AS
+	FUNCTION echo_clob(p CLOB) RETURN CLOB IS
+	BEGIN
+		RETURN p;
+	END;
+
+	FUNCTION echo_nclob(p NCLOB) RETURN NCLOB IS
+	BEGIN
+		RETURN p;
+	END;
+
+	PROCEDURE give(v VARCHAR2, p OUT CLOB, n OUT NCLOB) IS
+	BEGIN
+		p := TO_CLOB(v);
+		n := TO_NCLOB(v);
+	END;
+
+	PROCEDURE inout_clob(p IN OUT CLOB) IS
+	BEGIN
+		NULL;
+	END;
+
+	FUNCTION obj_of(v VARCHAR2) RETURN CLOBR_OBJ IS
+	BEGIN
+		RETURN CLOBR_OBJ(TO_CLOB(v), TO_NCLOB(v));
+	END;
+
+	FUNCTION list_of(v VARCHAR2) RETURN CLOBR_LIST IS
+	BEGIN
+		RETURN CLOBR_LIST(TO_CLOB(v), NULL);
+	END;
+
+	FUNCTION rows_of(v VARCHAR2) RETURN SYS_REFCURSOR IS
+		c SYS_REFCURSOR;
+	BEGIN
+		OPEN c FOR SELECT TO_CLOB(v) AS c, TO_NCLOB(v) AS n FROM DUAL;
+		RETURN c;
+	END;
+END FIXTURE_CLOB_READS;
+/

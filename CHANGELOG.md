@@ -162,6 +162,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `CLOB` or an `NCLOB` read into a number, a `Character`, an enum, a `UUID` or a `Boolean` is read from its text,
+  as a `VARCHAR2` is ([#523](https://github.com/rponte/penitent/issues/523)): `validate` took it, and the read failed
+  after the routine had run, with `cannot convert jdk.proxy2.$Proxy... to BigDecimal`, the driver's `Clob` converted
+  as an object. On every path but a RECORD's field, which fails even into a `String`
+  ([#529](https://github.com/rponte/penitent/issues/529)).
 - A whole `BINARY_DOUBLE` or `BINARY_FLOAT` read into an integer type is the value the type holds
   ([#520](https://github.com/rponte/penitent/issues/520)): beyond 2⁵³, or 2²⁴ for a `BINARY_FLOAT`, it was read
   through its shortest decimal, and arrived with other last digits without an error, 2⁶⁰ as `1152921504606847000`
