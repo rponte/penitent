@@ -78,14 +78,23 @@ final class PlanRun {
 <!-- snippet: untested -->
 ```java
 interface CallListener {
-    default void preparing(CallPlan plan) {}
-    default void sent(Slot slot, Object value) {}
-    default void executing(CallPlan plan) {}
-    default void read(Slot slot, Object value) {}
-    default void completed(CallPlan plan, Object result) {}
-    default void failed(CallPlan plan, PlsqlFailure.Phase phase, RuntimeException e) {}
+    // a moment, once per run, named by its side; a fact about one value, once per value, by what happened to it
+    void beforeRun(CallPlan plan);                  // the plan's run starts, after it was compiled or kept
+    void bound(Slot slot, Object value);
+    void beforeRoundTrip(CallPlan plan);            // the statement goes to the database
+    void afterRoundTrip(CallPlan plan);             // and comes back: the database's time, apart from the rest
+    void outRead(Slot slot, Object value);
+    void afterOuts(CallPlan plan);
+    void resultRead(Object value);
+    void afterRun(CallPlan plan);                   // the run succeeded
+    void afterRunFailure(CallPlan plan, RuntimeException e);
 }
 ```
+
+The names were decided as the steps landed ([#544](https://github.com/rponte/penitent/issues/544),
+[#548](https://github.com/rponte/penitent/issues/548)). The listener covers a plan's run, not its compiling, whose
+diagnostics stay the call log's own. The events take the plan and the slot from step 4, when a routine and a block
+compile the same plan.
 
 `CallLog` becomes the first listener, as it already logs by these events. Timing, and the error translation that
 needs no other step, may follow. A listener is internal: an application's own listeners are not proposed here.
@@ -128,8 +137,11 @@ In steps, each changing no behavior, each guarded by the full battery and measur
 4. **The block.** `BlockCall` compiles a plan of its own, and runs it with `PlanRun`.
 5. **The types.** As decision 0002's steps land, a slot holds an `OracleType`, a `Where` and a typed converter.
 
-Step 2 includes resolving `@PlsqlBoolean` per point into a strategy when the method is described
-([#457](https://github.com/rponte/penitent/issues/457)), which #225 had planned as its fourth step.
+Resolving `@PlsqlBoolean` per point into a strategy when the method is described
+([#457](https://github.com/rponte/penitent/issues/457)), which #225 had planned as its fourth step, comes after steps
+3 and 4: each point's strategy then has its final place, the plan's slot for a parameter, a return value and a block's
+binds, and the node's description for an attribute, an element and a column, as decision 0002 draws them. Step 2 is
+the plan holding what a call resolved on each call ([#546](https://github.com/rponte/penitent/issues/546)).
 
 ### Order with decision 0002
 
@@ -137,7 +149,7 @@ This decision is implemented before [0002](0002-oracle-types-as-classes.md): the
 resolved once is kept, so 0002's types have one place to go instead of being resolved in an argument, an attribute
 and a column, and moved again. The order, each step a pull request of its own, merged before the next one starts:
 
-1. Steps 1 to 4 of this decision: the listener, the plan holding more, the run, the block.
+1. Steps 1 to 4 of this decision: the listener, the plan holding more, the run, the block; then #457.
 2. Step 5 of decision 0002, the dialect, brought forward: it does not depend on the types, and is what Oracle 11g,
    in 0.39.0, builds on.
 3. Steps 1 to 4 of decision 0002: `refusal`, `checked`, the paths, the nodes; and step 5 of this decision with them.
