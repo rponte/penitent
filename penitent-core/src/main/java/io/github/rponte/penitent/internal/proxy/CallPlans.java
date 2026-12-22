@@ -25,30 +25,32 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
  * again gets a plan of its own as well, the same as the one before, which costs one build. Types described again do
  * not change a plan, which depends on the routine's parameters and the driver only.
  *
- * <p>Two threads may build the same plan at once; the first stored wins, as in {@link Caches}. A {@link CallPlan} is
- * immutable, and is shared by the calls on every thread.
+ * <p>Two threads may build the same plan at once; the first stored wins, as in {@link Caches}. A plan, as a
+ * {@link CallPlan}, is immutable, and is shared by the calls on every thread.
+ *
+ * @param <P> the plan kept: what a method's call resolves once, from its description and the driver
  */
-final class CallPlans {
+final class CallPlans<P> {
 
 	/** A method's plans, for the description they were built from, by driver profile. */
-	private record Plans(RoutineMetadata routine, ConcurrentMap<DriverProfile, CallPlan> byProfile) {
+	private record Plans<P>(RoutineMetadata routine, ConcurrentMap<DriverProfile, P> byProfile) {
 	}
 
-	private final ConcurrentMap<Method, Plans> plans = new ConcurrentHashMap<>();
+	private final ConcurrentMap<Method, Plans<P>> plans = new ConcurrentHashMap<>();
 
 	/** {@code method}'s plan for {@code routine} and {@code profile}: the one kept, or built by {@code build}. */
-	CallPlan of(Method method, RoutineMetadata routine, DriverProfile profile, Function<DriverProfile, CallPlan> build) {
-		Plans known = plans.get(method);
+	P of(Method method, RoutineMetadata routine, DriverProfile profile, Function<DriverProfile, P> build) {
+		Plans<P> known = plans.get(method);
 		if (known == null || known.routine() != routine) {
 			known = plans.compute(method, (m, current) -> current != null && current.routine() == routine ? current
-					: new Plans(routine, new ConcurrentHashMap<>()));
+					: new Plans<>(routine, new ConcurrentHashMap<>()));
 		}
-		CallPlan plan = known.byProfile().get(profile);
+		P plan = known.byProfile().get(profile);
 		if (plan != null) {
 			return plan;
 		}
-		CallPlan built = build.apply(profile);
-		CallPlan raced = known.byProfile().putIfAbsent(profile, built);
+		P built = build.apply(profile);
+		P raced = known.byProfile().putIfAbsent(profile, built);
 		return raced != null ? raced : built;
 	}
 }
