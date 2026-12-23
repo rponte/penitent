@@ -188,6 +188,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A literal of `@PlsqlBoolean` that is not a number, on a collection of collections of `NUMBER`, is refused by
+  `validate` and before the call, checked against the innermost element
+  ([#559](https://github.com/rponte/penitent/issues/559)). It passed `validate` and failed only after the routine ran,
+  while reading.
 - A stub that returns a package `TABLE OF BOOLEAN` writes its elements as `TRUE`, `NULL` and `FALSE`, with every
   driver ([#558](https://github.com/rponte/penitent/issues/558)). With driver 23 they were written as `1` and `0`, and
   the mocked body failed to compile; drivers 19 and 21 refused the stub, as if its value were sent, which it is not.

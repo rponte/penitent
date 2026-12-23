@@ -71,23 +71,32 @@ class BooleanNumericLiteralsTest extends OracleIntegrationTest {
 		@PlsqlRoutine("NUMS_OF") @PlsqlBoolean(trueValue = "S", falseValue = "N") List<Boolean> numbers();
 	}
 
+	@PlsqlPackage("BNL_PKG")
+	interface WrongNestedElement {
+		/** A collection of collections of NUMBER: the literal is checked against the innermost element (#559). */
+		@PlsqlRoutine("MATRIX_OF") @PlsqlBoolean(trueValue = "S", falseValue = "N") List<List<Boolean>> matrix();
+	}
+
 	@BeforeAll
 	static void create() throws SQLException {
 		execute("CREATE OR REPLACE TYPE bnl_obj_t AS OBJECT (flag NUMBER)",
 				"CREATE OR REPLACE TYPE bnl_nums_t AS TABLE OF NUMBER",
+				"CREATE OR REPLACE TYPE bnl_matrix_t AS TABLE OF bnl_nums_t",
 				"CREATE OR REPLACE PACKAGE bnl_pkg AS FUNCTION echo(flag NUMBER) RETURN NUMBER;"
 						+ " FUNCTION report(flag NUMBER) RETURN VARCHAR2; FUNCTION obj_echo(o bnl_obj_t) RETURN bnl_obj_t;"
-						+ " FUNCTION nums_of RETURN bnl_nums_t; FUNCTION float_of(flag BINARY_FLOAT) RETURN VARCHAR2; END;",
+						+ " FUNCTION nums_of RETURN bnl_nums_t; FUNCTION float_of(flag BINARY_FLOAT) RETURN VARCHAR2;"
+						+ " FUNCTION matrix_of RETURN bnl_matrix_t; END;",
 				"CREATE OR REPLACE PACKAGE BODY bnl_pkg AS FUNCTION echo(flag NUMBER) RETURN NUMBER IS BEGIN RETURN flag; END;"
 						+ " FUNCTION report(flag NUMBER) RETURN VARCHAR2 IS BEGIN RETURN NVL(TO_CHAR(flag), 'NULL'); END;"
 						+ " FUNCTION obj_echo(o bnl_obj_t) RETURN bnl_obj_t IS BEGIN RETURN o; END;"
 						+ " FUNCTION nums_of RETURN bnl_nums_t IS BEGIN RETURN bnl_nums_t(1, 0); END;"
-						+ " FUNCTION float_of(flag BINARY_FLOAT) RETURN VARCHAR2 IS BEGIN RETURN TO_CHAR(flag); END; END;");
+						+ " FUNCTION float_of(flag BINARY_FLOAT) RETURN VARCHAR2 IS BEGIN RETURN TO_CHAR(flag); END;"
+						+ " FUNCTION matrix_of RETURN bnl_matrix_t IS BEGIN RETURN bnl_matrix_t(bnl_nums_t(1, 0)); END; END;");
 	}
 
 	@AfterAll
 	static void drop() throws SQLException {
-		execute("DROP PACKAGE bnl_pkg", "DROP TYPE bnl_obj_t", "DROP TYPE bnl_nums_t");
+		execute("DROP PACKAGE bnl_pkg", "DROP TYPE bnl_obj_t", "DROP TYPE bnl_matrix_t", "DROP TYPE bnl_nums_t");
 	}
 
 	private static void execute(String... statements) throws SQLException {
@@ -159,5 +168,13 @@ class BooleanNumericLiteralsTest extends OracleIntegrationTest {
 		WrongElement wrong = pkg(WrongElement.class);
 		assertThatThrownBy(() -> PlsqlPackages.validate(wrong)).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("an element of PENITENT_IT_CORE.BNL_NUMS_T is NUMBER, and the literal 'S' of @PlsqlBoolean is not a number");
+	}
+
+	@Test
+	@DisplayName("a literal that is not a number, on a collection of collections of NUMBER: refused by validate (#559)")
+	void wrong_nested_element() {
+		WrongNestedElement wrong = pkg(WrongNestedElement.class);
+		assertThatThrownBy(() -> PlsqlPackages.validate(wrong)).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("the literal 'S' of @PlsqlBoolean is not a number");
 	}
 }

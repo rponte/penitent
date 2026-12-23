@@ -728,12 +728,13 @@ public final class RoutineValidation {
 		if (refusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + ": " + refusal);
 		}
-		// a literal that is not a number, for a collection of numbers (#197)
-		String literalRefusal = collection.scalar() != null && collection.scalar().isNumber()
+		// a literal that is not a number, for a collection of numbers (#197), at any depth: its innermost element (#559)
+		CollectionType innermost = collection.innermost();
+		String literalRefusal = innermost.scalar() != null && innermost.scalar().isNumber()
 				? ValueConversion.numericLiteralRefusal(literals) : null;
 		if (literalRefusal != null) {
-			throw new PlsqlMappingException(nameOf(argument) + ": an element of " + collection.bindName().replace("\"", "")
-					+ " is " + collection.scalarElement() + ", and " + literalRefusal);
+			throw new PlsqlMappingException(nameOf(argument) + ": an element of " + innermost.bindName().replace("\"", "")
+					+ " is " + innermost.scalarElement() + ", and " + literalRefusal);
 		}
 	}
 }
