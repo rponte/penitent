@@ -9,10 +9,12 @@ import java.sql.Struct;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
+import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
@@ -164,7 +166,7 @@ final class ValueDecoder {
 		}
 		Object[] raw = OracleArrays.elements(array, received);
 		received(log, slot, raw);
-		return decodeElements(raw, type, javaElement, applied, target.conversion(), connection);
+		return decodeElements(raw, type, javaElement, applied, target.literals(), connection);
 	}
 
 	/**
@@ -172,12 +174,20 @@ final class ValueDecoder {
 	 * one, decoded with the element type of that level.
 	 */
 	Object decodeElements(Object[] raw, CollectionType type, java.lang.reflect.Type javaElement,
-			AppliedConverter applied, ValueConversion conversion, Connection connection) throws SQLException {
+			AppliedConverter applied, PlsqlBoolean literals, Connection connection) throws SQLException {
 		Class<?> javaClass = classOf(javaElement);
 		List<Object> result = new ArrayList<>(raw.length);
-		if (type.scalar() != null && type.scalar().isBoolean()) {
-			// a BOOLEAN has no literals, whatever @PlsqlBoolean declares: only its nullAs applies, as a scalar's (#556)
-			conversion = ValueConversion.NATIVE_BOOLEAN.withNullAs(conversion.nullAs());
+		// the elements' flag by their type, once for the collection (#457): a BOOLEAN's has no literals, whatever
+		// @PlsqlBoolean declares, only its nullAs (#556). A number's literal that is not a number, which validate
+		// refuses for a routine (#559), fails as each element is read, as it did
+		ValueConversion conversion = ValueConversion.from(literals);
+		try {
+			BooleanStrategy flag = type.flagOf(literals);
+			if (flag != null) {
+				conversion = ValueConversion.of(flag);
+			}
+		} catch (ScalarCodec.ConversionException e) {
+			// left to the elements, as they are read
 		}
 
 		for (Object element : raw) {
@@ -190,7 +200,7 @@ final class ValueDecoder {
 			} else if (type.collectionElement() != null && element instanceof Array inner) {
 				java.lang.reflect.Type innerElement = RoutineMetadata.elementTypeOf(javaElement);
 				List<?> decoded = (List<?>) decodeElements(OracleArrays.elements(inner, classOf(innerElement)),
-						type.collectionElement(), innerElement, null, conversion, connection);
+						type.collectionElement(), innerElement, null, literals, connection);
 				result.add(javaClass.isArray() ? toJavaArray(decoded, javaClass.getComponentType()) : decoded);
 			} else if (element instanceof Struct struct) {
 				result.add(types.binding(javaClass, type.compositeElement(), connection).fromStruct(struct, connection));

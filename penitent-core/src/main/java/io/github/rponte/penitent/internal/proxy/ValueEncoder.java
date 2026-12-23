@@ -166,6 +166,16 @@ final class ValueEncoder {
 		}
 		Object[] elements = toArray(value);
 		Object[] encoded = new Object[elements.length];
+		// the elements' flag, by their type, once for the collection (#457); a number's literal that is not a number
+		// refused as an element that is a flag is encoded, as it was
+		BooleanStrategy flag = null;
+		RuntimeException flagRefusal = null;
+		try {
+			flag = type.flagOf(literals);
+		} catch (ScalarCodec.ConversionException e) {
+			flagRefusal = new ScalarCodec.ConversionException("the element is " + type.scalarElement() + ", and "
+					+ e.getMessage(), e);
+		}
 
 		for (int i = 0; i < elements.length; i++) {
 			Object element = elements[i];
@@ -189,7 +199,7 @@ final class ValueEncoder {
 				// an element of another kind than the collection's, converted in Java or refused (#199)
 				Object sent = TextConversions.toSend(element, type.scalar(),
 						"an element of " + type.bindName().replace("\"", ""));
-				Object encodedElement = encodeElement(sent, i, type, literals);
+				Object encodedElement = encodeElement(sent, i, type, flag, flagRefusal);
 				// as the routine counts it, once encoded, as an enum's name() or a flag's literal (#458)
 				String position = "element " + (i + 1) + " of " + type.bindName().replace("\"", "");
 				DeclaredLength.requireWithin(encodedElement, type.scalar(), position, connection);
@@ -209,11 +219,20 @@ final class ValueEncoder {
 	 * An element, whose refusal names its position, counted from 1: a date beyond Oracle's range, or a number beyond
 	 * {@code NUMBER}'s, unless the element is a {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT}.
 	 */
-	private static Object encodeElement(Object element, int index, CollectionType type, PlsqlBoolean literals) {
+	private static Object encodeElement(Object element, int index, CollectionType type, BooleanStrategy flag,
+			RuntimeException flagRefusal) {
 		try {
-			Object encoded = element instanceof Boolean flag && type.scalar() != null
-					? encodeFlagElement(flag, type, literals)
-					: ScalarCodec.encode(element, ValueConversion.from(literals));
+			Object encoded;
+			if (element instanceof Boolean value) {
+				if (flagRefusal != null) {
+					throw flagRefusal;
+				}
+				// a BOOLEAN element goes as 1 or 0, as the driver builds the collection
+				encoded = flag instanceof BooleanStrategy.NativeBoolean ? (value ? java.math.BigDecimal.ONE
+						: java.math.BigDecimal.ZERO) : flag.toDatabase(value);
+			} else {
+				encoded = ScalarCodec.encode(element, ValueConversion.DEFAULT);
+			}
 			if (!OracleNumberLimits.isBinaryFloatingPoint(type.scalarElement())) {
 				OracleNumberLimits.requireWithinIfNumber(encoded);
 				return encoded;
@@ -226,27 +245,6 @@ final class ValueEncoder {
 		}
 	}
 
-	/**
-	 * A flag inside a collection, by the element's type (#197): a {@code BOOLEAN} as {@code 1} or {@code 0}, the form
-	 * it crosses a collection in; a number as its literal; a text as its literal. Each was sent as the text {@code Y}
-	 * or {@code N}, which a {@code BOOLEAN} and a number refused.
-	 */
-	private static Object encodeFlagElement(Boolean flag, CollectionType type, PlsqlBoolean literals) {
-		if (type.scalar().isBoolean()) {
-			return flag ? java.math.BigDecimal.ONE : java.math.BigDecimal.ZERO;
-		}
-		if (type.scalar().isNumber()) {
-			ValueConversion numeric = ValueConversion.from(literals).forNumber();
-			String literal = flag ? numeric.trueValue() : numeric.falseValue();
-			try {
-				return new java.math.BigDecimal(literal);
-			} catch (NumberFormatException e) {
-				throw new ScalarCodec.ConversionException("the element is " + type.scalarElement()
-						+ ", and the literal '" + literal + "' of @PlsqlBoolean is not a number", e);
-			}
-		}
-		return ScalarCodec.encode(flag, ValueConversion.from(literals));
-	}
 
 	static Object[] toArray(Object value) {
 		if (value instanceof Object[] array) {
