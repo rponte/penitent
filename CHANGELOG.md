@@ -188,6 +188,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A literal of `@PlsqlBoolean` with blanks around it, as `"TRUE "` or `" 1 "`, or of blanks only, as `" "`, is
+  refused by `validate` and before the first call, on every point that takes one
+  ([#554](https://github.com/rponte/penitent/issues/554)). `" 1 "` on a `NUMBER` passed `validate` and failed on the
+  call, `"TRUE "` was sent but never read back, and `" "` was taken as no literal, written as `N`. A `CHAR` needs no
+  blank: Oracle pads it. A flag stored as blanks takes a converter.
 - A `@PlsqlBlock`'s `Boolean`, `:result` or bind, with `@PlsqlBoolean(nullAs = ...)` and no literals is PL/SQL's
   `BOOLEAN`, as a routine's is ([#553](https://github.com/rponte/penitent/issues/553)). The annotation's presence
   made it a text, sent as `Y`/`N`, and a block that assigned a `BOOLEAN` to `:result` failed with `PLS-00382`.

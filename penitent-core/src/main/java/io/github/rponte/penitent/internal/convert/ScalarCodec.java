@@ -461,6 +461,33 @@ public final class ScalarCodec {
 		}
 
 		/**
+		 * Why a literal of {@code annotation} has blanks it cannot have, or {@code null} (#554): around it, which a
+		 * {@code CHAR} does not need, since Oracle pads it on writing and a value read is compared without its blanks;
+		 * or blanks only, which {@code ""} would be taken for, keeping the type's own literals. Refused when the routine,
+		 * the type or the block is described, as on every point, rather than failing on the call or never reading back.
+		 */
+		public static String blanksRefusal(PlsqlBoolean annotation) {
+			if (annotation == null) {
+				return null;
+			}
+			for (String literal : new String[] { annotation.trueValue(), annotation.falseValue() }) {
+				if (literal.isEmpty()) {
+					continue;
+				}
+				if (literal.isBlank()) {
+					return "the literal '" + literal + "' of @PlsqlBoolean is blanks only: \"\" keeps the type's own"
+							+ " literals, and a flag stored as blanks takes a converter, with @PlsqlConvert";
+				}
+				if (!literal.strip().equals(literal)) {
+					return "the literal '" + literal + "' of @PlsqlBoolean has blanks around it: declare it without them,"
+							+ " as '" + literal.strip() + "': Oracle pads a CHAR, and a value read is compared without its"
+							+ " blanks";
+				}
+			}
+			return null;
+		}
+
+		/**
 		 * Whether {@code annotation} declares a literal, either: {@code nullAs} alone declares none, and a block's
 		 * {@code Boolean} then stays PL/SQL's {@code BOOLEAN} (#553).
 		 */

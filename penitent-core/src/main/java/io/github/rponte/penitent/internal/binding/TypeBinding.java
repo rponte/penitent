@@ -859,6 +859,11 @@ public final class TypeBinding {
 		boolean ofCollection = attribute.shape() instanceof Shape.CollectionOf;
 		OracleScalar scalar = attribute.shape() instanceof Shape.CollectionOf collection ? collection.scalar()
 				: attribute.scalar();
+		String blanks = ValueConversion.blanksRefusal(annotation);
+		if (blanks != null) {
+			// on any type (#554)
+			throw new PlsqlMappingException(attribute.name() + " of " + typeName + ": " + blanks);
+		}
 		ValueConversion declared = ValueConversion.from(annotation);
 		if (scalar == null) {
 			return declared;

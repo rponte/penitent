@@ -102,6 +102,11 @@ final class BlockCall {
 			if (BlockMetadata.isTransient(parameter)) {
 				continue; // reaches nothing, whatever its type
 			}
+			// a literal with blanks it cannot have, as a routine's (#554)
+			String blanks = ValueConversion.blanksRefusal(parameter.getAnnotation(PlsqlBoolean.class));
+			if (blanks != null) {
+				throw new PlsqlMappingException("parameter " + BlockMetadata.nameOf(method, parameter) + ": " + blanks);
+			}
 			boolean output = OutParameters.isDeclaredBy(parameter);
 			if (output && metadata.isCursorOutput(BlockMetadata.nameOf(method, parameter))) {
 				// read as a routine's OUT cursor is, its converter per element
@@ -138,6 +143,10 @@ final class BlockCall {
 			}
 		}
 		if (ReturnType.of(method) != void.class) {
+			String blanks = ValueConversion.blanksRefusal(method.getAnnotation(PlsqlBoolean.class));
+			if (blanks != null) {
+				throw new PlsqlMappingException(":result: " + blanks);
+			}
 			AppliedConverter applied = RoutineMetadata.converterOfReturn(method, types.converters());
 			if (!metadata.cursorResult()) {
 				// a cursor of scalars takes the converter of its element, as a routine's does
