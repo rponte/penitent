@@ -100,7 +100,8 @@ public final class PlsqlLiterals {
 
 		/**
 		 * Whether the attribute or the field at {@code index}, from 0, is a BOOLEAN, as the dictionary declares it: an
-		 * OBJECT's {@code BOOLEAN}, a RECORD's {@code PL/SQL BOOLEAN} before 23ai.
+		 * OBJECT's {@code BOOLEAN}, a RECORD's {@code PL/SQL BOOLEAN} before 23ai. A package collection's mark holds its
+		 * element's type alone, at {@code 0}.
 		 */
 		boolean isBoolean(int index) {
 			return index < attributeTypes.size()
@@ -325,9 +326,20 @@ public final class PlsqlLiterals {
 		if (value instanceof OracleArray array) {
 			// java.sql.Array has the element's type, not its own: the driver's does
 			Object[] elements = (Object[]) array.getArray();
+			Mark mark = marks.of(array.getSQLTypeName());
+			if (mark.isBoolean(0)) {
+				// a collection of BOOLEAN, whose elements the core binds as 1 or 0: PL/SQL's TRUE and FALSE (#558), in an
+				// Object[], as the driver's array is of the numbers' class
+				elements = java.util.Arrays.copyOf(elements, elements.length, Object[].class);
+				for (int i = 0; i < elements.length; i++) {
+					if (elements[i] instanceof Number number) {
+						elements[i] = number.intValue() != 0;
+					}
+				}
+			}
 			int[] types = new int[elements.length];
 			java.util.Arrays.fill(types, array.getBaseType());
-			return arguments(marks.of(array.getSQLTypeName()), elements, types, marks, connection);
+			return arguments(mark, elements, types, marks, connection);
 		}
 		if (value instanceof Timestamp timestamp) {
 			// how the driver hands back a DATE or a TIMESTAMP: as a TIMESTAMP literal, it converts to either one
