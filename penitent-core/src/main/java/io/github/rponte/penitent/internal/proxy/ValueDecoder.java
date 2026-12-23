@@ -34,17 +34,19 @@ final class ValueDecoder {
 	 * them: a cursor cannot be read twice.
 	 */
 	Object decodeValue(CallableStatement statement, int position, Argument argument, JavaTarget target,
-			RoutineMetadata routine, Connection connection, CallListener log, String outName) throws SQLException {
+			RoutineMetadata routine, Connection connection, CallListener log, CallPlan.Slot slot) throws SQLException {
+		// the result has no name: a text it reads is not padded as an OUT's of a fixed length is
+		String outName = slot.index() == CallPlan.Slot.RESULT ? null : slot.name();
 
 		if (argument.isStruct()) {
 			Struct struct = (Struct) statement.getObject(position);
-			received(log, outName, struct);
+			received(log, slot, struct);
 			return struct == null ? null
 					: types.binding(target.type(), argument.compositeType(routine.schema()), connection)
 							.fromStruct(struct, connection);
 		}
 		if (argument.isCollection()) {
-			return decodeCollection(statement, position, argument, target, routine, connection, log, outName);
+			return decodeCollection(statement, position, argument, target, routine, connection, log, slot);
 		}
 		Object value;
 		if (argument.isCursor()) {
@@ -58,7 +60,7 @@ final class ValueDecoder {
 					: applied.fromDatabase(ScalarCodec.decode(read(statement, position, argument,
 							applied.databaseType(), outName), applied.databaseType(), target.conversion(), connection));
 		}
-		received(log, outName, value);
+		received(log, slot, value);
 		return value;
 	}
 
@@ -117,12 +119,12 @@ final class ValueDecoder {
 		return end == text.length() ? text : text.substring(0, end);
 	}
 
-	/** A null {@code outName} means the function's return value. */
-	private static void received(CallListener log, String outName, Object value) {
-		if (outName == null) {
+	/** The result's slot, of index {@code RESULT}, is the function's return value. */
+	private static void received(CallListener log, CallPlan.Slot slot, Object value) {
+		if (slot.index() == CallPlan.Slot.RESULT) {
 			log.resultRead(value);
 		} else {
-			log.outRead(outName, value);
+			log.outRead(slot, value);
 		}
 	}
 
@@ -151,7 +153,7 @@ final class ValueDecoder {
 
 	/** The element type comes from the declared {@code List<T>}, not from a cast at the end. */
 	private Object decodeCollection(CallableStatement statement, int position, Argument argument,
-			JavaTarget target, RoutineMetadata routine, Connection connection, CallListener log, String outName)
+			JavaTarget target, RoutineMetadata routine, Connection connection, CallListener log, CallPlan.Slot slot)
 			throws SQLException {
 
 		requireList(target, routine.qualifiedName(), "a collection");
@@ -164,11 +166,11 @@ final class ValueDecoder {
 		if (array == null) {
 			// NULL, which Oracle tells from an empty collection, as an attribute, a field and an element are read
 			// (#213); Optional<List<T>> is the way without null
-			received(log, outName, null);
+			received(log, slot, null);
 			return null;
 		}
 		Object[] raw = OracleArrays.elements(array, received);
-		received(log, outName, raw);
+		received(log, slot, raw);
 		return decodeElements(raw, type, javaElement, applied, target.conversion(), connection);
 	}
 

@@ -9,38 +9,38 @@ package io.github.rponte.penitent.internal.proxy;
  * listener is not proposed. It lives beside the plan it listens to, and the compile's diagnostics stay in
  * {@code CallLog} (#550).
  *
- * <p>The events carry what a call has at hand today, a value's name and the value. They take the call's plan and its
- * slots once the plan holds them (decision 0003, step 4, #550).
+ * <p>A moment's event takes the plan, which names the call, a routine or a block, and holds its SQL: what a listener
+ * for timing or metrics needs, without a factory of its own. A value's takes its slot, which names it (#550).
  */
 interface CallListener {
 
 	/** Once, as the plan's run starts: the plan was compiled, or kept from a call before. */
-	void beforeRun();
+	void beforeRun(CallPlan plan);
 
 	/**
 	 * A value bound to the statement, before the round trip, as sent to the driver: a parameter's, an {@code IN OUT}'s
 	 * or a block's. Once per value.
 	 */
-	void bound(String name, Object value);
+	void bound(CallPlan.Slot slot, Object value);
 
 	/** Once, just before the statement goes to the database, when every value bound is known. */
-	void beforeRoundTrip();
+	void beforeRoundTrip(CallPlan plan);
 
 	/** Once, as the statement comes back from the database, before any output is read. */
-	void afterRoundTrip();
+	void afterRoundTrip(CallPlan plan);
 
 	/** An {@code OUT} value, or a block's output, read from the driver after the round trip. Once per value. */
-	void outRead(String name, Object value);
+	void outRead(CallPlan.Slot slot, Object value);
 
 	/** The return value, or a block's {@code :result}, read from the driver after the round trip. */
 	void resultRead(Object value);
 
 	/** Once, after the last {@code OUT} value is read. */
-	void afterOuts();
+	void afterOuts(CallPlan plan);
 
 	/** Once, at the end of a run that succeeded, its outputs read. */
-	void afterRun();
+	void afterRun(CallPlan plan);
 
 	/** Once, at the end of a run that failed, with what reaches the caller. */
-	void afterRunFailure(RuntimeException e);
+	void afterRunFailure(CallPlan plan, RuntimeException e);
 }

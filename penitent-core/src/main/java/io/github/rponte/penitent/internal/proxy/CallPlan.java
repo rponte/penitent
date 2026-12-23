@@ -89,6 +89,9 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 
 		/** Whether it is read back after the round trip: an {@code OUT}, an {@code IN OUT}, or the result. */
 		boolean output();
+
+		/** Its name, as the log shows it: the argument's, or the block's placeholder's. */
+		String name();
 	}
 
 	/**
@@ -104,6 +107,11 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 		@Override
 		public boolean output() {
 			return out != null;
+		}
+
+		@Override
+		public String name() {
+			return argument.name();
 		}
 	}
 
