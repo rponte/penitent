@@ -1,5 +1,7 @@
 package io.github.rponte.penitent.internal.metadata;
 
+import io.github.rponte.penitent.PlsqlBoolean;
+import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
 
 /**
@@ -41,6 +43,14 @@ public record CollectionType(String bindName, CompositeType compositeElement, Co
 			innermost = innermost.collectionElement();
 		}
 		return innermost;
+	}
+
+	/**
+	 * How a boolean crosses an element of this collection, one of scalars, by the element's type and {@code literals},
+	 * the point's (#457); {@code null} for one of composites or of collections, whose own elements decide.
+	 */
+	public BooleanStrategy flagOf(PlsqlBoolean literals) {
+		return scalar() == null ? null : BooleanStrategy.of(scalar(), literals);
 	}
 
 	/** Whether its innermost collection holds {@code BOOLEAN}s. */

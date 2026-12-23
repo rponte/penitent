@@ -600,7 +600,7 @@ final class PlanRun {
 			}
 			java.lang.reflect.Type element = ValueDecoder.elementGenericOf(target);
 			return decoder.decodeElements(OracleArrays.elements((Array) raw, ValueDecoder.classOf(element)),
-					declared.collection(), element, null, target.conversion(), connection);
+					declared.collection(), element, null, target.literals(), connection);
 		}
 		return raw == null ? null
 				: types.binding(target.type(), declared.composite(), connection).fromStruct((Struct) raw, connection);
