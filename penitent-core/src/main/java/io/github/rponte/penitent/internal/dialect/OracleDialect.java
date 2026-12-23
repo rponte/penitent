@@ -1,0 +1,32 @@
+package io.github.rponte.penitent.internal.dialect;
+
+/**
+ * What varies between Oracle Database's versions, answered as named facts and small strategies rather than by
+ * comparing a version where each is needed (architecture decision 0002, step 5; #562). One singleton class per major
+ * version, each inheriting the one before and overriding what changed, so that a version's differences are read in
+ * one class; Oracle 11g becomes a class of its own. The driver is not part of it: its facts are
+ * {@link io.github.rponte.penitent.internal.driver.DriverProfile}'s, an axis of their own, beside the dialect, in a
+ * {@link Session}.
+ */
+public sealed interface OracleDialect permits Oracle12 {
+
+	/** The database's major version, as the driver gives it without a round trip. */
+	int major();
+
+	/**
+	 * The dialect of a database of {@code major} version: the latest whose version is not above it, as 22 is 21's. A
+	 * version before 12 is refused before a dialect is chosen (#450), and is 12's here.
+	 */
+	static OracleDialect of(int major) {
+		if (major >= 23) {
+			return Oracle23.INSTANCE;
+		}
+		if (major >= 21) {
+			return Oracle21.INSTANCE;
+		}
+		if (major >= 19) {
+			return Oracle19.INSTANCE;
+		}
+		return major >= 18 ? Oracle18.INSTANCE : Oracle12.INSTANCE;
+	}
+}

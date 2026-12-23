@@ -1,0 +1,23 @@
+package io.github.rponte.penitent.internal.dialect;
+
+/**
+ * Oracle Database 12c, the oldest the library runs on (#450): 12.2 measured, 12.1 going through without being
+ * measured. What later versions add, each overrides.
+ */
+public sealed class Oracle12 implements OracleDialect permits Oracle18 {
+
+	static final Oracle12 INSTANCE = new Oracle12();
+
+	Oracle12() {
+	}
+
+	@Override
+	public int major() {
+		return 12;
+	}
+
+	@Override
+	public String toString() {
+		return "Oracle " + major();
+	}
+}
