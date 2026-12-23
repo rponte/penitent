@@ -16,10 +16,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.rponte.penitent.PlsqlBlock;
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlRoutine;
+import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import oracle.jdbc.OracleDriver;
 
@@ -59,6 +61,12 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 	interface Reads {
 		@PlsqlRoutine("BOOLS_OF") List<Boolean> boolsOf();
 		@PlsqlRoutine("REC_OF") Holder recordOf();
+	}
+
+	/** A block that sends a TABLE OF BOOLEAN, which it names: refused as a routine's is, with drivers 19 and 21 (#552). */
+	interface Blocks {
+		@PlsqlBlock("begin :result := bct_pkg.bools_sent(:flags); end;")
+		String boolsSent(@PlsqlType("BCT_PKG.BOOLS") List<Boolean> flags);
 	}
 
 	@PlsqlPackage("BCT_PKG")
@@ -162,6 +170,23 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 				.hasMessageContaining("SYS.ODCINUMBERLIST");
 		assertThatThrownBy(() -> flags.recordSent(new Holder(1L, Arrays.asList(true, false))))
 				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("is a collection of BOOLEAN, and driver");
+	}
+
+	@Test
+	@DisplayName("a block's TABLE OF BOOLEAN: sent with driver 23; refused by validate and before the call with 19 and 21")
+	void block_table_of_boolean() {
+		Blocks blocks = pkg(Blocks.class);
+		if (sendsBooleanElements()) {
+			PlsqlPackages.validate(blocks);
+			assertThat(blocks.boolsSent(Arrays.asList(true, null, false))).isEqualTo("TRUE,NULL,FALSE");
+			return;
+		}
+		String refusal = "is a collection of BOOLEAN, and driver " + new OracleDriver().getMajorVersion()
+				+ " sends each of its elements that is not null as TRUE";
+		assertThatThrownBy(() -> PlsqlPackages.validate(blocks)).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(refusal);
+		assertThatThrownBy(() -> blocks.boolsSent(Arrays.asList(true, false))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(refusal);
 	}
 
 	@Test
