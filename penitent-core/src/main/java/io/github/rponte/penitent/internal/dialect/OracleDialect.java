@@ -23,6 +23,12 @@ public sealed interface OracleDialect permits Oracle12 {
 	boolean hasSqlBoolean();
 
 	/**
+	 * A {@code LONG} field of a RECORD, which 12.2 does not carry: read, from a few hundred bytes on, it failed with
+	 * {@code ORA-00600} on the server, which closed the connection, and sent, with {@code ORA-17072} (#341). From 18c on.
+	 */
+	boolean carriesLongInRecord();
+
+	/**
 	 * The dialect of a database of {@code major} version: the latest whose version is not above it, as 22 is 21's. A
 	 * version before 12 is refused before a dialect is chosen (#450), and is 12's here.
 	 */

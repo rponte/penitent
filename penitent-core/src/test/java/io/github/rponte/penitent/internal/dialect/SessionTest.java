@@ -34,7 +34,8 @@ class SessionTest {
 	}
 
 	@Test
-	@DisplayName("the facts of each version: Oracle's JSON type from 21c, a BOOLEAN in SQL from 23ai")
+	@DisplayName("the facts of each version: Oracle's JSON type from 21c, a BOOLEAN in SQL from 23ai, a LONG in a"
+			+ " RECORD from 18c")
 	void facts_by_version() {
 		assertThat(OracleDialect.of(12).hasJsonType()).isFalse();
 		assertThat(OracleDialect.of(19).hasJsonType()).isFalse();
@@ -42,6 +43,9 @@ class SessionTest {
 		assertThat(OracleDialect.of(23).hasJsonType()).isTrue();
 		assertThat(OracleDialect.of(21).hasSqlBoolean()).isFalse();
 		assertThat(OracleDialect.of(23).hasSqlBoolean()).isTrue();
+		assertThat(OracleDialect.of(12).carriesLongInRecord()).isFalse();
+		assertThat(OracleDialect.of(18).carriesLongInRecord()).isTrue();
+		assertThat(OracleDialect.of(23).carriesLongInRecord()).isTrue();
 	}
 
 	@Test

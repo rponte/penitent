@@ -27,6 +27,11 @@ public sealed class Oracle12 implements OracleDialect permits Oracle18 {
 	}
 
 	@Override
+	public boolean carriesLongInRecord() {
+		return false;
+	}
+
+	@Override
 	public String toString() {
 		return "Oracle " + major();
 	}

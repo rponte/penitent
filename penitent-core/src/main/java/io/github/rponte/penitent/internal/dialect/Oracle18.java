@@ -12,4 +12,9 @@ public sealed class Oracle18 extends Oracle12 permits Oracle19 {
 	public int major() {
 		return 18;
 	}
+
+	@Override
+	public boolean carriesLongInRecord() {
+		return true;
+	}
 }

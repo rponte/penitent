@@ -662,7 +662,7 @@ public final class TypeBinding {
 			// a LONG field of a RECORD before 18c (#341): Oracle 12.2 carried 100 bytes, and from 255 on, read, failed
 			// with ORA-00600 [kopp2pic661] and ORA-07445, which closed the connection, and sent, with ORA-17072
 			if (attr.shape() instanceof Shape.Scalar && OracleScalar.of(attr.typeName()).isLong()
-					&& dictionary.database() < 18) {
+					&& !dictionary.dialect().carriesLongInRecord()) {
 				throw new PlsqlMappingException(attr.name() + " of " + type.qualifiedBindName().replace("\"", "")
 						+ ", which " + javaType.getSimpleName() + "." + property.name() + " maps, is a LONG, which"
 						+ " Oracle before 18c does not carry in a RECORD: read, from a few hundred bytes on, it fails"
