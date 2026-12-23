@@ -32,6 +32,21 @@ public sealed class Oracle12 implements OracleDialect permits Oracle18 {
 	}
 
 	@Override
+	public boolean hasQualifiedExpressions() {
+		return false;
+	}
+
+	@Override
+	public boolean readsJsonClobWhole() {
+		return false;
+	}
+
+	@Override
+	public boolean keepsPackageStateAcrossEditions() {
+		return false;
+	}
+
+	@Override
 	public DictionaryQueries dictionary() {
 		return DictionaryQueries.ORACLE12;
 	}
