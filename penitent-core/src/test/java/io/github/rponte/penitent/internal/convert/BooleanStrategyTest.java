@@ -92,6 +92,16 @@ class BooleanStrategyTest {
 	}
 
 	@Test
+	@DisplayName("a number read without scientific notation, at any scale: 1E+1 is 10, 1.000 is 1")
+	void number_at_any_scale() {
+		NumericFlag tens = new NumericFlag(BigDecimal.TEN, BigDecimal.ZERO, "10", "0", NullAs.NULL);
+		assertThat(tens.fromDatabase(new BigDecimal("1E+1"))).isTrue();
+		assertThat(BooleanStrategy.number(null).fromDatabase(new BigDecimal("1.000"))).isTrue();
+		assertThatThrownBy(() -> tens.fromDatabase(new BigDecimal("1E+2")))
+				.isInstanceOf(ScalarCodec.ConversionException.class).hasMessageContaining("cannot convert '100'");
+	}
+
+	@Test
 	@DisplayName("a number's literal that is not a number cannot make its strategy")
 	void number_with_a_literal_not_a_number() {
 		assertThatThrownBy(() -> BooleanStrategy.number(annotation("SN")))

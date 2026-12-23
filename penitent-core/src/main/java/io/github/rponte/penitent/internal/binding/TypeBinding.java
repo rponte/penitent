@@ -835,18 +835,9 @@ public final class TypeBinding {
 			return new OracleScalar(typeName, null, precision, scale, length, charUsed);
 		}
 
-		boolean isBoolean() {
-			return "BOOLEAN".equals(typeName) || "PL/SQL BOOLEAN".equals(typeName);
-		}
-
 		/** An ignored {@code XMLTYPE}, the only one there is: any other is refused as the attributes are read. */
 		boolean isXmlType() {
 			return XML_TYPE_NAME.equals(typeName);
-		}
-
-		boolean isNumeric() {
-			return typeName != null && (typeName.equals("NUMBER") || typeName.equals("FLOAT")
-					|| typeName.contains("BINARY_") || typeName.contains("PLS_INTEGER"));
 		}
 	}
 
