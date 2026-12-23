@@ -46,6 +46,12 @@ class BooleanNumericLiteralsTest extends OracleIntegrationTest {
 	}
 
 	@PlsqlPackage("BNL_PKG")
+	interface BinaryFloat {
+		/** A literal a BINARY_FLOAT does not hold, as an element or an attribute refuses it (#555). */
+		@PlsqlRoutine("FLOAT_OF") String floatOf(@PlsqlBoolean(trueValue = "1.123456789", falseValue = "0") Boolean flag);
+	}
+
+	@PlsqlPackage("BNL_PKG")
 	interface WrongParameter {
 		@PlsqlRoutine("REPORT") String report(@PlsqlBoolean(trueValue = "S", falseValue = "N") Boolean flag);
 	}
@@ -71,11 +77,12 @@ class BooleanNumericLiteralsTest extends OracleIntegrationTest {
 				"CREATE OR REPLACE TYPE bnl_nums_t AS TABLE OF NUMBER",
 				"CREATE OR REPLACE PACKAGE bnl_pkg AS FUNCTION echo(flag NUMBER) RETURN NUMBER;"
 						+ " FUNCTION report(flag NUMBER) RETURN VARCHAR2; FUNCTION obj_echo(o bnl_obj_t) RETURN bnl_obj_t;"
-						+ " FUNCTION nums_of RETURN bnl_nums_t; END;",
+						+ " FUNCTION nums_of RETURN bnl_nums_t; FUNCTION float_of(flag BINARY_FLOAT) RETURN VARCHAR2; END;",
 				"CREATE OR REPLACE PACKAGE BODY bnl_pkg AS FUNCTION echo(flag NUMBER) RETURN NUMBER IS BEGIN RETURN flag; END;"
 						+ " FUNCTION report(flag NUMBER) RETURN VARCHAR2 IS BEGIN RETURN NVL(TO_CHAR(flag), 'NULL'); END;"
 						+ " FUNCTION obj_echo(o bnl_obj_t) RETURN bnl_obj_t IS BEGIN RETURN o; END;"
-						+ " FUNCTION nums_of RETURN bnl_nums_t IS BEGIN RETURN bnl_nums_t(1, 0); END; END;");
+						+ " FUNCTION nums_of RETURN bnl_nums_t IS BEGIN RETURN bnl_nums_t(1, 0); END;"
+						+ " FUNCTION float_of(flag BINARY_FLOAT) RETURN VARCHAR2 IS BEGIN RETURN TO_CHAR(flag); END; END;");
 	}
 
 	@AfterAll
@@ -104,6 +111,18 @@ class BooleanNumericLiteralsTest extends OracleIntegrationTest {
 		assertThat(numbers.objectEcho(new Declared(true))).isEqualTo(new Declared(true));
 		assertThat(numbers.objectEcho(new Declared(false))).isEqualTo(new Declared(false));
 		PlsqlPackages.validate(numbers);
+	}
+
+	@Test
+	@DisplayName("a literal a BINARY_FLOAT parameter does not hold: refused by validate and before the call, as an"
+			+ " element's and an attribute's, rather than rounded (#555)")
+	void binary_float_parameter() {
+		BinaryFloat flags = pkg(BinaryFloat.class);
+		String refusal = "FLAG of PENITENT_IT_CORE.BNL_PKG.FLOAT_OF: the literal 1.123456789 is not held by a BINARY_FLOAT";
+		assertThatThrownBy(() -> PlsqlPackages.validate(flags)).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(refusal);
+		assertThatThrownBy(() -> flags.floatOf(false)).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(refusal);
 	}
 
 	@Test

@@ -17,6 +17,8 @@ import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
+import io.github.rponte.penitent.internal.convert.BinaryFloatingPoint;
+import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
 /**
@@ -131,6 +133,18 @@ public final class RoutineValidation {
 		String refusal = argument.isNumeric() ? ValueConversion.numericLiteralRefusal(literals) : null;
 		if (refusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is " + argument.dataType() + ", and " + refusal);
+		}		if (literals != null && OracleNumberLimits.isBinaryFloatingPoint(argument.dataType())) {
+			// a literal the type does not hold, which a value sent would be rounded from, and a value read never match,
+			// as an element's and an attribute's are refused (#555)
+			for (String literal : new String[] { literals.trueValue(), literals.falseValue() }) {
+				if (!literal.isEmpty()) {
+					try {
+						BinaryFloatingPoint.encoded(literal, argument.dataType());
+					} catch (ScalarCodec.ConversionException e) {
+						throw new PlsqlMappingException(nameOf(argument) + ": " + e.getMessage(), e);
+					}
+				}
+			}
 		}
 	}
 

@@ -188,6 +188,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A literal of `@PlsqlBoolean` that a routine's `BINARY_FLOAT` or `BINARY_DOUBLE` parameter or return value does not
+  hold, as `"1.123456789"` for a `BINARY_FLOAT`, is refused by `validate` and before the first call, as an element's
+  and an attribute's are ([#555](https://github.com/rponte/penitent/issues/555)). The value sent was rounded without
+  a word.
 - A literal of `@PlsqlBoolean` with blanks around it, as `"TRUE "` or `" 1 "`, or of blanks only, as `" "`, is
   refused by `validate` and before the first call, on every point that takes one
   ([#554](https://github.com/rponte/penitent/issues/554)). `" 1 "` on a `NUMBER` passed `validate` and failed on the
