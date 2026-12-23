@@ -43,8 +43,9 @@ final class PlanRun {
 
 	/** {@code plan} run with {@code args} on {@code connection}, one listener for the run, a {@link CallLog}. */
 	Object run(CallPlan plan, Object[] args, Connection connection) {
-		RoutineMetadata routine = plan.routine();
-		CallListener log = CallLog.routine(routine.qualifiedName(), plan.method(), plan.layout().statement());
+		CallPlan.Routine source = plan.routine();
+		RoutineMetadata routine = source.routine();
+		CallListener log = CallLog.routine(routine.qualifiedName(), plan.method(), source.layout().statement());
 		log.beforeRun();
 		try {
 			Object result = call(routine, args, connection, plan, log);
@@ -59,13 +60,14 @@ final class PlanRun {
 	private Object call(RoutineMetadata routine, Object[] args, Connection connection, CallPlan plan,
 			CallListener log) {
 		boolean expectsResult = plan.result() != null;
-		String sql = plan.layout().statement().sql();
+		StatementLayout layout = plan.routine().layout();
+		String sql = layout.statement().sql();
 
 		try (CallableStatement statement = connection.prepareCall(sql)) {
 
 			if (expectsResult) {
 				try {
-					registerOut(statement, plan.layout().result(), routine.returnValue().orElseThrow(),
+					registerOut(statement, layout.result(), routine.returnValue().orElseThrow(),
 							plan.resultCarrier(), routine.schema(), connection);
 				} catch (DriverFailure e) {
 					throw bindingFailure(e, "the return value of " + routine.qualifiedName(), sql);
@@ -118,7 +120,7 @@ final class PlanRun {
 				Object result = null;
 				if (expectsResult) {
 					try {
-						result = decoder.decodeValue(statement, plan.layout().result(),
+						result = decoder.decodeValue(statement, layout.result(),
 								routine.returnValue().orElseThrow(), plan.result(), routine, connection, log, null);
 					} catch (ScalarCodec.ConversionException e) {
 						throw new PlsqlMappingException("the return value of " + routine.qualifiedName() + ": "

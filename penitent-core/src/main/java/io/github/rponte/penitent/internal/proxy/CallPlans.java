@@ -32,17 +32,20 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 final class CallPlans<P> {
 
 	/** A method's plans, for the description they were built from, by driver profile. */
-	private record Plans<P>(RoutineMetadata routine, ConcurrentMap<DriverProfile, P> byProfile) {
+	private record Plans<P>(Object description, ConcurrentMap<DriverProfile, P> byProfile) {
 	}
 
 	private final ConcurrentMap<Method, Plans<P>> plans = new ConcurrentHashMap<>();
 
-	/** {@code method}'s plan for {@code routine} and {@code profile}: the one kept, or built by {@code build}. */
-	P of(Method method, RoutineMetadata routine, DriverProfile profile, Function<DriverProfile, P> build) {
+	/**
+	 * {@code method}'s plan for {@code description} and {@code profile}: the one kept, or built by {@code build}. The
+	 * description is a routine's {@link RoutineMetadata} or a block's {@code BlockMetadata}, told apart by identity.
+	 */
+	P of(Method method, Object description, DriverProfile profile, Function<DriverProfile, P> build) {
 		Plans<P> known = plans.get(method);
-		if (known == null || known.routine() != routine) {
-			known = plans.compute(method, (m, current) -> current != null && current.routine() == routine ? current
-					: new Plans<>(routine, new ConcurrentHashMap<>()));
+		if (known == null || known.description() != description) {
+			known = plans.compute(method, (m, current) -> current != null && current.description() == description
+					? current : new Plans<>(description, new ConcurrentHashMap<>()));
 		}
 		P plan = known.byProfile().get(profile);
 		if (plan != null) {

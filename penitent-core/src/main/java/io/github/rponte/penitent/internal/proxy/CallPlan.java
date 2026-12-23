@@ -16,19 +16,41 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
 /**
- * A routine's call, compiled once for a method, the routine's description and the connection's profile, and run on
- * every call by {@link PlanRun} (architecture decision 0003): the method and the description it was compiled from;
- * the statement and each argument's positions, the {@link StatementLayout}; and, for each argument, its {@link Slot},
- * and for the return value its target and carrier, what a call would otherwise resolve again each time, from the
- * method by reflection and from the description. {@link CallPlans} keeps it, and builds it again when the
- * description changes. What depends on the value, whether a text goes as a LOB and whether it is null, is decided by
- * each run.
+ * A call, compiled once for a method, what it calls and the connection's profile, and run on every call by
+ * {@link PlanRun} (architecture decision 0003): the method and the {@link Source} it was compiled from; and, for each
+ * argument, its {@link Slot}, and for the return value its target and carrier, what a call would otherwise resolve
+ * again each time, from the method by reflection and from the description. {@link CallPlans} keeps it, and builds it
+ * again when the description changes. What depends on the value, whether a text goes as a LOB and whether it is null,
+ * is decided by each run.
  */
-record CallPlan(Method method, RoutineMetadata routine, StatementLayout layout, List<Slot> slots, JavaTarget result,
-		Carrier resultCarrier) {
+record CallPlan(Method method, Source source, List<Slot> slots, JavaTarget result, Carrier resultCarrier) {
 
 	CallPlan {
 		slots = List.copyOf(slots);
+	}
+
+	/** What a plan calls, which names the call in the log and in the messages, and gives the SQL. */
+	sealed interface Source {
+
+		/** The SQL the plan prepares. */
+		String sql();
+	}
+
+	/**
+	 * A routine, as the dictionary describes it, with its statement and each argument's positions, its
+	 * {@link StatementLayout}.
+	 */
+	record Routine(RoutineMetadata routine, StatementLayout layout) implements Source {
+
+		@Override
+		public String sql() {
+			return layout.statement().sql();
+		}
+	}
+
+	/** The routine's source, of a plan compiled for one. */
+	Routine routine() {
+		return (Routine) source;
 	}
 
 	/**
@@ -54,7 +76,8 @@ record CallPlan(Method method, RoutineMetadata routine, StatementLayout layout, 
 					carriers));
 		}
 		boolean returns = layout.result() != StatementLayout.Positions.NONE;
-		return new CallPlan(method, routine, layout, slots, returns ? JavaTarget.ofReturn(method, converters) : null,
+		return new CallPlan(method, new Routine(routine, layout), slots,
+				returns ? JavaTarget.ofReturn(method, converters) : null,
 				returns ? routine.returnValue().flatMap(carriers::of).orElse(null) : null);
 	}
 
