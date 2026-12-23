@@ -1,0 +1,84 @@
+package io.github.rponte.penitent.internal.dialect;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import oracle.jdbc.OracleConnection;
+
+/**
+ * A connection's session and dialect (#562), over fake connections: the dialect chosen by the database's major
+ * version, and the session kept for a physical connection, whatever wrapper a pool's lease hands out.
+ */
+class SessionTest {
+
+	@Test
+	@DisplayName("a dialect per major version, each the one before's with what it changed; a version between two is the"
+			+ " lower's")
+	void dialect_by_version() {
+		assertThat(OracleDialect.of(12)).isExactlyInstanceOf(Oracle12.class);
+		assertThat(OracleDialect.of(18)).isExactlyInstanceOf(Oracle18.class).isInstanceOf(Oracle12.class);
+		assertThat(OracleDialect.of(19)).isExactlyInstanceOf(Oracle19.class).isInstanceOf(Oracle18.class);
+		assertThat(OracleDialect.of(20)).isExactlyInstanceOf(Oracle19.class);
+		assertThat(OracleDialect.of(21)).isExactlyInstanceOf(Oracle21.class).isInstanceOf(Oracle19.class);
+		assertThat(OracleDialect.of(22)).isExactlyInstanceOf(Oracle21.class);
+		assertThat(OracleDialect.of(23)).isExactlyInstanceOf(Oracle23.class).isInstanceOf(Oracle21.class);
+		assertThat(OracleDialect.of(23)).isSameAs(OracleDialect.of(23));
+		assertThat(OracleDialect.of(19).major()).isEqualTo(19);
+	}
+
+	@Test
+	@DisplayName("a session read once per physical connection, across a pool's leases, and one for each other connection")
+	void kept_per_physical_connection() {
+		AtomicInteger reads = new AtomicInteger();
+		OracleConnection physical = physical(23, 19, reads);
+
+		Session first = Session.of(lease(physical));
+		Session second = Session.of(lease(physical));
+
+		assertThat(second).isSameAs(first);
+		assertThat(reads).hasValue(1);
+		assertThat(first.driver().driver()).isEqualTo(23);
+		assertThat(first.dialect()).isSameAs(OracleDialect.of(19));
+
+		Session other = Session.of(lease(physical(19, 12, reads)));
+		assertThat(other).isNotSameAs(first);
+		assertThat(other.dialect()).isExactlyInstanceOf(Oracle12.class);
+	}
+
+	/** A pool's wrapper of {@code physical}: a new one on each lease, which unwraps to the driver's connection. */
+	private static Connection lease(OracleConnection physical) {
+		return (Connection) Proxy.newProxyInstance(SessionTest.class.getClassLoader(), new Class<?>[] { Connection.class },
+				(proxy, method, args) -> switch (method.getName()) {
+					case "unwrap" -> physical;
+					case "getMetaData" -> physical.getMetaData();
+					default -> throw new UnsupportedOperationException(method.getName());
+				});
+	}
+
+	/** The driver's connection, of driver {@code driver} and database {@code database}, counting its metadata reads. */
+	private static OracleConnection physical(int driver, int database, AtomicInteger reads) {
+		DatabaseMetaData metadata = (DatabaseMetaData) Proxy.newProxyInstance(SessionTest.class.getClassLoader(),
+				new Class<?>[] { DatabaseMetaData.class }, (proxy, method, args) -> switch (method.getName()) {
+					case "getDriverMajorVersion" -> driver;
+					case "getDatabaseMajorVersion" -> database;
+					default -> throw new UnsupportedOperationException(method.getName());
+				});
+		return (OracleConnection) Proxy.newProxyInstance(SessionTest.class.getClassLoader(),
+				new Class<?>[] { OracleConnection.class }, (proxy, method, args) -> switch (method.getName()) {
+					case "getMetaData" -> {
+						reads.incrementAndGet();
+						yield metadata;
+					}
+					case "hashCode" -> System.identityHashCode(proxy);
+					case "equals" -> proxy == args[0];
+					default -> throw new UnsupportedOperationException(method.getName());
+				});
+	}
+}
