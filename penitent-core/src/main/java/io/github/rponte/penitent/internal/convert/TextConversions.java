@@ -2,12 +2,9 @@ package io.github.rponte.penitent.internal.convert;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.OffsetDateTime;
-import java.time.OffsetTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -51,31 +48,8 @@ public final class TextConversions {
 	private TextConversions() {
 	}
 
-	/**
-	 * Why sending a {@code javaType} to {@code target} is refused whatever the value, or {@code null}: what
-	 * {@code validate} and a method's first call check, before any value.
-	 */
-	public static String sentRefusal(OracleScalar target, Class<?> javaType) {
-		return OracleType.of(target).refusal(javaType, OracleType.Direction.SENT);
-	}
 
-	/**
-	 * Why reading {@code source}, an Oracle text, into {@code javaType}, a date or a time, is refused, or {@code null}
-	 * (#199): the text's format is the developer's to know. The driver read some forms only, a return value or an
-	 * {@code OUT} into a {@code LocalDate} or a {@code LocalDateTime}, dropping a time or an offset without a word,
-	 * and the session another text by its NLS settings, in a block.
-	 */
-	public static String readRefusal(OracleScalar source, Class<?> javaType) {
-		return OracleType.of(source).refusal(javaType, OracleType.Direction.READ);
-	}
 
-	/**
-	 * {@link #readRefusal} for a value that goes both ways, an attribute or a field, whose binding writes it and reads
-	 * it.
-	 */
-	public static String bothWaysRefusal(OracleScalar source, Class<?> javaType) {
-		return OracleType.of(source).refusal(javaType, OracleType.Direction.BOTH_WAYS);
-	}
 
 
 
@@ -135,7 +109,7 @@ public final class TextConversions {
 					+ ", which is not a type Penitent carries: send " + articledName(target.javaTypeFor())
 					+ ", or declare a converter with @PlsqlConvert or in a registry");
 		}
-		String refusal = sentRefusal(target, value.getClass());
+		String refusal = OracleType.of(target).refusal(value.getClass(), OracleType.Direction.SENT);
 		if (refusal != null) {
 			throw refused(what, refusal);
 		}

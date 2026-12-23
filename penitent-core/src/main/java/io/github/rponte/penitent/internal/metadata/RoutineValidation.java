@@ -10,6 +10,7 @@ import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
@@ -91,8 +92,8 @@ public final class RoutineValidation {
 				if (unknown != null) {
 					throw new PlsqlMappingException(nameOf(params.get(i)) + " is " + unknown);
 				}
-				String refusal = params.get(i).isIn() ? TextConversions.sentRefusal(target, sent)
-						: TextConversions.readRefusal(target, sent);
+				String refusal = params.get(i).isIn() ? OracleType.of(target).refusal(sent, OracleType.Direction.SENT)
+						: OracleType.of(target).refusal(sent, OracleType.Direction.READ);
 				if (refusal != null) {
 					throw new PlsqlMappingException(nameOf(params.get(i)) + " is " + refusal);
 				}
@@ -113,7 +114,7 @@ public final class RoutineValidation {
 					throw new PlsqlMappingException(nameOf(value) + " is " + unknown);
 				}
 				String refusal = value.isStruct() || value.isCollection() ? null
-						: TextConversions.readRefusal(target, received);
+						: OracleType.of(target).refusal(received, OracleType.Direction.READ);
 				if (refusal != null) {
 					throw new PlsqlMappingException(nameOf(value) + " is " + refusal);
 				}
@@ -149,7 +150,7 @@ public final class RoutineValidation {
 	}
 
 	private void requireTemporalTypeToAgree(Method method, Argument argument, Class<?> javaType) {
-		String refusal = ScalarCodec.temporalRefusal(argument.dataType(), javaType);
+		String refusal = OracleType.of(OracleScalar.of(argument.dataType())).timeZoneRefusal(javaType);
 		if (refusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is " + argument.dataType() + ", and " + refusal);
 		}
@@ -642,9 +643,9 @@ public final class RoutineValidation {
 					+ " a collection of LONG RAW read works");
 		}
 		// an IN OUT's elements are sent and read: what both take (#507)
-		String textRefusal = argument.isIn() ? TextConversions.sentRefusal(scalar, element) : null;
+		String textRefusal = argument.isIn() ? OracleType.of(scalar).refusal(element, OracleType.Direction.SENT) : null;
 		if (textRefusal == null && argument.isOut()) {
-			textRefusal = TextConversions.readRefusal(scalar, element);
+			textRefusal = OracleType.of(scalar).refusal(element, OracleType.Direction.READ);
 		}
 		if (textRefusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is a collection whose element is " + textRefusal);
@@ -653,7 +654,7 @@ public final class RoutineValidation {
 		if (!Temporal.class.isAssignableFrom(element) && !java.util.Date.class.isAssignableFrom(element)) {
 			return;
 		}
-		String refusal = ScalarCodec.temporalRefusal(oracleElement, element);
+		String refusal = OracleType.of(OracleScalar.of(oracleElement)).timeZoneRefusal(element);
 		if (refusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is a collection of " + oracleElement + ", and "
 					+ refusal);

@@ -158,17 +158,6 @@ public final class ScalarCodec {
 		}
 	}
 
-	/**
-	 * Why a Java type does not fit an Oracle date type, or {@code null} if it does. It only rejects
-	 * what would lose or invent the time zone without any error, and then it applies in both
-	 * directions.
-	 *
-	 * @param oracleType as the dictionary spells it: {@code ALL_TYPE_ATTRS} includes the precision,
-	 *        as in {@code TIMESTAMP(6) WITH TIME ZONE}
-	 */
-	public static String temporalRefusal(String oracleType, Class<?> javaType) {
-		return OracleType.of(OracleScalar.of(oracleType)).timeZoneRefusal(javaType);
-	}
 
 	/**
 	 * {@code flag}, a boolean point's strategy (#457): every point that carries a boolean resolves one, by its type, so
