@@ -136,16 +136,16 @@ class ScalarCodecTest {
 	void time_zone_refusals() {
 		String withTimeZone = "TIMESTAMP(6) WITH TIME ZONE";
 
-		assertThat(ScalarCodec.temporalRefusal(withTimeZone, LocalDateTime.class)).contains("has no time zone");
-		assertThat(ScalarCodec.temporalRefusal(withTimeZone, LocalDate.class)).contains("has no time zone");
-		assertThat(ScalarCodec.temporalRefusal(withTimeZone, java.util.Date.class)).contains("has no time zone");
-		assertThat(ScalarCodec.temporalRefusal(withTimeZone, java.sql.Date.class)).contains("has no time zone");
-		assertThat(ScalarCodec.temporalRefusal(withTimeZone, java.sql.Timestamp.class)).contains("has no time zone");
-		assertThat(ScalarCodec.temporalRefusal("TIMESTAMP WITH LOCAL TIME ZONE", LocalDateTime.class))
+		assertThat(OracleType.of(OracleScalar.of(withTimeZone)).timeZoneRefusal(LocalDateTime.class)).contains("has no time zone");
+		assertThat(OracleType.of(OracleScalar.of(withTimeZone)).timeZoneRefusal(LocalDate.class)).contains("has no time zone");
+		assertThat(OracleType.of(OracleScalar.of(withTimeZone)).timeZoneRefusal(java.util.Date.class)).contains("has no time zone");
+		assertThat(OracleType.of(OracleScalar.of(withTimeZone)).timeZoneRefusal(java.sql.Date.class)).contains("has no time zone");
+		assertThat(OracleType.of(OracleScalar.of(withTimeZone)).timeZoneRefusal(java.sql.Timestamp.class)).contains("has no time zone");
+		assertThat(OracleType.of(OracleScalar.of("TIMESTAMP WITH LOCAL TIME ZONE")).timeZoneRefusal(LocalDateTime.class))
 				.contains("has no time zone");
-		assertThat(ScalarCodec.temporalRefusal("DATE", Instant.class)).contains("would need a time zone");
-		assertThat(ScalarCodec.temporalRefusal("TIMESTAMP(6)", OffsetDateTime.class)).contains("would lose the time zone");
-		assertThat(ScalarCodec.temporalRefusal("DATE", ZonedDateTime.class)).contains("would lose the time zone");
+		assertThat(OracleType.of(OracleScalar.of("DATE")).timeZoneRefusal(Instant.class)).contains("would need a time zone");
+		assertThat(OracleType.of(OracleScalar.of("TIMESTAMP(6)")).timeZoneRefusal(OffsetDateTime.class)).contains("would lose the time zone");
+		assertThat(OracleType.of(OracleScalar.of("DATE")).timeZoneRefusal(ZonedDateTime.class)).contains("would lose the time zone");
 	}
 
 	@Test
@@ -153,12 +153,12 @@ class ScalarCodecTest {
 	void no_time_zone_refusal() {
 		String withTimeZone = "TIMESTAMP WITH TIME ZONE";
 
-		assertThat(ScalarCodec.temporalRefusal(withTimeZone, OffsetDateTime.class)).isNull();
-		assertThat(ScalarCodec.temporalRefusal(withTimeZone, ZonedDateTime.class)).isNull();
-		assertThat(ScalarCodec.temporalRefusal(withTimeZone, Instant.class)).isNull();
-		assertThat(ScalarCodec.temporalRefusal("DATE", LocalDate.class)).isNull();
-		assertThat(ScalarCodec.temporalRefusal("TIMESTAMP(6)", LocalDateTime.class)).isNull();
-		assertThat(ScalarCodec.temporalRefusal("VARCHAR2", Instant.class)).isNull();
+		assertThat(OracleType.of(OracleScalar.of(withTimeZone)).timeZoneRefusal(OffsetDateTime.class)).isNull();
+		assertThat(OracleType.of(OracleScalar.of(withTimeZone)).timeZoneRefusal(ZonedDateTime.class)).isNull();
+		assertThat(OracleType.of(OracleScalar.of(withTimeZone)).timeZoneRefusal(Instant.class)).isNull();
+		assertThat(OracleType.of(OracleScalar.of("DATE")).timeZoneRefusal(LocalDate.class)).isNull();
+		assertThat(OracleType.of(OracleScalar.of("TIMESTAMP(6)")).timeZoneRefusal(LocalDateTime.class)).isNull();
+		assertThat(OracleType.of(OracleScalar.of("VARCHAR2")).timeZoneRefusal(Instant.class)).isNull();
 	}
 
 	@Test

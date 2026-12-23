@@ -21,6 +21,7 @@ import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.driver.DriverBoundary;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
+import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.convert.BinaryFloatingPoint;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
@@ -246,7 +247,7 @@ public final class TypeBinding {
 			sent = attribute.converter() != null ? attribute.converter().databaseType() : attribute.javaElementType();
 			target = collection.scalar();
 		}
-		String refusal = TextConversions.sentRefusal(target, sent);
+		String refusal = OracleType.of(target).refusal(sent, OracleType.Direction.SENT);
 		if (refusal != null) {
 			throw new PlsqlMappingException(where(attribute) + " is " + refusal);
 		}
@@ -617,9 +618,8 @@ public final class TypeBinding {
 			}
 			String refusal = attr.shape() instanceof Shape.CollectionOf collection
 					? property.elementType() == null ? null
-							: ScalarCodec.temporalRefusal(collection.elementTypeName(),
-									sent != null ? sent : property.elementType())
-					: ScalarCodec.temporalRefusal(attr.typeName(), sent != null ? sent : property.type());
+							: OracleType.of(OracleScalar.of(collection.elementTypeName())).timeZoneRefusal(sent != null ? sent : property.elementType())
+					: OracleType.of(OracleScalar.of(attr.typeName())).timeZoneRefusal(sent != null ? sent : property.type());
 			if (refusal != null) {
 				throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is " + attr.typeName() + ", and "
 						+ javaType.getSimpleName() + "." + property.name() + ": " + refusal);
@@ -649,10 +649,8 @@ public final class TypeBinding {
 						+ " with ORA-17072 in the driver; declare the field a RAW(32767) or a BLOB");
 			}
 			String textRefusal = ofCollection
-					? TextConversions.bothWaysRefusal(((Shape.CollectionOf) attr.shape()).scalar(),
-							sent != null ? sent : property.elementType())
-					: TextConversions.bothWaysRefusal(new OracleScalar(attr.typeName(), null, null, null),
-							sent != null ? sent : property.type());
+					? OracleType.of(((Shape.CollectionOf) attr.shape()).scalar()).refusal(sent != null ? sent : property.elementType(), OracleType.Direction.BOTH_WAYS)
+					: OracleType.of(new OracleScalar(attr.typeName(), null, null, null)).refusal(sent != null ? sent : property.type(), OracleType.Direction.BOTH_WAYS);
 			if (textRefusal != null) {
 				throw new PlsqlMappingException(attr.name() + " of " + type.qualifiedBindName().replace("\"", "")
 						+ ", which " + javaType.getSimpleName()

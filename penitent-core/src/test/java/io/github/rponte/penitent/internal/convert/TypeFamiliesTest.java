@@ -130,7 +130,7 @@ class TypeFamiliesTest {
 	/** A refusal, or the one of a date or a time with a time zone or without one, which every path checks too. */
 	static String refused(String refusal, Family family, Class<?> java) {
 		return refusal != null ? refusal
-				: ScalarCodec.temporalRefusal(family.oracle().type().toUpperCase(Locale.ROOT), boxed(java));
+				: OracleType.of(OracleScalar.of(family.oracle().type().toUpperCase(Locale.ROOT))).timeZoneRefusal(boxed(java));
 	}
 
 	static Class<?> boxed(Class<?> type) {
@@ -151,15 +151,12 @@ class TypeFamiliesTest {
 				boolean read = (sent && !(java == CharSequence.class && !family.oracle().isText())
 						&& !(java == Number.class && !family.oracle().isNumber())) || readsAsText(family.oracle(), java);
 				String name = family.oracle().shown() + " | " + java.getSimpleName();
-				tests.add(dynamicTest(name + " | sent", () -> assertThat(refused(TextConversions.sentRefusal(
-						family.oracle(), java), family, java)).as("sent").matches(r -> sent == (r == null),
+				tests.add(dynamicTest(name + " | sent", () -> assertThat(refused(OracleType.of(family.oracle()).refusal(java, OracleType.Direction.SENT), family, java)).as("sent").matches(r -> sent == (r == null),
 								sent ? "taken" : "refused")));
-				tests.add(dynamicTest(name + " | read", () -> assertThat(refused(TextConversions.readRefusal(
-						family.oracle(), java), family, java)).as("read").matches(r -> read == (r == null),
+				tests.add(dynamicTest(name + " | read", () -> assertThat(refused(OracleType.of(family.oracle()).refusal(java, OracleType.Direction.READ), family, java)).as("read").matches(r -> read == (r == null),
 								read ? "taken" : "refused")));
 				// an attribute's binding, which serves both ways; a value sent is checked again as it is
-				tests.add(dynamicTest(name + " | both ways", () -> assertThat(refused(TextConversions.bothWaysRefusal(
-						family.oracle(), java), family, java)).as("both ways")
+				tests.add(dynamicTest(name + " | both ways", () -> assertThat(refused(OracleType.of(family.oracle()).refusal(java, OracleType.Direction.BOTH_WAYS), family, java)).as("both ways")
 						.matches(r -> (sent || read) == (r == null), sent || read ? "taken" : "refused")));
 			}
 		}
@@ -169,20 +166,20 @@ class TypeFamiliesTest {
 	@Test
 	@DisplayName("the refusal names the Oracle type, the Java type, the types it takes and a converter as the way out")
 	void message() {
-		assertThat(TextConversions.sentRefusal(OracleScalar.of("NUMBER"), Character.class)).isEqualTo(
+		assertThat(OracleType.of(OracleScalar.of("NUMBER")).refusal(Character.class, OracleType.Direction.SENT)).isEqualTo(
 				"a NUMBER, which takes a number, and a Character is not one: declare BigDecimal, Long or Integer,"
 						+ " or a converter with @PlsqlConvert whose database type is one of them");
-		assertThat(TextConversions.sentRefusal(OracleScalar.of("VARCHAR2"), Duration.class)).isEqualTo(
+		assertThat(OracleType.of(OracleScalar.of("VARCHAR2")).refusal(Duration.class, OracleType.Direction.SENT)).isEqualTo(
 				"a VARCHAR2, which takes a text, and a Duration is not one: declare String, formatting the value in"
 						+ " Java as the routine expects it, or a converter with @PlsqlConvert whose database type is"
 						+ " one of them");
-		assertThat(TextConversions.readRefusal(OracleScalar.of("BOOLEAN"), Integer.class)).isEqualTo(
+		assertThat(OracleType.of(OracleScalar.of("BOOLEAN")).refusal(Integer.class, OracleType.Direction.READ)).isEqualTo(
 				"a BOOLEAN, which takes a Boolean, and an Integer is not one: declare Boolean, or a converter with"
 						+ " @PlsqlConvert whose database type is one of them");
-		assertThat(TextConversions.readRefusal(OracleScalar.of("BOOLEAN"), String.class)).isEqualTo(
+		assertThat(OracleType.of(OracleScalar.of("BOOLEAN")).refusal(String.class, OracleType.Direction.READ)).isEqualTo(
 				"a BOOLEAN, which takes a Boolean, and a String is not one: declare Boolean, or a converter with"
 						+ " @PlsqlConvert whose database type is one of them");
-		assertThat(TextConversions.sentRefusal(OracleScalar.of("INTERVAL DAY(2) TO SECOND(6)"), Period.class))
+		assertThat(OracleType.of(OracleScalar.of("INTERVAL DAY(2) TO SECOND(6)")).refusal(Period.class, OracleType.Direction.SENT))
 				.isEqualTo("an INTERVAL DAY(2) TO SECOND(6), which takes a Duration, and a Period is not one: declare"
 						+ " Duration, or a converter with @PlsqlConvert whose database type is one of them");
 	}
@@ -190,11 +187,11 @@ class TypeFamiliesTest {
 	@Test
 	@DisplayName("a pair a refusal of its own explains keeps it: a date to a text, a zone to a type without one")
 	void own_refusals_first() {
-		assertThat(TextConversions.sentRefusal(OracleScalar.of("VARCHAR2"), LocalDate.class))
+		assertThat(OracleType.of(OracleScalar.of("VARCHAR2")).refusal(LocalDate.class, OracleType.Direction.SENT))
 				.contains("session's date format");
 		// refused by ScalarCodec.temporalRefusal, on every path, with its own message
-		assertThat(TextConversions.sentRefusal(OracleScalar.of("TIMESTAMP(6) WITH TIME ZONE"), LocalDateTime.class))
+		assertThat(OracleType.of(OracleScalar.of("TIMESTAMP(6) WITH TIME ZONE")).refusal(LocalDateTime.class, OracleType.Direction.SENT))
 				.isNull();
-		assertThat(TextConversions.sentRefusal(OracleScalar.of("RAW"), Integer.class)).contains("only as a byte[]");
+		assertThat(OracleType.of(OracleScalar.of("RAW")).refusal(Integer.class, OracleType.Direction.SENT)).contains("only as a byte[]");
 	}
 }
