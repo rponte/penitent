@@ -562,8 +562,8 @@ public final class MockSession implements RowTypes {
 			partsByDriverName.put(driverName, parts);
 		}
 		if (parts.size() == 3) {
-			try (PreparedStatement select = connection.prepareStatement("SELECT INDEX_BY FROM ALL_PLSQL_COLL_TYPES"
-					+ " WHERE OWNER = ? AND PACKAGE_NAME = ? AND TYPE_NAME = ?")) {
+			try (PreparedStatement select = connection.prepareStatement("SELECT INDEX_BY, ELEM_TYPE_NAME FROM"
+					+ " ALL_PLSQL_COLL_TYPES WHERE OWNER = ? AND PACKAGE_NAME = ? AND TYPE_NAME = ?")) {
 				for (int i = 0; i < 3; i++) {
 					select.setString(i + 1, parts.get(i));
 				}
@@ -571,10 +571,10 @@ public final class MockSession implements RowTypes {
 					boolean collection = rows.next();
 					boolean indexed = collection && rows.getString(1) != null;
 					if (qualifiedExpressions || collection && !indexed) {
-						// a RECORD's fields by their types, which a BOOLEAN's value needs (#557); a collection has none
-						return collection ? new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), indexed)
-								: new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), false,
-										fieldTypes(connection, parts));
+						// a RECORD's fields by their types, a collection's element by its own, which a BOOLEAN's value
+						// needs (#557, #558)
+						return new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), indexed, collection
+								? java.util.Collections.singletonList(rows.getString(2)) : fieldTypes(connection, parts));
 					}
 					// below 18c, a RECORD and an INDEX BY have no qualified expression: their builders stand for it
 					return built(connection, parts.get(0), parts.get(1), parts.get(2));

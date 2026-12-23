@@ -179,7 +179,8 @@ final class ValueEncoder {
 	private Object encodeCollection(Object value, CollectionType type, PlsqlBoolean literals, Connection connection,
 			boolean asOutput) throws SQLException {
 
-		if (type.scalar() != null && type.scalar().isBoolean()) {
+		if (!asOutput && type.scalar() != null && type.scalar().isBoolean()) {
+			// sent, which drivers before 23 do wrong (#224); written elsewhere, as a stub's value, it is not sent (#558)
 			DriverProfile.requireBooleanElementsSent(connection, type.bindName());
 		}
 		Object[] elements = toArray(value);
