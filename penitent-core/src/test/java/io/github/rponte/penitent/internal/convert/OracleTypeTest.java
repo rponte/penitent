@@ -48,7 +48,7 @@ class OracleTypeTest {
 	@DisplayName("a type with no rule of the families refuses nothing, as before")
 	void other_refuses_nothing() {
 		OracleType json = OracleType.of(OracleScalar.of("JSON"));
-		for (OracleType.Direction direction : OracleType.Direction.values()) {
+		for (Direction direction : Direction.values()) {
 			assertThat(json.refusal(java.time.LocalTime.class, direction)).isNull();
 		}
 		assertThat(json.timeZoneRefusal(java.time.Instant.class)).isNull();

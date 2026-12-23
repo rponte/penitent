@@ -66,7 +66,7 @@ abstract class Family {
 		return null;
 	}
 
-	public String refusal(Class<?> javaType, OracleType.Direction direction) {
+	public String refusal(Class<?> javaType, Direction direction) {
 		if (javaType == null) {
 			return null;
 		}

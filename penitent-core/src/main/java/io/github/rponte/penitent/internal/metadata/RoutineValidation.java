@@ -10,6 +10,7 @@ import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.convert.Direction;
 import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
@@ -92,8 +93,8 @@ public final class RoutineValidation {
 				if (unknown != null) {
 					throw new PlsqlMappingException(nameOf(params.get(i)) + " is " + unknown);
 				}
-				String refusal = params.get(i).isIn() ? OracleType.of(target).refusal(sent, OracleType.Direction.SENT)
-						: OracleType.of(target).refusal(sent, OracleType.Direction.READ);
+				String refusal = params.get(i).isIn() ? OracleType.of(target).refusal(sent, Direction.SENT)
+						: OracleType.of(target).refusal(sent, Direction.READ);
 				if (refusal != null) {
 					throw new PlsqlMappingException(nameOf(params.get(i)) + " is " + refusal);
 				}
@@ -114,7 +115,7 @@ public final class RoutineValidation {
 					throw new PlsqlMappingException(nameOf(value) + " is " + unknown);
 				}
 				String refusal = value.isStruct() || value.isCollection() ? null
-						: OracleType.of(target).refusal(received, OracleType.Direction.READ);
+						: OracleType.of(target).refusal(received, Direction.READ);
 				if (refusal != null) {
 					throw new PlsqlMappingException(nameOf(value) + " is " + refusal);
 				}
@@ -643,9 +644,9 @@ public final class RoutineValidation {
 					+ " a collection of LONG RAW read works");
 		}
 		// an IN OUT's elements are sent and read: what both take (#507)
-		String textRefusal = argument.isIn() ? OracleType.of(scalar).refusal(element, OracleType.Direction.SENT) : null;
+		String textRefusal = argument.isIn() ? OracleType.of(scalar).refusal(element, Direction.SENT) : null;
 		if (textRefusal == null && argument.isOut()) {
-			textRefusal = OracleType.of(scalar).refusal(element, OracleType.Direction.READ);
+			textRefusal = OracleType.of(scalar).refusal(element, Direction.READ);
 		}
 		if (textRefusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is a collection whose element is " + textRefusal);

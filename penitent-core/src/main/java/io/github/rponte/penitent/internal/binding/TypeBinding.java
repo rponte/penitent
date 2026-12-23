@@ -21,6 +21,7 @@ import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.driver.DriverBoundary;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
+import io.github.rponte.penitent.internal.convert.Direction;
 import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.convert.BinaryFloatingPoint;
@@ -247,7 +248,7 @@ public final class TypeBinding {
 			sent = attribute.converter() != null ? attribute.converter().databaseType() : attribute.javaElementType();
 			target = collection.scalar();
 		}
-		String refusal = OracleType.of(target).refusal(sent, OracleType.Direction.SENT);
+		String refusal = OracleType.of(target).refusal(sent, Direction.SENT);
 		if (refusal != null) {
 			throw new PlsqlMappingException(where(attribute) + " is " + refusal);
 		}
@@ -649,8 +650,8 @@ public final class TypeBinding {
 						+ " with ORA-17072 in the driver; declare the field a RAW(32767) or a BLOB");
 			}
 			String textRefusal = ofCollection
-					? OracleType.of(((Shape.CollectionOf) attr.shape()).scalar()).refusal(sent != null ? sent : property.elementType(), OracleType.Direction.BOTH_WAYS)
-					: OracleType.of(new OracleScalar(attr.typeName(), null, null, null)).refusal(sent != null ? sent : property.type(), OracleType.Direction.BOTH_WAYS);
+					? OracleType.of(((Shape.CollectionOf) attr.shape()).scalar()).refusal(sent != null ? sent : property.elementType(), Direction.BOTH_WAYS)
+					: OracleType.of(new OracleScalar(attr.typeName(), null, null, null)).refusal(sent != null ? sent : property.type(), Direction.BOTH_WAYS);
 			if (textRefusal != null) {
 				throw new PlsqlMappingException(attr.name() + " of " + type.qualifiedBindName().replace("\"", "")
 						+ ", which " + javaType.getSimpleName()
