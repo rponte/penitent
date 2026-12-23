@@ -130,7 +130,17 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 	 */
 	record BlockSlot(int index, Parameter java, String name, int position, boolean output, boolean cursor,
 			PlsqlBoolean literals, AppliedConverter converter, Class<?> sent, Class<?> carried,
-			java.lang.reflect.Type carriedGeneric, String declaredType, JavaTarget out, int sqlType) implements Slot {
+			java.lang.reflect.Type carriedGeneric, String declaredType, JavaTarget out, int sqlType, BooleanStrategy flag)
+			implements Slot {
+	}
+
+	/**
+	 * How a boolean crosses a block's scalar, which has no dictionary type: PL/SQL's {@code BOOLEAN}, unless
+	 * {@code literals} declares a literal, which makes it a text, as the block registers and binds it (#457, #553).
+	 */
+	static BooleanStrategy blockFlagOf(PlsqlBoolean literals) {
+		return ScalarCodec.ValueConversion.declaresLiterals(literals) ? BooleanStrategy.text(literals)
+				: BooleanStrategy.nativeBoolean(literals);
 	}
 
 	/** The block's source, of a plan compiled for one. */

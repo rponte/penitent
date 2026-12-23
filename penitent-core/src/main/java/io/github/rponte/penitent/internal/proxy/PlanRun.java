@@ -19,6 +19,7 @@ import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
+import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
@@ -235,7 +236,7 @@ final class PlanRun {
 		Object read;
 		try {
 			read = decodeOutput(statement, value.position(), value.out(), value.cursor(), value.declaredType(),
-					sessionTypes, connection);
+					value.flag(), sessionTypes, connection);
 		} catch (ScalarCodec.ConversionException e) {
 			throw new PlsqlMappingException(e.getMessage(), e);
 		}
@@ -497,14 +498,14 @@ final class PlanRun {
 				// checked when it was made; the driver parses it into OSON, Oracle's binary form, before sending it
 				statement.setObject(position, ((PlsqlJson) value).text(), Jdbc.ORACLE_JSON);
 			}
-		} else if (!ValueConversion.declaresLiterals(literals)
+		} else if (slot.flag() instanceof BooleanStrategy.NativeBoolean
 				&& (javaType == boolean.class || javaType == Boolean.class)) {
 			log.bound(slot, value);
 			statement.setObject(position, value, Jdbc.ORACLE_PLSQL_BOOLEAN);
 		} else {
 			Object bindable;
 			try {
-				bindable = ScalarCodec.encode(value, ValueConversion.from(literals));
+				bindable = ScalarCodec.encode(value, ValueConversion.of(slot.flag()));
 			} catch (ScalarCodec.ConversionException e) {
 				// such as a date beyond Oracle's range, named as the block's other refusals are
 				throw new PlsqlMappingException("parameter " + name + ": " + e.getMessage(), e);
@@ -570,7 +571,8 @@ final class PlanRun {
 	 * composite by the type the block names, and a scalar by its Java type.
 	 */
 	private Object decodeOutput(CallableStatement statement, int position, JavaTarget target, boolean cursor,
-			String typeName, SessionTypes sessionTypes, Connection connection) throws SQLException {
+			String typeName, BooleanStrategy flag, SessionTypes sessionTypes, Connection connection)
+			throws SQLException {
 		if (cursor) {
 			return decoder.decodeCursor((java.sql.ResultSet) statement.getObject(position), target, "the block",
 					connection);
@@ -584,7 +586,8 @@ final class PlanRun {
 					? JsonCodec.read(statement.getString(position), PlsqlJson.class)
 					: ScalarCodec.read(statement, position, read);
 			return applied == null
-					? ScalarCodec.decode(raw, target.type(), target.conversion(), connection)
+					// a flag by the block's strategy, resolved as it was compiled (#457)
+					? ScalarCodec.decode(raw, target.type(), ValueConversion.of(flag), connection)
 					: applied.fromDatabase(ScalarCodec.decode(raw, applied.databaseType(), target.conversion(),
 							connection));
 		}

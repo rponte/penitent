@@ -297,7 +297,8 @@ final class BlockCall {
 		return new CallPlan.BlockSlot(index, parameter, name, position, output, cursor, literals, applied, sent,
 				carriedClassOf(parameter), carriedTypeOf(parameter), declared,
 				output ? JavaTarget.ofBlockOutput(parameter, name, applied) : null,
-				output && !cursor && declared == null ? scalarSqlType(sent, ValueConversion.declaresLiterals(literals)) : 0);
+				output && !cursor && declared == null ? scalarSqlType(sent, ValueConversion.declaresLiterals(literals)) : 0,
+				cursor || declared != null ? null : CallPlan.blockFlagOf(literals));
 	}
 
 	/** The slot of {@code :result}: a cursor, the type {@code resultType} names, or a scalar by its Java type. */
@@ -309,7 +310,8 @@ final class BlockCall {
 		return new CallPlan.BlockSlot(CallPlan.Slot.RESULT, null, "result", metadata.resultPosition(), true, cursor,
 				method.getAnnotation(PlsqlBoolean.class), applied, received, ReturnType.of(method),
 				ReturnType.genericOf(method), declared, JavaTarget.ofReturn(method, types.converters()),
-				!cursor && declared == null ? resultSqlType(method) : 0);
+				!cursor && declared == null ? resultSqlType(method) : 0,
+				cursor || declared != null ? null : CallPlan.blockFlagOf(method.getAnnotation(PlsqlBoolean.class)));
 	}
 
 
