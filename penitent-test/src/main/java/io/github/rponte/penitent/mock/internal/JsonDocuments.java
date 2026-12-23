@@ -53,8 +53,8 @@ final class JsonDocuments {
 	 * wrong reads, so an array's string is put in an object to be read. From 21c on {@code get_Blob} gives
 	 * {@code NULL} for a string, so the bytes are only before 18c.
 	 */
-	static String sameDocument(boolean before18c) {
-		return before18c ? SAME_DOCUMENT_BY_BYTES : SAME_DOCUMENT;
+	static String sameDocument(boolean byBytes) {
+		return byBytes ? SAME_DOCUMENT_BY_BYTES : SAME_DOCUMENT;
 	}
 
 	private static final String DECLARED = """

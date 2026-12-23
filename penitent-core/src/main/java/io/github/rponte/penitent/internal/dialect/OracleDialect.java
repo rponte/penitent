@@ -28,6 +28,21 @@ public sealed interface OracleDialect permits Oracle12 {
 	 */
 	boolean carriesLongInRecord();
 
+	/** The qualified expressions of a RECORD and an {@code INDEX BY}, from 18c on, which a stub writes (#344). */
+	boolean hasQualifiedExpressions();
+
+	/**
+	 * {@code JSON_OBJECT_T.get_Clob} giving a string whole, from 18c on: 12.2 gave an empty CLOB past 512 characters,
+	 * so that the mocks compare two documents by their bytes there (#381).
+	 */
+	boolean readsJsonClobWhole();
+
+	/**
+	 * A package's state kept apart across editions, from 18c on: on 12.2 a package's state crossed from one test's
+	 * edition to the next, which the mocks reset (#388). Measured on 12.2.0.1 alone.
+	 */
+	boolean keepsPackageStateAcrossEditions();
+
 	/** The SQL of the data dictionary's queries that varies by version (#354, #360, #393). */
 	DictionaryQueries dictionary();
 

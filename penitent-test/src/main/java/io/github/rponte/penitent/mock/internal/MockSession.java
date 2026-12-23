@@ -72,8 +72,8 @@ public final class MockSession implements RowTypes {
 	 */
 	private boolean qualifiedExpressions;
 
-	/** Whether the database is older than 18c, which a few of the mocks' paths take apart (#381, #388). */
-	private boolean before18c;
+	/** Whether the mocks reset the packages' state as they enter the edition, where it crosses editions (#388). */
+	private boolean resetsPackageState;
 
 	/** How the stubs and verify tell two JSON documents apart, on this database's version: see JsonDocuments. */
 	private String sameDocument = JsonDocuments.sameDocument(false);
@@ -116,9 +116,12 @@ public final class MockSession implements RowTypes {
 			io.github.rponte.penitent.internal.driver.DriverProfile.requireSupported(connection);
 			Prerequisites.require(connection, SCHEMA_VERSION);
 			schema = single(connection, "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL");
-			before18c = connection.getMetaData().getDatabaseMajorVersion() < 18;
-			qualifiedExpressions = !before18c;
-			sameDocument = JsonDocuments.sameDocument(before18c);
+			// what the database's version takes apart in the mocks' paths, as its dialect says (#562)
+			io.github.rponte.penitent.internal.dialect.OracleDialect dialect =
+					io.github.rponte.penitent.internal.dialect.Session.of(connection).dialect();
+			qualifiedExpressions = dialect.hasQualifiedExpressions();
+			sameDocument = JsonDocuments.sameDocument(!dialect.readsJsonClobWhole());
+			resetsPackageState = !dialect.keepsPackageStateAcrossEditions();
 			defaultEdition = single(connection,
 					"SELECT PROPERTY_VALUE FROM DATABASE_PROPERTIES WHERE PROPERTY_NAME = 'DEFAULT_EDITION'");
 			dropLeftovers(connection);
@@ -130,7 +133,7 @@ public final class MockSession implements RowTypes {
 		} catch (SQLException e) {
 			throw new IllegalStateException("failed to create the test's edition: " + e.getMessage(), e);
 		}
-		dataSource.enter(edition, defaultEdition, this, before18c);
+		dataSource.enter(edition, defaultEdition, this, resetsPackageState);
 	}
 
 	public void end() {

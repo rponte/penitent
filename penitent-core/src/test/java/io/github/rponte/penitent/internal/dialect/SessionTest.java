@@ -46,6 +46,15 @@ class SessionTest {
 		assertThat(OracleDialect.of(12).carriesLongInRecord()).isFalse();
 		assertThat(OracleDialect.of(18).carriesLongInRecord()).isTrue();
 		assertThat(OracleDialect.of(23).carriesLongInRecord()).isTrue();
+		for (int major : new int[] { 18, 19, 21, 23 }) {
+			OracleDialect dialect = OracleDialect.of(major);
+			assertThat(dialect.hasQualifiedExpressions()).isTrue();
+			assertThat(dialect.readsJsonClobWhole()).isTrue();
+			assertThat(dialect.keepsPackageStateAcrossEditions()).isTrue();
+		}
+		assertThat(OracleDialect.of(12).hasQualifiedExpressions()).isFalse();
+		assertThat(OracleDialect.of(12).readsJsonClobWhole()).isFalse();
+		assertThat(OracleDialect.of(12).keepsPackageStateAcrossEditions()).isFalse();
 	}
 
 	@Test
