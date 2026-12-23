@@ -107,6 +107,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- A literal of `@PlsqlBoolean` that is not a number, on a cursor's `NUMBER` column, is refused as the cursor opens,
+  before any row, naming the column and its type ([#457](https://github.com/rponte/penitent/issues/457)). Each row
+  failed to convert instead, with `cannot convert '1' to boolean`. Every boolean point now resolves how it crosses
+  once, by its type, as #457 draws it.
 - When a routine's `OUT` fails to be read, as a value too large for its `PlsqlOut<Integer>`, every `PlsqlOut` keeps
   the value it had, as a block's already did ([#550](https://github.com/rponte/penitent/issues/550)). Before, the
   outputs read before the one that failed were already set, though the call threw.

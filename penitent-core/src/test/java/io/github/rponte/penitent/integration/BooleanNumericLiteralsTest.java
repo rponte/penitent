@@ -33,6 +33,14 @@ class BooleanNumericLiteralsTest extends OracleIntegrationTest {
 	}
 
 	@PlsqlPackage("BNL_PKG")
+	interface WrongColumn {
+		/** A cursor's NUMBER column, known as the cursor opens: its literal refused then, before any row (#457). */
+		@PlsqlRoutine("ROWS_OF") List<Wrong> rows();
+
+		@PlsqlRoutine("ROWS_OF") @PlsqlBoolean(trueValue = "S", falseValue = "N") List<Boolean> flags();
+	}
+
+	@PlsqlPackage("BNL_PKG")
 	interface Numbers {
 		@PlsqlRoutine("ECHO") @PlsqlBoolean(trueValue = "1.0", falseValue = "0.00")
 		Boolean echoDecimal(@PlsqlBoolean(trueValue = "1.0", falseValue = "0.00") Boolean flag);
@@ -85,13 +93,16 @@ class BooleanNumericLiteralsTest extends OracleIntegrationTest {
 				"CREATE OR REPLACE PACKAGE bnl_pkg AS FUNCTION echo(flag NUMBER) RETURN NUMBER;"
 						+ " FUNCTION report(flag NUMBER) RETURN VARCHAR2; FUNCTION obj_echo(o bnl_obj_t) RETURN bnl_obj_t;"
 						+ " FUNCTION nums_of RETURN bnl_nums_t; FUNCTION float_of(flag BINARY_FLOAT) RETURN VARCHAR2;"
-						+ " FUNCTION matrix_of RETURN bnl_matrix_t; END;",
+						+ " FUNCTION matrix_of RETURN bnl_matrix_t;"
+						+ " FUNCTION rows_of RETURN SYS_REFCURSOR; END;",
 				"CREATE OR REPLACE PACKAGE BODY bnl_pkg AS FUNCTION echo(flag NUMBER) RETURN NUMBER IS BEGIN RETURN flag; END;"
 						+ " FUNCTION report(flag NUMBER) RETURN VARCHAR2 IS BEGIN RETURN NVL(TO_CHAR(flag), 'NULL'); END;"
 						+ " FUNCTION obj_echo(o bnl_obj_t) RETURN bnl_obj_t IS BEGIN RETURN o; END;"
 						+ " FUNCTION nums_of RETURN bnl_nums_t IS BEGIN RETURN bnl_nums_t(1, 0); END;"
 						+ " FUNCTION float_of(flag BINARY_FLOAT) RETURN VARCHAR2 IS BEGIN RETURN TO_CHAR(flag); END;"
-						+ " FUNCTION matrix_of RETURN bnl_matrix_t IS BEGIN RETURN bnl_matrix_t(bnl_nums_t(1, 0)); END; END;");
+						+ " FUNCTION matrix_of RETURN bnl_matrix_t IS BEGIN RETURN bnl_matrix_t(bnl_nums_t(1, 0)); END;"
+						+ " FUNCTION rows_of RETURN SYS_REFCURSOR IS c SYS_REFCURSOR; BEGIN OPEN c FOR SELECT 1 flag FROM dual"
+						+ " UNION ALL SELECT 0 FROM dual; RETURN c; END; END;");
 	}
 
 	@AfterAll
@@ -176,5 +187,18 @@ class BooleanNumericLiteralsTest extends OracleIntegrationTest {
 		WrongNestedElement wrong = pkg(WrongNestedElement.class);
 		assertThatThrownBy(() -> PlsqlPackages.validate(wrong)).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("the literal 'S' of @PlsqlBoolean is not a number");
+	}
+
+	@Test
+	@DisplayName("a literal that is not a number, on a cursor's NUMBER column: refused as the cursor opens, before any row,"
+			+ " a record's and a scalar's (#457)")
+	void wrong_column() {
+		WrongColumn wrong = pkg(WrongColumn.class);
+		assertThatThrownBy(wrong::rows).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("flag: the cursor's column FLAG is NUMBER, and the literal 'S' of @PlsqlBoolean is"
+						+ " not a number");
+		assertThatThrownBy(wrong::flags).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("the cursor's column FLAG is NUMBER, and the literal 'S' of @PlsqlBoolean is not a"
+						+ " number");
 	}
 }
