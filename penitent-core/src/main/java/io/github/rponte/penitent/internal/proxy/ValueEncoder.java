@@ -16,6 +16,7 @@ import io.github.rponte.penitent.internal.convert.DeclaredLength;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
+import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
@@ -54,7 +55,8 @@ final class ValueEncoder {
 			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection, true);
 		}
 		if (value instanceof Boolean flag) {
-			return encodeBoolean(flag, target, literals);
+			// a stub's value, written as the argument's: its strategy, by its type
+			return CallPlan.flagOf(target, literals).toDatabase(flag);
 		}
 		requireFinite(value, target);
 		requireWithinNumber(value, target);
@@ -73,8 +75,8 @@ final class ValueEncoder {
 		}
 	}
 
-	Object encode(Object value, Argument target, PlsqlBoolean literals, String schema, Connection connection)
-			throws SQLException {
+	Object encode(Object value, Argument target, PlsqlBoolean literals, BooleanStrategy strategy, String schema,
+			Connection connection) throws SQLException {
 		requireFinite(value, target);
 
 		if (value == null) {
@@ -90,7 +92,7 @@ final class ValueEncoder {
 		if (value instanceof Boolean flag) {
 			// a literal for a CLOB or an NCLOB in a temporary LOB, as a text: as a VARCHAR2, an IN OUT, registered as
 			// the LOB, failed in the driver, ORA-17012 (#511)
-			return TemporaryLobs.forLob(target.dataType(), encodeBoolean(flag, target, literals), connection);
+			return TemporaryLobs.forLob(target.dataType(), strategy.toDatabase(flag), connection);
 		}
 		requireWithinNumber(value, target);
 		return TemporaryLobs.forLob(target.dataType(), encodeScalar(value, target), connection);
@@ -142,27 +144,6 @@ final class ValueEncoder {
 		}
 	}
 
-	/**
-	 * A dictionary BOOLEAN has no literals; next comes whatever was declared, and finally the
-	 * type's default. For a NUMBER the literal goes as a number: as text, Oracle could resolve an
-	 * overload to the VARCHAR2 version instead of the one chosen here.
-	 */
-	private static Object encodeBoolean(Boolean flag, Argument target, PlsqlBoolean literals) {
-		if (target.isBoolean()) {
-			return flag;
-		}
-		if (target.isNumeric()) {
-			ValueConversion numeric = ValueConversion.from(literals).forNumber();
-			String literal = flag ? numeric.trueValue() : numeric.falseValue();
-			try {
-				return new java.math.BigDecimal(literal);
-			} catch (NumberFormatException e) {
-				throw new PlsqlMappingException(target.name() + " is " + target.dataType()
-						+ ", and the literal '" + literal + "' of @PlsqlBoolean is not a number", e);
-			}
-		}
-		return ScalarCodec.encode(flag, ValueConversion.from(literals));
-	}
 
 	/**
 	 * The collection's name and the element's are two distinct Oracle identifiers, and both
