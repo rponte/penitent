@@ -32,6 +32,11 @@ public sealed class Oracle12 implements OracleDialect permits Oracle18 {
 	}
 
 	@Override
+	public DictionaryQueries dictionary() {
+		return DictionaryQueries.ORACLE12;
+	}
+
+	@Override
 	public String toString() {
 		return "Oracle " + major();
 	}

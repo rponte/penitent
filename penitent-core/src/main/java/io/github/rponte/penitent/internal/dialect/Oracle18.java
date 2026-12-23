@@ -17,4 +17,9 @@ public sealed class Oracle18 extends Oracle12 permits Oracle19 {
 	public boolean carriesLongInRecord() {
 		return true;
 	}
+
+	@Override
+	public DictionaryQueries dictionary() {
+		return DictionaryQueries.ORACLE18;
+	}
 }

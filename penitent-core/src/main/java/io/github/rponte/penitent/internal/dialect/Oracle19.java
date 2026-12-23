@@ -12,4 +12,9 @@ public sealed class Oracle19 extends Oracle18 permits Oracle21 {
 	public int major() {
 		return 19;
 	}
+
+	@Override
+	public DictionaryQueries dictionary() {
+		return DictionaryQueries.ORACLE19;
+	}
 }
