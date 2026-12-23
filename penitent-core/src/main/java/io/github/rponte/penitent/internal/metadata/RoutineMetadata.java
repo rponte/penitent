@@ -188,7 +188,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 
 		/** PL/SQL's {@code BOOLEAN}, as {@link OracleScalar} tells it, the one test of the library (#457). */
 		public boolean isBoolean() {
-			return OracleScalar.of(dataType).isBoolean();
+			return OracleScalar.isBoolean(dataType);
 		}
 
 		/** Oracle's JSON type, from 21c on, which a value crosses as its JSON text. */
@@ -287,7 +287,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 
 		/** A number, as {@link OracleScalar} tells it, the one test of the library (#457). */
 		public boolean isNumeric() {
-			return OracleScalar.of(dataType).isNumber();
+			return OracleScalar.isNumber(dataType);
 		}
 
 		/**

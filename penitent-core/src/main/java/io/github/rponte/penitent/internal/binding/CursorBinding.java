@@ -511,7 +511,7 @@ public final class CursorBinding {
 			throws SQLException {
 		String type = metadata.getColumnTypeName(column);
 		try {
-			return BooleanStrategy.of(OracleScalar.of(type), literals);
+			return BooleanStrategy.of(type, literals);
 		} catch (ScalarCodec.ConversionException e) {
 			throw new PlsqlMappingException(what + "the cursor's column " + metadata.getColumnLabel(column) + " is "
 					+ type + ", and " + e.getMessage(), e);

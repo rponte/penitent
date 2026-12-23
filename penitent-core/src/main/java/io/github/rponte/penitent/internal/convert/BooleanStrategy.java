@@ -48,8 +48,20 @@ public sealed interface BooleanStrategy {
 		return nullAs() == NullAs.NULL ? null : nullAs() == NullAs.TRUE;
 	}
 
+	/** A text's strategy without {@code @PlsqlBoolean}, as most points have: one for them all, made once. */
+	TextFlag TEXT = new TextFlag("Y", "N", NullAs.NULL);
+
+	/** A number's without {@code @PlsqlBoolean}. */
+	NumericFlag NUMBER = new NumericFlag(BigDecimal.ONE, BigDecimal.ZERO, "1", "0", NullAs.NULL);
+
+	/** A {@code BOOLEAN}'s whose {@code NULL} is {@code null}. */
+	NativeBoolean NATIVE = new NativeBoolean(NullAs.NULL);
+
 	/** The strategy of a text, its literals declared by {@code annotation}, or {@code Y} and {@code N}. */
 	static TextFlag text(PlsqlBoolean annotation) {
+		if (annotation == null) {
+			return TEXT;
+		}
 		return new TextFlag(literal(annotation == null ? "" : annotation.trueValue(), "Y"),
 				literal(annotation == null ? "" : annotation.falseValue(), "N"), nullAsOf(annotation));
 	}
@@ -59,6 +71,9 @@ public sealed interface BooleanStrategy {
 	 * is not a number is refused, with {@link #numericLiteralRefusal}'s reason.
 	 */
 	static NumericFlag number(PlsqlBoolean annotation) {
+		if (annotation == null) {
+			return NUMBER;
+		}
 		String shownTrue = literal(annotation == null ? "" : annotation.trueValue(), "1");
 		String shownFalse = literal(annotation == null ? "" : annotation.falseValue(), "0");
 		return new NumericFlag(numberOf(shownTrue), numberOf(shownFalse), shownTrue, shownFalse, nullAsOf(annotation));
@@ -66,7 +81,7 @@ public sealed interface BooleanStrategy {
 
 	/** The strategy of PL/SQL's {@code BOOLEAN}: whatever literals {@code annotation} declares, only its nullAs. */
 	static NativeBoolean nativeBoolean(PlsqlBoolean annotation) {
-		return new NativeBoolean(nullAsOf(annotation));
+		return annotation == null || annotation.nullAs() == NullAs.NULL ? NATIVE : new NativeBoolean(annotation.nullAs());
 	}
 
 	/**
@@ -78,6 +93,14 @@ public sealed interface BooleanStrategy {
 			return nativeBoolean(annotation);
 		}
 		return type.isNumber() ? number(annotation) : text(annotation);
+	}
+
+	/** As {@link #of(OracleScalar, PlsqlBoolean)}, for a type known by its name alone, as a cursor's column. */
+	static BooleanStrategy of(String type, PlsqlBoolean annotation) {
+		if (OracleScalar.isBoolean(type)) {
+			return nativeBoolean(annotation);
+		}
+		return OracleScalar.isNumber(type) ? number(annotation) : text(annotation);
 	}
 
 	/**
