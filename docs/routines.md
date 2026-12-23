@@ -197,7 +197,8 @@ A few things to know:
   collection or a cursor.
 - **A function can have `OUT` parameters too.** The return value comes back as usual, and the `OUT` values in their
   `PlsqlOut`.
-- **If the call fails, a `PlsqlOut` keeps the value it had before.**
+- **If the call fails, a `PlsqlOut` keeps the value it had before.** So does every `PlsqlOut` when one output fails to
+  be read, as a value too large for its Java type: all the outputs are read before any is set.
 - **SQL `NULL` is `null`,** a collection's included, an empty one being an empty list: see below.
 - **The direction must match.** An `OUT` parameter declared as a plain type, or a `PlsqlOut` on an `IN` parameter, is
   a `PlsqlMappingException`. Penitent cannot tell which side is wrong, so it does not guess.

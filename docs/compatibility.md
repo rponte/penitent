@@ -614,6 +614,7 @@ Oracle manages, with `SYS` and the usual network access. Nothing in it is specif
 | `PlsqlOut` picks between the `IN` and `OUT` versions of an overload | ✅ Validated |
 | `OUT` parameter without `PlsqlOut`, `PlsqlOut` on an `IN` parameter, or untyped `PlsqlOut` | ❌ Not supported, with a clear error |
 | If the call fails, the `PlsqlOut` keeps its previous value | ✅ Validated |
+| If one `OUT` fails to be read, as `2147483648` into a `PlsqlOut<Integer>`, every `PlsqlOut` keeps its previous value, those read before it included, as in a block. Before, the ones read before it were already set ([#550](https://github.com/rponte/penitent/issues/550)) | ✅ Validated |
 | `PlsqlOut`'s `isPresent`, `orElse`, `orElseGet` and `toOptional` ([#221](https://github.com/rponte/penitent/issues/221)): no value for SQL `NULL`, an empty list present, the supplier called only without a value; on an `OUT` and an `IN OUT` of a collection | ✅ Validated |
 | Overloaded routine, with the version picked by the Java method's signature | ✅ Validated |
 | Overload of `PLS_INTEGER`, `BINARY_INTEGER` or a subtype, such as `NATURAL`, beside `VARCHAR2` or `DATE`, with a `null` `Integer`: the version the Java type picks runs. Before #488's fix, the `VARCHAR2` one ran with no error, and beside a `DATE` one the call failed with `ORA-06550` (`PLS-00307`) ([#488](https://github.com/rponte/penitent/issues/488)) | ✅ Validated |
