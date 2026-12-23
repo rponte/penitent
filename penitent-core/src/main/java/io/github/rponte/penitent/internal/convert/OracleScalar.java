@@ -59,6 +59,25 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 	 * allocated (#236).
 	 */
 	private String base() {
+		return baseOf(type);
+	}
+
+	/**
+	 * Whether {@code type}, a type's name alone, is PL/SQL's {@code BOOLEAN}: the one test of the library, without a
+	 * scalar made for it, as a call asks it several times (#457).
+	 */
+	public static boolean isBoolean(String type) {
+		String base = baseOf(type);
+		return base.equals("BOOLEAN") || base.equals("PL/SQL BOOLEAN");
+	}
+
+	/** Whether {@code type}, a type's name alone, is a number, as {@link #isNumber()} tells it from the name (#457). */
+	public static boolean isNumber(String type) {
+		String base = baseOf(type);
+		return INTEGERS.contains(base) || NUMBERS.contains(base);
+	}
+
+	private static String baseOf(String type) {
 		String upper = type == null ? "" : type.toUpperCase(Locale.ROOT);
 		if (upper.indexOf('(') < 0 && upper.indexOf("  ") < 0) {
 			return upper.trim();
@@ -133,7 +152,7 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 	}
 
 	public boolean isBoolean() {
-		return base().equals("BOOLEAN") || base().equals("PL/SQL BOOLEAN");
+		return isBoolean(type);
 	}
 
 	/**

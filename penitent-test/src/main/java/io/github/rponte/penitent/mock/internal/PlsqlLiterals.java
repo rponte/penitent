@@ -105,7 +105,7 @@ public final class PlsqlLiterals {
 		 */
 		boolean isBoolean(int index) {
 			return index < attributeTypes.size() && attributeTypes.get(index) != null
-					&& io.github.rponte.penitent.internal.convert.OracleScalar.of(attributeTypes.get(index)).isBoolean();
+					&& io.github.rponte.penitent.internal.convert.OracleScalar.isBoolean(attributeTypes.get(index));
 		}
 	}
 
