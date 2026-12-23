@@ -24,6 +24,7 @@ import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.metadata.RoutineValidation;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
+import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.metadata.CompositeType;
 
@@ -92,14 +93,14 @@ public final class CursorBinding {
 	 * <p>A scalar element, or one with a converter, has no properties to match: it is read from the
 	 * only column, and a cursor with more than one is an error, since there would be no telling which.
 	 *
-	 * @param conversion the literals of a {@code Boolean} element, from the method
+	 * @param literals the {@code @PlsqlBoolean} of a {@code Boolean} element, from the method, or {@code null}
 	 * @param converter the converter of the element, or {@code null}
 	 */
-	public List<Object> readAll(ResultSet rs, Connection connection, ValueConversion conversion,
-			AppliedConverter converter) throws SQLException {
+	public List<Object> readAll(ResultSet rs, Connection connection, PlsqlBoolean literals, AppliedConverter converter)
+			throws SQLException {
 		// a JDK type, as a LocalTime, is a scalar to refuse by its column, not a bean of its getters (#204)
 		if (converter != null || ScalarCodec.isScalar(javaType) || isJdkScalar(javaType)) {
-			return readScalars(rs, connection, conversion, converter);
+			return readScalars(rs, connection, literals, converter);
 		}
 		ResultSetMetaData metadata = rs.getMetaData();
 		List<Column> columns = new ArrayList<>();
@@ -160,26 +161,32 @@ public final class CursorBinding {
 		if (!nestedCursors.isEmpty()) {
 			boundNestedCursors(rs);
 		}
-		for (Column column : columns) {
-			// as the cursor opens, which is when its columns are known (#554)
-			String blanks = ValueConversion.blanksRefusal(column.property().annotation(PlsqlBoolean.class));
+		// as the cursor opens, which is when its columns are known: a literal's blanks (#554), and each column's flag,
+		// by its type (#457)
+		ValueConversion[] conversions = new ValueConversion[columns.size()];
+		for (int i = 0; i < columns.size(); i++) {
+			Column column = columns.get(i);
+			PlsqlBoolean declared = column.property().annotation(PlsqlBoolean.class);
+			String blanks = ValueConversion.blanksRefusal(declared);
 			if (blanks != null) {
 				throw new PlsqlMappingException(column.property().name() + ": " + blanks);
 			}
+			conversions[i] = children.containsKey(column.index()) ? ValueConversion.from(declared)
+					: flagOf(metadata, column.index(), declared, column.property().name() + ": ");
 		}
 		List<Object> rows = new ArrayList<>();
 		while (next(rs, nestedCursors, !children.isEmpty(), metadata, rows.size())) {
 			List<Assignment> assignments = new ArrayList<>(columns.size());
-			for (Column column : columns) {
+			for (int i = 0; i < columns.size(); i++) {
+				Column column = columns.get(i);
 				JavaProperty property = column.property();
-				ValueConversion propertyConversion = ValueConversion.from(property.annotation(PlsqlBoolean.class));
+				ValueConversion propertyConversion = conversions[i];
 				String label = metadata.getColumnLabel(column.index());
 				CursorBinding child = children.get(column.index());
 				try {
 					assignments.add(new JavaProperties.SimpleAssignment(property.name(), property.writer(),
 							child != null
-									? readNested(rs, column.index(), label, property, child, propertyConversion,
-											connection)
+									? readNested(rs, column.index(), label, property, child, connection)
 									: decode(rs, column.index(), label, property, propertyConversion, connection)));
 				} catch (ScalarCodec.ConversionException e) {
 					throw new ScalarCodec.ConversionException("cursor column " + label + ": " + e.getMessage(), e);
@@ -199,14 +206,14 @@ public final class CursorBinding {
 	 * rows is an empty list. A refusal of the child's rows names the parent's column first.
 	 */
 	private Object readNested(ResultSet rs, int column, String label, JavaProperty property, CursorBinding child,
-			ValueConversion conversion, Connection connection) throws SQLException {
+			Connection connection) throws SQLException {
 		if (!(rs.getObject(column) instanceof ResultSet nested)) {
 			return new ArrayList<>();
 		}
 		AppliedConverter applied = ConverterLookup.find(converters, property.annotation(PlsqlConvert.class),
 				property.type(), property.elementType(), javaType.getSimpleName() + "." + property.name());
 		try (ResultSet rows = nested) {
-			return child.readAll(rows, connection, conversion, applied);
+			return child.readAll(rows, connection, property.annotation(PlsqlBoolean.class), applied);
 		} catch (ScalarCodec.ConversionException e) {
 			// the loop names the column, as for any other
 			throw e;
@@ -429,7 +436,7 @@ public final class CursorBinding {
 		return labels;
 	}
 
-	private List<Object> readScalars(ResultSet rs, Connection connection, ValueConversion conversion,
+	private List<Object> readScalars(ResultSet rs, Connection connection, PlsqlBoolean literals,
 			AppliedConverter converter) throws SQLException {
 		ResultSetMetaData metadata = rs.getMetaData();
 		if (metadata.getColumnCount() != 1) {
@@ -444,6 +451,7 @@ public final class CursorBinding {
 		String label = metadata.getColumnLabel(1);
 		requireReadable(metadata, 1, converter == null ? javaType : converter.databaseType(), "cursor column " + label,
 				null);
+		ValueConversion conversion = flagOf(metadata, 1, literals, "");
 		List<Object> rows = new ArrayList<>();
 		while (rs.next()) {
 			Object raw = ScalarCodec.read(rs, 1, converter == null ? javaType : converter.databaseType());
@@ -493,6 +501,21 @@ public final class CursorBinding {
 		String schema = qualified.substring(0, dot);
 		String name = qualified.substring(dot + 1);
 		return new CompositeType(CompositeType.Kind.OBJECT, schema, null, name, name);
+	}
+
+	/**
+	 * The conversion of a column's flag, by its type, as the cursor opens (#457): a number's literal that is not a
+	 * number refused then, before any row, {@code what} naming the property, rather than as each row is read.
+	 */
+	private static ValueConversion flagOf(ResultSetMetaData metadata, int column, PlsqlBoolean literals, String what)
+			throws SQLException {
+		String type = metadata.getColumnTypeName(column);
+		try {
+			return ValueConversion.of(BooleanStrategy.of(OracleScalar.of(type), literals));
+		} catch (ScalarCodec.ConversionException e) {
+			throw new PlsqlMappingException(what + "the cursor's column " + metadata.getColumnLabel(column) + " is "
+					+ type + ", and " + e.getMessage(), e);
+		}
 	}
 
 	private record Column(int index, JavaProperty property) {

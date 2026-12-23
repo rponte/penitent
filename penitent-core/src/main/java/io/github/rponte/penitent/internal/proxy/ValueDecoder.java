@@ -142,7 +142,7 @@ final class ValueDecoder {
 			if (rs == null) {
 				return List.of();
 			}
-			return types.cursor(elementType).readAll(rs, connection, target.conversion(), applied);
+			return types.cursor(elementType).readAll(rs, connection, target.literals(), applied);
 		}
 	}
 

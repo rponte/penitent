@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 /**
  * How a cursor with nested cursor columns no property reads is read (#401), on a cursor made of JDK proxies: what is
@@ -119,7 +118,7 @@ class CursorBindingNestedCursorsTest {
 	}
 
 	private List<Object> read(Class<?> type, ResultSet rs) throws SQLException {
-		return CursorBinding.of(type, PlsqlConverters.of(), null).readAll(rs, null, ValueConversion.DEFAULT, null);
+		return CursorBinding.of(type, PlsqlConverters.of(), null).readAll(rs, null, null, null);
 	}
 
 	@Test
