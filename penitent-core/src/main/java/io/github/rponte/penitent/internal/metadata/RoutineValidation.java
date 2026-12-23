@@ -83,11 +83,12 @@ public final class RoutineValidation {
 
 		for (int i = 0; i < javaParameters.length; i++) {
 			Class<?> sent = RoutineMetadata.sentTypeOf(method, javaParameters[i], converters);
-			requireTemporalTypeToAgree(method, params.get(i), sent);
+			// made once for the argument, as this runs on every call: its type is then kept by its description
+			OracleScalar target = new OracleScalar(params.get(i).dataType(), params.get(i).plsType(), null, null);
+			requireTemporalTypeToAgree(params.get(i), target, sent);
 			requireLiteralsToAgree(params.get(i), javaParameters[i].getAnnotation(PlsqlBoolean.class));
 			if (!params.get(i).isStruct() && !params.get(i).isCollection()) {
 				// a pair with no single conversion, refused before any value (#199): an OUT only reads it
-				OracleScalar target = new OracleScalar(params.get(i).dataType(), params.get(i).plsType(), null, null);
 				// a type Penitent does not carry, whatever the direction (#206)
 				String unknown = TextConversions.unknownRefusal(target, sent, ConverterLookup.javaTypes(converters));
 				if (unknown != null) {
@@ -105,10 +106,10 @@ public final class RoutineValidation {
 			Class<?> received = applied == null || applied.elementWise() ? ReturnType.of(method)
 					: applied.databaseType();
 			routine.returnValue().ifPresent(value -> {
-				requireTemporalTypeToAgree(method, value, received);
+				OracleScalar target = new OracleScalar(value.dataType(), value.plsType(), null, null);
+				requireTemporalTypeToAgree(value, target, received);
 				requireLiteralsToAgree(value, method.getAnnotation(PlsqlBoolean.class));
 				// a type Penitent does not carry (#206); a text read into a date or a time (#199): before any value
-				OracleScalar target = new OracleScalar(value.dataType(), value.plsType(), null, null);
 				String unknown = value.isStruct() || value.isCollection() ? null
 						: TextConversions.unknownRefusal(target, received, ConverterLookup.javaTypes(converters));
 				if (unknown != null) {
@@ -150,8 +151,8 @@ public final class RoutineValidation {
 		}
 	}
 
-	private void requireTemporalTypeToAgree(Method method, Argument argument, Class<?> javaType) {
-		String refusal = OracleType.of(OracleScalar.of(argument.dataType())).timeZoneRefusal(javaType);
+	private void requireTemporalTypeToAgree(Argument argument, OracleScalar target, Class<?> javaType) {
+		String refusal = OracleType.of(target).timeZoneRefusal(javaType);
 		if (refusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is " + argument.dataType() + ", and " + refusal);
 		}
@@ -655,7 +656,7 @@ public final class RoutineValidation {
 		if (!Temporal.class.isAssignableFrom(element) && !java.util.Date.class.isAssignableFrom(element)) {
 			return;
 		}
-		String refusal = OracleType.of(OracleScalar.of(oracleElement)).timeZoneRefusal(element);
+		String refusal = OracleType.of(scalar).timeZoneRefusal(element);
 		if (refusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is a collection of " + oracleElement + ", and "
 					+ refusal);
