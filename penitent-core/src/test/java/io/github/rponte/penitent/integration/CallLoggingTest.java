@@ -19,6 +19,8 @@ import ch.qos.logback.core.read.ListAppender;
 import io.github.rponte.penitent.PlsqlBlock;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
+import io.github.rponte.penitent.PlsqlType;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
 
 /** The logger names are the contract: they are what library users turn on in their configuration. */
@@ -65,6 +67,11 @@ class CallLoggingTest extends OracleIntegrationTest {
 	interface Blocks {
 		@PlsqlBlock("BEGIN :result := UPPER(:text); END;")
 		String uppercase(String text);
+	}
+
+	interface BlockOfWrongType {
+		@PlsqlBlock("BEGIN :result := :names.count; END;")
+		Integer count(@PlsqlType("NAME_LIST_T") String names);
 	}
 
 	interface BlockLong {
@@ -418,5 +425,17 @@ class CallLoggingTest extends OracleIntegrationTest {
 		assertThat(failure).matches("DEBUG <- failed           : \\d+ ms: SQLException: ORA-20100: rule violated.*");
 		assertThat(events.list).allMatch(e -> e.getThrowableProxy() == null);
 		assertThat(lines()).noneMatch(l -> l.startsWith("DEBUG <- completed"));
+	}
+
+	@Test
+	@DisplayName("a block refused by the types it names: compiling, as a routine's checks, logs no call and no failure (#550)")
+	void block_refused_by_its_types() {
+		enable(CALL, Level.DEBUG);
+
+		assertThatThrownBy(() -> pkg(BlockOfWrongType.class).count("a"))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("a collection, but is a String");
+
+		assertThat(lines()).noneMatch(l -> l.startsWith("DEBUG Calling block") || l.startsWith("DEBUG <- failed"));
 	}
 }

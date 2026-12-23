@@ -11,6 +11,7 @@ import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.driver.Carrier;
 import io.github.rponte.penitent.internal.driver.Carriers;
+import io.github.rponte.penitent.internal.metadata.BlockMetadata;
 import io.github.rponte.penitent.internal.metadata.StatementLayout;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
@@ -48,6 +49,15 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 		}
 	}
 
+	/** An anonymous block, its text and its placeholders as {@link BlockMetadata} reads them. */
+	record Block(BlockMetadata block) implements Source {
+
+		@Override
+		public String sql() {
+			return block.sql();
+		}
+	}
+
 	/** The routine's source, of a plan compiled for one. */
 	Routine routine() {
 		return (Routine) source;
@@ -76,6 +86,25 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 	record RoutineSlot(int index, Parameter java, Argument argument, StatementLayout.Positions positions,
 			PlsqlBoolean literals, AppliedConverter converter, OracleScalar scalar, JavaTarget out, Carrier carrier)
 			implements Slot {
+	}
+
+	/**
+	 * A block's value, a parameter's or {@code :result}: the Java argument's index, or {@link Slot#RESULT}; its Java
+	 * parameter ({@code null} for {@code :result}); its placeholder's name and position; whether it is an output, a
+	 * {@code PlsqlOut} or {@code :result}, and a cursor; its {@code @PlsqlBoolean}; its converter; the class it is sent
+	 * or read as, through the converter; the class and type it carries, the {@code T} of a {@code PlsqlOut<T>}; the
+	 * Oracle type it declares, by {@code @PlsqlType} or {@code resultType}, or {@code null}, resolved by each run in the
+	 * session's schema; the target an output is read into; and the SQL type a scalar output is registered with, from
+	 * its Java type, or {@code 0}. A block has no dictionary: this is all it knows of a value (#550).
+	 */
+	record BlockSlot(int index, Parameter java, String name, int position, boolean output, boolean cursor,
+			PlsqlBoolean literals, AppliedConverter converter, Class<?> sent, Class<?> carried,
+			java.lang.reflect.Type carriedGeneric, String declaredType, JavaTarget out, int sqlType) implements Slot {
+	}
+
+	/** The block's source, of a plan compiled for one. */
+	Block block() {
+		return (Block) source;
 	}
 
 	/**
