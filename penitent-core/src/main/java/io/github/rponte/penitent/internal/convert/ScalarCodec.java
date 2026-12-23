@@ -428,6 +428,21 @@ public final class ScalarCodec {
 
 		public static final ValueConversion DEFAULT = new ValueConversion(null, null);
 
+		/**
+		 * The conversion {@code strategy} stands for, while the points move to their {@link BooleanStrategy} (#457): a
+		 * text's literals, a number's, as numbers, or a BOOLEAN's {@code 1} and {@code 0}, each with its nullAs. Goes
+		 * with this class once every point resolves its strategy.
+		 */
+		public static ValueConversion of(BooleanStrategy strategy) {
+			if (strategy instanceof BooleanStrategy.TextFlag text) {
+				return new ValueConversion(text.trueValue(), text.falseValue(), text.nullAs(), false);
+			}
+			if (strategy instanceof BooleanStrategy.NumericFlag number) {
+				return new ValueConversion(number.shownTrue(), number.shownFalse(), number.nullAs(), true);
+			}
+			return NATIVE_BOOLEAN.withNullAs(strategy.nullAs());
+		}
+
 		/** How a BOOLEAN attribute crosses a {@link Struct}: there are no literals to choose. */
 		public static final ValueConversion NATIVE_BOOLEAN = new ValueConversion("1", "0");
 
