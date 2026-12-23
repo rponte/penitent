@@ -19,10 +19,10 @@ import org.slf4j.LoggerFactory;
 
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.internal.metadata.CallStatement;
-import io.github.rponte.penitent.internal.metadata.Dictionary;
 
 /**
- * The log of a call. There are two loggers, so that turning on the SQL does not expose the data:
+ * The log of a call: what its compiling finds, here, and its run, through {@code RunLog} in the proxy, the run's
+ * listener, which formats its values with what is here. There are two loggers, so that turning on the SQL does not expose the data:
  *
  * <ul>
  * <li>{@value #CALL}, at debug: the routine or block, the SQL as sent to the driver, the elapsed
@@ -42,13 +42,15 @@ import io.github.rponte.penitent.internal.metadata.Dictionary;
  * A line break inside a value is shown as {@code \n}, so that no value can create a line that looks
  * like a record from the library.
  */
-public final class CallLog implements CallListener {
+public final class CallLog {
 
 	static final String CALL = "io.github.rponte.penitent.call";
 	static final String BIND = "io.github.rponte.penitent.bind";
 
-	private static final Logger CALLS = LoggerFactory.getLogger(CALL);
-	private static final Logger BINDS = LoggerFactory.getLogger(BIND);
+	/** The routine or block, the SQL, the time and the failure; at debug. Public for the run's log, in the proxy. */
+	public static final Logger CALLS = LoggerFactory.getLogger(CALL);
+	/** The values sent and read; at trace. Public for the run's log, in the proxy. */
+	public static final Logger BINDS = LoggerFactory.getLogger(BIND);
 
 	/** As in jOOQ: enough to recognize the value, without flooding the log. */
 	static final int MAX_TEXT = 2000;
@@ -61,35 +63,8 @@ public final class CallLog implements CallListener {
 	/** From how many parameters on each one gets its own line. */
 	static final int ONE_PER_LINE = CallStatement.ONE_PER_LINE;
 
-	private final long start = System.nanoTime();
-	private final List<String[]> sent;
-	private final List<String[]> outs;
-
-	private CallLog() {
-		boolean trace = BINDS.isTraceEnabled();
-		this.sent = trace ? new ArrayList<>() : null;
-		this.outs = trace ? new ArrayList<>() : null;
-	}
-
-	/** The routine, and its SQL as {@link CallStatement#prettySql()} lays it out: the SQL that was sent. */
-	public static CallLog routine(String qualifiedName, Method method, CallStatement statement) {
-		if (CALLS.isDebugEnabled()) {
-			CALLS.debug("Calling routine     : {} <- {}", qualifiedName, javaName(method));
-			lines(CALLS, false, "-> SQL", statement.prettySql());
-		}
-		return new CallLog();
-	}
-
 	private static String pad(String name, int width) {
 		return name + " ".repeat(width - name.length());
-	}
-
-	public static CallLog block(Method method, String sql) {
-		if (CALLS.isDebugEnabled()) {
-			CALLS.debug("Calling block       : {}", javaName(method));
-			lines(CALLS, false, "-> SQL", sql.strip());
-		}
-		return new CallLog();
 	}
 
 	public static void described(String qualifiedName, long startNanos) {
@@ -186,56 +161,8 @@ public final class CallLog implements CallListener {
 				javaType.getSimpleName(), String.join(", ", names), typeName);
 	}
 
-	@Override
-	public void bound(String name, Object value) {
-		if (sent != null) {
-			sent.add(new String[] { name, format(value) });
-		}
-	}
-
-	@Override
-	public void resultRead(Object value) {
-		if (BINDS.isTraceEnabled()) {
-			lines(BINDS, true, "<- result", format(value));
-		}
-	}
-
-	@Override
-	public void outRead(String name, Object value) {
-		if (outs != null) {
-			outs.add(new String[] { name, format(value) });
-		}
-	}
-
-	/** Logged as the call log is created, by {@link #routine} or {@link #block}, with what each has at hand. */
-	@Override
-	public void beforeRun() {
-		// the plan reaches the listener from decision 0003's step 4; until then the factory logs what it has
-	}
-
-	/** Nothing to log: the elapsed time is logged as the run ends. */
-	@Override
-	public void afterRoundTrip() {
-	}
-
-	/** All the {@code OUT} values in a single entry, like the values sent. */
-	@Override
-	public void afterOuts() {
-		if (outs != null && !outs.isEmpty()) {
-			lines(BINDS, true, "<- OUT values", values(outs));
-		}
-	}
-
-	/** Before the round trip, because that is when everything that was sent is known. */
-	@Override
-	public void beforeRoundTrip() {
-		if (sent != null) {
-			lines(BINDS, true, "-> with bind values", sent.isEmpty() ? "(none)" : values(sent));
-		}
-	}
-
 	/** {@code A=1, B=2} on one line or, from {@value #ONE_PER_LINE} on, one per line and aligned. */
-	private static String values(List<String[]> values) {
+	public static String values(List<String[]> values) {
 		if (values.size() < ONE_PER_LINE) {
 			List<String> inline = new ArrayList<>();
 			for (String[] value : values) {
@@ -253,7 +180,7 @@ public final class CallLog implements CallListener {
 	}
 
 	/** One log record per line, and only the first one with the label. */
-	private static void lines(Logger logger, boolean trace, String label, String text) {
+	public static void lines(Logger logger, boolean trace, String label, String text) {
 		String[] lines = text.split("\n", -1);
 		String first = String.format(Locale.ROOT, "%-" + LABEL + "s : %s", label, lines[0]);
 		log(logger, trace, first);
@@ -270,24 +197,7 @@ public final class CallLog implements CallListener {
 		}
 	}
 
-	@Override
-	public void afterRun() {
-		if (CALLS.isDebugEnabled()) {
-			CALLS.debug("<- completed        : {} ms", elapsedMillis(start));
-		}
-	}
-
-	/** One line, without a stack trace: the exception already reaches the caller. */
-	@Override
-	public void afterRunFailure(RuntimeException e) {
-		if (CALLS.isDebugEnabled()) {
-			Throwable cause = e instanceof Dictionary.SqlFailure && e.getCause() != null ? e.getCause() : e;
-			CALLS.debug("<- failed           : {} ms: {}: {}", elapsedMillis(start), cause.getClass().getSimpleName(),
-					oneLine(cause.getMessage()));
-		}
-	}
-
-	private static long elapsedMillis(long startNanos) {
+	public static long elapsedMillis(long startNanos) {
 		return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
 	}
 
@@ -296,11 +206,11 @@ public final class CallLog implements CallListener {
 		return method.getDeclaringClass().getSimpleName() + "." + method.getName();
 	}
 
-	private static String oneLine(String message) {
+	public static String oneLine(String message) {
 		return message == null ? "" : message.strip().replaceAll("\\s*\\R\\s*", " | ");
 	}
 
-	static String format(Object value) {
+	public static String format(Object value) {
 		try {
 			return formatValue(value);
 		} catch (SQLException | RuntimeException e) {
