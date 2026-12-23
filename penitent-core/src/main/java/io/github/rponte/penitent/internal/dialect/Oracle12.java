@@ -17,6 +17,16 @@ public sealed class Oracle12 implements OracleDialect permits Oracle18 {
 	}
 
 	@Override
+	public boolean hasJsonType() {
+		return false;
+	}
+
+	@Override
+	public boolean hasSqlBoolean() {
+		return false;
+	}
+
+	@Override
 	public String toString() {
 		return "Oracle " + major();
 	}
