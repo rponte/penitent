@@ -107,6 +107,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- When a routine's `OUT` fails to be read, as a value too large for its `PlsqlOut<Integer>`, every `PlsqlOut` keeps
+  the value it had, as a block's already did ([#550](https://github.com/rponte/penitent/issues/550)). Before, the
+  outputs read before the one that failed were already set, though the call threw.
 - The build runs on Java 25 too ([#448](https://github.com/rponte/penitent/issues/448)), the LTS after 21: the whole
   suite on Oracle AI Database 26ai with `ojdbc17`, on every pull request and on `main`, still compiled for Java 17.
   It passes with no change to the library. Oracle's JDBC Developer's Guide lists `ojdbc17` for JDK 17, 19 and 21, so

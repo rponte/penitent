@@ -266,6 +266,23 @@ class OutParametersTest extends OracleIntegrationTest {
 	}
 
 	@Test
+	@DisplayName("if an OUT fails to read, every PlsqlOut keeps what it had, those read before it too, as in a block (#550)")
+	void failing_read() {
+		PlsqlOut<Integer> doubled = new PlsqlOut<>();
+		PlsqlOut<String> text = new PlsqlOut<>();
+		PlsqlOut<Integer> accumulated = PlsqlOut.of(Integer.MAX_VALUE);
+
+		// the third comes back as 2,147,483,648, which no Integer holds
+		assertThatThrownBy(() -> outputs.several(1, doubled, text, accumulated))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("P_ACCUMULATED");
+
+		assertThat(doubled.get()).isNull();
+		assertThat(text.get()).isNull();
+		assertThat(accumulated.get()).isEqualTo(Integer.MAX_VALUE);
+	}
+
+	@Test
 	@DisplayName("overloading: PlsqlOut picks the OUT version")
 	void overloading() {
 		outputs.inVersion(1);

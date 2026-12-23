@@ -112,18 +112,27 @@ final class PlanRun {
 			}
 			log.afterRoundTrip();
 			try {
-				readOutParameters(statement, routine, args, plan, connection, log);
+				// all read before any is set: a failure reading one leaves every PlsqlOut as it was, as in a block
+				Object[] outs = readOutParameters(statement, routine, args, plan, connection, log);
 				log.afterOuts();
-				if (!expectsResult) {
-					return null;
+				Object result = null;
+				if (expectsResult) {
+					try {
+						result = decoder.decodeValue(statement, plan.layout().result(),
+								routine.returnValue().orElseThrow(), plan.result(), routine, connection, log, null);
+					} catch (ScalarCodec.ConversionException e) {
+						throw new PlsqlMappingException("the return value of " + routine.qualifiedName() + ": "
+								+ e.getMessage(), e);
+					}
 				}
-				try {
-					return decoder.decodeValue(statement, plan.layout().result(), routine.returnValue().orElseThrow(),
-							plan.result(), routine, connection, log, null);
-				} catch (ScalarCodec.ConversionException e) {
-					throw new PlsqlMappingException("the return value of " + routine.qualifiedName() + ": "
-							+ e.getMessage(), e);
+				if (outs != null) {
+					for (int i = 0; i < outs.length; i++) {
+						if (plan.slots().get(i).out() != null) {
+							PlsqlOutAccess.set((PlsqlOut<?>) args[i], outs[i]);
+						}
+					}
 				}
+				return result;
 			} catch (SQLException e) {
 				throw new SqlFailure(sql, e, PlsqlFailure.Phase.RESULT);
 			} catch (DriverFailure e) {
@@ -192,21 +201,29 @@ final class PlanRun {
 		}
 	}
 
-	private void readOutParameters(CallableStatement statement, RoutineMetadata routine, Object[] args,
+	/**
+	 * Each {@code OUT}'s value, read but not yet set, at its argument's index; {@code null} when the routine has none.
+	 */
+	private Object[] readOutParameters(CallableStatement statement, RoutineMetadata routine, Object[] args,
 			CallPlan plan, Connection connection, CallListener log) throws SQLException {
+		Object[] outs = null;
 		for (int i = 0; i < args.length; i++) {
 			CallPlan.Slot argument = plan.slots().get(i);
 			if (argument.out() != null) {
 				Argument parameter = argument.argument();
+				if (outs == null) {
+					outs = new Object[args.length];
+				}
 				try {
-					PlsqlOutAccess.set((PlsqlOut<?>) args[i], decoder.decodeValue(statement, argument.positions().out(),
-							parameter, argument.out(), routine, connection, log, parameter.name()));
+					outs[i] = decoder.decodeValue(statement, argument.positions().out(), parameter, argument.out(),
+							routine, connection, log, parameter.name());
 				} catch (ScalarCodec.ConversionException e) {
 					throw new PlsqlMappingException(parameter.name() + " of " + routine.qualifiedName() + ": "
 							+ e.getMessage(), e);
 				}
 			}
 		}
+		return outs;
 	}
 
 	private static void registerOut(CallableStatement statement, int position, Argument argument, Carrier carrier,
