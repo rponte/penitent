@@ -196,6 +196,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- **`NaN` and the infinities, to a `NUMBER` attribute or element, or to a text type** ([#570](https://github.com/rponte/penitent/issues/570)).
+  - An attribute of an object type and an element of a collection of `NUMBER` are refused as a `NUMBER` parameter is, naming the value. Before, they reached the driver, which failed with `Invalid Input Number`.
+  - To a `VARCHAR2` or another text type, the refusal says the number is not finite. Before, it said the value had a fraction.
+
 - A literal of `@PlsqlBoolean` that is not a number, on a collection of collections of `NUMBER`, is refused by
   `validate` and before the call, checked against the innermost element
   ([#559](https://github.com/rponte/penitent/issues/559)). It passed `validate` and failed only after the routine ran,

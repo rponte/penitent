@@ -34,7 +34,8 @@ public final class OracleNumberLimits {
 
 	/**
 	 * For a value of any type, as a caller holds it: a {@code BigDecimal}, a {@code BigInteger}, a {@code Double} or a
-	 * {@code Float} is checked; an integer type always fits, and anything else is not a number, and passes.
+	 * {@code Float} is checked, and a {@code NaN} or an infinity refused, which no {@code NUMBER} holds (#570); an
+	 * integer type always fits, and anything else is not a number, and passes.
 	 *
 	 * @throws ScalarCodec.ConversionException as {@link #requireWithin(BigDecimal)}
 	 */
@@ -44,9 +45,22 @@ public final class OracleNumberLimits {
 		} else if (value instanceof BigInteger integer) {
 			requireWithin(integer);
 		} else if (value instanceof Double number) {
+			requireFinite(number.doubleValue(), value);
 			requireWithin(number.doubleValue());
 		} else if (value instanceof Float number) {
+			requireFinite(number.doubleValue(), value);
 			requireWithin(number.doubleValue());
+		}
+	}
+
+	/**
+	 * A {@code NaN} or an infinity, for a {@code NUMBER}, refused with no context, as a parameter refuses it: an
+	 * attribute's and an element's reached the driver, which failed with {@code Invalid Input Number} (#570).
+	 */
+	private static void requireFinite(double number, Object value) {
+		if (!Double.isFinite(number)) {
+			throw new ScalarCodec.ConversionException("a NUMBER holds no NaN nor infinity, and the value is " + value
+					+ ": declare it BINARY_DOUBLE or BINARY_FLOAT, or send a finite value");
 		}
 	}
 
