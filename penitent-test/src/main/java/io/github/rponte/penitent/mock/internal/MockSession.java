@@ -571,7 +571,10 @@ public final class MockSession implements RowTypes {
 					boolean collection = rows.next();
 					boolean indexed = collection && rows.getString(1) != null;
 					if (qualifiedExpressions || collection && !indexed) {
-						return new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), indexed);
+						// a RECORD's fields by their types, which a BOOLEAN's value needs (#557); a collection has none
+						return collection ? new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), indexed)
+								: new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), false,
+										fieldTypes(connection, parts));
 					}
 					// below 18c, a RECORD and an INDEX BY have no qualified expression: their builders stand for it
 					return built(connection, parts.get(0), parts.get(1), parts.get(2));
@@ -625,6 +628,27 @@ public final class MockSession implements RowTypes {
 	}
 
 	/** The types of an object type's attributes, in their order, as the dictionary declares them; none for a collection. */
+	/**
+	 * The types of a package RECORD's fields, {@code parts} its owner, package and name, in their order: what
+	 * {@code ALL_TYPE_ATTRS} gives of an OBJECT's attributes, which a RECORD is not in (#557). A {@code BOOLEAN} field's
+	 * value, which the core binds as a number, is then written as {@code TRUE} or {@code FALSE}.
+	 */
+	private static List<String> fieldTypes(Connection connection, List<String> parts) throws SQLException {
+		List<String> types = new ArrayList<>();
+		try (PreparedStatement select = connection.prepareStatement("SELECT ATTR_TYPE_NAME FROM ALL_PLSQL_TYPE_ATTRS"
+				+ " WHERE OWNER = ? AND PACKAGE_NAME = ? AND TYPE_NAME = ? ORDER BY ATTR_NO")) {
+			for (int i = 0; i < 3; i++) {
+				select.setString(i + 1, parts.get(i));
+			}
+			try (ResultSet rows = select.executeQuery()) {
+				while (rows.next()) {
+					types.add(rows.getString(1));
+				}
+			}
+		}
+		return types;
+	}
+
 	private static List<String> attributeTypes(Connection connection, List<String> parts) throws SQLException {
 		List<String> types = new ArrayList<>();
 		try (PreparedStatement select = connection.prepareStatement("SELECT ATTR_TYPE_NAME FROM ALL_TYPE_ATTRS"
@@ -1007,7 +1031,7 @@ public final class MockSession implements RowTypes {
 		Builders built = buildersOf(connection, owner, pkg);
 		String builder = built.name() + "." + PlsqlLiterals.quoted(List.of(type));
 		if (built.records().contains(type)) {
-			return new PlsqlLiterals.Mark(builder, false);
+			return new PlsqlLiterals.Mark(builder, false, fieldTypes(connection, List.of(owner, pkg, type)));
 		}
 		String list = built.lists().get(type);
 		if (list == null || list.isEmpty()) {

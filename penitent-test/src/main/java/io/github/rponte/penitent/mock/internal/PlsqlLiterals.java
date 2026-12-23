@@ -98,9 +98,13 @@ public final class PlsqlLiterals {
 			return new Mark(name, false, List.of(), list);
 		}
 
-		/** Whether the attribute at {@code index}, from 0, is a BOOLEAN, as the dictionary declares it. */
+		/**
+		 * Whether the attribute or the field at {@code index}, from 0, is a BOOLEAN, as the dictionary declares it: an
+		 * OBJECT's {@code BOOLEAN}, a RECORD's {@code PL/SQL BOOLEAN} before 23ai.
+		 */
 		boolean isBoolean(int index) {
-			return index < attributeTypes.size() && "BOOLEAN".equals(attributeTypes.get(index));
+			return index < attributeTypes.size()
+					&& ("BOOLEAN".equals(attributeTypes.get(index)) || "PL/SQL BOOLEAN".equals(attributeTypes.get(index)));
 		}
 	}
 

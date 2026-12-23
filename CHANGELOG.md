@@ -188,6 +188,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A stub that returns a package RECORD with a `BOOLEAN` field writes the field as `TRUE`, `FALSE` or `NULL`
+  ([#557](https://github.com/rponte/penitent/issues/557)). It was written as `1` or `0`, as the value the core binds,
+  and the mocked body failed to compile with `PLS-00306`.
 - A package `TABLE OF BOOLEAN` read with `@PlsqlBoolean` literals declared reads its elements as a `BOOLEAN`'s, with
   `nullAs` applied, as a scalar's and an attribute's ([#556](https://github.com/rponte/penitent/issues/556)). They
   were compared with the literals, and the read failed with `cannot convert '1' to boolean`.
