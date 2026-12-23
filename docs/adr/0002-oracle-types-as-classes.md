@@ -200,12 +200,16 @@ A type varies by version in two ways, and each has its place:
 
 <!-- snippet: untested -->
 ```java
-/** What a connection is: its driver and its database, known as it is first used. */
-record Session(DriverProfile driver, OracleDialect dialect) {
+/** What a connection is: its driver and its database, known as it is first used, kept per physical connection. */
+final class Session {
+    DriverProfile driver();
+    OracleDialect dialect();
+    int charset(Connection c);           // the database's, not the version's: read once, kept
+    int nationalCharset(Connection c);   // a round trip, once per physical connection
 }
 
-// DriverProfile: major(), sendsBooleanElements(), readsBooleanColumns(), storesUtcAsRegion(), ...
-// OracleDialect: major(), charset(), nationalCharset(), hasSqlBoolean(), timeZoneFileVersion(), ...
+// DriverProfile: major(), sendsBooleanElements(), knowsJson(), misreadsNullBooleanOutputs(), ...
+// OracleDialect: major(), hasJsonType(), hasSqlBoolean(), carriesLongInRecord(), dictionary(), ...
 ```
 
 `Session` reaches a type with the path's context, `Where` and `ParameterSlot`. The differences measured so far, each
@@ -228,8 +232,10 @@ a fact of one profile and a rule of one type:
   repeated where it is needed. When a driver fixes one, one fact changes.
 - **Each fact is measured,** as the probe of #507 measured every pair on the eight combinations of database and
   driver, and is tested on its own; the rule is tested with each answer of the fact.
-- **Today** the facts are partly in `DriverProfile` and `DatabaseCharset`, and partly in comparisons of a version
-  where they are needed. The migration gathers them as the rules move.
+- **Since [#562](https://github.com/rponte/penitent/issues/562)** the facts are in `DriverProfile`, `OracleDialect`
+  and the `Session`, which keeps them per physical connection; no comparison of a version is left outside them. The
+  character sets are the database's, not its version's, so the `Session` holds them, not the dialect. The rules that
+  ask the facts move into the types with the steps below.
 
 ### A dialect for each Oracle version
 
@@ -241,8 +247,8 @@ today by comparing a version where each is needed:
 | Where | What varies | Of a dialect, it is |
 |---|---|---|
 | `Dictionary`, the hints of a query | before 18 only | the SQL written |
-| `Dictionary`, an `IN` list of binds ([#354](https://github.com/rponte/penitent/issues/354)) | before 19 | the SQL written |
-| `Dictionary`, another query of the dictionary | before 19 | the SQL written |
+| `Dictionary`, an `IN` list of binds ([#354](https://github.com/rponte/penitent/issues/354)) | before 18 | the SQL written |
+| `Dictionary`, a session that compares linguistically, read in binary ([#393](https://github.com/rponte/penitent/issues/393), [#430](https://github.com/rponte/penitent/issues/430)) | before 19 | the SQL written |
 | `TypeBinding`, a `LONG` field of a RECORD ([#341](https://github.com/rponte/penitent/issues/341)) | before 18 | what it supports |
 | `BlockCall`, the `JSON` type | from 21 on | what it supports, its types |
 | `DriverProfile.databaseRefusal`, the oldest version ([#450](https://github.com/rponte/penitent/issues/450)) | before 12 | what it supports |
@@ -260,7 +266,7 @@ sealed interface OracleDialect permits Oracle12, Oracle18, Oracle19, Oracle21, O
     boolean carriesLongInRecord();    // 18 on
 
     // the SQL Penitent writes: a small strategy for each statement that varies, not a method each
-    DictionaryQueries dictionary();   // the hints before 18, the IN list before 19 (#354)
+    DictionaryQueries dictionary();   // the hints and the IN list before 18 (#354), the binary reads before 19
 
     // the types the version has: JSON from 21 on, VECTOR from 23 on
     OracleType typeOf(OracleScalar declared);

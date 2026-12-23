@@ -107,6 +107,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- What varies by Oracle's version and by the driver's is read once per physical connection, kept for as long as it
+  lives, and asked as named facts ([#562](https://github.com/rponte/penitent/issues/562)). A call that sends a long
+  national text no longer reads the national character set from the database each time: once per connection. What a
+  session can change, as its time zone, its `NLS` settings or its current schema, is still read on each call.
 - A literal of `@PlsqlBoolean` that is not a number, on a cursor's `NUMBER` column, is refused as the cursor opens,
   before any row, naming the column and its type ([#457](https://github.com/rponte/penitent/issues/457)). Each row
   failed to convert instead, with `cannot convert '1' to boolean`. Every boolean point now resolves how it crosses
