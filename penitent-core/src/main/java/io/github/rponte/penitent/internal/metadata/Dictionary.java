@@ -200,6 +200,11 @@ public final class Dictionary {
 		return query(sql, (rs, n) -> rs.getInt(1), parameters).get(0);
 	}
 
+	/** The database's dialect, of the connection's session (#562). */
+	public io.github.rponte.penitent.internal.dialect.OracleDialect dialect() {
+		return io.github.rponte.penitent.internal.dialect.Session.of(connection).dialect();
+	}
+
 	/** The database's major version, such as 12 or 23, which the driver knows without a round trip. */
 	public int database() {
 		return io.github.rponte.penitent.internal.dialect.Session.of(connection).driver().database();
