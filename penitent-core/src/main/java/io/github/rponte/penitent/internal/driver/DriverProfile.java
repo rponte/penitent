@@ -123,16 +123,22 @@ public record DriverProfile(int driver, int database) {
 				+ " or driver 23, as ojdbc17, ojdbc11 or ojdbc8, for Database 19c and later";
 	}
 
+
 	/**
-	 * Refuses sending a collection of {@code BOOLEAN} with a driver before 23, which sends each of its elements that
-	 * is not null as {@code TRUE}, whatever the Java value, {@code 0} and {@code Boolean.FALSE} included (#197).
-	 * Reading one is right with every driver.
+	 * Refuses sending {@code collection}, a collection of {@code BOOLEAN}, with a driver that does not send its
+	 * elements right (#224), {@code where} naming what sends it, or {@code null}: the one refusal of every path that
+	 * sends one, a parameter, an attribute, an element and a block's bind (#562).
 	 */
-	public static void requireBooleanElementsSent(Connection connection, String collection) {
-		String refusal = of(connection).booleanElementsRefusal(collection);
+	public void requireBooleanElementsSent(String where, String collection) {
+		String refusal = booleanElementsRefusal(collection);
 		if (refusal != null) {
-			throw new PlsqlMappingException(refusal);
+			throw new PlsqlMappingException(where == null ? refusal : where + ": " + refusal);
 		}
+	}
+
+	/** Whether the driver sends each element of a collection of {@code BOOLEAN} right: from 23 on (#224). */
+	public boolean sendsBooleanElements() {
+		return driver >= 23;
 	}
 
 	/**
@@ -140,7 +146,7 @@ public record DriverProfile(int driver, int database) {
 	 * {@code null} from driver 23 on (#224). The ways send numbers, which every driver sends right.
 	 */
 	public String booleanElementsRefusal(String collection) {
-		if (driver >= 23) {
+		if (sendsBooleanElements()) {
 			return null;
 		}
 		return collection.replace("\"", "") + " is a collection of BOOLEAN, and driver " + driver + " sends each of its"

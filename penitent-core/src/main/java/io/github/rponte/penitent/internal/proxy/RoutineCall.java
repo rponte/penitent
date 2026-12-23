@@ -528,10 +528,7 @@ final class RoutineCall {
 	private static void requireBooleanElementsSent(CollectionType collection, String parameter,
 			Connection connection) {
 		if (collection.holdsBooleans()) {
-			String refusal = Session.of(connection).driver().booleanElementsRefusal(collection.innermost().bindName());
-			if (refusal != null) {
-				throw new PlsqlMappingException(parameter + ": " + refusal);
-			}
+			Session.of(connection).driver().requireBooleanElementsSent(parameter, collection.innermost().bindName());
 		}
 	}
 

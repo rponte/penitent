@@ -54,6 +54,19 @@ final class SessionTypes {
 				: List.of();
 	}
 
+	/**
+	 * What a block sends of {@code type}, its value's Java type {@code generic}, checked before the call, an
+	 * {@code IN}'s as an {@code IN OUT}'s (#562): a collection of {@code BOOLEAN}, which drivers before 23 send wrong
+	 * (#224), and, all the way down, the composites it holds, whatever the values.
+	 */
+	void requireSendable(String name, BlockMetadata.DeclaredType type, java.lang.reflect.Type generic) {
+		DriverProfile driver = Session.of(connection).driver();
+		if (type.collection() != null && type.collection().holdsBooleans()) {
+			driver.requireBooleanElementsSent("parameter " + name, type.collection().innermost().bindName());
+		}
+		bindingsOf(type, generic).forEach(binding -> binding.requireSendable(driver, connection));
+	}
+
 	/** The declared type's name, as the connection names it: see {@code TypeNameIntegration}. */
 	static String bindNameOf(BlockMetadata.DeclaredType declared, Connection connection) throws SQLException {
 		return declared.isCollection()

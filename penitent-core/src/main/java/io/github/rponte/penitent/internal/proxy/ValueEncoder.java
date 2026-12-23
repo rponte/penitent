@@ -6,6 +6,7 @@ import java.util.Collection;
 
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.binding.TemporaryLobs;
@@ -161,7 +162,7 @@ final class ValueEncoder {
 
 		if (!asOutput && type.scalar() != null && type.scalar().isBoolean()) {
 			// sent, which drivers before 23 do wrong (#224); written elsewhere, as a stub's value, it is not sent (#558)
-			DriverProfile.requireBooleanElementsSent(connection, type.bindName());
+			Session.of(connection).driver().requireBooleanElementsSent(null, type.bindName());
 		}
 		Object[] elements = toArray(value);
 		Object[] encoded = new Object[elements.length];
