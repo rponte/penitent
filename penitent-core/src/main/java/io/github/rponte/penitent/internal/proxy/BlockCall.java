@@ -25,8 +25,6 @@ import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.binding.JavaProperties;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
-import io.github.rponte.penitent.internal.binding.TypeBinding;
-import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
@@ -73,7 +71,7 @@ final class BlockCall {
 	void validate(Method method, PlsqlBlock block, Connection connection) {
 		BlockMetadata metadata = metadataOf(method, block);
 		requireCarried(method, metadata);
-		checkTypes(method, metadata, new SessionTypes(connection), connection);
+		checkTypes(method, metadata, new SessionTypes(types, connection), connection);
 	}
 
 	private BlockMetadata metadataOf(Method method, PlsqlBlock block) {
@@ -248,7 +246,7 @@ final class BlockCall {
 			}
 		}
 		// one per call: it reads the session's schema once, for the check and the run alike
-		SessionTypes sessionTypes = new SessionTypes(connection);
+		SessionTypes sessionTypes = new SessionTypes(types, connection);
 		// part of compiling, as a routine's checks are: refused before the run, which the log covers (#550)
 		checkTypes(method, metadata, sessionTypes, connection);
 
@@ -407,27 +405,6 @@ final class BlockCall {
 	}
 
 	/**
-	 * The types a block declares, resolved in the session's schema. The schema is read once per call,
-	 * and only if the block declares a type; the resolution itself is cached.
-	 */
-	private final class SessionTypes {
-
-		private final Connection connection;
-		private String schema;
-
-		private SessionTypes(Connection connection) {
-			this.connection = connection;
-		}
-
-		BlockMetadata.DeclaredType of(String declared) {
-			if (schema == null) {
-				schema = types.dictionary(connection).currentSchema();
-			}
-			return types.declaredType(schema, declared, connection);
-		}
-	}
-
-	/**
 	 * Checks the types the block names, its {@code resultType} and its parameters' {@code @PlsqlType}, against the Java
 	 * types, and, all the way down, the composites it reads and sends, whatever the values (#178): by {@code validate}
 	 * and on the first call alike, so that both refuse the same, with the same message (#338). Once per method, until
@@ -443,9 +420,9 @@ final class BlockCall {
 				BlockMetadata.DeclaredType declared = sessionTypes.of(metadata.resultType());
 				requireResultToFit(method, metadata, declared);
 				requireIndexByReadable(":result", declared, ReturnType.genericOf(method));
-				bindingsOf(declared, ReturnType.genericOf(method), connection);
+				sessionTypes.bindingsOf(declared, ReturnType.genericOf(method));
 			} else if (resultSqlType(method) == Jdbc.ORACLE_JSON) {
-				requireJsonType(connection, ":result", "declare a String, and assign the JSON text to :result, as in"
+				SessionTypes.requireJsonType(connection, ":result", "declare a String, and assign the JSON text to :result, as in"
 						+ " :result := o.to_clob");
 			}
 		}
@@ -466,7 +443,7 @@ final class BlockCall {
 				BlockMetadata.DeclaredType type = sessionTypes.of(declared);
 				requireParameterToFit(name, type, carriedClassOf(parameter), carriedTypeOf(parameter));
 				requireIndexByReadable("parameter " + name, type, carriedTypeOf(parameter));
-				bindingsOf(type, carriedTypeOf(parameter), connection);
+				sessionTypes.bindingsOf(type, carriedTypeOf(parameter));
 			} else if (declared != null && BlockMetadata.CURSOR_TYPE.equalsIgnoreCase(declared.strip())) {
 				// a cursor the block would receive: read, never sent (#358)
 				throw new PlsqlMappingException("parameter " + name + " is a cursor, which Penitent reads but never"
@@ -485,10 +462,10 @@ final class BlockCall {
 				if (refusal != null) {
 					throw new PlsqlMappingException("parameter " + name + ": " + refusal);
 				}
-				bindingsOf(type, parameter.getParameterizedType(), connection)
+				sessionTypes.bindingsOf(type, parameter.getParameterizedType())
 						.forEach(binding -> binding.requireSendable(driver, connection));
 			} else if (sent == PlsqlJson.class) {
-				requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it"
+				SessionTypes.requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it"
 						+ " in the block, as in json_object_t(:" + name + ")");
 			}
 		}
@@ -575,20 +552,6 @@ final class BlockCall {
 		return null;
 	}
 
-	/** The binding of {@code declared}, a composite, or of its element, a collection of composites, for {@code java}. */
-	private List<TypeBinding> bindingsOf(BlockMetadata.DeclaredType declared, java.lang.reflect.Type java,
-			Connection connection) {
-		if (declared.isCollection()) {
-			java.lang.reflect.Type element = RoutineMetadata.elementTypeOf(java);
-			return declared.collection().compositeElement() != null && element instanceof Class<?> elementClass
-					? List.of(types.binding(elementClass, declared.collection().compositeElement(), connection))
-					: List.of();
-		}
-		return java instanceof Class<?> javaClass && JavaProperties.isComposite(javaClass)
-				? List.of(types.binding(javaClass, declared.composite(), connection))
-				: List.of();
-	}
-
 	/**
 	 * A cursor needs no name; a collection or a composite needs the one in {@code resultType}; a
 	 * scalar takes its SQL type from Java. Whatever does not fit fails here, before the block runs.
@@ -603,7 +566,7 @@ final class BlockCall {
 		if (result.declaredType() == null) {
 			int sqlType = result.sqlType();
 			if (sqlType == Jdbc.ORACLE_JSON) {
-				requireJsonType(statement.getConnection(), ":result", "declare a String, and assign the JSON text to"
+				SessionTypes.requireJsonType(statement.getConnection(), ":result", "declare a String, and assign the JSON text to"
 						+ " :result, as in :result := o.to_clob");
 				statement.registerOutParameter(position, sqlType);
 				return;
@@ -619,14 +582,7 @@ final class BlockCall {
 		// what it is read into was checked before the call, with the types the block names: see checkTypes
 		BlockMetadata.DeclaredType declared = sessionTypes.of(result.declaredType());
 		statement.registerOutParameter(position, declared.isCollection() ? Types.ARRAY : Types.STRUCT,
-				bindNameOf(declared, sessionTypes.connection));
-	}
-
-	/** The declared type's name, as the connection names it: see {@code TypeNameIntegration}. */
-	private static String bindNameOf(BlockMetadata.DeclaredType declared, Connection connection) throws SQLException {
-		return declared.isCollection()
-				? TypeNameIntegration.collectionNameOf(connection, declared.collection().bindName())
-				: TypeNameIntegration.compositeNameOf(connection, declared.composite());
+				SessionTypes.bindNameOf(declared, sessionTypes.connection()));
 	}
 
 	/**
@@ -650,7 +606,7 @@ final class BlockCall {
 			return;
 		}
 		if (javaType == PlsqlJson.class) {
-			requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it in the"
+			SessionTypes.requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it in the"
 					+ " block, as in json_object_t(:" + name + ")");
 			log.bound(name, value);
 			if (value == null) {
@@ -688,23 +644,6 @@ final class BlockCall {
 				DatabaseCharset.requireHeld(bindable, null, "parameter " + name, connection);
 				statement.setObject(position, ScalarCodec.forDriver(bindable));
 			}
-		}
-	}
-
-	/**
-	 * A {@code PlsqlJson} is Oracle's {@code JSON} type in a block, which has no dictionary to say otherwise (#136): it
-	 * crosses from 21c on, with driver 21 or later. Otherwise it is refused before the call, rather than failing in the
-	 * driver, {@code Invalid column type}, or in the database, {@code ORA-03115}: the block never runs. Binding it as
-	 * text there instead would guess what the block expects, and the library never rewrites a block.
-	 */
-	private static void requireJsonType(Connection connection, String what, String wayOut) {
-		DriverProfile profile = DriverProfile.of(connection);
-		String missing = profile.database() < 21 ? "and Oracle " + profile.database() + " has no such type: "
-				: !profile.knowsJson() ? "and driver " + profile.driver() + " does not send it: use driver 21 or later, or "
-				: null;
-		if (missing != null) {
-			throw new PlsqlMappingException(what + " is a PlsqlJson, which in a block is Oracle's JSON type, " + missing
-					+ wayOut);
 		}
 	}
 
@@ -755,7 +694,7 @@ final class BlockCall {
 				types.requireNullable(type.composite(), "parameter " + name, connection);
 			}
 			log.bound(name, null);
-			statement.setNull(position, sqlType, bindNameOf(type, connection));
+			statement.setNull(position, sqlType, SessionTypes.bindNameOf(type, connection));
 			return;
 		}
 		Object bindable = type.isCollection()
@@ -870,12 +809,12 @@ final class BlockCall {
 		if (typeName != null) {
 			BlockMetadata.DeclaredType type = sessionTypes.of(typeName);
 			if (value != null) {
-				requireSendable(name, type, slot.carriedGeneric(), connection);
+				requireSendable(name, type, slot.carriedGeneric(), sessionTypes, connection);
 				bindDeclared(statement, position, name, applied == null ? value : applied.toDatabase(value), type,
 						slot.carried(), slot.carriedGeneric(), literals, connection, log);
 			}
 			statement.registerOutParameter(position, type.isCollection() ? Types.ARRAY : Types.STRUCT,
-					bindNameOf(type, connection));
+					SessionTypes.bindNameOf(type, connection));
 			return;
 		}
 		if (value != null) {
@@ -883,7 +822,7 @@ final class BlockCall {
 		}
 		int sqlType = slot.sqlType();
 		if (sqlType == Jdbc.ORACLE_JSON) {
-			requireJsonType(connection, "parameter " + name, "declare a String, and assign the JSON text to :" + name);
+			SessionTypes.requireJsonType(connection, "parameter " + name, "declare a String, and assign the JSON text to :" + name);
 		} else if (sqlType == Jdbc.ORACLE_PLSQL_BOOLEAN) {
 			// some versions read a null BOOLEAN wrong: see NullBooleanOutputs
 			NullBooleanOutputs.warnIfMisread(method, CallLog.javaName(method) + " reads a BOOLEAN into parameter " + name,
@@ -933,8 +872,8 @@ final class BlockCall {
 	}
 
 	/** What an {@code IN OUT} sends is checked as an {@code IN} parameter's is, before the call. */
-	private void requireSendable(String name, BlockMetadata.DeclaredType type, java.lang.reflect.Type generic,
-			Connection connection) {
+	private static void requireSendable(String name, BlockMetadata.DeclaredType type, java.lang.reflect.Type generic,
+			SessionTypes sessionTypes, Connection connection) {
 		if (type.isIndexBy()) {
 			throw new PlsqlMappingException("parameter " + name + ": " + type.collection().bindName().replace("\"", "")
 					+ " is INDEX BY, and the driver would write it starting at index 0, not 1; pass an empty PlsqlOut,"
@@ -947,7 +886,7 @@ final class BlockCall {
 		if (refusal != null) {
 			throw new PlsqlMappingException("parameter " + name + ": " + refusal);
 		}
-		bindingsOf(type, generic, connection).forEach(binding -> binding.requireSendable(driver, connection));
+		sessionTypes.bindingsOf(type, generic).forEach(binding -> binding.requireSendable(driver, connection));
 	}
 
 	/** Every {@code PlsqlOut} of the block, read back, but not yet set: at its argument's index, or {@code null}. */
