@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.dialect.DictionaryQueries;
 import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
@@ -198,6 +199,11 @@ public final class Dictionary {
 	/** For queries that always return one row, such as a {@code count(*)}. */
 	private int count(String sql, Object... parameters) {
 		return query(sql, (rs, n) -> rs.getInt(1), parameters).get(0);
+	}
+
+	/** The SQL of the dictionary's queries that varies by version, the dialect's (#562). */
+	private DictionaryQueries queries() {
+		return dialect().dictionary();
 	}
 
 	/** The database's dialect, of the connection's session (#562). */
@@ -449,7 +455,7 @@ public final class Dictionary {
 	}
 
 	private List<String[]> synonymRows(String owner, String synonym, String orOwner) {
-		if (Session.of(connection).driver().database() < 19) {
+		if (queries().readsInBinary()) {
 			return synonymRowsInBinary(owner, synonym, orOwner);
 		}
 		return query("select owner, table_owner, table_name, db_link from all_synonyms where synonym_name = ? and owner"
@@ -603,10 +609,10 @@ public final class Dictionary {
 		Set<List<String>> unnamedRowtypes = new LinkedHashSet<>();
 		// the object id of each routine's package, or of each standalone routine, to read their fields by
 		Map<String, Long> objectIds = new HashMap<>();
-		int database = Session.of(connection).driver().database();
+		DictionaryQueries queries = queries();
 		for (int from = 0; from < names.size(); from += RoutineSignatures.NAMES_PER_QUERY) {
 			List<String> chunk = names.subList(from, Math.min(names.size(), from + RoutineSignatures.NAMES_PER_QUERY));
-			List<Long> objects = byObjects(chunk, objectNumbers, database);
+			List<Long> objects = byObjects(chunk, objectNumbers, queries);
 			// the owner, the package and the names: in the count of versions, unless it is by the objects' numbers,
 			// then in the arguments, after the objects' numbers
 			List<Object> once = new ArrayList<>();
@@ -614,20 +620,20 @@ public final class Dictionary {
 			if (packageName != null) {
 				once.add(packageName);
 			}
-			once.addAll(namesBound(chunk, database));
+			once.addAll(namesBound(chunk, queries));
 			List<Object> binds = new ArrayList<>();
-			if (versionsByObject(objects, database)) {
+			if (versionsByObject(objects, queries)) {
 				binds.addAll(objects);
 				if (packageName != null) {
-					binds.addAll(namesBound(chunk, database));
+					binds.addAll(namesBound(chunk, queries));
 				}
 			} else {
 				binds.addAll(once);
 			}
 			binds.addAll(objects);
 			binds.addAll(once);
-			query(signaturesSql(packageName != null, namesIn(chunk.size(), database),
-					objects.isEmpty() ? null : marks(objects.size()), database), (rs, n) -> {
+			query(signaturesSql(packageName != null, queries.namesIn(chunk.size()),
+					objects.isEmpty() ? null : marks(objects.size()), queries), (rs, n) -> {
 				String routine = rs.getString("object_name");
 				counted.put(routine, rs.getInt("versions"));
 				objectIds.put(routine, rs.getLong("object_id"));
@@ -931,7 +937,7 @@ public final class Dictionary {
 		Map<ObjectName, SynonymOf> synonyms = new LinkedHashMap<>();
 		// before 19c, in binary: in a session that compares linguistically, the query took 25 ms on 12.2 with an ERP's
 		// dictionary, 13 in binary, the same rows (#430)
-		boolean inBinary = database() < 19;
+		boolean inBinary = queries().readsInBinary();
 		String sql = """
 					select d.referenced_owner, d.referenced_name, d.referenced_type,
 					       c.column_name, c.data_type, c.data_type_owner, c.data_length, c.data_precision, c.data_scale,
@@ -1027,7 +1033,7 @@ public final class Dictionary {
 					    on a.owner = t.owner and a.package_name = t.package_name and a.type_name = t.type_name
 					 where (t.owner, t.package_name) in (:pairs) and t.typecode = 'CURSOR ROWTYPE'
 					 order by a.owner, a.package_name, a.type_name, a.attr_no
-					""".replace(":hint", before18c(CURSOR_TYPES_BY_PACKAGE))
+					""".replace(":hint", queries().hinted(CURSOR_TYPES_BY_PACKAGE))
 					.replace(":pairs", String.join(", ", java.util.Collections.nCopies(chunk.size(), "(?, ?)"))),
 					(rs, n) -> {
 						String rowtype = rs.getString("type_name");
@@ -1067,7 +1073,7 @@ public final class Dictionary {
 	private Map<List<String>, List<Field>> rowtypeFields(String owner, String packageName, Set<List<String>> unnamed,
 			Map<String, Long> objectIds) {
 		List<String> routines = unnamed.stream().map(key -> key.get(0)).distinct().toList();
-		int database = Session.of(connection).driver().database();
+		DictionaryQueries queries = queries();
 		Set<Long> ids = new LinkedHashSet<>();
 		routines.forEach(routine -> ids.add(objectIds.getOrDefault(routine, 0L)));
 		boolean byId = ids.size() == 1 && !ids.contains(0L);
@@ -1080,7 +1086,7 @@ public final class Dictionary {
 				binds.add(packageName);
 			}
 		}
-		binds.addAll(namesBound(routines, database));
+		binds.addAll(namesBound(routines, queries));
 		Map<List<String>, List<Field>> fields = new LinkedHashMap<>();
 		var current = new Object() {
 			List<String> key;
@@ -1092,11 +1098,11 @@ public final class Dictionary {
 				  from all_arguments a
 				 where :object and a.object_name in (:names) and a.data_level <= 1
 				 order by a.object_name, a.overload nulls first, a.sequence
-				""".replace(":hint", database < 18 ? "/*+ " + SERIAL_CDB_VIEWS + " */" : "")
+				""".replace(":hint", queries.serialHint())
 				.replace(":object", byId ? "a.object_id = ?"
 						: packageName != null ? "a.owner = ? and a.package_name = ?"
 								: "a.owner = ? and a.package_name is null")
-				.replace(":names", namesIn(routines.size(), database)), (rs, n) -> {
+				.replace(":names", queries.namesIn(routines.size())), (rs, n) -> {
 					if (rs.getInt("data_level") == 0) {
 						List<String> key = List.of(rs.getString("object_name"), String.valueOf(rs.getString("overload")),
 								String.valueOf(rs.getInt("position")));
@@ -1181,42 +1187,17 @@ public final class Dictionary {
 	 * names, when one of its names has no number, or when it is in more objects than one before 18c, which does not push
 	 * a list of numbers into its views: see {@link #signatures(String, String, Collection, Map)}.
 	 */
-	static List<Long> byObjects(List<String> chunk, Map<String, Long> objectNumbers, int database) {
+	static List<Long> byObjects(List<String> chunk, Map<String, Long> objectNumbers, DictionaryQueries queries) {
 		if (!objectNumbers.keySet().containsAll(chunk)) {
 			return List.of();
 		}
 		List<Long> objects = chunk.stream().map(objectNumbers::get).distinct().toList();
-		return database < 18 && objects.size() > 1 ? List.of() : objects;
+		return !queries.readsSeveralObjectsByNumber() && objects.size() > 1 ? List.of() : objects;
 	}
 
 	/** How many names one call of {@code NAME_RESOLVE}'s block takes, as for the routines' names: 9 binds each. */
 	private static final int NAMES_PER_RESOLVE = 50;
 
-	/**
-	 * Whether an argument's type is named through a synonym, public or private, which gives the argument the synonym's
-	 * owner and name, not the type's (#287). From 18c on, {@code ALL_ARGUMENTS.TYPE_OBJECT_TYPE} says {@code PACKAGE},
-	 * {@code TYPE} or {@code TABLE} for a type named as itself, and nothing through a synonym. Oracle 12.2 has no such
-	 * column (#339): there, the name is looked up among the synonyms in {@code ALL_OBJECTS}, since a schema cannot have
-	 * a synonym and a type of the same name. Only before 18c, as it costs more: measured with {@code DictionaryReport}
-	 * on 26ai, the query read twice the blocks in a session that compares in binary, and four times in one that
-	 * compares linguistically; {@code ALL_SYNONYMS} read forty-five times as many.
-	 */
-	private static String throughSynonym(int database) {
-		if (database >= 18) {
-			return "case when a.type_owner is not null and a.type_object_type is null then 'Y' end";
-		}
-		return "case when a.type_owner is not null and exists (select 1 from all_objects o where o.owner = a.type_owner"
-				+ " and o.object_name = a.type_name and o.object_type = 'SYNONYM') then 'Y' end";
-	}
-
-	/**
-	 * The hint that reads the CDB views serially, before 18c (#354). On Oracle 12.2, a container database reads
-	 * {@code ALL_ARGUMENTS} and {@code ALL_PROCEDURES} in parallel, through PX servers that read each container, and the
-	 * coordinator waits on {@code PX Deq} events, which {@code V$SQL} does not count. Measured on 12.2, with a
-	 * dictionary of an ERP's size: half the time of the first call in a session that compares linguistically, and no
-	 * more spikes of 3 to 4 seconds. A hint the database does not know is ignored, never an error, and only 12.2 gets it.
-	 */
-	private static final String SERIAL_CDB_VIEWS = "OPT_PARAM('_px_cdb_view_enabled' 'false')";
 
 	/*
 	 * The hints that read a package's types through the indexes that hold their package's object number, before 18c
@@ -1267,26 +1248,11 @@ public final class Dictionary {
 	private static final String COLL_TYPES_BY_PACKAGE = "INDEX_FFS(@\"SEL$2\" \"C\"@\"SEL$2\" I_COLLECTION1)"
 			+ " INDEX_FFS(@\"SEL$32\" \"C\"@\"SEL$32\" I_COLLECTION1) INDEX_FFS(@\"SEL$62\" \"C\"@\"SEL$62\" I_COLLECTION1)";
 
-	/** {@code hints} as a query's hint before 18c, and nothing from 18c on. */
-	private String before18c(String hints) {
-		return database() < 18 ? "/*+ " + hints + " */" : "";
-	}
 
-	/**
-	 * Where the dictionary queries take the names of routines: before 18c (#354), one bind of a collection,
-	 * {@code SYS.ODCIVARCHAR2LIST}, as Oracle 12.2 does not push a list of binds, {@code in (?, ?)} or
-	 * {@code = ? or = ?}, into the CDB view {@code ALL_ARGUMENTS} in a session that compares in binary: it read every
-	 * argument of the database, 670,029 rows of a dictionary of an ERP's size, about 1.2 s a query, to keep a few. It
-	 * pushes the collection, and the first call took 105 ms. From 18c on, the binds, as each name of the list: the
-	 * collection measured the same or up to a millisecond slower on 26ai, which pushes them.
-	 */
-	private static String namesIn(int count, int database) {
-		return database < 18 ? "select column_value from table(?)" : marks(count);
-	}
 
-	/** The binds of {@code names}, for {@link #namesIn}: one collection before 18c, else one bind for each. */
-	private List<Object> namesBound(List<String> names, int database) {
-		if (database >= 18) {
+	/** The binds of {@code names}, for {@link DictionaryQueries#namesIn}: a collection, or one bind for each. */
+	private List<Object> namesBound(List<String> names, DictionaryQueries queries) {
+		if (!queries.bindsNamesAsCollection()) {
 			return List.copyOf(names);
 		}
 		try {
@@ -1297,15 +1263,29 @@ public final class Dictionary {
 	}
 
 	/**
-	 * {@code objects}, the marks of the objects' numbers, or {@code null} to read by the owner and the names alone; and
-	 * {@code database}, the major version, for the hint and {@link #throughSynonym}.
+	 * Whether an argument's type is named through a synonym, public or private, which gives the argument the synonym's
+	 * owner and name, not the type's (#287): by {@code ALL_ARGUMENTS.TYPE_OBJECT_TYPE}, which names nothing then; where
+	 * the version has no such column (#339), among the synonyms in {@code ALL_OBJECTS}, since a schema cannot have a
+	 * synonym and a type of the same name, which costs more.
 	 */
-	private static String signaturesSql(boolean inPackage, String marks, String objects, int database) {
+	private static String throughSynonym(DictionaryQueries queries) {
+		if (queries.hasArgumentTypeObjectType()) {
+			return "case when a.type_owner is not null and a.type_object_type is null then 'Y' end";
+		}
+		return "case when a.type_owner is not null and exists (select 1 from all_objects o where o.owner = a.type_owner"
+				+ " and o.object_name = a.type_name and o.object_type = 'SYNONYM') then 'Y' end";
+	}
+
+	/**
+	 * {@code objects}, the marks of the objects' numbers, or {@code null} to read by the owner and the names alone; and
+	 * {@code queries}, the version's, for the hint and {@link #throughSynonym}.
+	 */
+	private static String signaturesSql(boolean inPackage, String marks, String objects, DictionaryQueries queries) {
 		String byObject = objects == null ? "" : "a.object_id in (" + objects + ") and ";
 		// as versionsByObject; a standalone routine's number is the routine's own, which its name adds nothing to
-		String versionsOf = objects != null && database < 18 ? "object_id in (" + objects + ")"
+		String versionsOf = objects != null && queries.countsVersionsByObject() ? "object_id in (" + objects + ")"
 				: inPackage ? "owner = ? and object_name = ?" : "owner = ? and object_name in (:names)";
-		String hint = database < 18 ? "/*+ NO_EXPAND " + SERIAL_CDB_VIEWS + " */" : "/*+ NO_EXPAND */";
+		String hint = queries.signaturesHint();
 		if (inPackage) {
 			return """
 					with versions as (
@@ -1325,7 +1305,7 @@ public final class Dictionary {
 					 order by a.object_name, a.overload nulls first, a.position
 					""".replace(":versionsOf", versionsOf)
 							.replace(":names", marks).replace(":hint", hint).replace(":byObject", byObject)
-							.replace(":through_synonym", throughSynonym(database));
+							.replace(":through_synonym", throughSynonym(queries));
 		}
 		return """
 				with versions as (
@@ -1346,7 +1326,7 @@ public final class Dictionary {
 				 order by a.object_name, a.overload nulls first, a.position
 				""".replace(":versionsOf", versionsOf)
 						.replace(":names", marks).replace(":hint", hint).replace(":byObject", byObject)
-						.replace(":through_synonym", throughSynonym(database));
+						.replace(":through_synonym", throughSynonym(queries));
 	}
 
 	/**
@@ -1358,8 +1338,8 @@ public final class Dictionary {
 	 * same on 23ai (#378). The arguments keep the owner and the names next to the number either way: a number that
 	 * now belongs to another object lists no arguments, and its routines are read by their names.
 	 */
-	private static boolean versionsByObject(List<Long> objects, int database) {
-		return !objects.isEmpty() && database < 18;
+	private static boolean versionsByObject(List<Long> objects, DictionaryQueries queries) {
+		return !objects.isEmpty() && queries.countsVersionsByObject();
 	}
 
 	/**
@@ -1507,7 +1487,7 @@ public final class Dictionary {
 			query((packageName != null
 					// before 18c, through the indexes of the package's types, not the whole of TYPE$ (#360): the
 					// hint names a block of the view as 12.2 numbers it in this query, see TYPES_BY_PACKAGE
-					? "select " + before18c(TYPES_BY_PACKAGE) + " type_name, typecode from all_plsql_types"
+					? "select " + queries().hinted(TYPES_BY_PACKAGE) + " type_name, typecode from all_plsql_types"
 							+ " where owner = ? and package_name = ? and type_name in (:names)"
 					: "select type_name, typecode from all_types where owner = ? and type_name in (:names)")
 					.replace(":names", marks(chunk.size())), (rs, n) -> {
@@ -1560,7 +1540,7 @@ public final class Dictionary {
 						  from all_plsql_type_attrs
 						 where owner = ? and package_name = ? and type_name in (:names)
 						 order by type_name, attr_no
-						""".replace(":hint", before18c(TYPE_ATTRS_BY_PACKAGE));
+						""".replace(":hint", queries().hinted(TYPE_ATTRS_BY_PACKAGE));
 				case ROWTYPE -> """
 						select table_name as type_name, column_id as attr_no, column_name as attr_name,
 						       data_type as attr_type_name, data_type_owner as attr_type_owner,
@@ -1664,7 +1644,7 @@ public final class Dictionary {
 	 * composite, its attributes one level down (#350). Keyed by routine, overload and sequence.
 	 */
 	private Map<List<String>, List<Field>> unnamedRecordFields(String owner, String packageName) {
-		int database = Session.of(connection).driver().database();
+		DictionaryQueries queries = queries();
 		// by the package's object id, as the signatures are (#354): by owner and name, ALL_ARGUMENTS reads every object
 		// of the owner's schema; with the id in the same query, the whole dictionary's arguments, measured on 12.2
 		List<Long> found = new ArrayList<>();
@@ -1684,7 +1664,7 @@ public final class Dictionary {
 				  from all_arguments a
 				 where a.object_id = ?
 				 order by a.object_name, a.overload nulls first, a.sequence
-				""".replace(":hint", database < 18 ? "/*+ " + SERIAL_CDB_VIEWS + " */" : ""), (rs, n) -> {
+				""".replace(":hint", queries.serialHint()), (rs, n) -> {
 					int level = rs.getInt("data_level");
 					open.keySet().removeIf(openLevel -> openLevel >= level);
 					List<String> parent = open.get(level - 1);
@@ -1728,7 +1708,7 @@ public final class Dictionary {
 							       index_by, precision, scale, length, char_used
 							  from all_plsql_coll_types
 							 where owner = ? and package_name = ? and type_name in (:names)
-							""".replace(":hint", before18c(COLL_TYPES_BY_PACKAGE))
+							""".replace(":hint", queries().hinted(COLL_TYPES_BY_PACKAGE))
 					: """
 							select type_name, elem_type_owner, null as elem_type_package, elem_type_name, elem_type_mod,
 							       null as index_by, precision, scale, length, char_used

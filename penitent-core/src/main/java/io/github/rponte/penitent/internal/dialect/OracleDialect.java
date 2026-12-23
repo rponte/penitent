@@ -28,6 +28,9 @@ public sealed interface OracleDialect permits Oracle12 {
 	 */
 	boolean carriesLongInRecord();
 
+	/** The SQL of the data dictionary's queries that varies by version (#354, #360, #393). */
+	DictionaryQueries dictionary();
+
 	/**
 	 * The dialect of a database of {@code major} version: the latest whose version is not above it, as 22 is 21's. A
 	 * version before 12 is refused before a dialect is chosen (#450), and is 12's here.
