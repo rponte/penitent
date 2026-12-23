@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.sql.Types;
 
 import io.github.rponte.penitent.exception.PlsqlFailure;
+import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
@@ -113,7 +114,7 @@ final class Jdbc {
 	/** The profile, or null when the broken connection cannot tell it: the message then goes without the hint. */
 	private static DriverProfile profileOf(CallableStatement statement) {
 		try {
-			return DriverProfile.of(statement.getConnection());
+			return Session.of(statement.getConnection()).driver();
 		} catch (SQLException | RuntimeException e) {
 			return null;
 		}

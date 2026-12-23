@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
@@ -201,7 +202,7 @@ public final class Dictionary {
 
 	/** The database's major version, such as 12 or 23, which the driver knows without a round trip. */
 	public int database() {
-		return io.github.rponte.penitent.internal.driver.DriverProfile.of(connection).database();
+		return io.github.rponte.penitent.internal.dialect.Session.of(connection).driver().database();
 	}
 
 	public String currentSchema() {
@@ -443,7 +444,7 @@ public final class Dictionary {
 	}
 
 	private List<String[]> synonymRows(String owner, String synonym, String orOwner) {
-		if (DriverProfile.of(connection).database() < 19) {
+		if (Session.of(connection).driver().database() < 19) {
 			return synonymRowsInBinary(owner, synonym, orOwner);
 		}
 		return query("select owner, table_owner, table_name, db_link from all_synonyms where synonym_name = ? and owner"
@@ -597,7 +598,7 @@ public final class Dictionary {
 		Set<List<String>> unnamedRowtypes = new LinkedHashSet<>();
 		// the object id of each routine's package, or of each standalone routine, to read their fields by
 		Map<String, Long> objectIds = new HashMap<>();
-		int database = DriverProfile.of(connection).database();
+		int database = Session.of(connection).driver().database();
 		for (int from = 0; from < names.size(); from += RoutineSignatures.NAMES_PER_QUERY) {
 			List<String> chunk = names.subList(from, Math.min(names.size(), from + RoutineSignatures.NAMES_PER_QUERY));
 			List<Long> objects = byObjects(chunk, objectNumbers, database);
@@ -1061,7 +1062,7 @@ public final class Dictionary {
 	private Map<List<String>, List<Field>> rowtypeFields(String owner, String packageName, Set<List<String>> unnamed,
 			Map<String, Long> objectIds) {
 		List<String> routines = unnamed.stream().map(key -> key.get(0)).distinct().toList();
-		int database = DriverProfile.of(connection).database();
+		int database = Session.of(connection).driver().database();
 		Set<Long> ids = new LinkedHashSet<>();
 		routines.forEach(routine -> ids.add(objectIds.getOrDefault(routine, 0L)));
 		boolean byId = ids.size() == 1 && !ids.contains(0L);
@@ -1658,7 +1659,7 @@ public final class Dictionary {
 	 * composite, its attributes one level down (#350). Keyed by routine, overload and sequence.
 	 */
 	private Map<List<String>, List<Field>> unnamedRecordFields(String owner, String packageName) {
-		int database = DriverProfile.of(connection).database();
+		int database = Session.of(connection).driver().database();
 		// by the package's object id, as the signatures are (#354): by owner and name, ALL_ARGUMENTS reads every object
 		// of the owner's schema; with the id in the same query, the whole dictionary's arguments, measured on 12.2
 		List<Long> found = new ArrayList<>();
