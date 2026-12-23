@@ -109,7 +109,7 @@ public final class TextConversions {
 					+ ", which is not a type Penitent carries: send " + articledName(target.javaTypeFor())
 					+ ", or declare a converter with @PlsqlConvert or in a registry");
 		}
-		String refusal = OracleType.of(target).refusal(value.getClass(), OracleType.Direction.SENT);
+		String refusal = OracleType.of(target).refusal(value.getClass(), Direction.SENT);
 		if (refusal != null) {
 			throw refused(what, refusal);
 		}

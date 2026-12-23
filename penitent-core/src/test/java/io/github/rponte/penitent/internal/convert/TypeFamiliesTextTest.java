@@ -80,9 +80,9 @@ class TypeFamiliesTextTest {
 		for (OracleScalar type : types) {
 			for (Class<?> java : TypeFamiliesTest.JAVA) {
 				String name = type.shown() + " | " + java.getSimpleName();
-				lines.add(name + " | sent | " + shown(OracleType.of(type).refusal(java, OracleType.Direction.SENT)));
-				lines.add(name + " | read | " + shown(OracleType.of(type).refusal(java, OracleType.Direction.READ)));
-				lines.add(name + " | both ways | " + shown(OracleType.of(type).refusal(java, OracleType.Direction.BOTH_WAYS)));
+				lines.add(name + " | sent | " + shown(OracleType.of(type).refusal(java, Direction.SENT)));
+				lines.add(name + " | read | " + shown(OracleType.of(type).refusal(java, Direction.READ)));
+				lines.add(name + " | both ways | " + shown(OracleType.of(type).refusal(java, Direction.BOTH_WAYS)));
 				lines.add(name + " | time zone | " + shown(OracleType.of(OracleScalar.of(type.type().toUpperCase(Locale.ROOT))).timeZoneRefusal(TypeFamiliesTest.boxed(java))));
 			}
 			for (Class<?> java : NOT_CARRIED) {

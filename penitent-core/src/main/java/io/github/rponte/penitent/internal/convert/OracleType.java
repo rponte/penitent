@@ -10,19 +10,6 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 		OracleDate, OracleTimestamp, OracleTimestampTz, OracleIntervalDs, OracleIntervalYm, OracleRaw, OracleBlob,
 		OracleBoolean, OracleOther {
 
-	/** Which way a value goes, for what a type takes of it. */
-	enum Direction {
-		/** Sent: an {@code IN}, and an {@code IN OUT}'s value as a parameter checks it. */
-		SENT,
-		/** Only read: an {@code OUT}, a return value, a cursor's column. */
-		READ,
-		/**
-		 * An attribute's or a field's, whose binding writes and reads it: refused only where both ways refuse, a value
-		 * sent being checked again as it is (#507, #565).
-		 */
-		BOTH_WAYS
-	}
-
 	/** The description it was resolved from. */
 	OracleScalar declared();
 
@@ -45,43 +32,12 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 		return null;
 	}
 
-	/** The type {@code declared} is, by its family; a type no rule checks, as {@code JSON}, is {@link OracleOther}. */
+	/**
+	 * The type {@code declared} is, by its family; a type no rule checks, as {@code JSON}, is {@link OracleOther}. Kept
+	 * per description, which a path asks again for each value it sends: made once, it allocates nothing after.
+	 */
 	static OracleType of(OracleScalar declared) {
-		if (declared.isBoolean()) {
-			return new OracleBoolean(declared);
-		}
-		if (declared.isBinaryFloatingPoint()) {
-			return new OracleBinaryFloat(declared);
-		}
-		if (declared.isNumber()) {
-			return new OracleNumber(declared);
-		}
-		if (declared.isClob()) {
-			return new OracleClob(declared);
-		}
-		if (declared.isText()) {
-			return new OracleText(declared);
-		}
-		if (declared.isRowid()) {
-			return new OracleRowid(declared);
-		}
-		if (declared.isDateTime()) {
-			String type = declared.type().toUpperCase(java.util.Locale.ROOT);
-			return type.contains(" WITH ") ? new OracleTimestampTz(declared)
-					: type.startsWith("TIMESTAMP") ? new OracleTimestamp(declared) : new OracleDate(declared);
-		}
-		if (declared.isDayToSecond()) {
-			return new OracleIntervalDs(declared);
-		}
-		if (declared.isYearToMonth()) {
-			return new OracleIntervalYm(declared);
-		}
-		if (declared.isRaw()) {
-			return new OracleRaw(declared);
-		}
-		if (declared.isBlob()) {
-			return new OracleBlob(declared);
-		}
-		return new OracleOther(declared);
+		return OracleTypes.of(declared);
 	}
+
 }

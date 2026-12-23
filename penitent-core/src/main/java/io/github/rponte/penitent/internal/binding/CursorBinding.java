@@ -17,6 +17,7 @@ import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.binding.JavaProperties.Assignment;
 import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
+import io.github.rponte.penitent.internal.convert.Direction;
 import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
@@ -370,7 +371,7 @@ public final class CursorBinding {
 		if (unknown != null) {
 			throw new PlsqlMappingException(what + " is " + unknown);
 		}
-		String refusal = OracleType.of(source).refusal(type, OracleType.Direction.READ);
+		String refusal = OracleType.of(source).refusal(type, Direction.READ);
 		if (refusal != null) {
 			throw new PlsqlMappingException(what + " is " + refusal);
 		}
