@@ -66,16 +66,14 @@ final class PlanRun {
 	 * declared types resolved by {@code sessionTypes}, which a routine's plan does not use.
 	 */
 	Object run(CallPlan plan, Object[] args, SessionTypes sessionTypes, Connection connection) {
-		CallListener log = plan.source() instanceof CallPlan.Routine routine
-				? RunLog.routine(routine.routine().qualifiedName(), plan.method(), routine.layout().statement())
-				: RunLog.block(plan.method(), plan.source().sql());
-		log.beforeRun();
+		CallListener log = new RunLog();
+		log.beforeRun(plan);
 		try {
 			Object result = call(plan, args, sessionTypes, connection, log);
-			log.afterRun();
+			log.afterRun(plan);
 			return result;
 		} catch (RuntimeException e) {
-			log.afterRunFailure(e);
+			log.afterRunFailure(plan, e);
 			throw e;
 		}
 	}
@@ -99,7 +97,7 @@ final class PlanRun {
 				}
 			}
 
-			log.beforeRoundTrip();
+			log.beforeRoundTrip(plan);
 			if (plan.source() instanceof CallPlan.Routine routine) {
 				try {
 					Jdbc.execute(statement, sql, name);
@@ -109,7 +107,7 @@ final class PlanRun {
 			} else {
 				Jdbc.execute(statement, sql, name);
 			}
-			log.afterRoundTrip();
+			log.afterRoundTrip(plan);
 			try {
 				// all read before any is set: a failure reading one leaves every PlsqlOut as it was
 				Object[] outs = null;
@@ -121,7 +119,7 @@ final class PlanRun {
 						outs[slot.index()] = read(statement, plan, slot, sessionTypes, connection, log);
 					}
 				}
-				log.afterOuts();
+				log.afterOuts(plan);
 				Object result = plan.result() == null ? null
 						: read(statement, plan, plan.result(), sessionTypes, connection, log);
 				if (outs != null) {
@@ -227,7 +225,7 @@ final class PlanRun {
 			boolean result = argument.index() == CallPlan.Slot.RESULT;
 			try {
 				return decoder.decodeValue(statement, argument.positions().out(), argument.argument(), argument.out(),
-						routine, connection, log, result ? null : argument.argument().name());
+						routine, connection, log, argument);
 			} catch (ScalarCodec.ConversionException e) {
 				throw new PlsqlMappingException((result ? "the return value" : argument.argument().name()) + " of "
 						+ routine.qualifiedName() + ": " + e.getMessage(), e);
@@ -244,7 +242,7 @@ final class PlanRun {
 		if (value.index() == CallPlan.Slot.RESULT) {
 			log.resultRead(read);
 		} else {
-			log.outRead(value.name(), read);
+			log.outRead(value, read);
 		}
 		return read;
 	}
@@ -331,7 +329,7 @@ final class PlanRun {
 		DatabaseCharset.requireHeld(bindable instanceof java.sql.Clob && !(bindable instanceof java.sql.NClob)
 				? ScalarCodec.encode(value, ScalarCodec.ValueConversion.DEFAULT) : bindable, argument.scalar(),
 				parameter.name() + " of " + routine.qualifiedName(), connection);
-		log.bound(parameter.name(), bindable);
+		log.bound(argument, bindable);
 		Carrier carrier = argument.carrier();
 		if (bindable == null) {
 			bindNull(statement, position, parameter, carrier, schema, connection);
@@ -485,14 +483,14 @@ final class PlanRun {
 		Class<?> javaType = slot.sent();
 		String typeName = slot.declaredType();
 		if (typeName != null) {
-			bindDeclared(statement, position, name, value, sessionTypes.of(typeName), slot.carried(),
+			bindDeclared(statement, slot, value, sessionTypes.of(typeName), slot.carried(),
 					slot.carriedGeneric(), literals, connection, log);
 			return;
 		}
 		if (javaType == PlsqlJson.class) {
 			SessionTypes.requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it in the"
 					+ " block, as in json_object_t(:" + name + ")");
-			log.bound(name, value);
+			log.bound(slot, value);
 			if (value == null) {
 				statement.setNull(position, Jdbc.ORACLE_JSON);
 			} else {
@@ -500,7 +498,7 @@ final class PlanRun {
 				statement.setObject(position, ((PlsqlJson) value).text(), Jdbc.ORACLE_JSON);
 			}
 		} else if (literals == null && (javaType == boolean.class || javaType == Boolean.class)) {
-			log.bound(name, value);
+			log.bound(slot, value);
 			statement.setObject(position, value, Jdbc.ORACLE_PLSQL_BOOLEAN);
 		} else {
 			Object bindable;
@@ -510,7 +508,7 @@ final class PlanRun {
 				// such as a date beyond Oracle's range, named as the block's other refusals are
 				throw new PlsqlMappingException("parameter " + name + ": " + e.getMessage(), e);
 			}
-			log.bound(name, bindable);
+			log.bound(slot, bindable);
 			if (bindable instanceof Double number && !Double.isFinite(number)) {
 				// a block's parameter has no declared type, and the driver binds a double as a NUMBER, which holds
 				// no NaN nor infinity: a BINARY_DOUBLE does, and a finite double keeps its NUMBER
@@ -532,9 +530,11 @@ final class PlanRun {
 	}
 
 	/** A null still needs the type's name: without it, Oracle does not know what the block receives. */
-	private void bindDeclared(CallableStatement statement, int position, String name, Object value,
+	private void bindDeclared(CallableStatement statement, CallPlan.BlockSlot slot, Object value,
 			BlockMetadata.DeclaredType type, Class<?> javaType, java.lang.reflect.Type generic, PlsqlBoolean literals,
 			Connection connection, CallListener log) throws SQLException {
+		int position = slot.position();
+		String name = slot.name();
 		boolean many = value instanceof Collection<?> || (value != null && value.getClass().isArray());
 		if (type.isCollection()) {
 			String refusal = RoutineValidation.nestingRefusal(type.collection(), RoutineMetadata.elementTypeOf(generic));
@@ -553,14 +553,14 @@ final class PlanRun {
 				// a RECORD with a NOT NULL field, which the block would get as NULL fields (#436)
 				types.requireNullable(type.composite(), "parameter " + name, connection);
 			}
-			log.bound(name, null);
+			log.bound(slot, null);
 			statement.setNull(position, sqlType, SessionTypes.bindNameOf(type, connection));
 			return;
 		}
 		Object bindable = type.isCollection()
 				? encoder.encodeCollection(value, type.collection(), literals, connection)
 				: types.binding(value.getClass(), type.composite(), connection).toStruct(value, connection);
-		log.bound(name, bindable);
+		log.bound(slot, bindable);
 		statement.setObject(position, bindable);
 	}
 
@@ -627,7 +627,7 @@ final class PlanRun {
 			BlockMetadata.DeclaredType type = sessionTypes.of(typeName);
 			if (value != null) {
 				requireSendable(name, type, slot.carriedGeneric(), sessionTypes, connection);
-				bindDeclared(statement, position, name, applied == null ? value : applied.toDatabase(value), type,
+				bindDeclared(statement, slot, applied == null ? value : applied.toDatabase(value), type,
 						slot.carried(), slot.carriedGeneric(), literals, connection, log);
 			}
 			statement.registerOutParameter(position, type.isCollection() ? Types.ARRAY : Types.STRUCT,

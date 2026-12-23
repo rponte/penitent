@@ -93,11 +93,13 @@ interface CallListener {
 
 The names were decided as the steps landed ([#544](https://github.com/rponte/penitent/issues/544),
 [#548](https://github.com/rponte/penitent/issues/548)). The listener covers a plan's run, not its compiling, whose
-diagnostics stay the call log's own. The events take the plan and the slot from step 4, when a routine and a block
-compile the same plan.
+diagnostics stay the call log's own. The events take the plan and the slot since step 4
+([#550](https://github.com/rponte/penitent/issues/550)), when a routine and a block compile the same plan.
 
-`CallLog` becomes the first listener, as it already logs by these events. Timing, and the error translation that
-needs no other step, may follow. A listener is internal: an application's own listeners are not proposed here.
+The run's part of `CallLog` becomes the first listener, `RunLog`, beside the plan in the proxy, as it already logged
+by these events; `CallLog` keeps what the compiling logs, and the formatting. A block's checks of the types it names
+are part of its compiling, as a routine's are. Timing, and the error translation that needs no other step, may
+follow. A listener is internal: an application's own listeners are not proposed here.
 
 ### Why a plan, and not layers
 
@@ -134,7 +136,9 @@ In steps, each changing no behavior, each guarded by the full battery and measur
 2. **The plan holds more.** What a call decides on every call moves into the slot, one thing at a time: the method's
    parameters and their annotations, the driver's profile, the mode, the LOB.
 3. **The run.** `RoutineCall`'s sequence becomes `PlanRun`, reading only the plan.
-4. **The block.** `BlockCall` compiles a plan of its own, and runs it with `PlanRun`.
+4. **The block.** `BlockCall` compiles a plan of its own, and runs it with `PlanRun`. Until step 5, a slot is of two
+   kinds, a routine's, which binds by its description, and a block's, which binds by the type it declares or its Java
+   type; the run is one ([#550](https://github.com/rponte/penitent/issues/550)).
 5. **The types.** As decision 0002's steps land, a slot holds an `OracleType`, a `Where` and a typed converter.
 
 Resolving `@PlsqlBoolean` per point into a strategy when the method is described
