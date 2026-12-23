@@ -56,7 +56,7 @@ final class ValueDecoder {
 			AppliedConverter applied = target.converter();
 			value = applied == null
 					? ScalarCodec.decode(read(statement, position, argument, target.type(), outName), target.type(),
-							literalsFor(argument, target.conversion()), connection)
+							flagOf((CallPlan.RoutineSlot) slot), connection)
 					: applied.fromDatabase(ScalarCodec.decode(read(statement, position, argument,
 							applied.databaseType(), outName), applied.databaseType(), target.conversion(), connection));
 		}
@@ -64,17 +64,10 @@ final class ValueDecoder {
 		return value;
 	}
 
-	/**
-	 * A flag's literals by the parameter's type, where none is declared (#197): {@code 1} and {@code 0} for a number, a
-	 * {@code PLS_INTEGER}'s included, which the driver gives as text; {@code Y} and {@code N} for a text.
-	 */
-	private static ValueConversion literalsFor(Argument argument, ValueConversion conversion) {
-		if (argument.isBoolean()) {
-			// a BOOLEAN has no literals: one that comes back as 1 or 0, through the block of #138, is read so, whatever
-			// @PlsqlBoolean declares; only its nullAs applies
-			return ValueConversion.NATIVE_BOOLEAN.withNullAs(conversion.nullAs());
-		}
-		return argument.isNumeric() ? conversion.forNumber() : conversion;
+
+	/** The conversion of {@code slot}'s strategy, by its type, resolved as the plan was compiled (#457). */
+	private static ValueConversion flagOf(CallPlan.RoutineSlot slot) {
+		return ValueConversion.of(slot.flag());
 	}
 
 	/**

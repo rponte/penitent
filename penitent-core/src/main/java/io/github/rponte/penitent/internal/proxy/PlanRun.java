@@ -321,7 +321,7 @@ final class PlanRun {
 			throws SQLException {
 		Argument parameter = argument.argument();
 		String schema = routine.schema();
-		Object bindable = encoder.encode(value, parameter, literals, schema, connection);
+		Object bindable = encoder.encode(value, parameter, literals, argument.flag(), schema, connection);
 		// what PL/SQL cannot hold, before the call (#215)
 		PlsqlSizes.requireWithin(bindable, parameter, routine.qualifiedName(), connection);
 		// a character the database's character set has not, which Oracle would replace, silently (#460)

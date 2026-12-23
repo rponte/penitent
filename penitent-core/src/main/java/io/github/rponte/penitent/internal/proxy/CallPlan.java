@@ -7,7 +7,10 @@ import java.util.List;
 
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.convert.PlsqlConverters;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
+import io.github.rponte.penitent.internal.convert.BooleanStrategy;
+import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.driver.Carrier;
 import io.github.rponte.penitent.internal.driver.Carriers;
@@ -97,12 +100,13 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 	/**
 	 * A routine's argument, or its return value: its index, its Java parameter ({@code null} for the return value), its
 	 * description, its positions, its {@code @PlsqlBoolean}, its converter, its Oracle type as the conversions decide
-	 * by, for an {@code OUT}, an {@code IN OUT} or the return value the target its value is read into, and the carrier
-	 * the connection's driver takes it through, or {@code null} where the driver binds it as it is.
+	 * by, for an {@code OUT}, an {@code IN OUT} or the return value the target its value is read into, the carrier the
+	 * connection's driver takes it through, or {@code null} where the driver binds it as it is, and, for a scalar, how a
+	 * boolean crosses it (#457), or {@code null} for a composite, a collection or a cursor.
 	 */
 	record RoutineSlot(int index, Parameter java, Argument argument, StatementLayout.Positions positions,
-			PlsqlBoolean literals, AppliedConverter converter, OracleScalar scalar, JavaTarget out, Carrier carrier)
-			implements Slot {
+			PlsqlBoolean literals, AppliedConverter converter, OracleScalar scalar, JavaTarget out, Carrier carrier,
+			BooleanStrategy flag) implements Slot {
 
 		@Override
 		public boolean output() {
@@ -152,7 +156,8 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 			result = new RoutineSlot(Slot.RESULT, null, returned,
 					new StatementLayout.Positions(StatementLayout.Positions.NONE, layout.result()),
 					method.getAnnotation(PlsqlBoolean.class), null, RoutineCall.scalarOf(returned),
-					JavaTarget.ofReturn(method, converters), carriers.of(returned).orElse(null));
+					JavaTarget.ofReturn(method, converters), carriers.of(returned).orElse(null),
+					flagOf(returned, method.getAnnotation(PlsqlBoolean.class)));
 		}
 		return new CallPlan(method, new Routine(routine, layout), slots, result);
 	}
@@ -167,6 +172,24 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 		return new RoutineSlot(index, java, argument, positions, java.getAnnotation(PlsqlBoolean.class),
 				RoutineMetadata.converterOf(method, java, converters), RoutineCall.scalarOf(argument),
 				argument.isOut() ? JavaTarget.ofOut(method, java, argument, converters) : null,
-				carriers == null ? null : carriers.of(argument).orElse(null));
+				carriers == null ? null : carriers.of(argument).orElse(null),
+				flagOf(argument, java.getAnnotation(PlsqlBoolean.class)));
+	}
+
+	/**
+	 * How a boolean crosses {@code argument}, a scalar, by its type and {@code literals}; {@code null} for a composite,
+	 * a collection or a cursor, whose elements and attributes have their own. A number's literal that is not a number
+	 * is refused, naming the argument.
+	 */
+	static BooleanStrategy flagOf(Argument argument, PlsqlBoolean literals) {
+		if (argument.isStruct() || argument.isCollection() || argument.isCursor()) {
+			return null;
+		}
+		try {
+			return BooleanStrategy.of(RoutineCall.scalarOf(argument), literals);
+		} catch (ScalarCodec.ConversionException e) {
+			throw new PlsqlMappingException(argument.name() + " is " + argument.dataType() + ", and " + e.getMessage(),
+					e);
+		}
 	}
 }
