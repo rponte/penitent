@@ -28,6 +28,7 @@ import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.DeclaredLength;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
+import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.convert.TextConversions;
@@ -864,19 +865,18 @@ public final class TypeBinding {
 			// on any type (#554)
 			throw new PlsqlMappingException(attribute.name() + " of " + typeName + ": " + blanks);
 		}
-		ValueConversion declared = ValueConversion.from(annotation);
 		if (scalar == null) {
-			return declared;
+			// a composite's, which takes no flag
+			return ValueConversion.from(annotation);
 		}
-		if (scalar.isBoolean()) {
-			return ValueConversion.NATIVE_BOOLEAN.withNullAsOf(annotation);
-		}
-		String refusal = scalar.isNumber() ? ValueConversion.numericLiteralRefusal(annotation) : null;
-		if (refusal != null) {
+		try {
+			return ValueConversion.of(BooleanStrategy.of(scalar, annotation));
+		} catch (ScalarCodec.ConversionException e) {
+			// a number's literal that is not a number (#197)
 			throw new PlsqlMappingException(attribute.name() + " of " + typeName + " is "
-					+ (ofCollection ? "a collection whose element is " : "") + scalar.type() + ", and " + refusal);
+					+ (ofCollection ? "a collection whose element is " : "") + scalar.type() + ", and " + e.getMessage(),
+					e);
 		}
-		return scalar.isNumber() ? declared.forNumber() : scalar.isText() ? declared.forText() : declared;
 	}
 
 	/**
