@@ -119,8 +119,15 @@ public final class RoutineValidation {
 		}
 	}
 
-	/** A literal of {@code @PlsqlBoolean} that is not a number, for a number: before any value (#197). */
+	/**
+	 * A literal of {@code @PlsqlBoolean} with blanks it cannot have, on any type (#554), or that is not a number, for a
+	 * number (#197): before any value.
+	 */
 	private void requireLiteralsToAgree(Argument argument, PlsqlBoolean literals) {
+		String blanks = ValueConversion.blanksRefusal(literals);
+		if (blanks != null) {
+			throw new PlsqlMappingException(nameOf(argument) + ": " + blanks);
+		}
 		String refusal = argument.isNumeric() ? ValueConversion.numericLiteralRefusal(literals) : null;
 		if (refusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is " + argument.dataType() + ", and " + refusal);

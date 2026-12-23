@@ -160,6 +160,13 @@ public final class CursorBinding {
 		if (!nestedCursors.isEmpty()) {
 			boundNestedCursors(rs);
 		}
+		for (Column column : columns) {
+			// as the cursor opens, which is when its columns are known (#554)
+			String blanks = ValueConversion.blanksRefusal(column.property().annotation(PlsqlBoolean.class));
+			if (blanks != null) {
+				throw new PlsqlMappingException(column.property().name() + ": " + blanks);
+			}
+		}
 		List<Object> rows = new ArrayList<>();
 		while (next(rs, nestedCursors, !children.isEmpty(), metadata, rows.size())) {
 			List<Assignment> assignments = new ArrayList<>(columns.size());

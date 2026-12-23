@@ -349,6 +349,13 @@ vipFlag(long): the return value of SHOP.CUSTOMERS_PKG.VIP_FLAG: cannot convert '
 Writing cannot fail the same way: without the annotation, the database receives `Y` or `N`, whatever your schema
 expects. So declare `@PlsqlBoolean` wherever a flag uses other literals.
 
+A literal is declared without blanks around it, even for a `CHAR`: `trueValue = "TRUE"` for a `CHAR(5)`, which Oracle
+pads on writing, and which reads back without its pad. A literal with blanks around it, as `"TRUE "` or `" 1 "`, or
+of blanks only, as `" "`, is refused by `validate` and before the first call
+([#554](https://github.com/rponte/penitent/issues/554)). `""` keeps the type's own literal. A flag stored as blanks,
+as `'X'` or `' '` in a `CHAR(1)`, takes a [converter](converters.md) of `Boolean` to `String`, which writes and reads
+the text as it is.
+
 ### NULL in a legacy flag
 
 A `NULL` flag is `null` by default: "not given" and `false` are two facts. An older schema often means `false` by it,
