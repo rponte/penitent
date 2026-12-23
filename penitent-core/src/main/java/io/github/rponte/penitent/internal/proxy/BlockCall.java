@@ -33,7 +33,6 @@ import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
-import io.github.rponte.penitent.internal.log.CallListener;
 import io.github.rponte.penitent.internal.log.CallLog;
 import io.github.rponte.penitent.internal.metadata.BlockMetadata;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
@@ -259,7 +258,7 @@ final class BlockCall {
 
 		boolean expectsResult = ReturnType.of(method) != void.class;
 
-		CallListener log = CallLog.block(method, metadata.sql());
+		CallListener log = RunLog.block(method, metadata.sql());
 		log.beforeRun();
 		try {
 			// one per call: it reads the session's schema once, for the check and the call alike

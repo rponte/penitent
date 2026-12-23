@@ -18,8 +18,6 @@ import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.driver.Carrier;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
-import io.github.rponte.penitent.internal.log.CallListener;
-import io.github.rponte.penitent.internal.log.CallLog;
 import io.github.rponte.penitent.internal.metadata.Dictionary.SqlFailure;
 import io.github.rponte.penitent.internal.metadata.StatementLayout;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
@@ -41,11 +39,11 @@ final class PlanRun {
 		this.decoder = decoder;
 	}
 
-	/** {@code plan} run with {@code args} on {@code connection}, one listener for the run, a {@link CallLog}. */
+	/** {@code plan} run with {@code args} on {@code connection}, one listener for the run, a {@link RunLog}. */
 	Object run(CallPlan plan, Object[] args, Connection connection) {
 		CallPlan.Routine source = plan.routine();
 		RoutineMetadata routine = source.routine();
-		CallListener log = CallLog.routine(routine.qualifiedName(), plan.method(), source.layout().statement());
+		CallListener log = RunLog.routine(routine.qualifiedName(), plan.method(), source.layout().statement());
 		log.beforeRun();
 		try {
 			Object result = call(routine, args, connection, plan, log);
