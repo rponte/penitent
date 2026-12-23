@@ -5,8 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.sql.CallableStatement;
-import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,7 +17,7 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 /**
  * The carrier of a {@code BOOLEAN} that comes back, with driver 23 against a database before 23ai (#138): the call's
  * block hands it back as a number, which reads a {@code NULL} right, where the driver reads it as {@code true} or
- * {@code false}. On its own, over fake connections and a recording statement (#552); {@code NullBooleanOutputTest}
+ * {@code false}. On its own, over driver profiles and a recording statement (#552); {@code NullBooleanOutputTest}
  * runs it against the database.
  */
 class CarriersTest {
@@ -32,7 +30,7 @@ class CarriersTest {
 	@Test
 	@DisplayName("driver 23 before 23ai: an OUT or an IN OUT BOOLEAN through a local BOOLEAN, handed back as 1, 0 or NULL")
 	void boolean_as_number() throws Exception {
-		Carriers carriers = Carriers.of(DriverProfile.of(connection(23, 12, 2)));
+		Carriers carriers = Carriers.of(new DriverProfile(23, 12));
 
 		Carrier carrier = carriers.of(OUT).orElseThrow();
 		assertThat(carriers.of(IN_OUT)).containsSame(carrier);
@@ -57,29 +55,11 @@ class CarriersTest {
 	@Test
 	@DisplayName("no carrier for a BOOLEAN that only goes in, with driver 23 on 23ai, nor with driver 19 before it")
 	void no_carrier_elsewhere() {
-		assertThat(Carriers.of(DriverProfile.of(connection(23, 12, 2))).of(IN)).isEmpty();
-		assertThat(Carriers.of(DriverProfile.of(connection(23, 23, 26))).of(OUT)).isEmpty();
-		assertThat(Carriers.of(DriverProfile.of(connection(19, 12, 2))).of(OUT)).isEmpty();
+		assertThat(Carriers.of(new DriverProfile(23, 12)).of(IN)).isEmpty();
+		assertThat(Carriers.of(new DriverProfile(23, 23)).of(OUT)).isEmpty();
+		assertThat(Carriers.of(new DriverProfile(19, 12)).of(OUT)).isEmpty();
 	}
 
-	/** A connection of driver {@code driver} and database {@code databaseMajor}.{@code databaseMinor}. */
-	private static Connection connection(int driver, int databaseMajor, int databaseMinor) {
-		DatabaseMetaData metadata = (DatabaseMetaData) Proxy.newProxyInstance(CarriersTest.class.getClassLoader(),
-				new Class<?>[] { DatabaseMetaData.class }, (proxy, method, args) -> switch (method.getName()) {
-					case "getDriverMajorVersion" -> driver;
-					case "getDriverVersion" -> driver == 23 ? "23.26.4.0.0" : "19.33.0.0.0";
-					case "getDatabaseMajorVersion" -> databaseMajor;
-					case "getDatabaseMinorVersion" -> databaseMinor;
-					default -> throw new UnsupportedOperationException(method.getName());
-				});
-		return (Connection) Proxy.newProxyInstance(CarriersTest.class.getClassLoader(),
-				new Class<?>[] { Connection.class }, (proxy, method, args) -> {
-					if (method.getName().equals("getMetaData")) {
-						return metadata;
-					}
-					throw new UnsupportedOperationException(method.getName());
-				});
-	}
 
 	/** A statement that records each bind and registration, its arguments joined by blanks. */
 	private static CallableStatement recording(List<String> calls) {
