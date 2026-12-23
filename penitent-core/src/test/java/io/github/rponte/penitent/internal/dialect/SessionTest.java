@@ -76,6 +76,25 @@ class SessionTest {
 		assertThat(other.dialect()).isExactlyInstanceOf(Oracle12.class);
 	}
 
+	@Test
+	@DisplayName("the database's character set read once per physical connection; a failure to read it read again")
+	void charset_kept_but_not_a_failure() {
+		AtomicInteger reads = new AtomicInteger();
+		AtomicInteger charsetReads = new AtomicInteger();
+		OracleConnection physical = physical(23, 23, reads, () -> {
+			if (charsetReads.incrementAndGet() == 1) {
+				throw new IllegalStateException("not given yet");
+			}
+			return 873;
+		});
+		Session session = Session.of(lease(physical));
+
+		assertThat(session.charset(lease(physical))).isEqualTo(-1);
+		assertThat(session.charset(lease(physical))).isEqualTo(873);
+		assertThat(session.charset(lease(physical))).isEqualTo(873);
+		assertThat(charsetReads).hasValue(2);
+	}
+
 	/** A pool's wrapper of {@code physical}: a new one on each lease, which unwraps to the driver's connection. */
 	private static Connection lease(OracleConnection physical) {
 		return (Connection) Proxy.newProxyInstance(SessionTest.class.getClassLoader(), new Class<?>[] { Connection.class },
@@ -88,6 +107,14 @@ class SessionTest {
 
 	/** The driver's connection, of driver {@code driver} and database {@code database}, counting its metadata reads. */
 	private static OracleConnection physical(int driver, int database, AtomicInteger reads) {
+		return physical(driver, database, reads, () -> {
+			throw new UnsupportedOperationException("getStructAttrCsId");
+		});
+	}
+
+	/** As above, its database's character set given by {@code charset}. */
+	private static OracleConnection physical(int driver, int database, AtomicInteger reads,
+			java.util.function.IntSupplier charset) {
 		DatabaseMetaData metadata = (DatabaseMetaData) Proxy.newProxyInstance(SessionTest.class.getClassLoader(),
 				new Class<?>[] { DatabaseMetaData.class }, (proxy, method, args) -> switch (method.getName()) {
 					case "getDriverMajorVersion" -> driver;
@@ -100,6 +127,8 @@ class SessionTest {
 						reads.incrementAndGet();
 						yield metadata;
 					}
+					case "getStructAttrCsId" -> (short) charset.getAsInt();
+					case "unwrap" -> proxy;
 					case "hashCode" -> System.identityHashCode(proxy);
 					case "equals" -> proxy == args[0];
 					default -> throw new UnsupportedOperationException(method.getName());

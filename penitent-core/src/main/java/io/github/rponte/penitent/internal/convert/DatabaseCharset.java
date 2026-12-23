@@ -1,6 +1,8 @@
 package io.github.rponte.penitent.internal.convert;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.Locale;
 
@@ -35,7 +37,28 @@ public final class DatabaseCharset {
 		}
 	}
 
-	/** The database character set's id, or -1 when the connection does not give it. */
+	/**
+	 * The national character set's id, {@code AL16UTF16} or {@code UTF8}, the only two Oracle allows, read from the
+	 * database, a round trip; or -1. Read once per physical connection, by its {@code Session} (#562).
+	 */
+	public static int readNational(Connection connection) {
+		try (PreparedStatement query = connection.prepareStatement("SELECT value FROM nls_database_parameters"
+				+ " WHERE parameter = 'NLS_NCHAR_CHARACTERSET'"); ResultSet row = query.executeQuery()) {
+			if (!row.next()) {
+				return -1;
+			}
+			String name = row.getString(1);
+			return "AL16UTF16".equals(name) ? oracle.sql.CharacterSet.AL16UTF16_CHARSET
+					: "UTF8".equals(name) ? oracle.sql.CharacterSet.UTF8_CHARSET : -1;
+		} catch (SQLException | RuntimeException e) {
+			return -1;
+		}
+	}
+
+	/**
+	 * The database character set's id, or -1 when the connection does not give it, read from the driver without a
+	 * round trip. Kept per physical connection by its {@code Session} (#562).
+	 */
 	public static int of(Connection connection) {
 		try {
 			return connection.unwrap(oracle.jdbc.OracleConnection.class).getStructAttrCsId();
@@ -57,7 +80,7 @@ public final class DatabaseCharset {
 		if (target != null && (!target.isText() || target.isInNationalSet())) {
 			return;
 		}
-		int charset = of(connection);
+		int charset = io.github.rponte.penitent.internal.dialect.Session.of(connection).charset(connection);
 		if (charset < 0) {
 			return;
 		}
