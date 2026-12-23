@@ -15,6 +15,7 @@ import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.json.PlsqlJson;
+import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
@@ -660,7 +661,7 @@ final class PlanRun {
 					+ " is INDEX BY, and the driver would write it starting at index 0, not 1; pass an empty PlsqlOut,"
 					+ " which only reads it, or declare a TABLE OF collection");
 		}
-		DriverProfile driver = DriverProfile.of(connection);
+		DriverProfile driver = Session.of(connection).driver();
 		String refusal = type.collection() != null && type.collection().holdsBooleans()
 				? driver.booleanElementsRefusal(type.collection().innermost().bindName())
 				: null;

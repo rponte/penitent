@@ -16,6 +16,7 @@ import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlRoutine;
 import io.github.rponte.penitent.PlsqlSchema;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.Caches;
 import io.github.rponte.penitent.internal.binding.TypeBinding;
@@ -506,7 +507,7 @@ final class RoutineCall {
 		if (argument.isStruct()) {
 			TypeBinding binding = types.binding(javaType, argument.compositeType(schema), connection);
 			if (sent) {
-				binding.requireSendable(DriverProfile.of(connection), connection);
+				binding.requireSendable(Session.of(connection).driver(), connection);
 			} else {
 				binding.requireReadable();
 			}
@@ -527,7 +528,7 @@ final class RoutineCall {
 	private static void requireBooleanElementsSent(CollectionType collection, String parameter,
 			Connection connection) {
 		if (collection.holdsBooleans()) {
-			String refusal = DriverProfile.of(connection).booleanElementsRefusal(collection.innermost().bindName());
+			String refusal = Session.of(connection).driver().booleanElementsRefusal(collection.innermost().bindName());
 			if (refusal != null) {
 				throw new PlsqlMappingException(parameter + ": " + refusal);
 			}
@@ -542,7 +543,7 @@ final class RoutineCall {
 		if (collection.compositeElement() != null && element instanceof Class<?> elementClass) {
 			TypeBinding binding = types.binding(elementClass, collection.compositeElement(), connection);
 			if (sent) {
-				binding.requireSendable(DriverProfile.of(connection), connection);
+				binding.requireSendable(Session.of(connection).driver(), connection);
 			} else {
 				binding.requireReadable();
 			}
@@ -673,7 +674,7 @@ final class RoutineCall {
 	private Object call(RoutineMetadata routine, Method method, Object[] args, boolean expectsResult,
 			Connection connection) {
 		// a type that the driver does not know, such as JSON with driver 19, is converted in the database
-		DriverProfile profile = DriverProfile.of(connection);
+		DriverProfile profile = Session.of(connection).driver();
 		CallPlan plan = plans.of(method, routine, profile, p -> {
 			Carriers carriers = Carriers.of(p);
 			return CallPlan.of(method, routine, routine.statementLayout(args.length, expectsResult, carriers),

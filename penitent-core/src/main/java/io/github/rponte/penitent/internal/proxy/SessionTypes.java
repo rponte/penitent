@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.util.List;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.binding.JavaProperties;
 import io.github.rponte.penitent.internal.binding.TypeBinding;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
@@ -67,7 +68,7 @@ final class SessionTypes {
 	 * text there instead would guess what the block expects, and the library never rewrites a block.
 	 */
 	static void requireJsonType(Connection connection, String what, String wayOut) {
-		DriverProfile profile = DriverProfile.of(connection);
+		DriverProfile profile = Session.of(connection).driver();
 		String missing = profile.database() < 21 ? "and Oracle " + profile.database() + " has no such type: "
 				: !profile.knowsJson() ? "and driver " + profile.driver() + " does not send it: use driver 21 or later, or "
 				: null;

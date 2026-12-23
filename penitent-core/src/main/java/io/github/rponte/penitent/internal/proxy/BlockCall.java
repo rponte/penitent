@@ -15,6 +15,7 @@ import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.convert.PlsqlConvert;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.json.PlsqlJson;
+import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.binding.JavaProperties;
@@ -233,7 +234,7 @@ final class BlockCall {
 
 	Object call(Method method, PlsqlBlock block, Object[] args, Connection connection) {
 		BlockMetadata metadata = metadataOf(method, block);
-		CallPlan plan = plans.of(method, metadata, DriverProfile.of(connection), p -> compile(method, metadata));
+		CallPlan plan = plans.of(method, metadata, Session.of(connection).driver(), p -> compile(method, metadata));
 		for (int i = 0; i < args.length; i++) {
 			if (args[i] == null) {
 				requireHolder(plan, i);
@@ -371,7 +372,7 @@ final class BlockCall {
 				requireParameterToFit(name, type, parameter.getType(), parameter.getParameterizedType());
 				requireKeysCarried("parameter " + name, type);
 				requireNotIndexBy(name, type);
-				DriverProfile driver = DriverProfile.of(connection);
+				DriverProfile driver = Session.of(connection).driver();
 				// a collection of BOOLEAN, which drivers before 23 send wrong (#224)
 				String refusal = type.collection() != null && type.collection().holdsBooleans()
 						? driver.booleanElementsRefusal(type.collection().innermost().bindName())
