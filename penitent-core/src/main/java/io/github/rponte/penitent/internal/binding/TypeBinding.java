@@ -619,8 +619,10 @@ public final class TypeBinding {
 			}
 			String refusal = attr.shape() instanceof Shape.CollectionOf collection
 					? property.elementType() == null ? null
-							: OracleType.of(OracleScalar.of(collection.elementTypeName())).timeZoneRefusal(sent != null ? sent : property.elementType())
-					: OracleType.of(OracleScalar.of(attr.typeName())).timeZoneRefusal(sent != null ? sent : property.type());
+							: OracleType.of(OracleScalar.of(collection.elementTypeName()))
+									.timeZoneRefusal(sent != null ? sent : property.elementType())
+					: OracleType.of(OracleScalar.of(attr.typeName()))
+							.timeZoneRefusal(sent != null ? sent : property.type());
 			if (refusal != null) {
 				throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is " + attr.typeName() + ", and "
 						+ javaType.getSimpleName() + "." + property.name() + ": " + refusal);
@@ -650,8 +652,10 @@ public final class TypeBinding {
 						+ " with ORA-17072 in the driver; declare the field a RAW(32767) or a BLOB");
 			}
 			String textRefusal = ofCollection
-					? OracleType.of(((Shape.CollectionOf) attr.shape()).scalar()).refusal(sent != null ? sent : property.elementType(), Direction.BOTH_WAYS)
-					: OracleType.of(new OracleScalar(attr.typeName(), null, null, null)).refusal(sent != null ? sent : property.type(), Direction.BOTH_WAYS);
+					? OracleType.of(((Shape.CollectionOf) attr.shape()).scalar())
+							.refusal(sent != null ? sent : property.elementType(), Direction.BOTH_WAYS)
+					: OracleType.of(new OracleScalar(attr.typeName(), null, null, null))
+							.refusal(sent != null ? sent : property.type(), Direction.BOTH_WAYS);
 			if (textRefusal != null) {
 				throw new PlsqlMappingException(attr.name() + " of " + type.qualifiedBindName().replace("\"", "")
 						+ ", which " + javaType.getSimpleName()
