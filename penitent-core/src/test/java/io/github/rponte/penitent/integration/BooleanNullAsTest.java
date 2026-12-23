@@ -99,6 +99,15 @@ class BooleanNullAsTest extends OracleIntegrationTest {
 		@PlsqlBlock("begin :result := bna_pkg.flag_of(:v); end;")
 		@PlsqlBoolean(trueValue = "S", falseValue = "N", nullAs = NullAs.FALSE)
 		Boolean result(String v);
+
+		/** nullAs alone declares no literals: the value stays PL/SQL's BOOLEAN, as a routine's does (#553). */
+		@PlsqlBlock("begin :result := bna_pkg.bool_of(:v); end;")
+		@PlsqlBoolean(nullAs = NullAs.FALSE)
+		Boolean nativeResult(String v);
+
+		@PlsqlBlock("declare f boolean := :flag; begin :result := case when f then 'yes' when not f then 'no' else 'null' end;"
+				+ " end;")
+		String nativeBind(@PlsqlBoolean(nullAs = NullAs.FALSE) Boolean flag);
 	}
 
 	private final Flagged flagged = pkg(Flagged.class);
@@ -195,6 +204,18 @@ class BooleanNullAsTest extends OracleIntegrationTest {
 		Blocks blocks = PlsqlPackages.create(Blocks.class, DATA_SOURCE);
 		assertThat(blocks.result(null)).isFalse();
 		assertThat(blocks.result("S")).isTrue();
+	}
+
+	@Test
+	@DisplayName("a block's BOOLEAN with nullAs alone stays a BOOLEAN, :result and a bind alike, as a routine's (#553)")
+	void block_boolean_with_null_as_alone() {
+		Blocks blocks = PlsqlPackages.create(Blocks.class, DATA_SOURCE);
+		assertThat(blocks.nativeResult(null)).isFalse();
+		assertThat(blocks.nativeResult("true")).isTrue();
+		assertThat(blocks.nativeResult("false")).isFalse();
+		assertThat(blocks.nativeBind(true)).isEqualTo("yes");
+		assertThat(blocks.nativeBind(false)).isEqualTo("no");
+		assertThat(blocks.nativeBind(null)).isEqualTo("null");
 	}
 
 	@Test
