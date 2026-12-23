@@ -35,6 +35,9 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 
 		/** The SQL the plan prepares. */
 		String sql();
+
+		/** The call's name, in the messages: the routine's qualified name, or the block's method. */
+		String name();
 	}
 
 	/**
@@ -47,10 +50,18 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 		public String sql() {
 			return layout.statement().sql();
 		}
+
+		@Override
+		public String name() {
+			return routine.qualifiedName();
+		}
 	}
 
-	/** An anonymous block, its text and its placeholders as {@link BlockMetadata} reads them. */
-	record Block(BlockMetadata block) implements Source {
+	/**
+	 * An anonymous block, its text and its placeholders as {@link BlockMetadata} reads them, and its name in the
+	 * messages, as {@code the block of Orders.place}: a block has no name of its own.
+	 */
+	record Block(BlockMetadata block, String name) implements Source {
 
 		@Override
 		public String sql() {
@@ -75,6 +86,9 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 
 		/** The Java argument's index, or {@link #RESULT}. */
 		int index();
+
+		/** Whether it is read back after the round trip: an {@code OUT}, an {@code IN OUT}, or the result. */
+		boolean output();
 	}
 
 	/**
@@ -86,6 +100,11 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 	record RoutineSlot(int index, Parameter java, Argument argument, StatementLayout.Positions positions,
 			PlsqlBoolean literals, AppliedConverter converter, OracleScalar scalar, JavaTarget out, Carrier carrier)
 			implements Slot {
+
+		@Override
+		public boolean output() {
+			return out != null;
+		}
 	}
 
 	/**
