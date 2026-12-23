@@ -10,7 +10,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class TimestampConverterTest {
 
@@ -40,6 +39,6 @@ class TimestampConverterTest {
 	@Test
 	@DisplayName("through the codec: null stays null")
 	void null_value() {
-		assertThat(ScalarCodec.decode(null, Timestamp.class, ValueConversion.DEFAULT, null)).isNull();
+		assertThat(ScalarCodec.decode(null, Timestamp.class, null, null)).isNull();
 	}
 }

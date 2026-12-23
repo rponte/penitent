@@ -7,7 +7,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class EnumConverterTest {
 
@@ -47,9 +46,9 @@ class EnumConverterTest {
 	@Test
 	@DisplayName("through the codec: constant with its own body, translated error and null")
 	void through_codec() {
-		assertThat(ScalarCodec.encode(Status.WITH_BODY, ValueConversion.DEFAULT)).isEqualTo("WITH_BODY");
-		assertThat(ScalarCodec.decode(null, Status.class, ValueConversion.DEFAULT, null)).isNull();
-		assertThatThrownBy(() -> ScalarCodec.decode("X", Status.class, ValueConversion.DEFAULT, null))
+		assertThat(ScalarCodec.encode(Status.WITH_BODY, null)).isEqualTo("WITH_BODY");
+		assertThat(ScalarCodec.decode(null, Status.class, null, null)).isNull();
+		assertThatThrownBy(() -> ScalarCodec.decode("X", Status.class, null, null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("cannot convert 'X'");
 	}

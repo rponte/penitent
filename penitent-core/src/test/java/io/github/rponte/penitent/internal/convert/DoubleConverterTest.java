@@ -10,7 +10,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class DoubleConverterTest {
 
@@ -49,9 +48,9 @@ class DoubleConverterTest {
 	@Test
 	@DisplayName("through the codec: also works for double; null stays null, and in double it is an error")
 	void through_codec() {
-		assertThat(ScalarCodec.decode(1.5d, double.class, ValueConversion.DEFAULT, null)).isEqualTo(1.5d);
-		assertThat(ScalarCodec.decode(null, Double.class, ValueConversion.DEFAULT, null)).isNull();
-		assertThatThrownBy(() -> ScalarCodec.decode(null, double.class, ValueConversion.DEFAULT, null))
+		assertThat(ScalarCodec.decode(1.5d, double.class, null, null)).isEqualTo(1.5d);
+		assertThat(ScalarCodec.decode(null, Double.class, null, null)).isNull();
+		assertThatThrownBy(() -> ScalarCodec.decode(null, double.class, null, null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("NULL does not fit in double; declare Double");
 	}

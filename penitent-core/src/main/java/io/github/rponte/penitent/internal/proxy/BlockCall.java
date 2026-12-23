@@ -15,12 +15,12 @@ import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.convert.PlsqlConvert;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.json.PlsqlJson;
+import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.binding.JavaProperties;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.metadata.BlockMetadata;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.OutParameters;
@@ -103,7 +103,7 @@ final class BlockCall {
 				continue; // reaches nothing, whatever its type
 			}
 			// a literal with blanks it cannot have, as a routine's (#554)
-			String blanks = ValueConversion.blanksRefusal(parameter.getAnnotation(PlsqlBoolean.class));
+			String blanks = BooleanStrategy.blanksRefusal(parameter.getAnnotation(PlsqlBoolean.class));
 			if (blanks != null) {
 				throw new PlsqlMappingException("parameter " + BlockMetadata.nameOf(method, parameter) + ": " + blanks);
 			}
@@ -143,7 +143,7 @@ final class BlockCall {
 			}
 		}
 		if (ReturnType.of(method) != void.class) {
-			String blanks = ValueConversion.blanksRefusal(method.getAnnotation(PlsqlBoolean.class));
+			String blanks = BooleanStrategy.blanksRefusal(method.getAnnotation(PlsqlBoolean.class));
 			if (blanks != null) {
 				throw new PlsqlMappingException(":result: " + blanks);
 			}
@@ -297,7 +297,7 @@ final class BlockCall {
 		return new CallPlan.BlockSlot(index, parameter, name, position, output, cursor, literals, applied, sent,
 				carriedClassOf(parameter), carriedTypeOf(parameter), declared,
 				output ? JavaTarget.ofBlockOutput(parameter, name, applied) : null,
-				output && !cursor && declared == null ? scalarSqlType(sent, ValueConversion.declaresLiterals(literals)) : 0,
+				output && !cursor && declared == null ? scalarSqlType(sent, BooleanStrategy.declaresLiterals(literals)) : 0,
 				cursor || declared != null ? null : CallPlan.blockFlagOf(literals));
 	}
 
@@ -503,7 +503,7 @@ final class BlockCall {
 	private int resultSqlType(Method method) {
 		AppliedConverter applied = scalarInBlock(RoutineMetadata.converterOfReturn(method, types.converters()), method);
 		return scalarSqlType(applied == null ? ReturnType.of(method) : applied.databaseType(),
-				ValueConversion.declaresLiterals(method.getAnnotation(PlsqlBoolean.class)));
+				BooleanStrategy.declaresLiterals(method.getAnnotation(PlsqlBoolean.class)));
 	}
 
 	/** The SQL type a scalar output is registered with, from its Java type: {@code :result} and a {@code PlsqlOut}. */

@@ -9,7 +9,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import oracle.sql.INTERVALYM;
 
 class PeriodConverterTest {
@@ -22,7 +21,7 @@ class PeriodConverterTest {
 		Object written = converter.toDatabase(Period.of(2, 3, 0));
 
 		assertThat(written).isInstanceOf(INTERVALYM.class);
-		assertThat(ScalarCodec.decode(written, Period.class, ValueConversion.DEFAULT, null)).isEqualTo(Period.of(2, 3, 0));
+		assertThat(ScalarCodec.decode(written, Period.class, null, null)).isEqualTo(Period.of(2, 3, 0));
 	}
 
 	@Test
@@ -31,6 +30,6 @@ class PeriodConverterTest {
 		assertThatThrownBy(() -> converter.fromDatabase("P2Y"))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessage("cannot convert java.lang.String to java.time.Period");
-		assertThat(ScalarCodec.decode(null, Period.class, ValueConversion.DEFAULT, null)).isNull();
+		assertThat(ScalarCodec.decode(null, Period.class, null, null)).isNull();
 	}
 }

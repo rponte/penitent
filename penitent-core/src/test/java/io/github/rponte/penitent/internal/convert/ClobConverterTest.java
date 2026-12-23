@@ -11,7 +11,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class ClobConverterTest {
 
@@ -43,6 +42,6 @@ class ClobConverterTest {
 		assertThatThrownBy(() -> converter.fromDatabase(1))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessage("cannot convert java.lang.Integer to java.sql.Clob");
-		assertThat(ScalarCodec.decode(null, Clob.class, ValueConversion.DEFAULT, null)).isNull();
+		assertThat(ScalarCodec.decode(null, Clob.class, null, null)).isNull();
 	}
 }

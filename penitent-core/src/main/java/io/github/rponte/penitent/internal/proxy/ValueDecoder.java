@@ -16,7 +16,6 @@ import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
@@ -58,19 +57,15 @@ final class ValueDecoder {
 			AppliedConverter applied = target.converter();
 			value = applied == null
 					? ScalarCodec.decode(read(statement, position, argument, target.type(), outName), target.type(),
-							flagOf((CallPlan.RoutineSlot) slot), connection)
+							((CallPlan.RoutineSlot) slot).flag(), connection)
 					: applied.fromDatabase(ScalarCodec.decode(read(statement, position, argument,
-							applied.databaseType(), outName), applied.databaseType(), target.conversion(), connection));
+							applied.databaseType(), outName), applied.databaseType(), ((CallPlan.RoutineSlot) slot).flag(),
+							connection));
 		}
 		received(log, slot, value);
 		return value;
 	}
 
-
-	/** The conversion of {@code slot}'s strategy, by its type, resolved as the plan was compiled (#457). */
-	private static ValueConversion flagOf(CallPlan.RoutineSlot slot) {
-		return ValueConversion.of(slot.flag());
-	}
 
 	/**
 	 * A JSON value from its text, as the declared type takes it: see {@link JsonCodec#read}. The driver's
@@ -180,14 +175,12 @@ final class ValueDecoder {
 		// the elements' flag by their type, once for the collection (#457): a BOOLEAN's has no literals, whatever
 		// @PlsqlBoolean declares, only its nullAs (#556). A number's literal that is not a number, which validate
 		// refuses for a routine (#559), fails as each element is read, as it did
-		ValueConversion conversion = ValueConversion.from(literals);
+		BooleanStrategy conversion;
 		try {
-			BooleanStrategy flag = type.flagOf(literals);
-			if (flag != null) {
-				conversion = ValueConversion.of(flag);
-			}
+			conversion = type.flagOf(literals);
 		} catch (ScalarCodec.ConversionException e) {
-			// left to the elements, as they are read
+			// read as text, whose literals the elements then fail to match, as they are read
+			conversion = BooleanStrategy.text(literals);
 		}
 
 		for (Object element : raw) {

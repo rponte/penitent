@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import oracle.sql.TIMESTAMP;
 
 /** What comes before the converters: choosing which one to use, {@code null} and the driver's types. */
@@ -31,11 +30,11 @@ class ScalarCodecTest {
 	private static boolean annotated;
 
 	private static Object write(Object value) {
-		return ScalarCodec.encode(value, ValueConversion.DEFAULT);
+		return ScalarCodec.encode(value, BooleanStrategy.text(null));
 	}
 
 	private static Object read(Object raw, Class<?> target) {
-		return ScalarCodec.decode(raw, target, ValueConversion.DEFAULT, null);
+		return ScalarCodec.decode(raw, target, BooleanStrategy.text(null), null);
 	}
 
 	@Test
@@ -75,8 +74,9 @@ class ScalarCodecTest {
 
 	@Test
 	@DisplayName("uses the given literals")
-	void literals() {
-		ValueConversion sn = new ValueConversion("S", "N");
+	void literals() throws Exception {
+		BooleanStrategy sn = BooleanStrategy.text(
+				ScalarCodecTest.class.getDeclaredField("annotated").getAnnotation(PlsqlBoolean.class));
 
 		assertThat(ScalarCodec.encode(true, sn)).isEqualTo("S");
 		assertThat(ScalarCodec.decode("S", Boolean.class, sn, null)).isEqualTo(true);
@@ -162,11 +162,12 @@ class ScalarCodecTest {
 	}
 
 	@Test
-	@DisplayName("ValueConversion: without the annotation it is the default, and with it uses the literals")
-	void value_conversion() throws Exception {
+	@DisplayName("a text's strategy: without the annotation Y and N, and with it the literals")
+	void text_strategy() throws Exception {
 		PlsqlBoolean annotation = ScalarCodecTest.class.getDeclaredField("annotated").getAnnotation(PlsqlBoolean.class);
 
-		assertThat(ValueConversion.from(null)).isSameAs(ValueConversion.DEFAULT);
-		assertThat(ValueConversion.from(annotation)).isEqualTo(new ValueConversion("S", "N"));
+		assertThat(BooleanStrategy.text(null).literal(true)).isEqualTo("Y");
+		assertThat(BooleanStrategy.text(annotation).literal(true)).isEqualTo("S");
+		assertThat(BooleanStrategy.text(annotation).literal(false)).isEqualTo("N");
 	}
 }

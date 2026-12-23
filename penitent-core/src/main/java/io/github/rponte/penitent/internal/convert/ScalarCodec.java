@@ -122,7 +122,7 @@ public final class ScalarCodec {
 
 	/** Java → JDBC. {@code conversion} describes what the attribute/parameter expects. */
 	@SuppressWarnings({ "unchecked", "rawtypes" })
-	public static Object encode(Object value, ValueConversion conversion) {
+	public static Object encode(Object value, BooleanStrategy flag) {
 		if (value == null) {
 			return null;
 		}
@@ -130,7 +130,8 @@ public final class ScalarCodec {
 			return new EnumConverter(e.getDeclaringClass()).toDatabase(e);
 		}
 		if (value instanceof Boolean b) {
-			return new BooleanConverter(conversion).toDatabase(b);
+			// as a text, the literal: a number's and a BOOLEAN's are sent elsewhere as numbers, where they must be
+			return flagOf(flag).literal(b);
 		}
 		BuiltInConverter converter = BY_TYPE.get(value.getClass());
 		Object encoded = converter == null ? value : converter.toDatabase(value);
@@ -185,14 +186,25 @@ public final class ScalarCodec {
 		return null;
 	}
 
+	/**
+	 * {@code flag}, a boolean point's strategy (#457): every point that carries a boolean resolves one, by its type, so
+	 * that a value without one is the library's error, not a guess.
+	 */
+	private static BooleanStrategy flagOf(BooleanStrategy flag) {
+		if (flag == null) {
+			throw new IllegalStateException("a boolean crossed a point that resolved no BooleanStrategy");
+		}
+		return flag;
+	}
+
 	/** JDBC → Java, guided by the type Java declared. */
-	public static Object decode(Object value, Class<?> targetType, ValueConversion conversion, Connection connection) {
+	public static Object decode(Object value, Class<?> targetType, BooleanStrategy flag, Connection connection) {
 		try {
 			if (targetType == String.class && value instanceof TIMESTAMPLTZ) {
 				// an instant, written in UTC: in the session's zone, which is the JVM's, it would differ by machine (#199)
 				return TextConversions.isoText(unwrapOracleTimestamp(value, connection), true);
 			}
-			return convert(unwrapOracleTimestamp(lobText(value, targetType), connection), targetType, conversion);
+			return convert(unwrapOracleTimestamp(lobText(value, targetType), connection), targetType, flag);
 		} catch (IllegalArgumentException | ArithmeticException e) {
 			throw new ConversionException("cannot convert '" + value + "' to " + targetType.getName()
 					+ ": " + e.getMessage(), e);
@@ -365,12 +377,11 @@ public final class ScalarCodec {
 	}
 
 	@SuppressWarnings({ "unchecked", "rawtypes" })
-	private static Object convert(Object value, Class<?> targetType, ValueConversion conversion) {
+	private static Object convert(Object value, Class<?> targetType, BooleanStrategy flag) {
 		if (value == null) {
 			// a flag whose NULL means false, or true, as declared with @PlsqlBoolean(nullAs = ...) (#197)
-			if ((targetType == Boolean.class || targetType == boolean.class) && conversion != null
-					&& conversion.nullAs() != PlsqlBoolean.NullAs.NULL) {
-				return conversion.nullAs() == PlsqlBoolean.NullAs.TRUE;
+			if ((targetType == Boolean.class || targetType == boolean.class) && flag != null && flag.ofNull() != null) {
+				return flag.ofNull();
 			}
 			// turning it into false or 0 would hide a "not provided", and NULL is common in legacy data
 			if (targetType.isPrimitive()) {
@@ -383,7 +394,7 @@ public final class ScalarCodec {
 			return new EnumConverter((Class) targetType).fromDatabase(value);
 		}
 		if (targetType == Boolean.class || targetType == boolean.class) {
-			return new BooleanConverter(conversion).fromDatabase(value);
+			return flagOf(flag).fromDatabase(value);
 		}
 		if (targetType == String.class) {
 			// a date or a time into a String: ISO 8601, one form whatever the path, its time kept (#199)
@@ -410,130 +421,4 @@ public final class ScalarCodec {
 		}
 	}
 
-	/**
-	 * What the conversion needs to know besides the type: a boolean's literals, and what a {@code NULL} reads as
-	 * (#197). A literal {@code null} is the type's: {@code Y} or {@code N} for a text, {@code 1} or {@code 0} for a
-	 * number, chosen where the type is known. {@code numeric} says the type is a number, whose literals are compared as
-	 * numbers: {@code 1.0} is {@code 1}.
-	 */
-	public record ValueConversion(String trueValue, String falseValue, PlsqlBoolean.NullAs nullAs, boolean numeric) {
-
-		public ValueConversion(String trueValue, String falseValue) {
-			this(trueValue, falseValue, PlsqlBoolean.NullAs.NULL, false);
-		}
-
-		public ValueConversion(String trueValue, String falseValue, PlsqlBoolean.NullAs nullAs) {
-			this(trueValue, falseValue, nullAs, false);
-		}
-
-		public static final ValueConversion DEFAULT = new ValueConversion(null, null);
-
-		/**
-		 * The conversion {@code strategy} stands for, while the points move to their {@link BooleanStrategy} (#457): a
-		 * text's literals, a number's, as numbers, or a BOOLEAN's {@code 1} and {@code 0}, each with its nullAs. Goes
-		 * with this class once every point resolves its strategy.
-		 */
-		public static ValueConversion of(BooleanStrategy strategy) {
-			if (strategy instanceof BooleanStrategy.TextFlag text) {
-				return new ValueConversion(text.trueValue(), text.falseValue(), text.nullAs(), false);
-			}
-			if (strategy instanceof BooleanStrategy.NumericFlag number) {
-				return new ValueConversion(number.shownTrue(), number.shownFalse(), number.nullAs(), true);
-			}
-			return NATIVE_BOOLEAN.withNullAs(strategy.nullAs());
-		}
-
-		/** How a BOOLEAN attribute crosses a {@link Struct}: there are no literals to choose. */
-		public static final ValueConversion NATIVE_BOOLEAN = new ValueConversion("1", "0");
-
-		/** The default for a boolean stored as a number. */
-		public static final ValueConversion NUMERIC_BOOLEAN = new ValueConversion("1", "0");
-
-		public static ValueConversion from(PlsqlBoolean annotation) {
-			return annotation == null ? DEFAULT
-					: new ValueConversion(blankAsType(annotation.trueValue()), blankAsType(annotation.falseValue()),
-							annotation.nullAs());
-		}
-
-		/**
-		 * Why the literals of {@code annotation} do not fit a number, or {@code null}: one declared that is not a number,
-		 * refused when the routine or the type is described, rather than when a value fails to convert (#197).
-		 */
-		public static String numericLiteralRefusal(PlsqlBoolean annotation) {
-			if (annotation == null) {
-				return null;
-			}
-			for (String literal : new String[] { annotation.trueValue(), annotation.falseValue() }) {
-				if (!literal.isBlank()) {
-					try {
-						new java.math.BigDecimal(literal.strip());
-					} catch (NumberFormatException e) {
-						return "the literal '" + literal + "' of @PlsqlBoolean is not a number";
-					}
-				}
-			}
-			return null;
-		}
-
-		/**
-		 * Why a literal of {@code annotation} has blanks it cannot have, or {@code null} (#554): around it, which a
-		 * {@code CHAR} does not need, since Oracle pads it on writing and a value read is compared without its blanks;
-		 * or blanks only, which {@code ""} would be taken for, keeping the type's own literals. Refused when the routine,
-		 * the type or the block is described, as on every point, rather than failing on the call or never reading back.
-		 */
-		public static String blanksRefusal(PlsqlBoolean annotation) {
-			if (annotation == null) {
-				return null;
-			}
-			for (String literal : new String[] { annotation.trueValue(), annotation.falseValue() }) {
-				if (literal.isEmpty()) {
-					continue;
-				}
-				if (literal.isBlank()) {
-					return "the literal '" + literal + "' of @PlsqlBoolean is blanks only: \"\" keeps the type's own"
-							+ " literals, and a flag stored as blanks takes a converter, with @PlsqlConvert";
-				}
-				if (!literal.strip().equals(literal)) {
-					return "the literal '" + literal + "' of @PlsqlBoolean has blanks around it: declare it without them,"
-							+ " as '" + literal.strip() + "': Oracle pads a CHAR, and a value read is compared without its"
-							+ " blanks";
-				}
-			}
-			return null;
-		}
-
-		/**
-		 * Whether {@code annotation} declares a literal, either: {@code nullAs} alone declares none, and a block's
-		 * {@code Boolean} then stays PL/SQL's {@code BOOLEAN} (#553).
-		 */
-		public static boolean declaresLiterals(PlsqlBoolean annotation) {
-			return annotation != null && (!annotation.trueValue().isBlank() || !annotation.falseValue().isBlank());
-		}
-
-		private static String blankAsType(String literal) {
-			return literal.isBlank() ? null : literal;
-		}
-
-		/** The literals for a value of a numeric type: {@code 1} and {@code 0} where none is declared. */
-		public ValueConversion forNumber() {
-			return new ValueConversion(trueValue == null ? "1" : trueValue, falseValue == null ? "0" : falseValue, nullAs,
-					true);
-		}
-
-		/** The literals for a value of a text type: {@code Y} and {@code N} where none is declared. */
-		public ValueConversion forText() {
-			return new ValueConversion(trueValue == null ? "Y" : trueValue, falseValue == null ? "N" : falseValue, nullAs,
-					numeric);
-		}
-
-		/** The same literals, with {@code NULL} read as {@code nullAs} says. */
-		public ValueConversion withNullAs(PlsqlBoolean.NullAs nullAs) {
-			return new ValueConversion(trueValue, falseValue, nullAs, numeric);
-		}
-
-		/** The same literals, with what {@code NULL} reads as taken from {@code annotation}. */
-		public ValueConversion withNullAsOf(PlsqlBoolean annotation) {
-			return annotation == null ? this : new ValueConversion(trueValue, falseValue, annotation.nullAs(), numeric);
-		}
-	}
 }

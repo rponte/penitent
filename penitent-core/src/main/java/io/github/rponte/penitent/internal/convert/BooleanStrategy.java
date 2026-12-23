@@ -36,6 +36,13 @@ public sealed interface BooleanStrategy {
 	/** {@code raw}, as the driver gave it and not {@code null}, as a boolean; a value that is neither is refused. */
 	boolean fromDatabase(Object raw);
 
+	/**
+	 * {@code value}'s literal as a text: a text's or a number's as declared, a {@code BOOLEAN}'s {@code 1} or
+	 * {@code 0}; what an attribute and a block's text take, a number's and a {@code BOOLEAN}'s being sent elsewhere as
+	 * numbers.
+	 */
+	String literal(boolean value);
+
 	/** A {@code NULL} read: what {@code nullAs} says, {@code null} by default. */
 	default Boolean ofNull() {
 		return nullAs() == NullAs.NULL ? null : nullAs() == NullAs.TRUE;
@@ -49,7 +56,7 @@ public sealed interface BooleanStrategy {
 
 	/**
 	 * The strategy of a number, its literals declared by {@code annotation}, or {@code 1} and {@code 0}. A literal that
-	 * is not a number is refused, with {@link ScalarCodec.ValueConversion#numericLiteralRefusal}'s reason.
+	 * is not a number is refused, with {@link #numericLiteralRefusal}'s reason.
 	 */
 	static NumericFlag number(PlsqlBoolean annotation) {
 		String shownTrue = literal(annotation == null ? "" : annotation.trueValue(), "1");
@@ -71,6 +78,61 @@ public sealed interface BooleanStrategy {
 			return nativeBoolean(annotation);
 		}
 		return type.isNumber() ? number(annotation) : text(annotation);
+	}
+
+	/**
+	 * Why the literals of {@code annotation} do not fit a number, or {@code null}: one declared that is not a number,
+	 * refused when the routine or the type is described, rather than when a value fails to convert (#197).
+	 */
+	static String numericLiteralRefusal(PlsqlBoolean annotation) {
+		if (annotation == null) {
+			return null;
+		}
+		for (String literal : new String[] { annotation.trueValue(), annotation.falseValue() }) {
+			if (!literal.isBlank()) {
+				try {
+					new java.math.BigDecimal(literal.strip());
+				} catch (NumberFormatException e) {
+					return "the literal '" + literal + "' of @PlsqlBoolean is not a number";
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Why a literal of {@code annotation} has blanks it cannot have, or {@code null} (#554): around it, which a
+	 * {@code CHAR} does not need, since Oracle pads it on writing and a value read is compared without its blanks;
+	 * or blanks only, which {@code ""} would be taken for, keeping the type's own literals. Refused when the routine,
+	 * the type or the block is described, as on every point, rather than failing on the call or never reading back.
+	 */
+	static String blanksRefusal(PlsqlBoolean annotation) {
+		if (annotation == null) {
+			return null;
+		}
+		for (String literal : new String[] { annotation.trueValue(), annotation.falseValue() }) {
+			if (literal.isEmpty()) {
+				continue;
+			}
+			if (literal.isBlank()) {
+				return "the literal '" + literal + "' of @PlsqlBoolean is blanks only: \"\" keeps the type's own"
+						+ " literals, and a flag stored as blanks takes a converter, with @PlsqlConvert";
+			}
+			if (!literal.strip().equals(literal)) {
+				return "the literal '" + literal + "' of @PlsqlBoolean has blanks around it: declare it without them,"
+						+ " as '" + literal.strip() + "': Oracle pads a CHAR, and a value read is compared without its"
+						+ " blanks";
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Whether {@code annotation} declares a literal, either: {@code nullAs} alone declares none, and a block's
+	 * {@code Boolean} then stays PL/SQL's {@code BOOLEAN} (#553).
+	 */
+	static boolean declaresLiterals(PlsqlBoolean annotation) {
+		return annotation != null && (!annotation.trueValue().isBlank() || !annotation.falseValue().isBlank());
 	}
 
 	private static String literal(String declared, String byDefault) {
@@ -95,6 +157,11 @@ public sealed interface BooleanStrategy {
 
 		@Override
 		public Object toDatabase(boolean value) {
+			return value ? trueValue : falseValue;
+		}
+
+		@Override
+		public String literal(boolean value) {
 			return value ? trueValue : falseValue;
 		}
 
@@ -124,6 +191,11 @@ public sealed interface BooleanStrategy {
 		}
 
 		@Override
+		public String literal(boolean value) {
+			return value ? shownTrue : shownFalse;
+		}
+
+		@Override
 		public boolean fromDatabase(Object raw) {
 			if (raw instanceof Boolean b) {
 				return b;
@@ -138,6 +210,11 @@ public sealed interface BooleanStrategy {
 		@Override
 		public Object toDatabase(boolean value) {
 			return value;
+		}
+
+		@Override
+		public String literal(boolean value) {
+			return value ? "1" : "0";
 		}
 
 		@Override

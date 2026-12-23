@@ -30,7 +30,6 @@ import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.metadata.BlockMetadata;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
@@ -91,7 +90,7 @@ public final class TypeBinding {
 	 * Oracle type but not the Java class it should land in.
 	 */
 	private record Attribute(int attrNo, String oracleName, String oracleType, String javaName, Class<?> javaType,
-			Class<?> javaElementType, Method reader, Method writer, ValueConversion conversion, Shape shape,
+			Class<?> javaElementType, Method reader, Method writer, BooleanStrategy conversion, Shape shape,
 			AppliedConverter converter, TypeBinding nested, OracleScalar scalar) {
 
 		/** The same attribute, with the binding of its composite, or of its collection's element. */
@@ -856,21 +855,21 @@ public final class TypeBinding {
 	 * collection, its element's type (#197). A type that is neither a number nor a text leaves the literals to the value
 	 * read: a number's are {@code 1} and {@code 0}.
 	 */
-	private static ValueConversion conversionOf(OracleAttribute attribute, PlsqlBoolean annotation, String typeName) {
+	private static BooleanStrategy conversionOf(OracleAttribute attribute, PlsqlBoolean annotation, String typeName) {
 		boolean ofCollection = attribute.shape() instanceof Shape.CollectionOf;
 		OracleScalar scalar = attribute.shape() instanceof Shape.CollectionOf collection ? collection.scalar()
 				: attribute.scalar();
-		String blanks = ValueConversion.blanksRefusal(annotation);
+		String blanks = BooleanStrategy.blanksRefusal(annotation);
 		if (blanks != null) {
 			// on any type (#554)
 			throw new PlsqlMappingException(attribute.name() + " of " + typeName + ": " + blanks);
 		}
 		if (scalar == null) {
 			// a composite's, which takes no flag
-			return ValueConversion.from(annotation);
+			return null;
 		}
 		try {
-			return ValueConversion.of(BooleanStrategy.of(scalar, annotation));
+			return BooleanStrategy.of(scalar, annotation);
 		} catch (ScalarCodec.ConversionException e) {
 			// a number's literal that is not a number (#197)
 			throw new PlsqlMappingException(attribute.name() + " of " + typeName + " is "

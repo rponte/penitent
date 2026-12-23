@@ -25,7 +25,6 @@ import io.github.rponte.penitent.internal.metadata.RoutineValidation;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.metadata.CompositeType;
 
 /**
@@ -163,15 +162,16 @@ public final class CursorBinding {
 		}
 		// as the cursor opens, which is when its columns are known: a literal's blanks (#554), and each column's flag,
 		// by its type (#457)
-		ValueConversion[] conversions = new ValueConversion[columns.size()];
+		BooleanStrategy[] conversions = new BooleanStrategy[columns.size()];
 		for (int i = 0; i < columns.size(); i++) {
 			Column column = columns.get(i);
 			PlsqlBoolean declared = column.property().annotation(PlsqlBoolean.class);
-			String blanks = ValueConversion.blanksRefusal(declared);
+			String blanks = BooleanStrategy.blanksRefusal(declared);
 			if (blanks != null) {
 				throw new PlsqlMappingException(column.property().name() + ": " + blanks);
 			}
-			conversions[i] = children.containsKey(column.index()) ? ValueConversion.from(declared)
+			// a nested cursor's own columns resolve theirs as it opens
+			conversions[i] = children.containsKey(column.index()) ? null
 					: flagOf(metadata, column.index(), declared, column.property().name() + ": ");
 		}
 		List<Object> rows = new ArrayList<>();
@@ -180,7 +180,7 @@ public final class CursorBinding {
 			for (int i = 0; i < columns.size(); i++) {
 				Column column = columns.get(i);
 				JavaProperty property = column.property();
-				ValueConversion propertyConversion = conversions[i];
+				BooleanStrategy propertyConversion = conversions[i];
 				String label = metadata.getColumnLabel(column.index());
 				CursorBinding child = children.get(column.index());
 				try {
@@ -451,7 +451,7 @@ public final class CursorBinding {
 		String label = metadata.getColumnLabel(1);
 		requireReadable(metadata, 1, converter == null ? javaType : converter.databaseType(), "cursor column " + label,
 				null);
-		ValueConversion conversion = flagOf(metadata, 1, literals, "");
+		BooleanStrategy conversion = flagOf(metadata, 1, literals, "");
 		List<Object> rows = new ArrayList<>();
 		while (rs.next()) {
 			Object raw = ScalarCodec.read(rs, 1, converter == null ? javaType : converter.databaseType());
@@ -472,7 +472,7 @@ public final class CursorBinding {
 	 * comes as a {@link Struct}, which carries its own type name, {@code SCHEMA.TYPE}: the dictionary
 	 * does the rest, as for an OBJECT parameter.
 	 */
-	private Object decode(ResultSet rs, int column, String label, JavaProperty property, ValueConversion conversion,
+	private Object decode(ResultSet rs, int column, String label, JavaProperty property, BooleanStrategy conversion,
 			Connection connection) throws SQLException {
 		AppliedConverter applied = ConverterLookup.find(converters, property.annotation(PlsqlConvert.class),
 				property.type(), property.elementType(), javaType.getSimpleName() + "." + property.name());
@@ -507,11 +507,11 @@ public final class CursorBinding {
 	 * The conversion of a column's flag, by its type, as the cursor opens (#457): a number's literal that is not a
 	 * number refused then, before any row, {@code what} naming the property, rather than as each row is read.
 	 */
-	private static ValueConversion flagOf(ResultSetMetaData metadata, int column, PlsqlBoolean literals, String what)
+	private static BooleanStrategy flagOf(ResultSetMetaData metadata, int column, PlsqlBoolean literals, String what)
 			throws SQLException {
 		String type = metadata.getColumnTypeName(column);
 		try {
-			return ValueConversion.of(BooleanStrategy.of(OracleScalar.of(type), literals));
+			return BooleanStrategy.of(OracleScalar.of(type), literals);
 		} catch (ScalarCodec.ConversionException e) {
 			throw new PlsqlMappingException(what + "the cursor's column " + metadata.getColumnLabel(column) + " is "
 					+ type + ", and " + e.getMessage(), e);

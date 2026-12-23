@@ -7,7 +7,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class CharacterConverterTest {
 
@@ -31,9 +30,9 @@ class CharacterConverterTest {
 	@Test
 	@DisplayName("through the codec: also for char; null stays null, and in char it is an error")
 	void through_the_codec() {
-		assertThat(ScalarCodec.decode("a", char.class, ValueConversion.DEFAULT, null)).isEqualTo('a');
-		assertThat(ScalarCodec.decode(null, Character.class, ValueConversion.DEFAULT, null)).isNull();
-		assertThatThrownBy(() -> ScalarCodec.decode(null, char.class, ValueConversion.DEFAULT, null))
+		assertThat(ScalarCodec.decode("a", char.class, null, null)).isEqualTo('a');
+		assertThat(ScalarCodec.decode(null, Character.class, null, null)).isNull();
+		assertThatThrownBy(() -> ScalarCodec.decode(null, char.class, null, null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("NULL does not fit in char; declare Character");
 	}

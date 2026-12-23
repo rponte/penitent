@@ -9,7 +9,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class ByteConverterTest {
 
@@ -32,9 +31,9 @@ class ByteConverterTest {
 	@Test
 	@DisplayName("through the codec: also for byte; null stays null, and in byte it is an error")
 	void through_the_codec() {
-		assertThat(ScalarCodec.decode(new BigDecimal("7"), byte.class, ValueConversion.DEFAULT, null)).isEqualTo((byte) 7);
-		assertThat(ScalarCodec.decode(null, Byte.class, ValueConversion.DEFAULT, null)).isNull();
-		assertThatThrownBy(() -> ScalarCodec.decode(null, byte.class, ValueConversion.DEFAULT, null))
+		assertThat(ScalarCodec.decode(new BigDecimal("7"), byte.class, null, null)).isEqualTo((byte) 7);
+		assertThat(ScalarCodec.decode(null, Byte.class, null, null)).isNull();
+		assertThatThrownBy(() -> ScalarCodec.decode(null, byte.class, null, null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("NULL does not fit in byte; declare Byte");
 	}

@@ -9,7 +9,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class UuidConverterTest {
 
@@ -29,7 +28,7 @@ class UuidConverterTest {
 	@DisplayName("a text that is not a UUID fails; the codec translates the error")
 	void invalid() {
 		assertThatThrownBy(() -> converter.fromDatabase("abc")).isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> ScalarCodec.decode("abc", UUID.class, ValueConversion.DEFAULT, null))
+		assertThatThrownBy(() -> ScalarCodec.decode("abc", UUID.class, null, null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("cannot convert 'abc' to java.util.UUID");
 	}
@@ -37,6 +36,6 @@ class UuidConverterTest {
 	@Test
 	@DisplayName("through the codec: null stays null")
 	void null_value() {
-		assertThat(ScalarCodec.decode(null, UUID.class, ValueConversion.DEFAULT, null)).isNull();
+		assertThat(ScalarCodec.decode(null, UUID.class, null, null)).isNull();
 	}
 }
