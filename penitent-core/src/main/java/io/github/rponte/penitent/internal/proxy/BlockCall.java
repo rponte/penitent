@@ -56,6 +56,9 @@ final class BlockCall {
 	/** Per instance, for the same reason as {@link TypeCache}. */
 	private final Map<Method, BlockMetadata> blocks = new ConcurrentHashMap<>();
 
+	/** Each method's plan, for its block and the connection's driver profile, as {@link RoutineCall}'s (#550). */
+	private final CallPlans<CallPlan> plans = new CallPlans<>();
+
 	BlockCall(TypeCache types, ValueEncoder encoder, ValueDecoder decoder) {
 		this.types = types;
 		this.encoder = encoder;
@@ -70,7 +73,7 @@ final class BlockCall {
 	void validate(Method method, PlsqlBlock block, Connection connection) {
 		BlockMetadata metadata = metadataOf(method, block);
 		requireCarried(method, metadata);
-		checkTypes(method, metadata, method.getParameters(), new SessionTypes(connection), connection);
+		checkTypes(method, metadata, new SessionTypes(connection), connection);
 	}
 
 	private BlockMetadata metadataOf(Method method, PlsqlBlock block) {
@@ -238,34 +241,21 @@ final class BlockCall {
 
 	Object call(Method method, PlsqlBlock block, Object[] args, Connection connection) {
 		BlockMetadata metadata = metadataOf(method, block);
-		requireCarried(method, metadata);
-
-		Map<String, Object> byName = new java.util.LinkedHashMap<>();
-		Map<String, java.lang.reflect.Parameter> parametersByName = new java.util.HashMap<>();
-		java.lang.reflect.Parameter[] parameters = method.getParameters();
-		for (int i = 0; i < parameters.length; i++) {
-			if (BlockMetadata.isTransient(parameters[i])) {
-				continue;
+		CallPlan plan = plans.of(method, metadata, DriverProfile.of(connection), p -> compile(method, metadata));
+		for (int i = 0; i < args.length; i++) {
+			if (args[i] == null) {
+				requireHolder(plan, i);
 			}
-			String name = BlockMetadata.nameOf(method, parameters[i]);
-			if (args[i] == null && OutParameters.isDeclaredBy(parameters[i])) {
-				throw new PlsqlMappingException("parameter " + name + " is a PlsqlOut; pass one, not null, as"
-						+ " new PlsqlOut<>() or PlsqlOut.of(value)");
-			}
-			byName.put(name, args[i]);
-			parametersByName.put(name, parameters[i]);
 		}
-
-		boolean expectsResult = ReturnType.of(method) != void.class;
+		// one per call: it reads the session's schema once, for the check and the run alike
+		SessionTypes sessionTypes = new SessionTypes(connection);
+		// part of compiling, as a routine's checks are: refused before the run, which the log covers (#550)
+		checkTypes(method, metadata, sessionTypes, connection);
 
 		CallListener log = RunLog.block(method, metadata.sql());
 		log.beforeRun();
 		try {
-			// one per call: it reads the session's schema once, for the check and the call alike
-			SessionTypes sessionTypes = new SessionTypes(connection);
-			checkTypes(method, metadata, parameters, sessionTypes, connection);
-			Object result = call(method, metadata, byName, parametersByName, expectsResult, sessionTypes, connection,
-					log);
+			Object result = run(plan, args, sessionTypes, connection, log);
 			log.afterRun();
 			return result;
 		} catch (RuntimeException e) {
@@ -274,59 +264,141 @@ final class BlockCall {
 		}
 	}
 
-	private Object call(Method method, BlockMetadata metadata, Map<String, Object> byName,
-			Map<String, java.lang.reflect.Parameter> parametersByName, boolean expectsResult, SessionTypes sessionTypes,
-			Connection connection, CallListener log) {
-		try (CallableStatement statement = connection.prepareCall(metadata.sql())) {
+	/** A {@code PlsqlOut} passed as {@code null}, at {@code index}, refused. */
+	private static void requireHolder(CallPlan plan, int index) {
+		for (CallPlan.Slot each : plan.slots()) {
+			CallPlan.BlockSlot slot = (CallPlan.BlockSlot) each;
+			if (slot.index() == index && slot.output()) {
+				throw new PlsqlMappingException("parameter " + slot.name() + " is a PlsqlOut; pass one, not null, as"
+						+ " new PlsqlOut<>() or PlsqlOut.of(value)");
+			}
+		}
+	}
 
-			List<String> placeholders = metadata.placeholders();
-			for (int i = 0; i < placeholders.size(); i++) {
-				int position = i + 1;
+	/**
+	 * The block's plan (#550): for each placeholder, its slot, in the placeholders' order, and for {@code :result} its
+	 * own, with what a run would otherwise resolve on every call from the method by reflection. What the block refuses
+	 * of its Java types alone is refused here, and the plan is not kept.
+	 */
+	private CallPlan compile(Method method, BlockMetadata metadata) {
+		requireCarried(method, metadata);
+		java.lang.reflect.Parameter[] parameters = method.getParameters();
+		Map<String, Integer> indexes = new java.util.HashMap<>();
+		for (int i = 0; i < parameters.length; i++) {
+			if (!BlockMetadata.isTransient(parameters[i])) {
+				indexes.put(BlockMetadata.nameOf(method, parameters[i]), i);
+			}
+		}
+		List<String> placeholders = metadata.placeholders();
+		List<CallPlan.Slot> slots = new java.util.ArrayList<>(placeholders.size());
+		for (int i = 0; i < placeholders.size(); i++) {
+			if (i + 1 != metadata.resultPosition()) {
+				int index = indexes.get(placeholders.get(i));
+				slots.add(slotOf(method, metadata, index, parameters[index], placeholders.get(i), i + 1));
+			}
+		}
+		return new CallPlan(method, new CallPlan.Block(metadata), slots,
+				ReturnType.of(method) == void.class ? null : resultSlotOf(method, metadata));
+	}
+
+	/** The slot of {@code parameter}, the {@code index}-th, at its placeholder's {@code position}. */
+	private CallPlan.BlockSlot slotOf(Method method, BlockMetadata metadata, int index,
+			java.lang.reflect.Parameter parameter, String name, int position) {
+		boolean output = OutParameters.isDeclaredBy(parameter);
+		boolean cursor = output && metadata.isCursorOutput(name);
+		// a cursor's converter is its element's, as a routine's
+		AppliedConverter applied = cursor ? converterOf(parameter) : scalarInBlock(converterOf(parameter), method);
+		Class<?> sent = applied == null || applied.elementWise() ? carriedClassOf(parameter) : applied.databaseType();
+		PlsqlBoolean literals = parameter.getAnnotation(PlsqlBoolean.class);
+		String declared = cursor ? null : declaredTypeOf(parameter, sent);
+		return new CallPlan.BlockSlot(index, parameter, name, position, output, cursor, literals, applied, sent,
+				carriedClassOf(parameter), carriedTypeOf(parameter), declared,
+				output ? JavaTarget.ofBlockOutput(parameter, name, applied) : null,
+				output && !cursor && declared == null ? scalarSqlType(sent, literals != null) : 0);
+	}
+
+	/** The slot of {@code :result}: a cursor, the type {@code resultType} names, or a scalar by its Java type. */
+	private CallPlan.BlockSlot resultSlotOf(Method method, BlockMetadata metadata) {
+		boolean cursor = metadata.cursorResult();
+		AppliedConverter applied = RoutineMetadata.converterOfReturn(method, types.converters());
+		Class<?> received = applied == null || applied.elementWise() ? ReturnType.of(method) : applied.databaseType();
+		String declared = cursor || metadata.resultType().isBlank() ? null : metadata.resultType();
+		return new CallPlan.BlockSlot(CallPlan.Slot.RESULT, null, "result", metadata.resultPosition(), true, cursor,
+				method.getAnnotation(PlsqlBoolean.class), applied, received, ReturnType.of(method),
+				ReturnType.genericOf(method), declared, JavaTarget.ofReturn(method, types.converters()),
+				!cursor && declared == null ? resultSqlType(method) : 0);
+	}
+
+	private Object run(CallPlan plan, Object[] args, SessionTypes sessionTypes, Connection connection,
+			CallListener log) {
+		Method method = plan.method();
+		String sql = plan.source().sql();
+		CallPlan.BlockSlot returned = (CallPlan.BlockSlot) plan.result();
+		try (CallableStatement statement = connection.prepareCall(sql)) {
+
+			if (returned != null) {
 				try {
-					if (position == metadata.resultPosition()) {
-						registerResult(statement, position, method, metadata, sessionTypes);
-					} else if (OutParameters.isDeclaredBy(parametersByName.get(placeholders.get(i)))) {
-						bindOutput(statement, position, placeholders.get(i), (PlsqlOut<?>) byName.get(placeholders.get(i)),
-								parametersByName.get(placeholders.get(i)), method, metadata, sessionTypes, connection, log);
+					registerResult(statement, returned, method, sessionTypes);
+				} catch (DriverFailure e) {
+					throw bindingFailure(e, returned, method, sql);
+				}
+			}
+			for (CallPlan.Slot each : plan.slots()) {
+				CallPlan.BlockSlot slot = (CallPlan.BlockSlot) each;
+				try {
+					if (slot.output()) {
+						bindOutput(statement, slot, (PlsqlOut<?>) args[slot.index()], method, sessionTypes, connection,
+								log);
 					} else {
-						bindParameter(statement, position, placeholders.get(i), byName.get(placeholders.get(i)),
-								parametersByName.get(placeholders.get(i)), method, sessionTypes, connection, log);
+						bindParameter(statement, slot, args[slot.index()], sessionTypes, connection, log);
 					}
 				} catch (DriverFailure e) {
-					// binding: the method, which the message starts with, names the block; otherwise the block
-					throw e.inBinding() ? e.ofBinding(":" + placeholders.get(i))
-							: e.ofCall(":" + placeholders.get(i) + " of " + blockOf(method), metadata.sql(),
-									PlsqlFailure.Phase.PREPARATION);
+					throw bindingFailure(e, slot, method, sql);
 				}
 			}
 
 			log.beforeRoundTrip();
-			Jdbc.execute(statement, metadata.sql(), blockOf(method));
+			Jdbc.execute(statement, sql, blockOf(method));
 			log.afterRoundTrip();
 			try {
 				// all read before any is set: a failure reading one leaves every PlsqlOut as it was
-				Map<PlsqlOut<?>, Object> outputs = readOutputs(statement, method, metadata, byName, parametersByName,
-						sessionTypes, connection, log);
-				Object result = expectsResult ? decodeResult(statement, method, metadata, sessionTypes, connection) : null;
-				outputs.forEach(PlsqlOutAccess::set);
-				if (expectsResult) {
+				Object[] outs = readOutputs(statement, plan, args.length, sessionTypes, connection, log);
+				Object result = returned == null ? null
+						: decodeOutput(statement, returned.position(), returned.out(), returned.cursor(),
+								returned.declaredType(), method, sessionTypes, connection);
+				if (outs != null) {
+					for (CallPlan.Slot each : plan.slots()) {
+						CallPlan.BlockSlot slot = (CallPlan.BlockSlot) each;
+						if (slot.output()) {
+							PlsqlOutAccess.set((PlsqlOut<?>) args[slot.index()], outs[slot.index()]);
+						}
+					}
+				}
+				if (returned != null) {
 					log.resultRead(result);
 				}
 				return result;
 			} catch (ScalarCodec.ConversionException e) {
 				throw new PlsqlMappingException(e.getMessage(), e);
 			} catch (SQLException e) {
-				throw new SqlFailure(metadata.sql(), e, PlsqlFailure.Phase.RESULT);
+				throw new SqlFailure(sql, e, PlsqlFailure.Phase.RESULT);
 			} catch (DriverFailure e) {
-				throw e.ofCall(blockOf(method), metadata.sql(), PlsqlFailure.Phase.RESULT);
+				throw e.ofCall(blockOf(method), sql, PlsqlFailure.Phase.RESULT);
 			}
 		} catch (SQLException e) {
-			throw new SqlFailure(metadata.sql(), e, PlsqlFailure.Phase.PREPARATION);
+			throw new SqlFailure(sql, e, PlsqlFailure.Phase.PREPARATION);
 		} catch (DriverFailure e) {
 			// preparing or closing the statement
-			throw e.ofCall(blockOf(method), metadata.sql(), e.operation().endsWith(".close") ? PlsqlFailure.Phase.RESULT
+			throw e.ofCall(blockOf(method), sql, e.operation().endsWith(".close") ? PlsqlFailure.Phase.RESULT
 					: PlsqlFailure.Phase.PREPARATION);
 		}
+	}
+
+	/** Binding: the method, which the message starts with, names the block; otherwise the block. */
+	private static RuntimeException bindingFailure(DriverFailure e, CallPlan.BlockSlot slot, Method method,
+			String sql) {
+		return e.inBinding() ? e.ofBinding(":" + slot.name())
+				: e.ofCall(":" + slot.name() + " of " + blockOf(method), sql, PlsqlFailure.Phase.PREPARATION);
 	}
 
 	/** Which block a failure of the driver was in, for its message: a block has no name of its own. */
@@ -361,11 +433,11 @@ final class BlockCall {
 	 * and on the first call alike, so that both refuse the same, with the same message (#338). Once per method, until
 	 * the proxy's types are read again. What depends on a value, as a composite sent as a subclass, stays for the call.
 	 */
-	private void checkTypes(Method method, BlockMetadata metadata, java.lang.reflect.Parameter[] parameters,
-			SessionTypes sessionTypes, Connection connection) {
+	private void checkTypes(Method method, BlockMetadata metadata, SessionTypes sessionTypes, Connection connection) {
 		if (types.checked(method)) {
 			return;
 		}
+		java.lang.reflect.Parameter[] parameters = method.getParameters();
 		if (metadata.resultPosition() >= 0 && !metadata.cursorResult()) {
 			if (!metadata.resultType().isBlank()) {
 				BlockMetadata.DeclaredType declared = sessionTypes.of(metadata.resultType());
@@ -521,14 +593,15 @@ final class BlockCall {
 	 * A cursor needs no name; a collection or a composite needs the one in {@code resultType}; a
 	 * scalar takes its SQL type from Java. Whatever does not fit fails here, before the block runs.
 	 */
-	private void registerResult(CallableStatement statement, int position, Method method,
-			BlockMetadata metadata, SessionTypes sessionTypes) throws SQLException {
-		if (metadata.cursorResult()) {
+	private void registerResult(CallableStatement statement, CallPlan.BlockSlot result, Method method,
+			SessionTypes sessionTypes) throws SQLException {
+		int position = result.position();
+		if (result.cursor()) {
 			statement.registerOutParameter(position, Types.REF_CURSOR);
 			return;
 		}
-		if (metadata.resultType().isBlank()) {
-			int sqlType = resultSqlType(method);
+		if (result.declaredType() == null) {
+			int sqlType = result.sqlType();
 			if (sqlType == Jdbc.ORACLE_JSON) {
 				requireJsonType(statement.getConnection(), ":result", "declare a String, and assign the JSON text to"
 						+ " :result, as in :result := o.to_clob");
@@ -544,7 +617,7 @@ final class BlockCall {
 			return;
 		}
 		// what it is read into was checked before the call, with the types the block names: see checkTypes
-		BlockMetadata.DeclaredType declared = sessionTypes.of(metadata.resultType());
+		BlockMetadata.DeclaredType declared = sessionTypes.of(result.declaredType());
 		statement.registerOutParameter(position, declared.isCollection() ? Types.ARRAY : Types.STRUCT,
 				bindNameOf(declared, sessionTypes.connection));
 	}
@@ -561,20 +634,21 @@ final class BlockCall {
 	 * {@link PlsqlBoolean} declares the literals. A composite or a collection has to say its Oracle
 	 * type with {@link PlsqlType}: the block has no signature to take it from.
 	 */
-	private void bindParameter(CallableStatement statement, int position, String name, Object declaredValue,
-			java.lang.reflect.Parameter parameter, Method method, SessionTypes sessionTypes, Connection connection,
-			CallListener log) throws SQLException {
-		PlsqlBoolean literals = parameter.getAnnotation(PlsqlBoolean.class);
-		AppliedConverter applied = scalarInBlock(converterOf(parameter), method);
+	private void bindParameter(CallableStatement statement, CallPlan.BlockSlot slot, Object declaredValue,
+			SessionTypes sessionTypes, Connection connection, CallListener log) throws SQLException {
+		int position = slot.position();
+		String name = slot.name();
+		PlsqlBoolean literals = slot.literals();
+		AppliedConverter applied = slot.converter();
 		Object value = applied == null ? declaredValue : applied.toDatabase(declaredValue);
-		Class<?> javaType = applied == null ? carriedClassOf(parameter) : applied.databaseType();
-		String typeName = declaredTypeOf(parameter, javaType);
+		// what it is sent as, and the type it declares, were checked as the plan was compiled: see requireCarried
+		Class<?> javaType = slot.sent();
+		String typeName = slot.declaredType();
 		if (typeName != null) {
-			bindDeclared(statement, position, name, value, sessionTypes.of(typeName), parameter.getType(),
-					parameter.getParameterizedType(), literals, connection, log);
+			bindDeclared(statement, position, name, value, sessionTypes.of(typeName), slot.carried(),
+					slot.carriedGeneric(), literals, connection, log);
 			return;
 		}
-		requireNoDeclaredTypeNeeded(method, name, javaType);
 		if (javaType == PlsqlJson.class) {
 			requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it in the"
 					+ " block, as in json_object_t(:" + name + ")");
@@ -734,13 +808,6 @@ final class BlockCall {
 		return applied;
 	}
 
-	/** A cursor or a collection is read as it is for a routine, and a {@code NULL} collection becomes an empty list. */
-	private Object decodeResult(CallableStatement statement, Method method, BlockMetadata metadata,
-			SessionTypes sessionTypes, Connection connection) throws SQLException {
-		return decodeOutput(statement, metadata.resultPosition(), JavaTarget.ofReturn(method, types.converters()),
-				metadata.cursorResult(), metadata.resultType(), method, sessionTypes, connection);
-	}
-
 	/**
 	 * An output read back, {@code :result} or a {@code PlsqlOut}: a cursor or a collection as for a routine, a
 	 * composite by the type the block names, and a scalar by its Java type.
@@ -784,11 +851,12 @@ final class BlockCall {
 	 * a value, set there as well, which makes it an {@code IN OUT}. An empty one reaches the block as {@code NULL}. A
 	 * cursor is only read, and an {@code INDEX BY} only read too: the driver would write it from index 0.
 	 */
-	private void bindOutput(CallableStatement statement, int position, String name, PlsqlOut<?> holder,
-			java.lang.reflect.Parameter parameter, Method method, BlockMetadata metadata, SessionTypes sessionTypes,
-			Connection connection, CallListener log) throws SQLException {
+	private void bindOutput(CallableStatement statement, CallPlan.BlockSlot slot, PlsqlOut<?> holder, Method method,
+			SessionTypes sessionTypes, Connection connection, CallListener log) throws SQLException {
+		int position = slot.position();
+		String name = slot.name();
 		Object value = holder.get();
-		if (metadata.isCursorOutput(name)) {
+		if (slot.cursor()) {
 			if (value != null) {
 				throw new PlsqlMappingException("parameter " + name + " is a cursor, which is read and never sent; pass"
 						+ " an empty PlsqlOut, as new PlsqlOut<>()");
@@ -796,25 +864,24 @@ final class BlockCall {
 			statement.registerOutParameter(position, Types.REF_CURSOR);
 			return;
 		}
-		PlsqlBoolean literals = parameter.getAnnotation(PlsqlBoolean.class);
-		AppliedConverter applied = scalarInBlock(converterOf(parameter), method);
-		Class<?> javaType = applied == null ? carriedClassOf(parameter) : applied.databaseType();
-		String typeName = declaredTypeOf(parameter, javaType);
+		PlsqlBoolean literals = slot.literals();
+		AppliedConverter applied = slot.converter();
+		String typeName = slot.declaredType();
 		if (typeName != null) {
 			BlockMetadata.DeclaredType type = sessionTypes.of(typeName);
 			if (value != null) {
-				requireSendable(name, type, carriedTypeOf(parameter), connection);
+				requireSendable(name, type, slot.carriedGeneric(), connection);
 				bindDeclared(statement, position, name, applied == null ? value : applied.toDatabase(value), type,
-						carriedClassOf(parameter), carriedTypeOf(parameter), literals, connection, log);
+						slot.carried(), slot.carriedGeneric(), literals, connection, log);
 			}
 			statement.registerOutParameter(position, type.isCollection() ? Types.ARRAY : Types.STRUCT,
 					bindNameOf(type, connection));
 			return;
 		}
 		if (value != null) {
-			bindParameter(statement, position, name, value, parameter, method, sessionTypes, connection, log);
+			bindParameter(statement, slot, value, sessionTypes, connection, log);
 		}
-		int sqlType = scalarSqlType(javaType, literals != null);
+		int sqlType = slot.sqlType();
 		if (sqlType == Jdbc.ORACLE_JSON) {
 			requireJsonType(connection, "parameter " + name, "declare a String, and assign the JSON text to :" + name);
 		} else if (sqlType == Jdbc.ORACLE_PLSQL_BOOLEAN) {
@@ -883,28 +950,24 @@ final class BlockCall {
 		bindingsOf(type, generic, connection).forEach(binding -> binding.requireSendable(driver, connection));
 	}
 
-	/** Every {@code PlsqlOut} of the block, read back, but not yet set. */
-	private Map<PlsqlOut<?>, Object> readOutputs(CallableStatement statement, Method method, BlockMetadata metadata,
-			Map<String, Object> byName, Map<String, java.lang.reflect.Parameter> parametersByName,
-			SessionTypes sessionTypes, Connection connection, CallListener log) throws SQLException {
-		Map<PlsqlOut<?>, Object> outputs = new java.util.IdentityHashMap<>();
-		List<String> placeholders = metadata.placeholders();
-		for (int i = 0; i < placeholders.size(); i++) {
-			String name = placeholders.get(i);
-			java.lang.reflect.Parameter parameter = parametersByName.get(name);
-			if (i + 1 == metadata.resultPosition() || parameter == null || !OutParameters.isDeclaredBy(parameter)) {
+	/** Every {@code PlsqlOut} of the block, read back, but not yet set: at its argument's index, or {@code null}. */
+	private Object[] readOutputs(CallableStatement statement, CallPlan plan, int arguments, SessionTypes sessionTypes,
+			Connection connection, CallListener log) throws SQLException {
+		Object[] outs = null;
+		for (CallPlan.Slot each : plan.slots()) {
+			CallPlan.BlockSlot slot = (CallPlan.BlockSlot) each;
+			if (!slot.output()) {
 				continue;
 			}
-			boolean cursor = metadata.isCursorOutput(name);
-			AppliedConverter applied = cursor ? converterOf(parameter) : scalarInBlock(converterOf(parameter), method);
-			Class<?> javaType = applied == null || applied.elementWise() ? carriedClassOf(parameter)
-					: applied.databaseType();
-			Object value = decodeOutput(statement, i + 1, JavaTarget.ofBlockOutput(parameter, name, applied), cursor,
-					cursor ? null : declaredTypeOf(parameter, javaType), method, sessionTypes, connection);
-			log.outRead(name, value);
-			outputs.put((PlsqlOut<?>) byName.get(name), value);
+			if (outs == null) {
+				outs = new Object[arguments];
+			}
+			Object value = decodeOutput(statement, slot.position(), slot.out(), slot.cursor(), slot.declaredType(),
+					plan.method(), sessionTypes, connection);
+			log.outRead(slot.name(), value);
+			outs[slot.index()] = value;
 		}
 		log.afterOuts();
-		return outputs;
+		return outs;
 	}
 }
