@@ -372,16 +372,7 @@ final class BlockCall {
 				requireParameterToFit(name, type, parameter.getType(), parameter.getParameterizedType());
 				requireKeysCarried("parameter " + name, type);
 				requireNotIndexBy(name, type);
-				DriverProfile driver = Session.of(connection).driver();
-				// a collection of BOOLEAN, which drivers before 23 send wrong (#224)
-				String refusal = type.collection() != null && type.collection().holdsBooleans()
-						? driver.booleanElementsRefusal(type.collection().innermost().bindName())
-						: null;
-				if (refusal != null) {
-					throw new PlsqlMappingException("parameter " + name + ": " + refusal);
-				}
-				sessionTypes.bindingsOf(type, parameter.getParameterizedType())
-						.forEach(binding -> binding.requireSendable(driver, connection));
+				sessionTypes.requireSendable(name, type, parameter.getParameterizedType());
 			} else if (sent == PlsqlJson.class) {
 				SessionTypes.requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it"
 						+ " in the block, as in json_object_t(:" + name + ")");

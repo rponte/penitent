@@ -661,13 +661,6 @@ final class PlanRun {
 					+ " is INDEX BY, and the driver would write it starting at index 0, not 1; pass an empty PlsqlOut,"
 					+ " which only reads it, or declare a TABLE OF collection");
 		}
-		DriverProfile driver = Session.of(connection).driver();
-		String refusal = type.collection() != null && type.collection().holdsBooleans()
-				? driver.booleanElementsRefusal(type.collection().innermost().bindName())
-				: null;
-		if (refusal != null) {
-			throw new PlsqlMappingException("parameter " + name + ": " + refusal);
-		}
-		sessionTypes.bindingsOf(type, generic).forEach(binding -> binding.requireSendable(driver, connection));
+		sessionTypes.requireSendable(name, type, generic);
 	}
 }

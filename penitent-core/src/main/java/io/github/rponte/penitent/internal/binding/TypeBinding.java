@@ -16,6 +16,7 @@ import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.convert.PlsqlConvert;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.driver.DriverBoundary;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
@@ -226,10 +227,7 @@ public final class TypeBinding {
 			if (attribute.shape() instanceof Shape.CollectionOf collection && collection.scalar() != null
 					&& collection.scalar().isBoolean()) {
 				// a collection of BOOLEAN, which drivers before 23 send wrong (#224)
-				String refusal = driver.booleanElementsRefusal(collection.bindName());
-				if (refusal != null) {
-					throw new PlsqlMappingException(where(attribute) + ": " + refusal);
-				}
+				driver.requireBooleanElementsSent(where(attribute), collection.bindName());
 			}
 			if (attribute.nested() != null) {
 				attribute.nested().requireSendable(driver, connection);
@@ -1149,7 +1147,7 @@ public final class TypeBinding {
 					+ " a TABLE OF collection");
 		}
 		if (collection.scalar() != null && collection.scalar().isBoolean()) {
-			DriverProfile.requireBooleanElementsSent(connection, collection.bindName());
+			Session.of(connection).driver().requireBooleanElementsSent(null, collection.bindName());
 		}
 		Object[] source = toArray(attribute, raw);
 		Object[] encoded = new Object[source.length];
