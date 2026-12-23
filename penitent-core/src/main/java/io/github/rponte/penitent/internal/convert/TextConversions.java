@@ -137,7 +137,13 @@ public final class TextConversions {
 					+ " value.setScale(0, RoundingMode.HALF_UP)");
 		}
 		if (target.isText() && isNumber(value)) {
-			if (hasFraction(value) || !isFinite(value)) {
+			if (!isFinite(value)) {
+				// not a fraction, as it was refused for (#570): a text of it would be Java's, NaN or Infinity
+				throw refused(what, target.withArticle() + ", and " + plain(value) + " is not a finite number: its text"
+						+ " would be Java's, \"" + value + "\", which no routine reads as a number. Send a String, if that"
+						+ " text is meant, or declare the parameter BINARY_DOUBLE or BINARY_FLOAT");
+			}
+			if (hasFraction(value)) {
 				throw refused(what, target.withArticle() + ", and " + plain(value) + " has a fraction: its text would"
 						+ " need a decimal separator, which Oracle would take from the session, by the JVM's locale, and"
 						+ " which the routine may read back by its own. Format it in Java and send a String, as"
