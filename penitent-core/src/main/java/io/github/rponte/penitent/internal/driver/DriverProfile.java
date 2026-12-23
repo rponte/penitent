@@ -162,7 +162,12 @@ public record DriverProfile(int driver, int database) {
 	 * the null indicator the database sends (#138).
 	 */
 	public boolean misreadsNullBooleanOutputs() {
-		return driver >= 23 && database < 23;
+		return driver >= 23 && !dialect().hasSqlBoolean();
+	}
+
+	/** The database's dialect, by its major version: what the database's side of a fact of the pair asks (#562). */
+	public io.github.rponte.penitent.internal.dialect.OracleDialect dialect() {
+		return io.github.rponte.penitent.internal.dialect.OracleDialect.of(database);
 	}
 
 	/** Oracle's JSON type, of 21c, crosses with a type code of the driver's own, which only drivers 21 and later know. */
@@ -172,6 +177,6 @@ public record DriverProfile(int driver, int database) {
 
 	/** A database with types the driver does not know, such as JSON: a driver before 21 and a database of 21c or later. */
 	public boolean olderDriverThanDatabase() {
-		return driver < 21 && database >= 21;
+		return !knowsJson() && dialect().hasJsonType();
 	}
 }

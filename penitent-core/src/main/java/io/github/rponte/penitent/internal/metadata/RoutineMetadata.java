@@ -503,7 +503,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 
 	/** Oracle's JSON type, from 21c on, said of {@code database}. */
 	public static String jsonType(int database) {
-		return database < 21 ? "Oracle's JSON type, and Oracle " + database + " has no JSON type, which came with 21c"
+		return !io.github.rponte.penitent.internal.dialect.OracleDialect.of(database).hasJsonType()
+				? "Oracle's JSON type, and Oracle " + database + " has no JSON type, which came with 21c"
 				: "a parameter of Oracle's JSON type";
 	}
 

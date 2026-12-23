@@ -82,7 +82,7 @@ final class SessionTypes {
 	 */
 	static void requireJsonType(Connection connection, String what, String wayOut) {
 		DriverProfile profile = Session.of(connection).driver();
-		String missing = profile.database() < 21 ? "and Oracle " + profile.database() + " has no such type: "
+		String missing = !profile.dialect().hasJsonType() ? "and Oracle " + profile.database() + " has no such type: "
 				: !profile.knowsJson() ? "and driver " + profile.driver() + " does not send it: use driver 21 or later, or "
 				: null;
 		if (missing != null) {

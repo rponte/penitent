@@ -13,6 +13,15 @@ public sealed interface OracleDialect permits Oracle12 {
 	/** The database's major version, as the driver gives it without a round trip. */
 	int major();
 
+	/** Oracle's {@code JSON} type, a type of its own, which came with 21c. */
+	boolean hasJsonType();
+
+	/**
+	 * A {@code BOOLEAN} in SQL, as well as in PL/SQL: an OBJECT's attribute, a column, which came with 23ai; before it,
+	 * only PL/SQL has one, and driver 23 reads a {@code NULL} one that comes back wrong (#138).
+	 */
+	boolean hasSqlBoolean();
+
 	/**
 	 * The dialect of a database of {@code major} version: the latest whose version is not above it, as 22 is 21's. A
 	 * version before 12 is refused before a dialect is chosen (#450), and is 12's here.

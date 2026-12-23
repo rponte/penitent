@@ -34,6 +34,17 @@ class SessionTest {
 	}
 
 	@Test
+	@DisplayName("the facts of each version: Oracle's JSON type from 21c, a BOOLEAN in SQL from 23ai")
+	void facts_by_version() {
+		assertThat(OracleDialect.of(12).hasJsonType()).isFalse();
+		assertThat(OracleDialect.of(19).hasJsonType()).isFalse();
+		assertThat(OracleDialect.of(21).hasJsonType()).isTrue();
+		assertThat(OracleDialect.of(23).hasJsonType()).isTrue();
+		assertThat(OracleDialect.of(21).hasSqlBoolean()).isFalse();
+		assertThat(OracleDialect.of(23).hasSqlBoolean()).isTrue();
+	}
+
+	@Test
 	@DisplayName("a session read once per physical connection, across a pool's leases, and one for each other connection")
 	void kept_per_physical_connection() {
 		AtomicInteger reads = new AtomicInteger();

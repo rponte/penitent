@@ -12,4 +12,9 @@ public final class Oracle23 extends Oracle21 {
 	public int major() {
 		return 23;
 	}
+
+	@Override
+	public boolean hasSqlBoolean() {
+		return true;
+	}
 }

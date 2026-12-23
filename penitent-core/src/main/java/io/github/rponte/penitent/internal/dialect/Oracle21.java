@@ -12,4 +12,9 @@ public sealed class Oracle21 extends Oracle19 permits Oracle23 {
 	public int major() {
 		return 21;
 	}
+
+	@Override
+	public boolean hasJsonType() {
+		return true;
+	}
 }
