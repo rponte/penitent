@@ -59,6 +59,10 @@ class NullBooleanOutputTest extends OracleIntegrationTest {
 
 		@PlsqlBlock("declare l_value boolean := :value; begin :result := case when l_value then 'yes' when not l_value then 'no' end; end;")
 		String describe(Boolean value);
+
+		/** A block's PlsqlOut of a BOOLEAN, which warns as its :result does (#552). */
+		@PlsqlBlock("begin :value := not :input; end;")
+		void negateInto(Boolean input, PlsqlOut<Boolean> value);
 	}
 
 	@PlsqlPackage("FIXTURE_SCALARS")
@@ -109,6 +113,21 @@ class NullBooleanOutputTest extends OracleIntegrationTest {
 				.contains("driver 23")
 				.contains("CASE WHEN flag THEN 'Y' WHEN NOT flag THEN 'N' END")
 				.contains("Blocks.echo returns a BOOLEAN"));
+	}
+
+	@Test
+	@DisplayName("a block's PlsqlOut of a BOOLEAN warns as its :result does, once per method (#552)")
+	void block_plsql_out_warns() {
+		assumeTrue(nullBooleanOutputMisread(), "only driver 23 or later against a database before 23ai");
+
+		List<String> warnings = warnings(() -> {
+			pkg(Blocks.class).negateInto(true, new PlsqlOut<>());
+			pkg(Blocks.class).negateInto(false, new PlsqlOut<>());
+		});
+
+		assertThat(warnings).hasSize(1).allSatisfy(w -> assertThat(w)
+				.contains(WARNING)
+				.contains("Blocks.negateInto reads a BOOLEAN into parameter value"));
 	}
 
 	@Test
