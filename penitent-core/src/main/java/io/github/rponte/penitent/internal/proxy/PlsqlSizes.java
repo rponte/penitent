@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.util.Locale;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
@@ -52,12 +53,12 @@ final class PlsqlSizes {
 			}
 		} else if (bound instanceof String text && text.length() > ALWAYS_WITHIN) {
 			if (isText(type)) {
-				long size = DatabaseCharset.bytesIn(text, DatabaseCharset.of(connection));
+				long size = DatabaseCharset.bytesIn(text, Session.of(connection).charset(connection));
 				if (size > LIMIT) {
 					throw refused(parameter, owner, " in the database's character set", size, "a CLOB");
 				}
 			} else if (isNationalText(type)) {
-				long size = DatabaseCharset.bytesIn(text, nationalCharset(connection));
+				long size = DatabaseCharset.bytesIn(text, Session.of(connection).nationalCharset(connection));
 				if (size > LIMIT) {
 					throw refused(parameter, owner, " in the national character set", size, "an NCLOB");
 				}
@@ -76,7 +77,7 @@ final class PlsqlSizes {
 		}
 		// an NVARCHAR2 goes in the national character set, where what PL/SQL holds is below the switch
 		if (bound instanceof String text && text.length() > ALWAYS_WITHIN && isText(type)) {
-			return DatabaseCharset.bytesIn(text, DatabaseCharset.of(connection)) >= LIMIT;
+			return DatabaseCharset.bytesIn(text, Session.of(connection).charset(connection)) >= LIMIT;
 		}
 		return false;
 	}
@@ -102,18 +103,4 @@ final class PlsqlSizes {
 		return type.equals("RAW") || type.equals("LONG RAW");
 	}
 
-	/** The national character set's id, {@code AL16UTF16} or {@code UTF8}, the only two Oracle allows; or -1. */
-	private static int nationalCharset(Connection connection) {
-		try (PreparedStatement query = connection.prepareStatement("SELECT value FROM nls_database_parameters"
-				+ " WHERE parameter = 'NLS_NCHAR_CHARACTERSET'"); ResultSet row = query.executeQuery()) {
-			if (!row.next()) {
-				return -1;
-			}
-			String name = row.getString(1);
-			return "AL16UTF16".equals(name) ? oracle.sql.CharacterSet.AL16UTF16_CHARSET
-					: "UTF8".equals(name) ? oracle.sql.CharacterSet.UTF8_CHARSET : -1;
-		} catch (SQLException | RuntimeException e) {
-			return -1;
-		}
-	}
 }

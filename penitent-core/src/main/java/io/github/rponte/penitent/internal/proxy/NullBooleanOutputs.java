@@ -2,11 +2,11 @@ package io.github.rponte.penitent.internal.proxy;
 
 import java.lang.reflect.Method;
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.log.CallLog;
 
@@ -58,14 +58,13 @@ final class NullBooleanOutputs {
 			return;
 		}
 		try {
-			DatabaseMetaData metadata = connection.getMetaData();
-			int database = metadata.getDatabaseMajorVersion();
-			// the rule of the driver's profile, which the carrier of #138 follows too (#457)
-			DriverProfile profile = new DriverProfile(metadata.getDriverMajorVersion(), database);
+			// the rule of the connection's driver profile, which the carrier of #138 follows too (#457, #562)
+			DriverProfile profile = Session.of(connection).driver();
 			if (profile.misreadsNullBooleanOutputs() && WARNED.add(method)) {
-				CallLog.nullBooleanOutputMisread(what, metadata.getDriverVersion(), database);
+				// the driver's full version, for the message alone
+				CallLog.nullBooleanOutputMisread(what, connection.getMetaData().getDriverVersion(), profile.database());
 			}
-		} catch (SQLException e) {
+		} catch (SQLException | RuntimeException e) {
 			// only a warning: without the versions, there is nothing to say, and the call goes on
 		}
 	}

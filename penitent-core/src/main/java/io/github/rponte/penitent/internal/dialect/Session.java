@@ -20,15 +20,22 @@ import oracle.jdbc.OracleConnection;
  * serve pools of different drivers and databases, each connection with its own session.
  *
  * <p>Read from the driver's metadata, without a round trip. What costs one, as the national character set, is read
- * once per physical connection, when first asked, by the fact that needs it.
+ * once per physical connection, when first asked, by the fact that needs it. Only what the physical connection cannot
+ * change is kept: what a session can, as its time zone, its {@code NLS} settings or its current schema, is read where
+ * it is needed, on each call.
  */
 public final class Session {
 
 	/** Each physical connection's session, by the driver's own connection, dropped with it. */
 	private static final Map<Object, Session> SESSIONS = Collections.synchronizedMap(new WeakHashMap<>());
 
+	/** A character set not read yet: a failure to read one, -1, is not kept, and is read again when next asked. */
+	private static final int UNREAD = -2;
+
 	private final DriverProfile driver;
 	private final OracleDialect dialect;
+	private volatile int charset = UNREAD;
+	private volatile int nationalCharset = UNREAD;
 
 	private Session(DriverProfile driver, OracleDialect dialect) {
 		this.driver = driver;
@@ -55,6 +62,38 @@ public final class Session {
 	/** The database's dialect, by its major version. */
 	public OracleDialect dialect() {
 		return dialect;
+	}
+
+	/**
+	 * The database's character set's id, which a text goes in (#460), read from {@code connection} the first time,
+	 * without a round trip; or -1 when the connection does not give it. A database's, not a session's: no
+	 * {@code ALTER SESSION} changes it.
+	 */
+	public int charset(Connection connection) {
+		int known = charset;
+		if (known == UNREAD) {
+			known = io.github.rponte.penitent.internal.convert.DatabaseCharset.of(connection);
+			if (known >= 0) {
+				charset = known;
+			}
+		}
+		return known;
+	}
+
+	/**
+	 * The national character set's id, which an {@code NVARCHAR2} goes in (#215), read from {@code connection} the
+	 * first time, a round trip, once per physical connection where it was once per call; or -1 when it cannot be read.
+	 * A database's, as {@link #charset}.
+	 */
+	public int nationalCharset(Connection connection) {
+		int known = nationalCharset;
+		if (known == UNREAD) {
+			known = io.github.rponte.penitent.internal.convert.DatabaseCharset.readNational(connection);
+			if (known >= 0) {
+				nationalCharset = known;
+			}
+		}
+		return known;
 	}
 
 	private static Session read(Connection connection) {
