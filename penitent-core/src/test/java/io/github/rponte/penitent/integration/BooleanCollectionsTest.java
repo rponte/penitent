@@ -39,6 +39,10 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 	interface Flags {
 		@PlsqlRoutine("BOOLS_SENT") String boolsSent(List<Boolean> flags);
 		@PlsqlRoutine("BOOLS_OF") List<Boolean> boolsOf();
+		/** Literals declared for a BOOLEAN's elements, which have none: the BOOLEAN's own, as for a scalar (#556). */
+		@PlsqlRoutine("BOOLS_OF") @PlsqlBoolean(trueValue = "S", falseValue = "N", nullAs = PlsqlBoolean.NullAs.FALSE)
+		List<Boolean> boolsOfSn();
+		@PlsqlRoutine("BOOLS_SENT") String boolsSentSn(@PlsqlBoolean(trueValue = "S", falseValue = "N") List<Boolean> flags);
 		@PlsqlRoutine("NUMS_SENT") String numsSent(List<Boolean> flags);
 		@PlsqlRoutine("NUMS_OF") List<Boolean> numsOf();
 		@PlsqlRoutine("TEXTS_SENT") String textsSent(List<Boolean> flags);
@@ -125,6 +129,19 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 	void table_of_boolean_read() {
 		assertThat(flags.boolsOf()).containsExactly(true, null, false);
 		assertThat(flags.recordOf()).isEqualTo(new Holder(1L, Arrays.asList(true, null, false)));
+	}
+
+	@Test
+	@DisplayName("a package TABLE OF BOOLEAN with literals declared: read as a BOOLEAN's, nullAs applied, as a scalar's")
+	void table_of_boolean_read_with_literals() {
+		assertThat(flags.boolsOfSn()).containsExactly(true, false, false);
+	}
+
+	@Test
+	@DisplayName("a package TABLE OF BOOLEAN with literals declared, sent with driver 23: as a BOOLEAN's")
+	void table_of_boolean_sent_with_literals() {
+		assumeTrue(sendsBooleanElements(), "drivers before 23 send every element as TRUE");
+		assertThat(flags.boolsSentSn(Arrays.asList(true, null, false))).isEqualTo("TRUE,NULL,FALSE");
 	}
 
 	@Test

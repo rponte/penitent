@@ -188,6 +188,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A package `TABLE OF BOOLEAN` read with `@PlsqlBoolean` literals declared reads its elements as a `BOOLEAN`'s, with
+  `nullAs` applied, as a scalar's and an attribute's ([#556](https://github.com/rponte/penitent/issues/556)). They
+  were compared with the literals, and the read failed with `cannot convert '1' to boolean`.
 - A literal of `@PlsqlBoolean` that a routine's `BINARY_FLOAT` or `BINARY_DOUBLE` parameter or return value does not
   hold, as `"1.123456789"` for a `BINARY_FLOAT`, is refused by `validate` and before the first call, as an element's
   and an attribute's are ([#555](https://github.com/rponte/penitent/issues/555)). The value sent was rounded without

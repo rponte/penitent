@@ -182,6 +182,10 @@ final class ValueDecoder {
 			AppliedConverter applied, ValueConversion conversion, Connection connection) throws SQLException {
 		Class<?> javaClass = classOf(javaElement);
 		List<Object> result = new ArrayList<>(raw.length);
+		if (type.scalar() != null && type.scalar().isBoolean()) {
+			// a BOOLEAN has no literals, whatever @PlsqlBoolean declares: only its nullAs applies, as a scalar's (#556)
+			conversion = ValueConversion.NATIVE_BOOLEAN.withNullAs(conversion.nullAs());
+		}
 
 		for (Object element : raw) {
 			if (applied != null) {
