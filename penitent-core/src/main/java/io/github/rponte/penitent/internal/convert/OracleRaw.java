@@ -1,0 +1,47 @@
+package io.github.rponte.penitent.internal.convert;
+
+import java.util.List;
+
+/** A {@code RAW} or a {@code LONG RAW}, which Penitent carries only as a {@code byte[]} (#503): its own refusals decide, with no table. */
+public final class OracleRaw extends Family implements OracleType {
+
+	OracleRaw(OracleScalar declared) {
+		super(declared);
+	}
+
+	@Override
+	List<Class<?>> takes() {
+		return null;
+	}
+
+	@Override
+	String sentOwn(Class<?> javaType) {
+		// a Character too, which the driver sent as a text of one character: 'b' arrived as the byte 0x0B (#496)
+		if (isCharacter(javaType) || CharSequence.class.isAssignableFrom(javaType)) {
+			return Texts.textToRaw(declared(), javaType);
+		}
+		// any other type but byte[] (#503): an enum or a Boolean went as its text, which Oracle read as hexadecimal
+		return Texts.isNotBytes(javaType) ? Texts.notBytes(declared(), javaType, true) : null;
+	}
+
+	@Override
+	String readOwn(Class<?> javaType) {
+		if (Texts.isRawAsText(javaType)) {
+			return declared().withArticle() + ", and " + textName(javaType) + " would be read from it as hexadecimal,"
+					+ " \"1A\" for one byte: declare a byte[], and read it as new String(bytes, StandardCharsets.UTF_8), or"
+					+ " HexFormat.of().formatHex(bytes) for hexadecimal";
+		}
+		return Texts.isNotBytes(javaType) ? Texts.notBytes(declared(), javaType, false) : null;
+	}
+
+	@Override
+	String bothWaysOwn(Class<?> javaType) {
+		if (Texts.isRawAsText(javaType)) {
+			return declared().withArticle() + ", and " + textName(javaType) + " would be written as hexadecimal and read"
+					+ " from it as hexadecimal, \"1A\" for one byte: declare a byte[], as"
+					+ " text.getBytes(StandardCharsets.UTF_8) and new String(bytes, StandardCharsets.UTF_8), or HexFormat"
+					+ " for hexadecimal";
+		}
+		return Texts.isNotBytes(javaType) ? Texts.notBytes(declared(), javaType, true) : null;
+	}
+}

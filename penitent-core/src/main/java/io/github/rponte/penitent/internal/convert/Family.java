@@ -1,0 +1,171 @@
+package io.github.rponte.penitent.internal.convert;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
+import java.time.ZonedDateTime;
+import java.util.List;
+import java.util.Locale;
+
+import io.github.rponte.penitent.json.PlsqlJson;
+
+/**
+ * What the families of {@link OracleType} share: the table of #507, what each family takes of a Java type, and the
+ * refusal of a type it does not take, the same text for every family. A family adds its own refusals, which come first,
+ * as a text to a date, and its table, {@link #takes}.
+ */
+abstract class Family {
+
+	/** The Java types a number takes, sent and read: a numeric text and a Boolean of numeric literals too. */
+	static final List<Class<?>> NUMBER_TAKES = List.of(Integer.class, Long.class, Short.class, Byte.class,
+			BigInteger.class, BigDecimal.class, Double.class, Float.class, String.class, Boolean.class);
+
+	/** A text's: an integer is written as its digits, a Boolean as its literal, an enum by its name. */
+	static final List<Class<?>> TEXT_TAKES = List.of(String.class, Character.class, Enum.class, java.util.UUID.class,
+			PlsqlJson.class, Integer.class, Long.class, Short.class, Byte.class, BigInteger.class, BigDecimal.class,
+			Double.class, Float.class, Boolean.class);
+
+	static final List<Class<?>> LOCAL_TAKES = List.of(LocalDate.class, LocalDateTime.class, java.util.Date.class);
+
+	static final List<Class<?>> ZONED_TAKES = List.of(OffsetDateTime.class, ZonedDateTime.class, Instant.class);
+
+	private final OracleScalar declared;
+
+	Family(OracleScalar declared) {
+		this.declared = declared;
+	}
+
+	public OracleScalar declared() {
+		return declared;
+	}
+
+	/** The Java types this family takes (#507), or {@code null} for one whose own refusals decide, as a {@code RAW}. */
+	abstract List<Class<?>> takes();
+
+	/** A refusal of this family's own when sent, which comes before the table's, or {@code null}. */
+	String sentOwn(Class<?> javaType) {
+		return null;
+	}
+
+	/** As {@link #sentOwn}, read. */
+	String readOwn(Class<?> javaType) {
+		return null;
+	}
+
+	/** As {@link #sentOwn}, both ways. */
+	String bothWaysOwn(Class<?> javaType) {
+		return null;
+	}
+
+	public String timeZoneRefusal(Class<?> javaType) {
+		return null;
+	}
+
+	public String refusal(Class<?> javaType, OracleType.Direction direction) {
+		if (javaType == null) {
+			return null;
+		}
+		switch (direction) {
+			case SENT -> {
+				String own = sentOwn(javaType);
+				return own != null ? own : familyRefusal(javaType, false);
+			}
+			case READ -> {
+				String own = readOwn(javaType);
+				return own != null ? own : familyRefusal(javaType, true);
+			}
+			default -> {
+				String own = bothWaysOwn(javaType);
+				if (own != null) {
+					return own;
+				}
+				// an attribute's binding serves both ways, and a value sent is checked again as it is (#507): a String
+				// reads a DATE attribute, and is refused when it would write one
+				String sent = familyRefusal(javaType, false);
+				return sent == null || familyRefusal(javaType, true) == null ? null : sent;
+			}
+		}
+	}
+
+	/**
+	 * Why this type does not take {@code javaType}, or {@code null} (#507): each Oracle type takes the Java types of its
+	 * family, and, read, a {@code String} too, the text of any value but bytes and a {@code BOOLEAN} (#199). Before, a
+	 * pair no refusal named went to the driver: a {@code Period} reached an {@code INTERVAL DAY TO SECOND} attribute as
+	 * another value on each call, a {@code byte[]} a {@code VARCHAR2} element as its {@code toString()}, an
+	 * {@code Integer} 42 a {@code BOOLEAN} {@code IN OUT} as {@code FALSE} on 12.2; the others failed with the driver's
+	 * or Oracle's error, naming neither type. A declared supertype, as {@code Number} or {@code CharSequence}, is taken
+	 * where one of its subtypes is, and its value checked when sent; {@code Object} has its own refusal (#441).
+	 *
+	 * @param read whether the value is only read: an {@code OUT}, a return value, a cursor's column
+	 */
+	private String familyRefusal(Class<?> javaType, boolean read) {
+		OracleScalar oracle = declared;
+		List<Class<?>> takes = takes();
+		if (takes == null || javaType == Object.class) {
+			return null;
+		}
+		Class<?> type = boxed(javaType);
+		// a BOOLEAN's text was "true" as a parameter and "1" as an attribute or an element: not one form (#507)
+		if (read && type == String.class && !oracle.isBlob() && !oracle.isBoolean()) {
+			return null;
+		}
+		// read, a supertype holds what the database gives: a CharSequence a text's String, a Number a number's
+		boolean narrowed = read && ((type == CharSequence.class && !oracle.isText())
+				|| (type == Number.class && !oracle.isNumber()));
+		for (Class<?> taken : takes) {
+			if (taken.isAssignableFrom(type) || (type.isAssignableFrom(taken) && !narrowed)) {
+				return null;
+			}
+		}
+		if (oracle.type() != null && timeZoneRefusal(type) != null) {
+			// a date or a time with a time zone, or without one, has a refusal of its own, which every path checks
+			return null;
+		}
+		String kind = oracle.isNumber() ? "a number" : oracle.isText() ? "a text" : oracle.isRowid() ? "a ROWID's text"
+				: oracle.isDateTime() ? "a date and a time" : oracle.isBlob() ? "bytes" : "a " + oracle.javaTypeFor();
+		return oracle.withArticle() + ", which takes " + kind + ", and " + articled(javaType) + " is not one: declare "
+				+ OracleScalar.either(oracle.javaTypesToDeclare())
+				+ (oracle.isText() ? ", formatting the value in Java as the routine expects it," : ",")
+				+ " or a converter with @PlsqlConvert whose database type is one of them";
+	}
+
+	static Class<?> boxed(Class<?> type) {
+		if (!type.isPrimitive()) {
+			return type;
+		}
+		return type == int.class ? Integer.class : type == long.class ? Long.class : type == double.class
+				? Double.class : type == float.class ? Float.class : type == boolean.class ? Boolean.class
+						: type == char.class ? Character.class : type == short.class ? Short.class
+								: type == byte.class ? Byte.class : type;
+	}
+
+	/** A {@code Character} or a {@code char}, a text of one character to the driver (#496). */
+	static boolean isCharacter(Class<?> javaType) {
+		return javaType == Character.class || javaType == char.class;
+	}
+
+	/** As a refusal names a text's Java type: {@code a String}, {@code a Character}, {@code a char}. */
+	static String textName(Class<?> javaType) {
+		return isCharacter(javaType) ? "a " + javaType.getSimpleName() : "a String";
+	}
+
+	static boolean isDateTime(Class<?> type) {
+		return type == LocalDate.class || type == LocalDateTime.class || type == LocalTime.class
+				|| type == OffsetDateTime.class || type == OffsetTime.class || type == ZonedDateTime.class
+				|| type == Instant.class || java.util.Date.class.isAssignableFrom(type);
+	}
+
+	static String articled(Class<?> type) {
+		return TextConversions.articledName(type.getSimpleName());
+	}
+
+	/** The type as a refusal of a time zone names it: as the dictionary spells it, in upper case. */
+	String upperType() {
+		return declared.type().toUpperCase(Locale.ROOT);
+	}
+}

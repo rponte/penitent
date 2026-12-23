@@ -167,23 +167,7 @@ public final class ScalarCodec {
 	 *        as in {@code TIMESTAMP(6) WITH TIME ZONE}
 	 */
 	public static String temporalRefusal(String oracleType, Class<?> javaType) {
-		if (oracleType.startsWith("TIMESTAMP") && oracleType.contains(" WITH ")) {
-			// java.util.Date, java.sql.Date and java.sql.Timestamp go to the driver without a time zone too
-			return javaType == LocalDateTime.class || javaType == LocalDate.class
-					|| java.util.Date.class.isAssignableFrom(javaType)
-					? javaType.getSimpleName() + " has no time zone; declare OffsetDateTime, ZonedDateTime or Instant"
-					: null;
-		}
-		if (oracleType.equals("DATE") || oracleType.startsWith("TIMESTAMP")) {
-			if (javaType == Instant.class) {
-				return "Instant would need a time zone that " + oracleType + " does not store; declare LocalDateTime";
-			}
-			return javaType == OffsetDateTime.class || javaType == ZonedDateTime.class
-					? javaType.getSimpleName() + " would lose the time zone, which " + oracleType
-							+ " does not store; declare LocalDateTime"
-					: null;
-		}
-		return null;
+		return OracleType.of(OracleScalar.of(oracleType)).timeZoneRefusal(javaType);
 	}
 
 	/**
