@@ -460,6 +460,14 @@ public final class ScalarCodec {
 			return null;
 		}
 
+		/**
+		 * Whether {@code annotation} declares a literal, either: {@code nullAs} alone declares none, and a block's
+		 * {@code Boolean} then stays PL/SQL's {@code BOOLEAN} (#553).
+		 */
+		public static boolean declaresLiterals(PlsqlBoolean annotation) {
+			return annotation != null && (!annotation.trueValue().isBlank() || !annotation.falseValue().isBlank());
+		}
+
 		private static String blankAsType(String literal) {
 			return literal.isBlank() ? null : literal;
 		}

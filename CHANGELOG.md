@@ -188,6 +188,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `@PlsqlBlock`'s `Boolean`, `:result` or bind, with `@PlsqlBoolean(nullAs = ...)` and no literals is PL/SQL's
+  `BOOLEAN`, as a routine's is ([#553](https://github.com/rponte/penitent/issues/553)). The annotation's presence
+  made it a text, sent as `Y`/`N`, and a block that assigned a `BOOLEAN` to `:result` failed with `PLS-00382`.
 - The warning that driver 23 reads a `@PlsqlBlock`'s `null` `BOOLEAN` `:result` as `true` or `false` before 23ai is
   given for such a database even when the method was called first on 23ai or later
   ([#440](https://github.com/rponte/penitent/issues/440)), as an interface used against a 26ai and a 12.2 is. Each

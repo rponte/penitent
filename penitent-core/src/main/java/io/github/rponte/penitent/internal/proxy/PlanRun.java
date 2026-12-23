@@ -497,7 +497,8 @@ final class PlanRun {
 				// checked when it was made; the driver parses it into OSON, Oracle's binary form, before sending it
 				statement.setObject(position, ((PlsqlJson) value).text(), Jdbc.ORACLE_JSON);
 			}
-		} else if (literals == null && (javaType == boolean.class || javaType == Boolean.class)) {
+		} else if (!ValueConversion.declaresLiterals(literals)
+				&& (javaType == boolean.class || javaType == Boolean.class)) {
 			log.bound(slot, value);
 			statement.setObject(position, value, Jdbc.ORACLE_PLSQL_BOOLEAN);
 		} else {

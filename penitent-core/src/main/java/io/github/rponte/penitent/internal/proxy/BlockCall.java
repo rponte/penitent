@@ -20,6 +20,7 @@ import io.github.rponte.penitent.internal.binding.JavaProperties;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
+import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.metadata.BlockMetadata;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.OutParameters;
@@ -287,7 +288,7 @@ final class BlockCall {
 		return new CallPlan.BlockSlot(index, parameter, name, position, output, cursor, literals, applied, sent,
 				carriedClassOf(parameter), carriedTypeOf(parameter), declared,
 				output ? JavaTarget.ofBlockOutput(parameter, name, applied) : null,
-				output && !cursor && declared == null ? scalarSqlType(sent, literals != null) : 0);
+				output && !cursor && declared == null ? scalarSqlType(sent, ValueConversion.declaresLiterals(literals)) : 0);
 	}
 
 	/** The slot of {@code :result}: a cursor, the type {@code resultType} names, or a scalar by its Java type. */
@@ -491,7 +492,7 @@ final class BlockCall {
 	private int resultSqlType(Method method) {
 		AppliedConverter applied = scalarInBlock(RoutineMetadata.converterOfReturn(method, types.converters()), method);
 		return scalarSqlType(applied == null ? ReturnType.of(method) : applied.databaseType(),
-				method.isAnnotationPresent(PlsqlBoolean.class));
+				ValueConversion.declaresLiterals(method.getAnnotation(PlsqlBoolean.class)));
 	}
 
 	/** The SQL type a scalar output is registered with, from its Java type: {@code :result} and a {@code PlsqlOut}. */
