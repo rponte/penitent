@@ -17,13 +17,13 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
 /**
  * A call, compiled once for a method, what it calls and the connection's profile, and run on every call by
- * {@link PlanRun} (architecture decision 0003): the method and the {@link Source} it was compiled from; and, for each
- * argument, its {@link Slot}, and for the return value its target and carrier, what a call would otherwise resolve
- * again each time, from the method by reflection and from the description. {@link CallPlans} keeps it, and builds it
+ * {@link PlanRun} (architecture decision 0003): the method and the {@link Source} it was compiled from; and a
+ * {@link Slot} for each value it sends or reads, and for its result, what a call would otherwise resolve again each
+ * time, from the method by reflection and from the description. {@link CallPlans} keeps it, and builds it
  * again when the description changes. What depends on the value, whether a text goes as a LOB and whether it is null,
  * is decided by each run.
  */
-record CallPlan(Method method, Source source, List<Slot> slots, JavaTarget result, Carrier resultCarrier) {
+record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 
 	CallPlan {
 		slots = List.copyOf(slots);
@@ -54,13 +54,28 @@ record CallPlan(Method method, Source source, List<Slot> slots, JavaTarget resul
 	}
 
 	/**
-	 * One argument: its Java parameter, its description, its positions, its {@code @PlsqlBoolean}, its converter, its
-	 * Oracle type as the conversions decide by, for an {@code OUT} or an {@code IN OUT} the target its value is read
-	 * into, and the carrier the connection's driver takes it through, or {@code null} where the driver binds it as it
-	 * is.
+	 * A value the call sends or reads, at {@link #index}, the Java argument's, or {@link #RESULT} for the return value.
+	 * A routine's slot binds and reads by its description, a block's by the type it declares or its Java type; decision
+	 * 0002's {@code OracleType} makes the two kinds one (#550).
 	 */
-	record Slot(Parameter java, Argument argument, StatementLayout.Positions positions, PlsqlBoolean literals,
-			AppliedConverter converter, OracleScalar scalar, JavaTarget out, Carrier carrier) {
+	sealed interface Slot {
+
+		/** The index of the result's slot, which has no Java argument. */
+		int RESULT = -1;
+
+		/** The Java argument's index, or {@link #RESULT}. */
+		int index();
+	}
+
+	/**
+	 * A routine's argument, or its return value: its index, its Java parameter ({@code null} for the return value), its
+	 * description, its positions, its {@code @PlsqlBoolean}, its converter, its Oracle type as the conversions decide
+	 * by, for an {@code OUT}, an {@code IN OUT} or the return value the target its value is read into, and the carrier
+	 * the connection's driver takes it through, or {@code null} where the driver binds it as it is.
+	 */
+	record RoutineSlot(int index, Parameter java, Argument argument, StatementLayout.Positions positions,
+			PlsqlBoolean literals, AppliedConverter converter, OracleScalar scalar, JavaTarget out, Carrier carrier)
+			implements Slot {
 	}
 
 	/**
@@ -72,22 +87,28 @@ record CallPlan(Method method, Source source, List<Slot> slots, JavaTarget resul
 		Parameter[] parameters = method.getParameters();
 		List<Slot> slots = new ArrayList<>(parameters.length);
 		for (int i = 0; i < parameters.length; i++) {
-			slots.add(slot(method, parameters[i], routine.parameters().get(i), layout.argument(i), converters,
+			slots.add(slot(i, method, parameters[i], routine.parameters().get(i), layout.argument(i), converters,
 					carriers));
 		}
-		boolean returns = layout.result() != StatementLayout.Positions.NONE;
-		return new CallPlan(method, new Routine(routine, layout), slots,
-				returns ? JavaTarget.ofReturn(method, converters) : null,
-				returns ? routine.returnValue().flatMap(carriers::of).orElse(null) : null);
+		RoutineSlot result = null;
+		if (layout.result() != StatementLayout.Positions.NONE) {
+			Argument returned = routine.returnValue().orElseThrow();
+			result = new RoutineSlot(Slot.RESULT, null, returned,
+					new StatementLayout.Positions(StatementLayout.Positions.NONE, layout.result()),
+					method.getAnnotation(PlsqlBoolean.class), null, RoutineCall.scalarOf(returned),
+					JavaTarget.ofReturn(method, converters), carriers.of(returned).orElse(null));
+		}
+		return new CallPlan(method, new Routine(routine, layout), slots, result);
 	}
 
 	/**
-	 * The slot of {@code java}, {@code method}'s parameter that binds {@code argument} at {@code positions}; without a
-	 * carrier when {@code carriers} is {@code null}, for a value that is written elsewhere, not bound.
+	 * The slot of {@code java}, {@code method}'s {@code index}-th parameter, that binds {@code argument} at
+	 * {@code positions}; without a carrier when {@code carriers} is {@code null}, for a value that is written elsewhere,
+	 * not bound.
 	 */
-	static Slot slot(Method method, Parameter java, Argument argument, StatementLayout.Positions positions,
-			PlsqlConverters converters, Carriers carriers) {
-		return new Slot(java, argument, positions, java.getAnnotation(PlsqlBoolean.class),
+	static RoutineSlot slot(int index, Method method, Parameter java, Argument argument,
+			StatementLayout.Positions positions, PlsqlConverters converters, Carriers carriers) {
+		return new RoutineSlot(index, java, argument, positions, java.getAnnotation(PlsqlBoolean.class),
 				RoutineMetadata.converterOf(method, java, converters), RoutineCall.scalarOf(argument),
 				argument.isOut() ? JavaTarget.ofOut(method, java, argument, converters) : null,
 				carriers == null ? null : carriers.of(argument).orElse(null));

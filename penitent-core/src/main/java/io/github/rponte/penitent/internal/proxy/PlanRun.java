@@ -57,22 +57,22 @@ final class PlanRun {
 
 	private Object call(RoutineMetadata routine, Object[] args, Connection connection, CallPlan plan,
 			CallListener log) {
-		boolean expectsResult = plan.result() != null;
-		StatementLayout layout = plan.routine().layout();
-		String sql = layout.statement().sql();
+		CallPlan.RoutineSlot returned = (CallPlan.RoutineSlot) plan.result();
+		boolean expectsResult = returned != null;
+		String sql = plan.source().sql();
 
 		try (CallableStatement statement = connection.prepareCall(sql)) {
 
 			if (expectsResult) {
 				try {
-					registerOut(statement, layout.result(), routine.returnValue().orElseThrow(),
-							plan.resultCarrier(), routine.schema(), connection);
+					registerOut(statement, returned.positions().out(), returned.argument(), returned.carrier(),
+							routine.schema(), connection);
 				} catch (DriverFailure e) {
 					throw bindingFailure(e, "the return value of " + routine.qualifiedName(), sql);
 				}
 			}
 			for (int i = 0; i < args.length; i++) {
-				CallPlan.Slot argument = plan.slots().get(i);
+				CallPlan.RoutineSlot argument = (CallPlan.RoutineSlot) plan.slots().get(i);
 				Argument parameter = argument.argument();
 				StatementLayout.Positions slot = argument.positions();
 				PlsqlBoolean literals = argument.literals();
@@ -118,8 +118,8 @@ final class PlanRun {
 				Object result = null;
 				if (expectsResult) {
 					try {
-						result = decoder.decodeValue(statement, layout.result(),
-								routine.returnValue().orElseThrow(), plan.result(), routine, connection, log, null);
+						result = decoder.decodeValue(statement, returned.positions().out(), returned.argument(),
+								returned.out(), routine, connection, log, null);
 					} catch (ScalarCodec.ConversionException e) {
 						throw new PlsqlMappingException("the return value of " + routine.qualifiedName() + ": "
 								+ e.getMessage(), e);
@@ -127,7 +127,7 @@ final class PlanRun {
 				}
 				if (outs != null) {
 					for (int i = 0; i < outs.length; i++) {
-						if (plan.slots().get(i).out() != null) {
+						if (((CallPlan.RoutineSlot) plan.slots().get(i)).out() != null) {
 							PlsqlOutAccess.set((PlsqlOut<?>) args[i], outs[i]);
 						}
 					}
@@ -160,7 +160,7 @@ final class PlanRun {
 	 * The value that actually goes to the database. A whole collection that is null does not go through the converter.
 	 * A JSON value goes as its text, which {@link JsonCodec#text} writes from a {@code Map}, a {@code List} or a scalar.
 	 */
-	static Object toDatabase(Object value, CallPlan.Slot argument, RoutineMetadata routine) {
+	static Object toDatabase(Object value, CallPlan.RoutineSlot argument, RoutineMetadata routine) {
 		Argument parameter = argument.argument();
 		Object converted = textOfDocument(converted(argument.converter(), value, parameter.name(), routine));
 		if (!parameter.isJson()) {
@@ -208,7 +208,7 @@ final class PlanRun {
 			CallPlan plan, Connection connection, CallListener log) throws SQLException {
 		Object[] outs = null;
 		for (int i = 0; i < args.length; i++) {
-			CallPlan.Slot argument = plan.slots().get(i);
+			CallPlan.RoutineSlot argument = (CallPlan.RoutineSlot) plan.slots().get(i);
 			if (argument.out() != null) {
 				Argument parameter = argument.argument();
 				if (outs == null) {
@@ -240,7 +240,7 @@ final class PlanRun {
 	}
 
 	/** Binds {@code value} to {@code parameter}, and returns it as bound. */
-	private Object bindValue(CallableStatement statement, int position, Object value, CallPlan.Slot argument,
+	private Object bindValue(CallableStatement statement, int position, Object value, CallPlan.RoutineSlot argument,
 			PlsqlBoolean literals, RoutineMetadata routine, Connection connection, CallListener log)
 			throws SQLException {
 		Argument parameter = argument.argument();

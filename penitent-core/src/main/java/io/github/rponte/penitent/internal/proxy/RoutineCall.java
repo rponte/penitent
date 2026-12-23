@@ -262,7 +262,7 @@ final class RoutineCall {
 	Object encodeParameter(Method method, int index, Object value, Connection connection) throws SQLException {
 		RoutineMetadata routine = describeOnce(method, connection);
 		Argument target = routine.parameters().get(index);
-		CallPlan.Slot argument = CallPlan.slot(method, method.getParameters()[index], target,
+		CallPlan.RoutineSlot argument = CallPlan.slot(index, method, method.getParameters()[index], target,
 				new StatementLayout.Positions(StatementLayout.Positions.NONE, StatementLayout.Positions.NONE),
 				types.converters(), null);
 		Object encoded = encoder.encodeForWriting(PlanRun.toDatabase(value, argument, routine), target,
