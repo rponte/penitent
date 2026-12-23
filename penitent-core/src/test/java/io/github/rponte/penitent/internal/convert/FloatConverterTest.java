@@ -10,7 +10,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class FloatConverterTest {
 
@@ -48,9 +47,9 @@ class FloatConverterTest {
 	@Test
 	@DisplayName("through the codec: also works for float; null stays null, and in float it is an error")
 	void through_codec() {
-		assertThat(ScalarCodec.decode(1.5f, float.class, ValueConversion.DEFAULT, null)).isEqualTo(1.5f);
-		assertThat(ScalarCodec.decode(null, Float.class, ValueConversion.DEFAULT, null)).isNull();
-		assertThatThrownBy(() -> ScalarCodec.decode(null, float.class, ValueConversion.DEFAULT, null))
+		assertThat(ScalarCodec.decode(1.5f, float.class, null, null)).isEqualTo(1.5f);
+		assertThat(ScalarCodec.decode(null, Float.class, null, null)).isNull();
+		assertThatThrownBy(() -> ScalarCodec.decode(null, float.class, null, null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("NULL does not fit in float; declare Float");
 	}

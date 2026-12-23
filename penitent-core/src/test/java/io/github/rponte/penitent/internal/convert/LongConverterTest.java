@@ -9,7 +9,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class LongConverterTest {
 
@@ -35,7 +34,7 @@ class LongConverterTest {
 		assertThatThrownBy(() -> converter.fromDatabase(new BigDecimal("7.5"))).isInstanceOf(ArithmeticException.class);
 		assertThatThrownBy(() -> converter.fromDatabase(new BigDecimal("9223372036854775808")))
 				.isInstanceOf(ArithmeticException.class);
-		assertThatThrownBy(() -> ScalarCodec.decode(new BigDecimal("7.5"), Long.class, ValueConversion.DEFAULT, null))
+		assertThatThrownBy(() -> ScalarCodec.decode(new BigDecimal("7.5"), Long.class, null, null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("cannot convert '7.5' to java.lang.Long");
 	}
@@ -43,9 +42,9 @@ class LongConverterTest {
 	@Test
 	@DisplayName("through the codec: also works for long; null stays null, and in long it is an error")
 	void through_codec() {
-		assertThat(ScalarCodec.decode(new BigDecimal("7"), long.class, ValueConversion.DEFAULT, null)).isEqualTo(7L);
-		assertThat(ScalarCodec.decode(null, Long.class, ValueConversion.DEFAULT, null)).isNull();
-		assertThatThrownBy(() -> ScalarCodec.decode(null, long.class, ValueConversion.DEFAULT, null))
+		assertThat(ScalarCodec.decode(new BigDecimal("7"), long.class, null, null)).isEqualTo(7L);
+		assertThat(ScalarCodec.decode(null, Long.class, null, null)).isNull();
+		assertThatThrownBy(() -> ScalarCodec.decode(null, long.class, null, null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("NULL does not fit in long; declare Long");
 	}

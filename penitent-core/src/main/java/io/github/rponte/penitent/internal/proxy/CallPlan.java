@@ -139,7 +139,7 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 	 * {@code literals} declares a literal, which makes it a text, as the block registers and binds it (#457, #553).
 	 */
 	static BooleanStrategy blockFlagOf(PlsqlBoolean literals) {
-		return ScalarCodec.ValueConversion.declaresLiterals(literals) ? BooleanStrategy.text(literals)
+		return BooleanStrategy.declaresLiterals(literals) ? BooleanStrategy.text(literals)
 				: BooleanStrategy.nativeBoolean(literals);
 	}
 

@@ -9,7 +9,6 @@ import java.math.BigInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class BigIntegerConverterTest {
 
@@ -34,8 +33,8 @@ class BigIntegerConverterTest {
 	@Test
 	@DisplayName("through the codec: null stays null")
 	void null_value() {
-		assertThat(ScalarCodec.encode(null, ValueConversion.DEFAULT)).isNull();
-		assertThat(ScalarCodec.decode(null, BigInteger.class, ValueConversion.DEFAULT, null)).isNull();
+		assertThat(ScalarCodec.encode(null, null)).isNull();
+		assertThat(ScalarCodec.decode(null, BigInteger.class, null, null)).isNull();
 	}
 
 	@Test

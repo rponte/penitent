@@ -19,7 +19,6 @@ import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
@@ -118,7 +117,7 @@ final class ValueEncoder {
 	/** A scalar, whose refusal, such as a date beyond Oracle's range, names the parameter as {@code requireFinite} does. */
 	private static Object encodeScalar(Object value, Argument target) {
 		try {
-			return ScalarCodec.encode(value, ValueConversion.DEFAULT);
+			return ScalarCodec.encode(value, null);
 		} catch (ScalarCodec.ConversionException e) {
 			throw new PlsqlMappingException((target.name() == null ? "the value it returns" : target.name()) + " is "
 					+ target.dataType() + ": " + e.getMessage(), e);
@@ -231,7 +230,7 @@ final class ValueEncoder {
 				encoded = flag instanceof BooleanStrategy.NativeBoolean ? (value ? java.math.BigDecimal.ONE
 						: java.math.BigDecimal.ZERO) : flag.toDatabase(value);
 			} else {
-				encoded = ScalarCodec.encode(element, ValueConversion.DEFAULT);
+				encoded = ScalarCodec.encode(element, null);
 			}
 			if (!OracleNumberLimits.isBinaryFloatingPoint(type.scalarElement())) {
 				OracleNumberLimits.requireWithinIfNumber(encoded);

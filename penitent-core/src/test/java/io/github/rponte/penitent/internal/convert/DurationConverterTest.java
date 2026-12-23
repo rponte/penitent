@@ -9,7 +9,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import oracle.sql.INTERVALDS;
 
 class DurationConverterTest {
@@ -24,7 +23,7 @@ class DurationConverterTest {
 		Object written = converter.toDatabase(VALUE);
 
 		assertThat(written).isInstanceOf(INTERVALDS.class);
-		assertThat(ScalarCodec.decode(written, Duration.class, ValueConversion.DEFAULT, null)).isEqualTo(VALUE);
+		assertThat(ScalarCodec.decode(written, Duration.class, null, null)).isEqualTo(VALUE);
 	}
 
 	@Test
@@ -33,6 +32,6 @@ class DurationConverterTest {
 		assertThatThrownBy(() -> converter.fromDatabase("PT2H"))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessage("cannot convert java.lang.String to java.time.Duration");
-		assertThat(ScalarCodec.decode(null, Duration.class, ValueConversion.DEFAULT, null)).isNull();
+		assertThat(ScalarCodec.decode(null, Duration.class, null, null)).isNull();
 	}
 }

@@ -9,7 +9,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class ShortConverterTest {
 
@@ -29,7 +28,7 @@ class ShortConverterTest {
 	void does_not_fit() {
 		assertThatThrownBy(() -> converter.fromDatabase(new BigDecimal("7.5"))).isInstanceOf(ArithmeticException.class);
 		assertThatThrownBy(() -> converter.fromDatabase(new BigDecimal("32768"))).isInstanceOf(ArithmeticException.class);
-		assertThatThrownBy(() -> ScalarCodec.decode(new BigDecimal("32768"), Short.class, ValueConversion.DEFAULT, null))
+		assertThatThrownBy(() -> ScalarCodec.decode(new BigDecimal("32768"), Short.class, null, null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("cannot convert '32768' to java.lang.Short");
 	}
@@ -37,9 +36,9 @@ class ShortConverterTest {
 	@Test
 	@DisplayName("through the codec: also for short; null stays null, and in short it is an error")
 	void through_the_codec() {
-		assertThat(ScalarCodec.decode(new BigDecimal("7"), short.class, ValueConversion.DEFAULT, null)).isEqualTo((short) 7);
-		assertThat(ScalarCodec.decode(null, Short.class, ValueConversion.DEFAULT, null)).isNull();
-		assertThatThrownBy(() -> ScalarCodec.decode(null, short.class, ValueConversion.DEFAULT, null))
+		assertThat(ScalarCodec.decode(new BigDecimal("7"), short.class, null, null)).isEqualTo((short) 7);
+		assertThat(ScalarCodec.decode(null, Short.class, null, null)).isNull();
+		assertThatThrownBy(() -> ScalarCodec.decode(null, short.class, null, null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("NULL does not fit in short; declare Short");
 	}

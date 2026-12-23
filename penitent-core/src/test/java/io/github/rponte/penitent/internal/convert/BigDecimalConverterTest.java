@@ -10,7 +10,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class BigDecimalConverterTest {
 
@@ -40,7 +39,7 @@ class BigDecimalConverterTest {
 	void invalid() {
 		assertThatThrownBy(() -> converter.fromDatabase("abc")).isInstanceOf(NumberFormatException.class);
 		assertThatThrownBy(() -> converter.fromDatabase(Double.NaN)).isInstanceOf(NumberFormatException.class);
-		assertThatThrownBy(() -> ScalarCodec.decode("abc", BigDecimal.class, ValueConversion.DEFAULT, null))
+		assertThatThrownBy(() -> ScalarCodec.decode("abc", BigDecimal.class, null, null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("cannot convert 'abc'");
 	}
@@ -56,6 +55,6 @@ class BigDecimalConverterTest {
 	@Test
 	@DisplayName("through the codec: null stays null")
 	void null_value() {
-		assertThat(ScalarCodec.decode(null, BigDecimal.class, ValueConversion.DEFAULT, null)).isNull();
+		assertThat(ScalarCodec.decode(null, BigDecimal.class, null, null)).isNull();
 	}
 }

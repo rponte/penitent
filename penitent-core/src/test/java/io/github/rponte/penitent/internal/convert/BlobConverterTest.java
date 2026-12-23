@@ -11,7 +11,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 
 class BlobConverterTest {
 
@@ -35,6 +34,6 @@ class BlobConverterTest {
 		assertThatThrownBy(() -> converter.fromDatabase("x"))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessage("cannot convert java.lang.String to byte[]");
-		assertThat(ScalarCodec.decode(null, Blob.class, ValueConversion.DEFAULT, null)).isNull();
+		assertThat(ScalarCodec.decode(null, Blob.class, null, null)).isNull();
 	}
 }

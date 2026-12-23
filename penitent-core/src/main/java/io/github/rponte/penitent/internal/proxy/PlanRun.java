@@ -23,7 +23,6 @@ import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.driver.Carrier;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
@@ -328,7 +327,7 @@ final class PlanRun {
 		// a character the database's character set has not, which Oracle would replace, silently (#460)
 		// a CLOB's text is checked as it goes in the temporary LOB, which the encoder made of it
 		DatabaseCharset.requireHeld(bindable instanceof java.sql.Clob && !(bindable instanceof java.sql.NClob)
-				? ScalarCodec.encode(value, ScalarCodec.ValueConversion.DEFAULT) : bindable, argument.scalar(),
+				? ScalarCodec.encode(value, argument.flag()) : bindable, argument.scalar(),
 				parameter.name() + " of " + routine.qualifiedName(), connection);
 		log.bound(argument, bindable);
 		Carrier carrier = argument.carrier();
@@ -505,7 +504,7 @@ final class PlanRun {
 		} else {
 			Object bindable;
 			try {
-				bindable = ScalarCodec.encode(value, ValueConversion.of(slot.flag()));
+				bindable = ScalarCodec.encode(value, slot.flag());
 			} catch (ScalarCodec.ConversionException e) {
 				// such as a date beyond Oracle's range, named as the block's other refusals are
 				throw new PlsqlMappingException("parameter " + name + ": " + e.getMessage(), e);
@@ -587,8 +586,8 @@ final class PlanRun {
 					: ScalarCodec.read(statement, position, read);
 			return applied == null
 					// a flag by the block's strategy, resolved as it was compiled (#457)
-					? ScalarCodec.decode(raw, target.type(), ValueConversion.of(flag), connection)
-					: applied.fromDatabase(ScalarCodec.decode(raw, applied.databaseType(), target.conversion(),
+					? ScalarCodec.decode(raw, target.type(), flag, connection)
+					: applied.fromDatabase(ScalarCodec.decode(raw, applied.databaseType(), flag,
 							connection));
 		}
 		Object raw = statement.getObject(position);

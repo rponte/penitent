@@ -6,11 +6,11 @@ import java.time.temporal.Temporal;
 import java.util.Collection;
 import java.util.List;
 
-import io.github.rponte.penitent.internal.convert.ScalarCodec.ValueConversion;
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
@@ -126,11 +126,11 @@ public final class RoutineValidation {
 	 * number (#197): before any value.
 	 */
 	private void requireLiteralsToAgree(Argument argument, PlsqlBoolean literals) {
-		String blanks = ValueConversion.blanksRefusal(literals);
+		String blanks = BooleanStrategy.blanksRefusal(literals);
 		if (blanks != null) {
 			throw new PlsqlMappingException(nameOf(argument) + ": " + blanks);
 		}
-		String refusal = argument.isNumeric() ? ValueConversion.numericLiteralRefusal(literals) : null;
+		String refusal = argument.isNumeric() ? BooleanStrategy.numericLiteralRefusal(literals) : null;
 		if (refusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + " is " + argument.dataType() + ", and " + refusal);
 		}		if (literals != null && OracleNumberLimits.isBinaryFloatingPoint(argument.dataType())) {
@@ -731,7 +731,7 @@ public final class RoutineValidation {
 		// a literal that is not a number, for a collection of numbers (#197), at any depth: its innermost element (#559)
 		CollectionType innermost = collection.innermost();
 		String literalRefusal = innermost.scalar() != null && innermost.scalar().isNumber()
-				? ValueConversion.numericLiteralRefusal(literals) : null;
+				? BooleanStrategy.numericLiteralRefusal(literals) : null;
 		if (literalRefusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + ": an element of " + innermost.bindName().replace("\"", "")
 					+ " is " + innermost.scalarElement() + ", and " + literalRefusal);
