@@ -186,8 +186,9 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 					+ " collection of %ROWTYPE works";
 		}
 
+		/** PL/SQL's {@code BOOLEAN}, as {@link OracleScalar} tells it, the one test of the library (#457). */
 		public boolean isBoolean() {
-			return "BOOLEAN".equals(dataType) || "PL/SQL BOOLEAN".equals(dataType);
+			return OracleScalar.of(dataType).isBoolean();
 		}
 
 		/** Oracle's JSON type, from 21c on, which a value crosses as its JSON text. */
@@ -284,11 +285,9 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 				"TIMESTAMP WITH TIME ZONE", "TIMESTAMP WITH LOCAL TIME ZONE", "INTERVAL DAY TO SECOND",
 				"INTERVAL YEAR TO MONTH", "RAW", "LONG RAW", "BLOB");
 
-		private static final java.util.Set<String> NUMERICS = java.util.Set.of("NUMBER", "FLOAT", "BINARY_INTEGER",
-				"PLS_INTEGER", "BINARY_DOUBLE", "BINARY_FLOAT");
-
+		/** A number, as {@link OracleScalar} tells it, the one test of the library (#457). */
 		public boolean isNumeric() {
-			return NUMERICS.contains(dataType);
+			return OracleScalar.of(dataType).isNumber();
 		}
 
 		/**

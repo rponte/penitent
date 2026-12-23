@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.log.CallLog;
 
 /**
@@ -59,7 +60,9 @@ final class NullBooleanOutputs {
 		try {
 			DatabaseMetaData metadata = connection.getMetaData();
 			int database = metadata.getDatabaseMajorVersion();
-			if (metadata.getDriverMajorVersion() >= 23 && database < 23 && WARNED.add(method)) {
+			// the rule of the driver's profile, which the carrier of #138 follows too (#457)
+			DriverProfile profile = new DriverProfile(metadata.getDriverMajorVersion(), database);
+			if (profile.misreadsNullBooleanOutputs() && WARNED.add(method)) {
 				CallLog.nullBooleanOutputMisread(what, metadata.getDriverVersion(), database);
 			}
 		} catch (SQLException e) {
