@@ -114,7 +114,7 @@ final class RoutineCall {
 		this.types = types;
 		this.encoder = encoder;
 		this.decoder = decoder;
-		this.run = new PlanRun(encoder, decoder);
+		this.run = new PlanRun(types, encoder, decoder);
 		this.routineNames = java.util.Arrays.stream(type.getMethods())
 				.filter(m -> !m.isDefault() && !java.lang.reflect.Modifier.isStatic(m.getModifiers())
 						&& !m.isAnnotationPresent(PlsqlBlock.class))
