@@ -113,10 +113,7 @@ public final class OracleDatetimeLimits {
 
 	private static void require(LocalDateTime fields, Object value, LocalDateTime utc) {
 		if (fields.isBefore(MIN) || fields.isAfter(MAX)) {
-			throw new ScalarCodec.ConversionException("the value " + value
-					+ (utc == null ? "" : ", which is " + utc + " in UTC,")
-					+ " is beyond the range of Oracle's dates, from January 1, 4712 BC (java.time's -4711-01-01) to"
-					+ " December 31, 9999: Oracle would store it as an invalid date, or as another date");
+			throw new Refusal.BeyondDateRange(value, utc).exception();
 		}
 	}
 }

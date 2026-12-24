@@ -59,8 +59,7 @@ public final class OracleNumberLimits {
 	 */
 	private static void requireFinite(double number, Object value) {
 		if (!Double.isFinite(number)) {
-			throw new ScalarCodec.ConversionException("a NUMBER holds no NaN nor infinity, and the value is " + value
-					+ ": declare it BINARY_DOUBLE or BINARY_FLOAT, or send a finite value");
+			throw new Refusal.NotFinite(value).exception();
 		}
 	}
 
@@ -102,8 +101,6 @@ public final class OracleNumberLimits {
 	}
 
 	private static ScalarCodec.ConversionException beyond(Object value, SQLException cause) {
-		return new ScalarCodec.ConversionException("the value " + value + " is beyond the range of Oracle's NUMBER, whose"
-				+ " magnitude goes from 1E-130 to just under 1E+126, besides 0: send a value within it, or declare the"
-				+ " Oracle type BINARY_DOUBLE, which holds up to about 1.8E+308", cause);
+		return new Refusal.BeyondNumberRange(value).exception(cause);
 	}
 }

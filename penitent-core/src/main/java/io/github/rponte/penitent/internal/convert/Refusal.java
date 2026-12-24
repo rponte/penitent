@@ -12,20 +12,93 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * naming where the value is (decision 0002, #573). A test asserts the kind and the fields; the words are in one
  * place, here, pinned by {@code ValueRefusalsTextTest} and {@code ValueRefusalsByPathTextTest}.
  *
- * <p>A refusal is thrown, as the {@link PlsqlMappingException} it always was, by {@link #exception(Where)}.
+ * <p>A refusal is thrown as the exception it always was: one that names where the value is, {@link Named}, as a
+ * {@link PlsqlMappingException}; one of the value alone, {@link Bare}, as a {@link ScalarCodec.ConversionException},
+ * which the path frames with where the value is.
  */
 public sealed interface Refusal {
 
-	/** The whole message: where the value is, as {@link Where#shown()}, then why it is refused. */
-	String message(Where where);
+	/** A refusal that names where the value is: its message starts with {@link Where#shown()}. */
+	sealed interface Named extends Refusal {
 
-	/** As it is thrown. */
-	default PlsqlMappingException exception(Where where) {
-		return new PlsqlMappingException(message(where));
+		/** The whole message: where the value is, as {@link Where#shown()}, then why it is refused. */
+		String message(Where where);
+
+		/** As it is thrown. */
+		default PlsqlMappingException exception(Where where) {
+			return new PlsqlMappingException(message(where));
+		}
+	}
+
+	/**
+	 * A refusal of the value alone, which the path frames with where it is, as {@code attribute N of T: } or
+	 * {@code element 2 of T: }: thrown as a {@link ScalarCodec.ConversionException}, which each path catches to frame.
+	 */
+	sealed interface Bare extends Refusal {
+
+		/** Why the value is refused, with no place: the path adds it. */
+		String message();
+
+		/** As it is thrown, for the path to frame. */
+		default ScalarCodec.ConversionException exception() {
+			return new ScalarCodec.ConversionException(message());
+		}
+
+		/** As it is thrown, with the failure that showed it. */
+		default ScalarCodec.ConversionException exception(Throwable cause) {
+			return new ScalarCodec.ConversionException(message(), cause);
+		}
+	}
+
+	/** A number beyond the magnitudes a {@code NUMBER} holds. */
+	record BeyondNumberRange(Object value) implements Bare {
+
+		@Override
+		public String message() {
+			return "the value " + value + " is beyond the range of Oracle's NUMBER, whose magnitude goes from 1E-130 to"
+					+ " just under 1E+126, besides 0: send a value within it, or declare the Oracle type BINARY_DOUBLE,"
+					+ " which holds up to about 1.8E+308";
+		}
+	}
+
+	/** {@code NaN} or an infinity, to a {@code NUMBER}, as an attribute or an element (#570). */
+	record NotFinite(Object value) implements Bare {
+
+		@Override
+		public String message() {
+			return "a NUMBER holds no NaN nor infinity, and the value is " + value
+					+ ": declare it BINARY_DOUBLE or BINARY_FLOAT, or send a finite value";
+		}
+	}
+
+	/** A date beyond Oracle's, as its fields, or, for one with a zone, as its instant in UTC. */
+	record BeyondDateRange(Object value, java.time.LocalDateTime utc) implements Bare {
+
+		@Override
+		public String message() {
+			return "the value " + value + (utc == null ? "" : ", which is " + utc + " in UTC,")
+					+ " is beyond the range of Oracle's dates, from January 1, 4712 BC (java.time's -4711-01-01) to"
+					+ " December 31, 9999: Oracle would store it as an invalid date, or as another date";
+		}
+	}
+
+	/**
+	 * An encoded value a {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT} does not hold: a number, or a flag's literal
+	 * of {@code @PlsqlBoolean} (#508, #555).
+	 */
+	record NotHeldEncoded(Object encoded, Number number, boolean single) implements Bare {
+
+		@Override
+		public String message() {
+			return (encoded instanceof Number ? "" : "the literal ") + BinaryFloatingPoint.shown(number)
+					+ " is not held by " + (single ? "a BINARY_FLOAT" : "a BINARY_DOUBLE") + ", which would get "
+					+ BinaryFloatingPoint.arrival(number, single) + " instead: declare a literal it holds with"
+					+ " @PlsqlBoolean";
+		}
 	}
 
 	/** A value of a class Penitent does not carry, held by a declaration of one it does, as {@code Object} (#206). */
-	record NotCarried(OracleScalar target, Class<?> valueType) implements Refusal {
+	record NotCarried(OracleScalar target, Class<?> valueType) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -37,7 +110,7 @@ public sealed interface Refusal {
 	}
 
 	/** A Java type the Oracle type does not take, as its family refuses it (#507). */
-	record OfType(String refusal) implements Refusal {
+	record OfType(String refusal) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -46,7 +119,7 @@ public sealed interface Refusal {
 	}
 
 	/** A text to a number that is not one read the same way on every session. */
-	record NumberText(OracleScalar target, String text) implements Refusal {
+	record NumberText(OracleScalar target, String text) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -61,7 +134,7 @@ public sealed interface Refusal {
 	}
 
 	/** A number with a fraction, to an integer, which Oracle would round. */
-	record IntegerFraction(OracleScalar target, Object value) implements Refusal {
+	record IntegerFraction(OracleScalar target, Object value) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -72,7 +145,7 @@ public sealed interface Refusal {
 	}
 
 	/** {@code NaN} or an infinity, to a text, whose text would be Java's (#570). */
-	record TextOfNonFinite(OracleScalar target, Object value) implements Refusal {
+	record TextOfNonFinite(OracleScalar target, Object value) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -84,7 +157,7 @@ public sealed interface Refusal {
 	}
 
 	/** A number with a fraction, to a text, which would need the session's decimal separator. */
-	record TextOfFraction(OracleScalar target, Object value) implements Refusal {
+	record TextOfFraction(OracleScalar target, Object value) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -97,7 +170,7 @@ public sealed interface Refusal {
 	}
 
 	/** A number a {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT} does not hold, and would approximate (#508). */
-	record NotExactBinary(OracleScalar target, Number number) implements Refusal {
+	record NotExactBinary(OracleScalar target, Number number) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -111,7 +184,7 @@ public sealed interface Refusal {
 	}
 
 	/** An interval's text that is neither Oracle's literal nor ISO 8601. */
-	record IntervalNotRead(OracleScalar target, String text) implements Refusal {
+	record IntervalNotRead(OracleScalar target, String text) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -123,7 +196,7 @@ public sealed interface Refusal {
 	}
 
 	/** A field of Oracle's day-to-second literal beyond its range, as hours above 23. */
-	record IntervalFieldRange(OracleScalar target, String text) implements Refusal {
+	record IntervalFieldRange(OracleScalar target, String text) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -133,7 +206,7 @@ public sealed interface Refusal {
 	}
 
 	/** A month above 11 in Oracle's year-to-month literal. */
-	record IntervalMonth(OracleScalar target, String text, BigInteger months) implements Refusal {
+	record IntervalMonth(OracleScalar target, String text, BigInteger months) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -143,7 +216,7 @@ public sealed interface Refusal {
 	}
 
 	/** Days or a time, in an ISO 8601 text to a year-to-month interval, which would drop them. */
-	record IntervalDaysOrTime(OracleScalar target, String text, boolean days, boolean time) implements Refusal {
+	record IntervalDaysOrTime(OracleScalar target, String text, boolean days, boolean time) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -157,7 +230,7 @@ public sealed interface Refusal {
 	 * More digits of a second's fraction than the interval holds, in a text or a {@link Duration}: beyond the 9 Oracle
 	 * holds at all, or beyond the type's precision, which Oracle rounds.
 	 */
-	record IntervalFraction(OracleScalar target, Object value, int digits, boolean beyondNine) implements Refusal {
+	record IntervalFraction(OracleScalar target, Object value, int digits, boolean beyondNine) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -173,7 +246,7 @@ public sealed interface Refusal {
 	}
 
 	/** More days or years than the interval's leading precision holds. */
-	record IntervalBeyond(OracleScalar target, Object value, BigInteger amount) implements Refusal {
+	record IntervalBeyond(OracleScalar target, Object value, BigInteger amount) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -184,7 +257,7 @@ public sealed interface Refusal {
 	}
 
 	/** A {@link Period} with days, to a year-to-month interval, which does not hold them. */
-	record PeriodWithDays(OracleScalar target, Period value) implements Refusal {
+	record PeriodWithDays(OracleScalar target, Period value) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -194,7 +267,7 @@ public sealed interface Refusal {
 	}
 
 	/** A value longer than its attribute's or element's declared length (#431), counted as {@code size}. */
-	record TooLong(OracleScalar target, String size) implements Refusal {
+	record TooLong(OracleScalar target, String size) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -207,7 +280,7 @@ public sealed interface Refusal {
 	 * A character the database's character set has not, which Oracle would replace (#460); {@code target} is
 	 * {@code null} for a block's parameter, which has no declared type.
 	 */
-	record CharacterNotHeld(OracleScalar target, String set, int codePoint, String instead) implements Refusal {
+	record CharacterNotHeld(OracleScalar target, String set, int codePoint, String instead) implements Named {
 
 		@Override
 		public String message(Where where) {
@@ -222,7 +295,7 @@ public sealed interface Refusal {
 	}
 
 	/** A parameter's value above the 32,767 bytes PL/SQL holds (#215), and the LOB to declare instead. */
-	record PlsqlSize(String type, String counted, long size, String lob) implements Refusal {
+	record PlsqlSize(String type, String counted, long size, String lob) implements Named {
 
 		@Override
 		public String message(Where where) {
