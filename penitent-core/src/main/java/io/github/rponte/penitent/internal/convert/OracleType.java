@@ -81,6 +81,29 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
 			throws java.sql.SQLException;
 
+	/**
+	 * The JDBC type a parameter or a return value of this type is bound and registered with, as {@link SqlTypes#of}
+	 * gives it for the type's name, kept once; {@link SqlTypes#NONE} for a type Penitent does not carry (#588).
+	 */
+	int sqlType();
+
+	/**
+	 * {@code bindable}, a parameter's value as encoded and checked, bound at {@code position}: with the type's own
+	 * setter, or as the type, which an {@code IN OUT} is registered with (#204). {@code inOut} when the parameter is
+	 * also an output (#510). A carrier, a composite, a collection and JSON are bound by the path, before (#588).
+	 */
+	void bind(java.sql.CallableStatement statement, int position, Object bindable, boolean inOut,
+			java.sql.Connection connection) throws java.sql.SQLException;
+
+	/**
+	 * Whether the driver sends {@code bound} as a LOB, from 32,767 bytes, so that an {@code IN OUT}'s output must be
+	 * registered as one, {@link #sentAsLobSqlType()} (#215).
+	 */
+	boolean sentAsLob(Object bound, io.github.rponte.penitent.internal.dialect.Session session);
+
+	/** The JDBC type an {@code IN OUT} sent as a LOB is registered with: a {@code BLOB} for bytes, a {@code CLOB}. */
+	int sentAsLobSqlType();
+
 	static OracleType of(OracleScalar declared) {
 		return OracleTypes.of(declared);
 	}

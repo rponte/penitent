@@ -44,6 +44,35 @@ abstract class Family {
 		return declared;
 	}
 
+	/** {@link SqlTypes#of} for the type's name, computed when first asked, as a type Penitent refuses has none. */
+	private int sqlType = UNREAD;
+
+	private static final int UNREAD = Integer.MIN_VALUE + 1;
+
+	public final int sqlType() {
+		int known = sqlType;
+		if (known == UNREAD) {
+			known = SqlTypes.of(declared.type());
+			sqlType = known;
+		}
+		return known;
+	}
+
+	/** As the parameter's type, which an {@code IN OUT} is registered with (#204): a family with a setter of its own overrides it. */
+	public void bind(java.sql.CallableStatement statement, int position, Object bindable, boolean inOut,
+			java.sql.Connection connection) throws java.sql.SQLException {
+		statement.setObject(position, ScalarCodec.forDriver(bindable, declared.type()));
+	}
+
+	/** Never, but for a text's or bytes' family. */
+	public boolean sentAsLob(Object bound, io.github.rponte.penitent.internal.dialect.Session session) {
+		return false;
+	}
+
+	public int sentAsLobSqlType() {
+		return java.sql.Types.CLOB;
+	}
+
 	/**
 	 * Two types are the same family of the same description: a record that holds one, a plan's slot or a collection,
 	 * stays equal to another that holds an equal one, whichever instance {@code OracleTypes} gave each (#582).

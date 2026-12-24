@@ -23,6 +23,8 @@ import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
+import io.github.rponte.penitent.internal.convert.OracleType;
+import io.github.rponte.penitent.internal.convert.SqlTypes;
 import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.driver.Carrier;
@@ -152,8 +154,8 @@ final class PlanRun {
 		if (plan.result() instanceof CallPlan.RoutineSlot returned) {
 			RoutineMetadata routine = plan.routine().routine();
 			try {
-				registerOut(statement, returned.positions().out(), returned.argument(), returned.carrier(),
-						routine.schema(), connection);
+				registerOut(statement, returned.positions().out(), returned.argument(), returned.type(),
+						returned.carrier(), routine.schema(), connection);
 			} catch (DriverFailure e) {
 				throw bindingFailure(e, "the return value of " + routine.qualifiedName(), sql);
 			}
@@ -184,13 +186,13 @@ final class PlanRun {
 				if (parameter.isIn()) {
 					Object bound = bindValue(statement, slot.in(), toDatabase(((PlsqlOut<?>) arg).get(), argument,
 							routine), argument, literals, routine, connection, session, log);
-					sentAsLob = PlsqlSizes.sentAsLob(bound, parameter, connection);
+					sentAsLob = argument.type().sentAsLob(bound, session);
 				}
 				if (sentAsLob) {
-					statement.registerOutParameter(slot.out(), parameter.dataType().endsWith("RAW") ? Types.BLOB
-							: Types.CLOB);
+					statement.registerOutParameter(slot.out(), argument.type().sentAsLobSqlType());
 				} else {
-					registerOut(statement, slot.out(), parameter, argument.carrier(), routine.schema(), connection);
+					registerOut(statement, slot.out(), parameter, argument.type(), argument.carrier(), routine.schema(),
+							connection);
 				}
 			} else {
 				bindValue(statement, slot.in(), toDatabase(arg, argument, routine), argument, literals, routine,
@@ -302,8 +304,8 @@ final class PlanRun {
 	}
 
 
-	private static void registerOut(CallableStatement statement, int position, Argument argument, Carrier carrier,
-			String schema, Connection connection) throws SQLException {
+	private static void registerOut(CallableStatement statement, int position, Argument argument, OracleType type,
+			Carrier carrier, String schema, Connection connection) throws SQLException {
 		if (carrier != null) {
 			carrier.registerOut(statement, position);
 		} else if (argument.isStruct() || argument.isCollection()) {
@@ -311,8 +313,17 @@ final class PlanRun {
 					bindTypeNameOf(argument, schema, connection));
 		} else {
 			// the form with a type name is for named types: with an empty name, a RAW yields ORA-17012
-			statement.registerOutParameter(position, Jdbc.sqlTypeOf(argument));
+			statement.registerOutParameter(position, sqlTypeOf(type, argument));
 		}
+	}
+
+	/** {@code type}'s JDBC type, kept with it (#588); none fails as a bug of Penitent's, as {@code Jdbc} does. */
+	private static int sqlTypeOf(OracleType type, Argument argument) {
+		int sqlType = type.sqlType();
+		if (sqlType == SqlTypes.NONE) {
+			throw Jdbc.noJdbcType(argument);
+		}
+		return sqlType;
 	}
 
 	/** Binds {@code value} to {@code parameter}, and returns it as bound. */
@@ -331,32 +342,16 @@ final class PlanRun {
 		log.bound(argument, bindable);
 		Carrier carrier = argument.carrier();
 		if (bindable == null) {
-			bindNull(statement, position, parameter, carrier, schema, connection);
+			bindNull(statement, position, parameter, argument.type(), carrier, schema, connection);
 		} else if (carrier != null) {
 			carrier.bind(statement, position, bindable);
-		} else if (parameter.isBoolean() && bindable instanceof Boolean) {
-			statement.setObject(position, bindable, Jdbc.ORACLE_PLSQL_BOOLEAN);
 		} else if (parameter.isJson()) {
 			// the JSON text, with the JSON type; as plain text, PLS-00306
 			bindJson(statement, position, bindable, parameter);
-		} else if (ValueEncoder.binaryFloatingPoint(parameter) && bindable instanceof Number number) {
-			// bound with its type: as the default NUMBER, a NaN or an infinity fails in the driver
-			Jdbc.setBinaryFloatingPoint(statement, position, number, parameter.dataType());
-		} else if (bindable instanceof String text
-				&& ("NVARCHAR2".equals(parameter.dataType()) || "NCHAR".equals(parameter.dataType()))) {
-			// in the national character set, which PL/SQL holds it in, as Oracle recommends: sent in the database's, a
-			// text failed above 32,767 bytes there, 10,922 characters of three bytes, though the parameter holds
-			// 16,383; and a database of a character set other than Unicode loses what it cannot hold (#215)
-			statement.setNString(position, text);
-		} else if (parameter.isOut() && "TIMESTAMP WITH LOCAL TIME ZONE".equals(parameter.dataType())) {
-			// an IN OUT as the type it is registered with, the instant's local time in the database's zone, as an
-			// element's: as a TIMESTAMP WITH TIME ZONE, the driver failed with ORA-17012 (#510). An IN goes as one,
-			// which Oracle converts
-			statement.setObject(position, io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec
-					.forComposite(parameter.dataType(), bindable, connection));
 		} else {
-			// as the parameter's type, which an IN OUT is registered with (#204)
-			statement.setObject(position, ScalarCodec.forDriver(bindable, parameter.dataType()));
+			// by its type: a BOOLEAN's code, a BINARY_*'s setter, a national text's, an IN OUT's local time zone
+			// (#510), or as the parameter's type, which an IN OUT is registered with (#204, #588)
+			argument.type().bind(statement, position, bindable, parameter.isOut(), connection);
 		}
 		return bindable;
 	}
@@ -403,14 +398,14 @@ final class PlanRun {
 	 * A null needs its type: that is what Oracle uses to resolve the version of an overloaded
 	 * routine, and without the name a composite or a collection yields {@code PLS-00306}.
 	 */
-	private static void bindNull(CallableStatement statement, int position, Argument target, Carrier carrier,
-			String schema, Connection connection) throws SQLException {
+	private static void bindNull(CallableStatement statement, int position, Argument target, OracleType type,
+			Carrier carrier, String schema, Connection connection) throws SQLException {
 		if (carrier != null) {
 			carrier.bindNull(statement, position);
 		} else if (target.isStruct() || target.isCollection()) {
 			statement.setNull(position, Jdbc.sqlTypeOf(target), bindTypeNameOf(target, schema, connection));
 		} else {
-			statement.setNull(position, Jdbc.sqlTypeOf(target));
+			statement.setNull(position, sqlTypeOf(type, target));
 		}
 	}
 

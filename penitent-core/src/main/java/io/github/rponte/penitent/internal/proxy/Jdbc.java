@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.sql.Types;
 
 import io.github.rponte.penitent.exception.PlsqlFailure;
+import io.github.rponte.penitent.internal.convert.SqlTypes;
 import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
@@ -16,14 +17,14 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 final class Jdbc {
 
 	/** From {@code OracleTypes}, repeated here so that the driver stays confined to {@link OracleArrays}. */
-	static final int ORACLE_BINARY_FLOAT = 100;
-	static final int ORACLE_BINARY_DOUBLE = 101;
-	static final int ORACLE_TIMESTAMPTZ = -101;
-	static final int ORACLE_TIMESTAMPLTZ = -102;
-	static final int ORACLE_INTERVALYM = -103;
-	static final int ORACLE_INTERVALDS = -104;
+	static final int ORACLE_BINARY_FLOAT = SqlTypes.BINARY_FLOAT;
+	static final int ORACLE_BINARY_DOUBLE = SqlTypes.BINARY_DOUBLE;
+	static final int ORACLE_TIMESTAMPTZ = SqlTypes.TIMESTAMPTZ;
+	static final int ORACLE_TIMESTAMPLTZ = SqlTypes.TIMESTAMPLTZ;
+	static final int ORACLE_INTERVALYM = SqlTypes.INTERVALYM;
+	static final int ORACLE_INTERVALDS = SqlTypes.INTERVALDS;
 	/** {@code OracleTypes.JSON}: the JSON type of Oracle 21c and later, which drivers 21 and later know. */
-	static final int ORACLE_JSON = 2016;
+	static final int ORACLE_JSON = SqlTypes.JSON;
 
 	/**
 	 * {@code OracleTypes.PLSQL_BOOLEAN}, for every {@code BOOLEAN} the library binds, not the standard
@@ -43,7 +44,7 @@ final class Jdbc {
 	 * database version. None of this applies to a column of a cursor, which the driver reads by the type
 	 * the database describes, with nothing bound: see {@link #execute}.
 	 */
-	static final int ORACLE_PLSQL_BOOLEAN = 252;
+	static final int ORACLE_PLSQL_BOOLEAN = SqlTypes.PLSQL_BOOLEAN;
 
 	private Jdbc() {
 	}
@@ -128,65 +129,27 @@ final class Jdbc {
 		}
 	}
 
-		static int sqlTypeOf(Argument argument) {
-		return switch (argument.dataType()) {
-			// RECORD and %ROWTYPE travel as STRUCT, with the qualified name
-			case "OBJECT", "PL/SQL RECORD" -> Types.STRUCT;
-			case "TABLE", "VARRAY", "PL/SQL TABLE" -> Types.ARRAY;
-			case "REF CURSOR" -> Types.REF_CURSOR;
-			// BOOLEAN became a first-class SQL type in 23ai; before that it could only be
-			// exposed through a wrapper, which is why older schemas often have _WRAP packages
-			case "BOOLEAN", "PL/SQL BOOLEAN" -> ORACLE_PLSQL_BOOLEAN;
-			// numerics always with their real type: as VARCHAR, the database would format the value
-			// using the session's NLS settings, and "1,5" would no longer be a number on this side
-			// PLS_INTEGER too: as VARCHAR, an IN OUT failed with ORA-17012, the output registered as text and the input
-			// bound as a number, and a null ran another version of an overload, of VARCHAR2 or none at all (#488)
-			case "NUMBER", "FLOAT", "BINARY_INTEGER", "PLS_INTEGER" -> Types.NUMERIC;
-			case "BINARY_DOUBLE" -> ORACLE_BINARY_DOUBLE;
-			case "BINARY_FLOAT" -> ORACLE_BINARY_FLOAT;
-			case "DATE" -> Types.DATE;
-			case "TIMESTAMP" -> Types.TIMESTAMP;
-			case "TIMESTAMP WITH TIME ZONE" -> ORACLE_TIMESTAMPTZ;
-			case "TIMESTAMP WITH LOCAL TIME ZONE" -> ORACLE_TIMESTAMPLTZ;
-			// as VARCHAR, a CLOB stops at 32 KB, a BLOB does not bind (PLS-00382), and a RAW comes back
-			// as hexadecimal text
-			// in the national character set, which PL/SQL holds it in: as VARCHAR, a text of 16,383 characters of three
-			// bytes in the database's character set failed with ORA-06502, too small a buffer (#215)
-			case "NVARCHAR2" -> Types.NVARCHAR;
-			case "NCHAR" -> Types.NCHAR;
-			case "CLOB" -> Types.CLOB;
-			case "NCLOB" -> Types.NCLOB;
-			case "BLOB" -> Types.BLOB;
-			case "RAW" -> Types.BINARY; // OracleTypes.RAW: as VARBINARY, ORA-17012
-			// as VARCHAR, the bytes come back as hexadecimal text, at twice their size (#124)
-			case "LONG RAW" -> Types.BINARY;
-			case "INTERVAL DAY TO SECOND" -> ORACLE_INTERVALDS;
-			// as VARCHAR, a JSON parameter yields PLS-00306 and a JSON return value PLS-00382: the database does not
-			// convert text to JSON for a bind, so it goes with its own type, as the JSON text
-			case "JSON" -> ORACLE_JSON;
-			case "INTERVAL YEAR TO MONTH" -> ORACLE_INTERVALYM;
-			// the texts, which a ROWID and a UROWID cross as; PL/SQL takes a ROWID's text unchecked, as it does in a block
-			case "VARCHAR2", "VARCHAR", "CHAR", "LONG", "ROWID", "UROWID" -> Types.VARCHAR;
-			// no type is text by default: one bound as text that is not, as PLS_INTEGER was, ran another version of an
-			// overload with no error (#488); RoutineValidation refuses a type Penitent does not carry before the call
-			// (#490), so one left out here is a bug of Penitent's, and fails as one
-			default -> throw new IllegalStateException("Penitent has no JDBC type for " + argument.dataType() + ", of "
-					+ argument.name() + ", which it should have refused before the call (#490)");
-		};
+	static int sqlTypeOf(Argument argument) {
+		// the table is SqlTypes', which each OracleType keeps its own of (#588)
+		int type = SqlTypes.of(argument.dataType());
+		if (type == SqlTypes.NONE) {
+			throw noJdbcType(argument);
+		}
+		return type;
 	}
 
 	/**
-	 * {@code value} bound as a {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT}, the Oracle types that hold {@code NaN}
-	 * and the infinities, through the driver's own methods: drivers 21 and 23 also take {@code setObject} with the
-	 * type's code, and driver 19 refuses it as an invalid column type.
+	 * A type with no JDBC type: RoutineValidation refuses a type Penitent does not carry before the call (#490), so
+	 * one left out of the table is a bug of Penitent's, and fails as one.
 	 */
+	static IllegalStateException noJdbcType(Argument argument) {
+		return new IllegalStateException("Penitent has no JDBC type for " + argument.dataType() + ", of "
+				+ argument.name() + ", which it should have refused before the call (#490)");
+	}
+
+	/** As {@link SqlTypes#setBinaryFloatingPoint}. */
 	static void setBinaryFloatingPoint(java.sql.PreparedStatement statement, int position, Number value,
 			String dataType) throws java.sql.SQLException {
-		oracle.jdbc.OraclePreparedStatement oracle = statement.unwrap(oracle.jdbc.OraclePreparedStatement.class);
-		if ("BINARY_FLOAT".equals(dataType)) {
-			oracle.setBinaryFloat(position, value.floatValue());
-		} else {
-			oracle.setBinaryDouble(position, value.doubleValue());
-		}
+		SqlTypes.setBinaryFloatingPoint(statement, position, value, dataType);
 	}
 }
