@@ -73,7 +73,7 @@ public final class DatabaseCharset {
 	 * target in the national character set, which Oracle allows only in Unicode, nor for a database in Unicode, nor
 	 * where the set is not known. {@code target} is {@code null} for a block's bind, which has no declared type.
 	 */
-	public static void requireHeld(Object sent, OracleScalar target, String what, Connection connection) {
+	public static void requireHeld(Object sent, OracleScalar target, Where what, Connection connection) {
 		if (!(sent instanceof String text) || ascii(text)) {
 			return;
 		}
@@ -105,8 +105,8 @@ public final class DatabaseCharset {
 		String character = new String(Character.toChars(missing));
 		byte[] replaced = set.convertWithReplacement(character);
 		String instead = set.toStringWithReplacement(replaced, 0, replaced.length);
-		String subject = target == null ? what + " goes in the database's character set, " + set
-				: what + " is " + target.declaredWithArticle() + ", and the database's character set, " + set;
+		String subject = target == null ? what.shown() + " goes in the database's character set, " + set
+				: what.shown() + " is " + target.declaredWithArticle() + ", and the database's character set, " + set;
 		throw new PlsqlMappingException(subject + ", has no '" + character + "' (U+"
 				+ String.format(Locale.ROOT, "%04X", missing) + "): Oracle would put '" + instead + "' in its place,"
 				+ " silently. Send it to an NVARCHAR2, an NCHAR or an NCLOB, which the national character set holds,"

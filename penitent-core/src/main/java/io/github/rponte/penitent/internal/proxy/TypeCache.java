@@ -17,6 +17,7 @@ import io.github.rponte.penitent.internal.metadata.Dictionary;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.metadata.TypeDescriptions;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
+import io.github.rponte.penitent.internal.convert.Where;
 
 /**
  * What a proxy has learned about the types it carries: composites, collections, the types a block
@@ -94,7 +95,7 @@ final class TypeCache {
 	 * Fails if {@code type}, a record sent {@code null} as {@code where}, as one of {@code NULL} fields, has a
 	 * {@code NOT NULL} field (#436); nothing for no type, or one that is not a package RECORD.
 	 */
-	void requireNullable(CompositeType type, String where, Connection connection) {
+	void requireNullable(CompositeType type, Where where, Connection connection) {
 		if (type == null) {
 			return;
 		}

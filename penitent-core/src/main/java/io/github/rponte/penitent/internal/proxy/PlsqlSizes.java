@@ -9,6 +9,7 @@ import java.util.Locale;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
+import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
 /**
@@ -42,25 +43,25 @@ final class PlsqlSizes {
 	}
 
 	/**
-	 * Fails if {@code bound}, the value bound to {@code parameter}, is above what PL/SQL holds, naming the parameter,
+	 * Fails if {@code bound}, the value bound to {@code parameter}, is above what PL/SQL holds, naming it as {@code where},
 	 * the size and the LOB to declare instead.
 	 */
-	static void requireWithin(Object bound, Argument parameter, String owner, Connection connection) {
+	static void requireWithin(Object bound, Argument parameter, Where where, Connection connection) {
 		String type = parameter.dataType();
 		if (bound instanceof byte[] bytes && isBytes(type)) {
 			if (bytes.length > LIMIT) {
-				throw refused(parameter, owner, "", bytes.length, "a BLOB");
+				throw refused(parameter, where, "", bytes.length, "a BLOB");
 			}
 		} else if (bound instanceof String text && text.length() > ALWAYS_WITHIN) {
 			if (isText(type)) {
 				long size = DatabaseCharset.bytesIn(text, Session.of(connection).charset(connection));
 				if (size > LIMIT) {
-					throw refused(parameter, owner, " in the database's character set", size, "a CLOB");
+					throw refused(parameter, where, " in the database's character set", size, "a CLOB");
 				}
 			} else if (isNationalText(type)) {
 				long size = DatabaseCharset.bytesIn(text, Session.of(connection).nationalCharset(connection));
 				if (size > LIMIT) {
-					throw refused(parameter, owner, " in the national character set", size, "an NCLOB");
+					throw refused(parameter, where, " in the national character set", size, "an NCLOB");
 				}
 			}
 		}
@@ -82,11 +83,11 @@ final class PlsqlSizes {
 		return false;
 	}
 
-	private static PlsqlMappingException refused(Argument parameter, String owner, String counted, long size,
+	private static PlsqlMappingException refused(Argument parameter, Where where, String counted, long size,
 			String lob) {
 		String type = parameter.dataType();
 		String article = type.startsWith("N") ? "an " : "a ";
-		return new PlsqlMappingException(parameter.name() + " of " + owner + " is " + article + type
+		return new PlsqlMappingException(where.shown() + " is " + article + type
 				+ ", which PL/SQL holds up to 32,767 bytes" + counted + ", and the value is "
 				+ String.format(Locale.ROOT, "%,d", size) + ": declare the parameter " + lob);
 	}

@@ -47,7 +47,7 @@ class ValueRefusalsTextTest {
 
 	private static final String REFERENCE = "value-refusals.txt";
 
-	private static final String WHAT = "P of APP.PKG.F";
+	private static final Where WHAT = new Where.Parameter("P", "APP.PKG.F");
 
 	/** WE8MSWIN1252, a set of one byte with no emoji, and US7ASCII, with no accent either. */
 	private static final List<Connection> SETS = List.of(connection(178), connection(1));

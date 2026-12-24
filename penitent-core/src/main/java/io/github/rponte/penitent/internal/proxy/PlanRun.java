@@ -25,6 +25,7 @@ import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
+import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.driver.Carrier;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
@@ -267,8 +268,7 @@ final class PlanRun {
 		if (!parameter.isJson()) {
 			// a scalar of another kind than its target's, converted in Java or refused, whatever the session (#199)
 			return parameter.isStruct() || parameter.isCollection() ? converted
-					: TextConversions.toSend(converted, argument.scalar(),
-							parameter.name() + " of " + routine.qualifiedName());
+					: TextConversions.toSend(converted, argument.scalar(), argument.where());
 		}
 		try {
 			return JsonCodec.text(converted);
@@ -324,12 +324,11 @@ final class PlanRun {
 		String schema = routine.schema();
 		Object bindable = encoder.encode(value, parameter, literals, argument.flag(), schema, connection);
 		// what PL/SQL cannot hold, before the call (#215)
-		PlsqlSizes.requireWithin(bindable, parameter, routine.qualifiedName(), connection);
+		PlsqlSizes.requireWithin(bindable, parameter, argument.where(), connection);
 		// a character the database's character set has not, which Oracle would replace, silently (#460)
 		// a CLOB's text is checked as it goes in the temporary LOB, which the encoder made of it
 		DatabaseCharset.requireHeld(bindable instanceof java.sql.Clob && !(bindable instanceof java.sql.NClob)
-				? ScalarCodec.encode(value, argument.flag()) : bindable, argument.scalar(),
-				parameter.name() + " of " + routine.qualifiedName(), connection);
+				? ScalarCodec.encode(value, argument.flag()) : bindable, argument.scalar(), argument.where(), connection);
 		log.bound(argument, bindable);
 		Carrier carrier = argument.carrier();
 		if (bindable == null) {
@@ -525,7 +524,7 @@ final class PlanRun {
 					throw new PlsqlMappingException("parameter " + name + ": " + e.getMessage(), e);
 				}
 				// a text goes in the database's character set, which may not hold all of it (#460)
-				DatabaseCharset.requireHeld(bindable, null, "parameter " + name, connection);
+				DatabaseCharset.requireHeld(bindable, null, new Where.BlockParameter(name), connection);
 				statement.setObject(position, ScalarCodec.forDriver(bindable));
 			}
 		}
@@ -553,7 +552,7 @@ final class PlanRun {
 		if (value == null) {
 			if (!type.isCollection()) {
 				// a RECORD with a NOT NULL field, which the block would get as NULL fields (#436)
-				types.requireNullable(type.composite(), "parameter " + name, connection);
+				types.requireNullable(type.composite(), new Where.BlockParameter(name), connection);
 			}
 			log.bound(slot, null);
 			statement.setNull(position, sqlType, SessionTypes.bindNameOf(type, connection));

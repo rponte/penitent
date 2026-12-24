@@ -20,6 +20,7 @@ import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
+import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
@@ -71,7 +72,7 @@ final class ValueEncoder {
 	private void requireNullable(Argument target, String schema, Connection connection) {
 		if (target.isStruct()) {
 			types.requireNullable(target.compositeType(schema),
-					target.isReturnValue() ? "the return value" : target.name(), connection);
+					new Where.Named(target.isReturnValue() ? "the return value" : target.name()), connection);
 		}
 	}
 
@@ -177,12 +178,12 @@ final class ValueEncoder {
 					+ e.getMessage(), e);
 		}
 
+		Where.Elements where = new Where.Elements(new Where.Named(type.bindName().replace("\"", "")));
 		for (int i = 0; i < elements.length; i++) {
 			Object element = elements[i];
 			if (element == null) {
 				// a RECORD element goes as one of NULL fields, which is what NULL is for a record in PL/SQL (#368)
-				types.requireNullable(type.compositeElement(), "element " + (i + 1) + " of "
-						+ type.bindName().replace("\"", ""), connection);
+				types.requireNullable(type.compositeElement(), where.at(i), connection);
 				encoded[i] = types.emptyRecord(type.compositeElement(), connection);
 			} else if (type.compositeElement() != null) {
 				encoded[i] = types.binding(element.getClass(), type.compositeElement(), connection).toStruct(element,
@@ -197,11 +198,10 @@ final class ValueEncoder {
 			} else {
 				// a TIMESTAMP WITH LOCAL TIME ZONE element is built by the library: see OracleTimeZoneCodec
 				// an element of another kind than the collection's, converted in Java or refused (#199)
-				Object sent = TextConversions.toSend(element, type.scalar(),
-						"an element of " + type.bindName().replace("\"", ""));
+				Object sent = TextConversions.toSend(element, type.scalar(), where);
 				Object encodedElement = encodeElement(sent, i, type, flag, flagRefusal);
 				// as the routine counts it, once encoded, as an enum's name() or a flag's literal (#458)
-				String position = "element " + (i + 1) + " of " + type.bindName().replace("\"", "");
+				Where.Element position = where.at(i);
 				DeclaredLength.requireWithin(encodedElement, type.scalar(), position, connection);
 				// a character the database's character set has not, which Oracle would replace, silently (#460)
 				DatabaseCharset.requireHeld(encodedElement, type.scalar(), position, connection);

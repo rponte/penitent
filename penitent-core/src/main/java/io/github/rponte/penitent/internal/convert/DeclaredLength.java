@@ -35,7 +35,7 @@ public final class DeclaredLength {
 	 * {@code what}, as {@code "VC of APP.T_OBJ"} or {@code "element 2 of APP.NAMES_T"}. Nothing for a target without a
 	 * declared length, or none.
 	 */
-	public static void requireWithin(Object sent, OracleScalar target, String what, Connection connection) {
+	public static void requireWithin(Object sent, OracleScalar target, Where what, Connection connection) {
 		Integer declared = target == null ? null : target.length();
 		if (declared == null || sent == null || !target.isSized()) {
 			return;
@@ -75,8 +75,8 @@ public final class DeclaredLength {
 		return text.codePoints().anyMatch(Character::isSupplementaryCodePoint);
 	}
 
-	private static PlsqlMappingException refused(String what, OracleScalar target, String size) {
-		return new PlsqlMappingException(what + " is " + target.declaredWithArticle() + ", and the value has " + size
+	private static PlsqlMappingException refused(Where what, OracleScalar target, String size) {
+		return new PlsqlMappingException(what.shown() + " is " + target.declaredWithArticle() + ", and the value has " + size
 				+ ", more than it holds: shorten it in Java, as the routine expects, or declare it longer");
 	}
 }

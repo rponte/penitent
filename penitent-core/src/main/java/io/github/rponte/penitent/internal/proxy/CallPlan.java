@@ -12,6 +12,7 @@ import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
+import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.driver.Carrier;
 import io.github.rponte.penitent.internal.driver.Carriers;
 import io.github.rponte.penitent.internal.metadata.BlockMetadata;
@@ -106,7 +107,7 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 	 */
 	record RoutineSlot(int index, Parameter java, Argument argument, StatementLayout.Positions positions,
 			PlsqlBoolean literals, AppliedConverter converter, OracleScalar scalar, JavaTarget out, Carrier carrier,
-			BooleanStrategy flag) implements Slot {
+			BooleanStrategy flag, Where where) implements Slot {
 
 		@Override
 		public boolean output() {
@@ -158,7 +159,7 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 		List<Slot> slots = new ArrayList<>(parameters.length);
 		for (int i = 0; i < parameters.length; i++) {
 			slots.add(slot(i, method, parameters[i], routine.parameters().get(i), layout.argument(i), converters,
-					carriers));
+					carriers, routine));
 		}
 		RoutineSlot result = null;
 		if (layout.result() != StatementLayout.Positions.NONE) {
@@ -167,7 +168,8 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 					new StatementLayout.Positions(StatementLayout.Positions.NONE, layout.result()),
 					method.getAnnotation(PlsqlBoolean.class), null, RoutineCall.scalarOf(returned),
 					JavaTarget.ofReturn(method, converters), carriers.of(returned).orElse(null),
-					flagOf(returned, method.getAnnotation(PlsqlBoolean.class)));
+					flagOf(returned, method.getAnnotation(PlsqlBoolean.class)),
+					new Where.ReturnValue(routine.qualifiedName()));
 		}
 		return new CallPlan(method, new Routine(routine, layout), slots, result);
 	}
@@ -178,12 +180,13 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 	 * not bound.
 	 */
 	static RoutineSlot slot(int index, Method method, Parameter java, Argument argument,
-			StatementLayout.Positions positions, PlsqlConverters converters, Carriers carriers) {
+			StatementLayout.Positions positions, PlsqlConverters converters, Carriers carriers, RoutineMetadata routine) {
 		return new RoutineSlot(index, java, argument, positions, java.getAnnotation(PlsqlBoolean.class),
 				RoutineMetadata.converterOf(method, java, converters), RoutineCall.scalarOf(argument),
 				argument.isOut() ? JavaTarget.ofOut(method, java, argument, converters) : null,
 				carriers == null ? null : carriers.of(argument).orElse(null),
-				flagOf(argument, java.getAnnotation(PlsqlBoolean.class)));
+				flagOf(argument, java.getAnnotation(PlsqlBoolean.class)),
+				new Where.Parameter(argument.name(), routine.qualifiedName()));
 	}
 
 	/**

@@ -25,6 +25,7 @@ import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
+import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.driver.Carriers;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.log.CallLog;
@@ -232,8 +233,8 @@ final class RoutineCall {
 				RoutineMetadata.converterOfReturn(method, types.converters()), unwrapped, "the return value", routine));
 		if (!target.isJson() && !target.isStruct() && !target.isCollection()) {
 			// a stub's value follows the rules a call's does (#199)
-			converted = TextConversions.toSend(converted, scalarOf(target), "the return value of "
-					+ routine.qualifiedName());
+			converted = TextConversions.toSend(converted, scalarOf(target),
+					new Where.ReturnValue(routine.qualifiedName()));
 		}
 		if (target.isJson()) {
 			// a JSON value as its text, checked and written as a parameter's is (see toDatabase): a stub refuses what a
@@ -249,7 +250,7 @@ final class RoutineCall {
 				routine.schema(), connection);
 		if (!target.isJson() && !target.isStruct() && !target.isCollection()) {
 			// a value the routine could not return, as a call could not send it (#460)
-			DatabaseCharset.requireHeld(encoded, scalarOf(target), "the return value of " + routine.qualifiedName(),
+			DatabaseCharset.requireHeld(encoded, scalarOf(target), new Where.ReturnValue(routine.qualifiedName()),
 					connection);
 		}
 		return encoded;
@@ -265,13 +266,12 @@ final class RoutineCall {
 		Argument target = routine.parameters().get(index);
 		CallPlan.RoutineSlot argument = CallPlan.slot(index, method, method.getParameters()[index], target,
 				new StatementLayout.Positions(StatementLayout.Positions.NONE, StatementLayout.Positions.NONE),
-				types.converters(), null);
+				types.converters(), null, routine);
 		Object encoded = encoder.encodeForWriting(PlanRun.toDatabase(value, argument, routine), target,
 				argument.literals(), routine.schema(), connection);
 		if (!target.isJson() && !target.isStruct() && !target.isCollection()) {
 			// a value a call could not send (#460)
-			DatabaseCharset.requireHeld(encoded, scalarOf(target), target.name() + " of " + routine.qualifiedName(),
-					connection);
+			DatabaseCharset.requireHeld(encoded, scalarOf(target), argument.where(), connection);
 		}
 		return encoded;
 	}

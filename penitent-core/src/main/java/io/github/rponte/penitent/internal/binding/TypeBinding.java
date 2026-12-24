@@ -34,6 +34,7 @@ import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
+import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.metadata.BlockMetadata;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.CompositeType;
@@ -94,12 +95,12 @@ public final class TypeBinding {
 	 */
 	private record Attribute(int attrNo, String oracleName, String oracleType, String javaName, Class<?> javaType,
 			Class<?> javaElementType, Method reader, Method writer, BooleanStrategy conversion, Shape shape,
-			AppliedConverter converter, TypeBinding nested, OracleScalar scalar) {
+			AppliedConverter converter, TypeBinding nested, OracleScalar scalar, Where.Attribute where) {
 
 		/** The same attribute, with the binding of its composite, or of its collection's element. */
 		Attribute with(TypeBinding binding) {
 			return new Attribute(attrNo, oracleName, oracleType, javaName, javaType, javaElementType, reader, writer,
-					conversion, shape, converter, binding, scalar);
+					conversion, shape, converter, binding, scalar, where);
 		}
 
 		boolean isComposite() {
@@ -358,7 +359,7 @@ public final class TypeBinding {
 	 * Fails if this type, sent {@code null} as a field or an element, as a record of {@code NULL} fields (#368), has a
 	 * {@code NOT NULL} field (#436). {@code where} names what was {@code null}.
 	 */
-	void requireNullable(String where, Connection connection) {
+	void requireNullable(Where where, Connection connection) {
 		if (notNullCandidates.isEmpty()) {
 			return;
 		}
@@ -389,12 +390,12 @@ public final class TypeBinding {
 	 * Fails if {@code type}, a record sent {@code null}, as one of {@code NULL} fields, has {@code notNull} fields:
 	 * {@code where} names what was {@code null}.
 	 */
-	public static void requireRecordNullable(String where, CompositeType type, Set<String> notNull) {
+	public static void requireRecordNullable(Where where, CompositeType type, Set<String> notNull) {
 		if (notNull.isEmpty()) {
 			return;
 		}
 		List<String> fields = List.copyOf(notNull);
-		throw new PlsqlMappingException(where + " is null, which Penitent sends as a " + type.qualifiedBindName()
+		throw new PlsqlMappingException(where.shown() + " is null, which Penitent sends as a " + type.qualifiedBindName()
 				.replace("\"", "") + " of NULL fields, as PL/SQL holds a NULL record, and " + fields(fields) + " "
 				+ (fields.size() == 1 ? "is" : "are") + " NOT NULL in PL/SQL. " + NOT_NULL_RECORD_WHY + " Send a record"
 				+ " with a value in " + (fields.size() == 1 ? "that field" : "those fields") + "; " + NOT_NULL_WAY_OUT);
@@ -474,8 +475,8 @@ public final class TypeBinding {
 	}
 
 	/** The attribute, as a message names it: {@code N of SHOP.ORDER_T}. */
-	private String where(Attribute attribute) {
-		return attribute.oracleName() + " of " + oracleTypeName.replace("\"", "");
+	private static String where(Attribute attribute) {
+		return attribute.where().shown();
 	}
 
 	/**
@@ -675,7 +676,8 @@ public final class TypeBinding {
 			bound.add(new Attribute(attr.attrNo(), attr.name(), attr.typeName(), property.name(), property.type(),
 					property.elementType(), property.reader(), property.writer(),
 					conversionOf(attr, property.annotation(PlsqlBoolean.class), type.qualifiedBindName().replace("\"", "")),
-					attr.shape(), applied, null, attr.scalar()));
+					attr.shape(), applied, null, attr.scalar(),
+					new Where.Attribute(attr.name(), type.qualifiedBindName().replace("\"", ""))));
 		}
 
 		if (!mismatched.isEmpty()) {
@@ -1094,13 +1096,13 @@ public final class TypeBinding {
 			return TemporaryLobs.forLob(attribute.oracleType(), OracleTimeZoneCodec.forComposite(attribute.oracleType(),
 					withContext(attribute, () -> withinLength(withinNumber(attribute.oracleType(), ScalarCodec.encode(
 							TextConversions.toSend(attribute.converter().toDatabase(raw), attribute.scalar(),
-									where(attribute)), attribute.conversion())), attribute, connection)),
+									attribute.where()), attribute.conversion())), attribute, connection)),
 					connection), connection);
 		}
 		if (raw == null) {
 			// a RECORD field goes as one of NULL fields, which is what NULL is for a record in PL/SQL (#368)
 			if (attribute.isComposite()) {
-				attribute.nested().requireNullable(where(attribute), connection);
+				attribute.nested().requireNullable(attribute.where(), connection);
 				return attribute.nested().emptyStruct(connection);
 			}
 			return null;
@@ -1113,7 +1115,7 @@ public final class TypeBinding {
 		}
 		// withContext names the attribute when the value is refused, such as a date beyond Oracle's range; a value of
 		// another kind than the attribute's is converted in Java, or refused, whatever the session (#199)
-		Object sent = TextConversions.toSend(raw, attribute.scalar(), where(attribute));
+		Object sent = TextConversions.toSend(raw, attribute.scalar(), attribute.where());
 		return TemporaryLobs.forLob(attribute.oracleType(), OracleTimeZoneCodec.forComposite(attribute.oracleType(),
 				withContext(attribute, () -> withinLength(withinNumber(attribute.oracleType(),
 						ScalarCodec.encode(sent, attribute.conversion())), attribute, connection)), connection),
@@ -1125,14 +1127,14 @@ public final class TypeBinding {
 	 * a {@code UUID} or {@code @PlsqlBoolean}'s literal becomes, which is what the driver writes.
 	 */
 	private Object withinLength(Object sent, Attribute attribute, Connection connection) {
-		DeclaredLength.requireWithin(sent, attribute.scalar(), where(attribute), connection);
+		DeclaredLength.requireWithin(sent, attribute.scalar(), attribute.where(), connection);
 		// a character the database's character set has not, which Oracle would replace, silently (#460)
-		DatabaseCharset.requireHeld(sent, attribute.scalar(), where(attribute), connection);
+		DatabaseCharset.requireHeld(sent, attribute.scalar(), attribute.where(), connection);
 		return sent;
 	}
 
 	/** {@code sent}, an element of a collection attribute, if within its declared length (#458), named by position. */
-	private static Object withinElementLength(Object sent, OracleScalar element, String position,
+	private static Object withinElementLength(Object sent, OracleScalar element, Where position,
 			Connection connection) {
 		DeclaredLength.requireWithin(sent, element, position, connection);
 		DatabaseCharset.requireHeld(sent, element, position, connection);
@@ -1154,12 +1156,12 @@ public final class TypeBinding {
 		}
 		Object[] source = toArray(attribute, raw);
 		Object[] encoded = new Object[source.length];
+		Where.Elements where = new Where.Elements(attribute.where());
 
 		for (int i = 0; i < source.length; i++) {
 			Object element = source[i];
 			OracleScalar elementType = collection.scalar();
-			String where = "an element of " + where(attribute);
-			String position = "element " + (i + 1) + " of " + where(attribute);
+			Where.Element position = where.at(i);
 			if (attribute.converter() != null) {
 				// a LOB element in a temporary LOB, as a LOB attribute (#509)
 				encoded[i] = TemporaryLobs.forLob(collection.elementTypeName(), OracleTimeZoneCodec.forComposite(

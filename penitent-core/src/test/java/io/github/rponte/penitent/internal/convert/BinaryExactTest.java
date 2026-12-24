@@ -24,7 +24,7 @@ class BinaryExactTest {
 	static final OracleScalar FLOAT = OracleScalar.of("BINARY_FLOAT");
 
 	static Object sent(Object value, OracleScalar target) {
-		return TextConversions.toSend(value, target, "P_VALUE of PKG.F");
+		return TextConversions.toSend(value, target, new Where.Parameter("P_VALUE", "PKG.F"));
 	}
 
 	@Test

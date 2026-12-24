@@ -43,7 +43,7 @@ public final class BinaryFloatingPoint {
 	 * or a {@code BINARY_FLOAT} and {@code value} a number; otherwise {@code value} as it is. Refused, naming
 	 * {@code what}, when the type does not hold the value.
 	 */
-	public static Object sent(Object value, OracleScalar target, String what) {
+	public static Object sent(Object value, OracleScalar target, Where what) {
 		if (!(value instanceof Number number) || target == null || !target.isBinaryFloatingPoint()) {
 			return value;
 		}
@@ -56,7 +56,7 @@ public final class BinaryFloatingPoint {
 			held = asDouble(number);
 		}
 		if (held == null) {
-			throw new PlsqlMappingException(what + " is " + target.withArticle() + ", binary floating point, which"
+			throw new PlsqlMappingException(what.shown() + " is " + target.withArticle() + ", binary floating point, which"
 					+ " does not hold " + shown(number) + " and would get " + arrival(number, single) + " instead,"
 					+ " silently: send " + (single ? "a Float, as value.floatValue()" : "a Double, as value.doubleValue()")
 					+ ", if the approximation is meant, or declare it a NUMBER in PL/SQL, if it is the application's");
