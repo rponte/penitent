@@ -42,7 +42,21 @@ public final class OracleDatetimeLimits {
 	/** December 31, 9999, Oracle's last day, at its last nanosecond. */
 	public static final LocalDateTime MAX = LocalDateTime.of(9999, 12, 31, 23, 59, 59, 999_999_999);
 
+	/** {@link #MIN} and {@link #MAX}, as seconds of the epoch in UTC, against which an instant is compared. */
+	private static final long MIN_EPOCH_SECOND = MIN.toEpochSecond(ZoneOffset.UTC);
+
+	private static final long MAX_EPOCH_SECOND = MAX.toEpochSecond(ZoneOffset.UTC);
+
 	private OracleDatetimeLimits() {
+	}
+
+	/**
+	 * Whether a value of the year {@code year}, as {@code java.time} counts it, is beyond the range. The range is from
+	 * the first instant of {@link #MIN}'s year to the last of {@link #MAX}'s, so the year alone decides: each value is
+	 * checked by its fields, with nothing made, where it was made a {@code LocalDateTime} to be compared (#580).
+	 */
+	private static boolean beyond(int year) {
+		return year < MIN.getYear() || year > MAX.getYear();
 	}
 
 	/**
@@ -69,7 +83,9 @@ public final class OracleDatetimeLimits {
 
 	/** A {@code LocalDate}, by its own fields. */
 	public static void requireWithin(LocalDate value) {
-		require(value.atStartOfDay(), value, null);
+		if (beyond(value.getYear())) {
+			throw new Refusal.BeyondDateRange(value, null).exception();
+		}
 	}
 
 	/**
@@ -79,7 +95,9 @@ public final class OracleDatetimeLimits {
 	 *         element adds it
 	 */
 	public static void requireWithin(LocalDateTime value) {
-		require(value, value, null);
+		if (beyond(value.getYear())) {
+			throw new Refusal.BeyondDateRange(value, null).exception();
+		}
 	}
 
 	/**
@@ -88,12 +106,12 @@ public final class OracleDatetimeLimits {
 	 * {@code OffsetDateTime} in UTC, from {@code InstantConverter}.
 	 */
 	public static void requireWithin(OffsetDateTime value) {
-		requireWithZone(value.toLocalDateTime(), value.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime(), value);
+		requireWithZone(value.getYear(), value.toEpochSecond(), value);
 	}
 
 	/** A {@code ZonedDateTime}, as an {@code OffsetDateTime}: by its local fields and by its instant in UTC. */
 	public static void requireWithin(ZonedDateTime value) {
-		requireWithZone(value.toLocalDateTime(), value.withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime(), value);
+		requireWithZone(value.getYear(), value.toEpochSecond(), value);
 	}
 
 	/**
@@ -101,18 +119,28 @@ public final class OracleDatetimeLimits {
 	 * writes: in the JVM's time zone, and in its calendar, Julian before 1582.
 	 */
 	public static void requireWithin(java.util.Date value) {
-		// a java.sql.Date's toInstant() throws, and a Timestamp's fields are what the driver writes
+		// a java.sql.Date's toInstant() throws, and a Timestamp's fields are what the driver writes, which
+		// toLocalDateTime() gives; its getYear(), which the same would read with nothing made, is deprecated, and the
+		// build refuses a deprecated API (#580)
 		Timestamp timestamp = value instanceof Timestamp t ? t : new Timestamp(value.getTime());
-		require(timestamp.toLocalDateTime(), value, null);
+		if (beyond(timestamp.toLocalDateTime().getYear())) {
+			throw new Refusal.BeyondDateRange(value, null).exception();
+		}
 	}
 
-	private static void requireWithZone(LocalDateTime local, LocalDateTime utc, Object value) {
-		require(local, value, null);
-		require(utc, value, utc);
-	}
-
-	private static void require(LocalDateTime fields, Object value, LocalDateTime utc) {
-		if (fields.isBefore(MIN) || fields.isAfter(MAX)) {
+	/**
+	 * A value with a zone, by its local year, which it shows, and by its instant, which a
+	 * {@code TIMESTAMP WITH TIME ZONE} stores: the instant in UTC is beyond iff its second of the epoch is, as
+	 * {@link #MIN} has no fraction and {@link #MAX} the largest. Its UTC fields are made only to show a refusal.
+	 */
+	private static void requireWithZone(int localYear, long epochSecond, Object value) {
+		if (beyond(localYear)) {
+			throw new Refusal.BeyondDateRange(value, null).exception();
+		}
+		if (epochSecond < MIN_EPOCH_SECOND || epochSecond > MAX_EPOCH_SECOND) {
+			LocalDateTime utc = value instanceof OffsetDateTime offset
+					? offset.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime()
+					: ((ZonedDateTime) value).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
 			throw new Refusal.BeyondDateRange(value, utc).exception();
 		}
 	}
