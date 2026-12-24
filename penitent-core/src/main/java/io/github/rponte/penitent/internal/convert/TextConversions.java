@@ -13,7 +13,6 @@ import java.time.temporal.ChronoField;
 import java.util.List;
 import java.util.Locale;
 
-import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.json.PlsqlJson;
 
 /**
@@ -105,13 +104,11 @@ public final class TextConversions {
 		}
 		if (target.isSimple() && !ScalarCodec.isCarriedValue(value.getClass())) {
 			// declared as a type Penitent carries a subtype of, as Object or CharSequence, holding another (#206)
-			throw refused(what, target.withArticle() + ", and the value is " + articled(value.getClass())
-					+ ", which is not a type Penitent carries: send " + articledName(target.javaTypeFor())
-					+ ", or declare a converter with @PlsqlConvert or in a registry");
+			throw new Refusal.NotCarried(target, value.getClass()).exception(what);
 		}
 		String refusal = OracleType.of(target).refusal(value.getClass(), Direction.SENT);
 		if (refusal != null) {
-			throw refused(what, refusal);
+			throw new Refusal.OfType(refusal).exception(what);
 		}
 		if (target.isDayToSecond() && value instanceof CharSequence text) {
 			return IntervalText.duration(text.toString(), target, what);
@@ -132,32 +129,20 @@ public final class TextConversions {
 			}
 		}
 		if (target.isInteger() && hasFraction(value)) {
-			throw refused(what, target.withArticle() + ", an integer, and " + plain(value) + " has a fraction, which"
-					+ " Oracle would round, silently: send an integer, rounding it in Java as it is meant, as"
-					+ " value.setScale(0, RoundingMode.HALF_UP)");
+			throw new Refusal.IntegerFraction(target, value).exception(what);
 		}
 		if (target.isText() && isNumber(value)) {
 			if (!isFinite(value)) {
 				// not a fraction, as it was refused for (#570): a text of it would be Java's, NaN or Infinity
-				throw refused(what, target.withArticle() + ", and " + plain(value) + " is not a finite number: its text"
-						+ " would be Java's, \"" + value + "\", which no routine reads as a number. Send a String, if that"
-						+ " text is meant, or declare the parameter BINARY_DOUBLE or BINARY_FLOAT");
+				throw new Refusal.TextOfNonFinite(target, value).exception(what);
 			}
 			if (hasFraction(value)) {
-				throw refused(what, target.withArticle() + ", and " + plain(value) + " has a fraction: its text would"
-						+ " need a decimal separator, which Oracle would take from the session, by the JVM's locale, and"
-						+ " which the routine may read back by its own. Format it in Java and send a String, as"
-						+ " value.toPlainString() or with the separator the routine expects, or declare a converter with"
-						+ " @PlsqlConvert");
+				throw new Refusal.TextOfFraction(target, value).exception(what);
 			}
 			return integral(value).toPlainString();
 		}
 		// a number a BINARY_DOUBLE or a BINARY_FLOAT does not hold exactly, refused, rather than approximated (#508)
 		return BinaryFloatingPoint.sent(value, target, what);
-	}
-
-	private static PlsqlMappingException refused(Where what, String why) {
-		return new PlsqlMappingException(what.shown() + " is " + why);
 	}
 
 	/** A number's text, as {@link BigDecimal} reads it, the blanks at its ends ignored: {@code null} for an empty one. */
@@ -170,12 +155,7 @@ public final class TextConversions {
 		try {
 			return new BigDecimal(trimmed);
 		} catch (NumberFormatException e) {
-			String doubles = target.isBinaryFloatingPoint()
-					? "; for a NaN or an infinity, send a Double, as Double.NaN" : "";
-			throw refused(what, target.withArticle() + ", and '" + text + "' is not a number read the same way on every"
-					+ " session: write it with a point as the decimal separator and no group separator, as 1.5, or send"
-					+ " a BigDecimal" + doubles + ". Oracle would read it by the session's NLS settings, which come from"
-					+ " the JVM's locale, so that 1,5 is a number on some machines and an error on others");
+			throw new Refusal.NumberText(target, text).exception(what);
 		}
 	}
 
@@ -216,12 +196,12 @@ public final class TextConversions {
 		return BigDecimal.valueOf(((Number) value).longValue());
 	}
 
-	private static String plain(Object value) {
+	static String plain(Object value) {
 		return value instanceof BigDecimal decimal ? decimal.toPlainString() : String.valueOf(value);
 	}
 
 
-	private static String articled(Class<?> type) {
+	static String articled(Class<?> type) {
 		return articledName(type.getSimpleName());
 	}
 

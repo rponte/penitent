@@ -76,7 +76,6 @@ public final class DeclaredLength {
 	}
 
 	private static PlsqlMappingException refused(Where what, OracleScalar target, String size) {
-		return new PlsqlMappingException(what.shown() + " is " + target.declaredWithArticle() + ", and the value has " + size
-				+ ", more than it holds: shorten it in Java, as the routine expects, or declare it longer");
+		return new Refusal.TooLong(target, size).exception(what);
 	}
 }

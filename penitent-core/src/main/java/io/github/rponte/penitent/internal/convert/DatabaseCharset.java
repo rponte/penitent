@@ -4,9 +4,7 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.util.Locale;
 
-import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * A text as the driver converts it, with {@code oracle.sql.CharacterSet}, into the database's character set, which
@@ -102,15 +100,9 @@ public final class DatabaseCharset {
 		if (missing < 0) {
 			return;
 		}
-		String character = new String(Character.toChars(missing));
-		byte[] replaced = set.convertWithReplacement(character);
+		byte[] replaced = set.convertWithReplacement(new String(Character.toChars(missing)));
 		String instead = set.toStringWithReplacement(replaced, 0, replaced.length);
-		String subject = target == null ? what.shown() + " goes in the database's character set, " + set
-				: what.shown() + " is " + target.declaredWithArticle() + ", and the database's character set, " + set;
-		throw new PlsqlMappingException(subject + ", has no '" + character + "' (U+"
-				+ String.format(Locale.ROOT, "%04X", missing) + "): Oracle would put '" + instead + "' in its place,"
-				+ " silently. Send it to an NVARCHAR2, an NCHAR or an NCLOB, which the national character set holds,"
-				+ " or leave it out in Java");
+		throw new Refusal.CharacterNotHeld(target, String.valueOf(set), missing, instead).exception(what);
 	}
 
 	private static boolean ascii(String text) {

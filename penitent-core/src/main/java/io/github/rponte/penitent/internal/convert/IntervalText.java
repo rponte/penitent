@@ -6,7 +6,6 @@ import java.time.Period;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * A text sent to an {@code INTERVAL}, read in Java (#199): the forms Oracle reads, its literal and ISO 8601, read as
@@ -56,8 +55,7 @@ final class IntervalText {
 		Matcher iso = DAY_ISO.matcher(text);
 		boolean isLiteral = literal.matches();
 		if (!isLiteral && !(iso.matches() && hasField(iso, 2, 6) && (!text.contains("T") || hasField(iso, 3, 5)))) {
-			throw refused(what, target, text, "is not an interval read the same way everywhere: write it as Oracle's"
-					+ " literal, as +01 02:03:04.5, or in ISO 8601, as P1DT2H3M4.5S, or send a Duration");
+			throw new Refusal.IntervalNotRead(target, text).exception(what);
 		}
 		Matcher m = isLiteral ? literal : iso;
 		boolean negative = m.group(1) != null && m.group(1).equals("-");
@@ -68,26 +66,22 @@ final class IntervalText {
 		String fraction = m.group(6) == null ? "" : m.group(6);
 		if (isLiteral && (hours.intValue() > 23 || hours.bitLength() > 31 || minutes.compareTo(BigInteger.valueOf(59)) > 0
 				|| seconds.compareTo(BigInteger.valueOf(59)) > 0)) {
-			throw refused(what, target, text, "has a field beyond its range: Oracle's literal takes hours up to 23,"
-					+ " minutes and seconds up to 59; write a longer one in ISO 8601, as PT26H");
+			throw new Refusal.IntervalFieldRange(target, text).exception(what);
 		}
 		int scale = target.fractionalPrecision();
 		String significant = fraction.replaceAll("0+$", "");
 		if (fraction.length() > 9) {
-			throw refused(what, target, text, "has " + fraction.length() + " digits of a second's fraction, beyond the 9"
-					+ " Oracle holds: send at most " + scale);
+			throw new Refusal.IntervalFraction(target, text, fraction.length(), true).exception(what);
 		}
 		if (significant.length() > scale) {
-			throw refused(what, target, text, "has " + significant.length() + " digits of a second's fraction, which"
-					+ " Oracle would round, silently: send at most " + scale);
+			throw new Refusal.IntervalFraction(target, text, significant.length(), false).exception(what);
 		}
 		BigInteger total = days.multiply(SECONDS_PER_DAY).add(hours.multiply(BigInteger.valueOf(3600)))
 				.add(minutes.multiply(BigInteger.valueOf(60))).add(seconds);
 		BigInteger wholeDays = total.divide(SECONDS_PER_DAY);
 		int leading = target.leadingPrecision();
 		if (wholeDays.compareTo(BigInteger.TEN.pow(leading)) >= 0) {
-			throw refused(what, target, text, "is " + wholeDays + " days, more than it holds, up to "
-					+ BigInteger.TEN.pow(leading).subtract(BigInteger.ONE) + " days");
+			throw new Refusal.IntervalBeyond(target, text, wholeDays).exception(what);
 		}
 		Duration value = Duration.ofSeconds(total.longValueExact(), nanos(fraction));
 		return negative ? value.negated() : value;
@@ -102,8 +96,7 @@ final class IntervalText {
 		Matcher iso = YEAR_ISO.matcher(text);
 		boolean isLiteral = literal.matches();
 		if (!isLiteral && !(iso.matches() && hasField(iso, 2, 7) && (!text.contains("T") || hasField(iso, 5, 7)))) {
-			throw refused(what, target, text, "is not an interval read the same way everywhere: write it as Oracle's"
-					+ " literal, as 01-02, or in ISO 8601, as P1Y2M, or send a Period");
+			throw new Refusal.IntervalNotRead(target, text).exception(what);
 		}
 		BigInteger years;
 		BigInteger months;
@@ -113,17 +106,14 @@ final class IntervalText {
 			years = number(literal.group(2));
 			months = number(literal.group(3));
 			if (months.compareTo(BigInteger.valueOf(11)) > 0) {
-				throw refused(what, target, text, "has a month of " + months + ": Oracle's literal takes months up to"
-						+ " 11; write 1-00 for a year, or P14M in ISO 8601");
+				throw new Refusal.IntervalMonth(target, text, months).exception(what);
 			}
 		} else {
 			negative = iso.group(1) != null;
 			boolean days = isNonZero(iso.group(4));
 			boolean time = isNonZero(iso.group(5)) || isNonZero(iso.group(6)) || isNonZero(iso.group(7));
 			if (days || time) {
-				throw refused(what, target, text, "has " + (days && time ? "days and a time" : days ? "days" : "a time")
-						+ ", which an INTERVAL YEAR TO MONTH does not hold, and Oracle would drop, silently: send years"
-						+ " and months only, or a Duration to an INTERVAL DAY TO SECOND");
+				throw new Refusal.IntervalDaysOrTime(target, text, days, time).exception(what);
 			}
 			years = number(iso.group(2));
 			months = number(iso.group(3));
@@ -132,8 +122,7 @@ final class IntervalText {
 		BigInteger wholeYears = total.divide(BigInteger.valueOf(12));
 		int leading = target.leadingPrecision();
 		if (wholeYears.compareTo(BigInteger.TEN.pow(leading)) >= 0) {
-			throw refused(what, target, text, "is " + wholeYears + " years, more than it holds, up to "
-					+ BigInteger.TEN.pow(leading).subtract(BigInteger.ONE) + " years");
+			throw new Refusal.IntervalBeyond(target, text, wholeYears).exception(what);
 		}
 		// as Oracle stores it, and as it reads P14M: years, and the months below 12
 		Period value = Period.of(wholeYears.intValueExact(), total.mod(BigInteger.valueOf(12)).intValueExact(), 0);
@@ -146,20 +135,13 @@ final class IntervalText {
 	 * an attribute and closed the connection in an element.
 	 */
 	static Duration checked(Duration value, OracleScalar target, Where what) {
-		String text = "the Duration " + value;
-		int scale = target.fractionalPrecision();
-		String fraction = String.format(java.util.Locale.ROOT, "%09d", value.abs().getNano()).replaceAll("0+$", "");
-		if (fraction.length() > scale) {
-			throw new PlsqlMappingException(what.shown() + " is " + target.withArticle() + ", and " + text + " has "
-					+ fraction.length() + " digits of a second's fraction, which Oracle would round, silently: send at"
-					+ " most " + scale + ", rounding it in Java as it is meant");
+		int digits = fractionDigits(value.abs().getNano());
+		if (digits > target.fractionalPrecision()) {
+			throw new Refusal.IntervalFraction(target, value, digits, false).exception(what);
 		}
 		BigInteger days = BigInteger.valueOf(value.abs().getSeconds()).divide(SECONDS_PER_DAY);
-		int leading = target.leadingPrecision();
-		if (days.compareTo(BigInteger.TEN.pow(leading)) >= 0) {
-			throw new PlsqlMappingException(what.shown() + " is " + target.withArticle() + ", and " + text + " is " + days
-					+ " days, more than it holds, up to " + BigInteger.TEN.pow(leading).subtract(BigInteger.ONE)
-					+ " days");
+		if (days.compareTo(BigInteger.TEN.pow(target.leadingPrecision())) >= 0) {
+			throw new Refusal.IntervalBeyond(target, value, days).exception(what);
 		}
 		return value;
 	}
@@ -170,19 +152,13 @@ final class IntervalText {
 	 * stored with 14 in the months, and 1200 months overflowed into {@code +00-55}.
 	 */
 	static Period checked(Period value, OracleScalar target, Where what) {
-		String text = "the Period " + value;
 		if (value.getDays() != 0) {
-			throw new PlsqlMappingException(what.shown() + " is " + target.withArticle() + ", and " + text + " has days, which"
-					+ " an INTERVAL YEAR TO MONTH does not hold: send years and months only, or a Duration to an"
-					+ " INTERVAL DAY TO SECOND");
+			throw new Refusal.PeriodWithDays(target, value).exception(what);
 		}
 		BigInteger total = BigInteger.valueOf(value.toTotalMonths());
 		BigInteger years = total.abs().divide(BigInteger.valueOf(12));
-		int leading = target.leadingPrecision();
-		if (years.compareTo(BigInteger.TEN.pow(leading)) >= 0) {
-			throw new PlsqlMappingException(what.shown() + " is " + target.withArticle() + ", and " + text + " is " + years
-					+ " years, more than it holds, up to " + BigInteger.TEN.pow(leading).subtract(BigInteger.ONE)
-					+ " years");
+		if (years.compareTo(BigInteger.TEN.pow(target.leadingPrecision())) >= 0) {
+			throw new Refusal.IntervalBeyond(target, value, years).exception(what);
 		}
 		return value.normalized();
 	}
@@ -209,7 +185,16 @@ final class IntervalText {
 		return fraction.isEmpty() ? 0 : Integer.parseInt((fraction + "000000000").substring(0, 9));
 	}
 
-	private static PlsqlMappingException refused(Where what, OracleScalar target, String text, String why) {
-		return new PlsqlMappingException(what.shown() + " is " + target.withArticle() + ", and '" + text + "' " + why);
+	/** The digits of a second's fraction of {@code nanos}, its trailing zeros left out: 0 for none, 9 for 1. */
+	static int fractionDigits(int nanos) {
+		if (nanos == 0) {
+			return 0;
+		}
+		int digits = 9;
+		while (nanos % 10 == 0) {
+			nanos /= 10;
+			digits--;
+		}
+		return digits;
 	}
 }
