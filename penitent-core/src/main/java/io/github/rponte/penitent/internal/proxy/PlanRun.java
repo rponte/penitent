@@ -23,7 +23,6 @@ import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
-import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.driver.Carrier;
@@ -268,7 +267,7 @@ final class PlanRun {
 		if (!parameter.isJson()) {
 			// a scalar of another kind than its target's, converted in Java or refused, whatever the session (#199)
 			return parameter.isStruct() || parameter.isCollection() ? converted
-					: TextConversions.toSend(converted, argument.scalar(), argument.where());
+					: argument.type().sent(converted, argument.where());
 		}
 		try {
 			return JsonCodec.text(converted);

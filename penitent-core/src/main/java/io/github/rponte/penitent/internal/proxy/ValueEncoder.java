@@ -178,7 +178,7 @@ final class ValueEncoder {
 		}
 
 		Where.Elements where = new Where.Elements(new Where.Named(type.bindName().replace("\"", "")));
-		OracleType elementType = type.scalar() == null ? null : OracleType.of(type.scalar());
+		OracleType elementType = type.scalarType();
 		for (int i = 0; i < elements.length; i++) {
 			Object element = elements[i];
 			if (element == null) {
