@@ -1,5 +1,6 @@
 package io.github.rponte.penitent.internal.convert;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -118,5 +119,70 @@ class OracleDatetimeLimitsTest {
 		assertThatCode(() -> OracleDatetimeLimits.requireWithinIfDate("10000-01-01")).doesNotThrowAnyException();
 		assertThatCode(() -> OracleDatetimeLimits.requireWithinIfDate(Instant.MAX))
 				.as("an Instant reaches the funnel as an OffsetDateTime").doesNotThrowAnyException();
+	}
+
+	/**
+	 * The range as it was decided, by each value made a {@code LocalDateTime} and compared, kept here as the oracle of
+	 * the checks that compare fields and instants with nothing made (#580).
+	 */
+	private static boolean beyondAsBefore(Object value) {
+		LocalDateTime local;
+		LocalDateTime utc = null;
+		if (value instanceof LocalDate date) {
+			local = date.atStartOfDay();
+		} else if (value instanceof LocalDateTime dateTime) {
+			local = dateTime;
+		} else if (value instanceof OffsetDateTime dateTime) {
+			local = dateTime.toLocalDateTime();
+			utc = dateTime.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
+		} else if (value instanceof ZonedDateTime dateTime) {
+			local = dateTime.toLocalDateTime();
+			utc = dateTime.withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+		} else {
+			java.util.Date date = (java.util.Date) value;
+			local = (date instanceof Timestamp t ? t : new Timestamp(date.getTime())).toLocalDateTime();
+		}
+		return outside(local) || (utc != null && outside(utc));
+	}
+
+	private static boolean outside(LocalDateTime fields) {
+		return fields.isBefore(OracleDatetimeLimits.MIN) || fields.isAfter(OracleDatetimeLimits.MAX);
+	}
+
+	@Test
+	@DisplayName("every type near each edge, a Julian date before 1582 and its gap included: refused exactly as when each was made a LocalDateTime")
+	void same_as_by_local_date_time() {
+		java.util.List<Object> values = new java.util.ArrayList<>();
+		ZoneId[] zones = { ZoneOffset.UTC, ZoneOffset.ofHours(14), ZoneOffset.ofHours(-12), ZoneId.of("America/Sao_Paulo"),
+				ZoneId.of("Pacific/Kiritimati") };
+		for (int year : new int[] { -4713, -4712, -4711, -4710, 1, 1582, 1583, 9998, 9999, 10000, 10001 }) {
+			for (LocalDateTime local : new LocalDateTime[] { LocalDateTime.of(year, 1, 1, 0, 0),
+					LocalDateTime.of(year, 1, 1, 0, 0).minusNanos(1), LocalDateTime.of(year, 12, 31, 23, 59, 59, 999_999_999),
+					LocalDateTime.of(year, 12, 31, 23, 59, 59, 999_999_999).plusNanos(1), LocalDateTime.of(year, 6, 15, 12, 0) }) {
+				values.add(local);
+				values.add(local.toLocalDate());
+				for (ZoneId zone : zones) {
+					values.add(local.atZone(zone));
+					values.add(local.atZone(zone).toOffsetDateTime());
+				}
+				values.add(Timestamp.valueOf(local));
+				values.add(new java.util.Date(Timestamp.valueOf(local).getTime()));
+				values.add(new java.sql.Date(Timestamp.valueOf(local).getTime()));
+			}
+		}
+		// the Julian calendar's last days, and the ten days the Gregorian calendar skipped
+		for (int day = 1; day <= 20; day++) {
+			values.add(Timestamp.valueOf(String.format("1582-10-%02d 12:00:00", day)));
+		}
+		for (Object value : values) {
+			boolean refused;
+			try {
+				OracleDatetimeLimits.requireWithinIfDate(value);
+				refused = false;
+			} catch (ScalarCodec.ConversionException e) {
+				refused = true;
+			}
+			assertThat(refused).as(value.getClass().getSimpleName() + " " + value).isEqualTo(beyondAsBefore(value));
+		}
 	}
 }
