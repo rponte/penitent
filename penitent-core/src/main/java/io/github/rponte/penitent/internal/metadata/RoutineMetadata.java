@@ -43,6 +43,11 @@ import io.github.rponte.penitent.internal.driver.Carriers;
 public record RoutineMetadata(String schema, String packageName, String routineName, List<Argument> arguments,
 		boolean byName, String via) {
 
+	/** The arguments as a list nobody changes, which {@link #parameters()} hands out a view of. */
+	public RoutineMetadata {
+		arguments = List.copyOf(arguments);
+	}
+
 	/**
 	 * {@code via}, when not {@code null}, is the object as the interface named it, a synonym, quoted as a call names it:
 	 * the call goes through it, as PL/SQL's does, so that a synonym pointed elsewhere, as a blue/green deploy does,
@@ -1004,9 +1009,17 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		return returnValue().map(value -> parameters + " RETURN " + value.dataType()).orElse(parameters);
 	}
 
-	/** The return value, when it is a function. */
+	/**
+	 * The return value, when it is a function. Asked several times on every call: a loop, where a stream built its
+	 * pipeline each time (#577).
+	 */
 	public java.util.Optional<Argument> returnValue() {
-		return arguments.stream().filter(Argument::isReturnValue).findFirst();
+		for (Argument argument : arguments) {
+			if (argument.isReturnValue()) {
+				return java.util.Optional.of(argument);
+			}
+		}
+		return java.util.Optional.empty();
 	}
 
 	/**
@@ -1014,6 +1027,20 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 * {@link PlsqlBind#BY_NAME}, the method's.
 	 */
 	public List<Argument> parameters() {
+		// asked several times on every call: the arguments themselves, or but the return value the dictionary puts
+		// first, at position 0, with nothing copied; a stream built its pipeline and a list each time (#577)
+		int returns = 0;
+		for (Argument argument : arguments) {
+			if (argument.isReturnValue()) {
+				returns++;
+			}
+		}
+		if (returns == 0) {
+			return arguments;
+		}
+		if (returns == 1 && arguments.get(0).isReturnValue()) {
+			return arguments.subList(1, arguments.size());
+		}
 		return arguments.stream().filter(a -> !a.isReturnValue()).toList();
 	}
 
