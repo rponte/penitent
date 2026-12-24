@@ -43,6 +43,8 @@ final class IntervalText {
 
 	private static final BigInteger SECONDS_PER_DAY = BigInteger.valueOf(86_400);
 
+	private static final long SECONDS_PER_DAY_LONG = 86_400;
+
 	private IntervalText() {
 	}
 
@@ -135,15 +137,30 @@ final class IntervalText {
 	 * an attribute and closed the connection in an element.
 	 */
 	static Duration checked(Duration value, OracleScalar target, Where what) {
-		int digits = fractionDigits(value.abs().getNano());
+		// a positive one as it is, with nothing made: abs() makes a Duration, and a BigInteger the days (#580)
+		Duration magnitude = value.isNegative() ? value.abs() : value;
+		int digits = fractionDigits(magnitude.getNano());
 		if (digits > target.fractionalPrecision()) {
 			throw new Refusal.IntervalFraction(target, value, digits, false).exception(what);
 		}
-		BigInteger days = BigInteger.valueOf(value.abs().getSeconds()).divide(SECONDS_PER_DAY);
-		if (days.compareTo(BigInteger.TEN.pow(target.leadingPrecision())) >= 0) {
+		if (beyond(magnitude.getSeconds() / SECONDS_PER_DAY_LONG, target.leadingPrecision())) {
+			BigInteger days = BigInteger.valueOf(magnitude.getSeconds()).divide(SECONDS_PER_DAY);
 			throw new Refusal.IntervalBeyond(target, value, days).exception(what);
 		}
 		return value;
+	}
+
+	/** Whether {@code whole}, days or years, not negative, has more digits than {@code leading} holds. */
+	private static boolean beyond(long whole, int leading) {
+		if (leading >= 18) {
+			// beyond what a long's powers of ten hold, as no Oracle interval's precision is
+			return BigInteger.valueOf(whole).compareTo(BigInteger.TEN.pow(leading)) >= 0;
+		}
+		long limit = 1;
+		for (int i = 0; i < leading; i++) {
+			limit *= 10;
+		}
+		return whole >= limit;
 	}
 
 	/**
@@ -155,10 +172,10 @@ final class IntervalText {
 		if (value.getDays() != 0) {
 			throw new Refusal.PeriodWithDays(target, value).exception(what);
 		}
-		BigInteger total = BigInteger.valueOf(value.toTotalMonths());
-		BigInteger years = total.abs().divide(BigInteger.valueOf(12));
-		if (years.compareTo(BigInteger.TEN.pow(target.leadingPrecision())) >= 0) {
-			throw new Refusal.IntervalBeyond(target, value, years).exception(what);
+		// a Period's months, at most about 2^31 * 13, a long's without a BigInteger (#580)
+		long years = Math.abs(value.toTotalMonths()) / 12;
+		if (beyond(years, target.leadingPrecision())) {
+			throw new Refusal.IntervalBeyond(target, value, BigInteger.valueOf(years)).exception(what);
 		}
 		return value.normalized();
 	}
