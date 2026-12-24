@@ -133,6 +133,16 @@ public sealed interface Refusal {
 		}
 	}
 
+	/** {@code NaN} or an infinity, to a parameter or a return value of a type that holds neither, as a {@code NUMBER}. */
+	record NotFiniteToType(String dataType, Object value) implements Named {
+
+		@Override
+		public String message(Where where) {
+			return where.shown() + " is " + dataType + ", which holds no NaN nor infinity, and the value is " + value
+					+ ": declare the parameter BINARY_DOUBLE or BINARY_FLOAT, or send a finite value";
+		}
+	}
+
 	/** A number with a fraction, to an integer, which Oracle would round. */
 	record IntegerFraction(OracleScalar target, Object value) implements Named {
 
