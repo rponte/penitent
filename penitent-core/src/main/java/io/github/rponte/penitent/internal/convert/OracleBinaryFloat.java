@@ -13,4 +13,15 @@ public final class OracleBinaryFloat extends Family implements OracleType {
 	List<Class<?>> takes() {
 		return NUMBER_TAKES;
 	}
+
+	/**
+	 * A number's text as a number, read the same way on every session (#199), and a number the type does not hold
+	 * refused, rather than approximated (#508).
+	 */
+	@Override
+	Object sentValue(Object value, Where where) {
+		Object number = value instanceof CharSequence text ? TextConversions.numberOf(text.toString(), declared(), where)
+				: value;
+		return number == null ? null : BinaryFloatingPoint.sent(number, declared(), where);
+	}
 }

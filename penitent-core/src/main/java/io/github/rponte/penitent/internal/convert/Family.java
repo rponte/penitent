@@ -66,6 +66,29 @@ abstract class Family {
 		return null;
 	}
 
+	/**
+	 * What every family refuses of a value sent, first: a class Penitent does not carry, held by a declaration of one
+	 * it does (#206), and a Java type the family does not take (#507); then the family's own, {@link #sentValue}.
+	 */
+	public final Object sent(Object value, Where where) {
+		if (value == null) {
+			return null;
+		}
+		if (declared.isSimple() && !ScalarCodec.isCarriedValue(value.getClass())) {
+			throw new Refusal.NotCarried(declared, value.getClass()).exception(where);
+		}
+		String refusal = refusal(value.getClass(), Direction.SENT);
+		if (refusal != null) {
+			throw new Refusal.OfType(refusal).exception(where);
+		}
+		return sentValue(value, where);
+	}
+
+	/** A value this family takes, as it is sent: as it is, unless the family converts or refuses it. */
+	Object sentValue(Object value, Where where) {
+		return value;
+	}
+
 	public String refusal(Class<?> javaType, Direction direction) {
 		if (javaType == null) {
 			return null;

@@ -28,4 +28,10 @@ public final class OracleText extends Family implements OracleType {
 	String bothWaysOwn(Class<?> javaType) {
 		return Texts.textDateRefusal(declared(), javaType, "would be written into its text and read from it");
 	}
+
+	/** A whole number as its text; one with a fraction, or not finite, refused (#199, #570). */
+	@Override
+	Object sentValue(Object value, Where where) {
+		return TextConversions.numberAsText(value, declared(), where);
+	}
 }
