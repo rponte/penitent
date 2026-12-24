@@ -80,7 +80,7 @@ public final class DatabaseCharset {
 		if (target != null && (!target.isText() || target.isInNationalSet())) {
 			return;
 		}
-		int charset = io.github.rponte.penitent.internal.dialect.Session.of(connection).charset(connection);
+		int charset = io.github.rponte.penitent.internal.dialect.Session.of(connection).charset();
 		if (charset < 0) {
 			return;
 		}
