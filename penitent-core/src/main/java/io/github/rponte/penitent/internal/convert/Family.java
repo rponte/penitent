@@ -89,9 +89,19 @@ abstract class Family {
 	 * then the character set.
 	 */
 	public final Object encoded(Object value, Where where, io.github.rponte.penitent.internal.dialect.Session session) {
+		return encoded(value, where, -1, session);
+	}
+
+	public final Object encoded(Object value, Where.Elements elements, int index,
+			io.github.rponte.penitent.internal.dialect.Session session) {
+		return encoded(value, (Where) elements, index, session);
+	}
+
+	private Object encoded(Object value, Where where, int index,
+			io.github.rponte.penitent.internal.dialect.Session session) {
 		Object held = encodedValue(value);
-		DeclaredLength.requireWithin(held, declared, where, session);
-		DatabaseCharset.requireHeld(held, declared, where, session);
+		DeclaredLength.requireWithin(held, declared, where, index, session);
+		DatabaseCharset.requireHeld(held, declared, where, index, session);
 		return held;
 	}
 

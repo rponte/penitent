@@ -15,7 +15,6 @@ import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.json.PlsqlJson;
-import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
@@ -26,6 +25,7 @@ import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.convert.Where;
+import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.driver.Carrier;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
@@ -59,19 +59,19 @@ final class PlanRun {
 	}
 
 	/** {@code plan} run with {@code args} on {@code connection}, one listener for the run, a {@link RunLog}. */
-	Object run(CallPlan plan, Object[] args, Connection connection) {
-		return run(plan, args, null, connection);
+	Object run(CallPlan plan, Object[] args, Connection connection, Session session) {
+		return run(plan, args, null, connection, session);
 	}
 
 	/**
 	 * {@code plan} run with {@code args} on {@code connection}, one listener for the run, a {@link RunLog}; a block's
 	 * declared types resolved by {@code sessionTypes}, which a routine's plan does not use.
 	 */
-	Object run(CallPlan plan, Object[] args, SessionTypes sessionTypes, Connection connection) {
+	Object run(CallPlan plan, Object[] args, SessionTypes sessionTypes, Connection connection, Session session) {
 		CallListener log = new RunLog();
 		log.beforeRun(plan);
 		try {
-			Object result = call(plan, args, sessionTypes, connection, log);
+			Object result = call(plan, args, sessionTypes, connection, session, log);
 			log.afterRun(plan);
 			return result;
 		} catch (RuntimeException e) {
@@ -81,7 +81,7 @@ final class PlanRun {
 	}
 
 	private Object call(CallPlan plan, Object[] args, SessionTypes sessionTypes, Connection connection,
-			CallListener log) {
+			Session session, CallListener log) {
 		String sql = plan.source().sql();
 		String name = plan.source().name();
 		try (CallableStatement statement = connection.prepareCall(sql)) {
@@ -92,7 +92,7 @@ final class PlanRun {
 			for (CallPlan.Slot slot : plan.slots()) {
 				if (slot instanceof CallPlan.RoutineSlot argument) {
 					bindArgument(statement, plan.routine().routine(), argument, args[argument.index()], sql, connection,
-							log);
+							session, log);
 				} else {
 					bindBlockValue(statement, plan, (CallPlan.BlockSlot) slot, args[slot.index()], sessionTypes,
 							connection, log);
@@ -170,7 +170,7 @@ final class PlanRun {
 
 	/** A routine's argument bound, its output registered, or both for an {@code IN OUT}. */
 	private void bindArgument(CallableStatement statement, RoutineMetadata routine, CallPlan.RoutineSlot argument,
-			Object arg, String sql, Connection connection, CallListener log) throws SQLException {
+			Object arg, String sql, Connection connection, Session session, CallListener log) throws SQLException {
 		Argument parameter = argument.argument();
 		StatementLayout.Positions slot = argument.positions();
 		PlsqlBoolean literals = argument.literals();
@@ -184,7 +184,7 @@ final class PlanRun {
 				boolean sentAsLob = false;
 				if (parameter.isIn()) {
 					Object bound = bindValue(statement, slot.in(), toDatabase(((PlsqlOut<?>) arg).get(), argument,
-							routine), argument, literals, routine, connection, log);
+							routine), argument, literals, routine, connection, session, log);
 					sentAsLob = PlsqlSizes.sentAsLob(bound, parameter, connection);
 				}
 				if (sentAsLob) {
@@ -195,7 +195,7 @@ final class PlanRun {
 				}
 			} else {
 				bindValue(statement, slot.in(), toDatabase(arg, argument, routine), argument, literals, routine,
-						connection, log);
+						connection, session, log);
 			}
 		} catch (DriverFailure e) {
 			throw bindingFailure(e, parameter.name() + " of " + routine.qualifiedName(), sql);
@@ -318,11 +318,11 @@ final class PlanRun {
 
 	/** Binds {@code value} to {@code parameter}, and returns it as bound. */
 	private Object bindValue(CallableStatement statement, int position, Object value, CallPlan.RoutineSlot argument,
-			PlsqlBoolean literals, RoutineMetadata routine, Connection connection, CallListener log)
+			PlsqlBoolean literals, RoutineMetadata routine, Connection connection, Session session, CallListener log)
 			throws SQLException {
 		Argument parameter = argument.argument();
 		String schema = routine.schema();
-		Object bindable = encoder.encode(value, parameter, literals, argument.flag(), schema, connection);
+		Object bindable = encoder.encode(value, parameter, literals, argument.flag(), schema, connection, session);
 		// what PL/SQL cannot hold, before the call (#215)
 		PlsqlSizes.requireWithin(bindable, parameter, argument.where(), connection);
 		// a character the database's character set has not, which Oracle would replace, silently (#460)

@@ -54,6 +54,13 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 	 */
 	Object encoded(Object value, Where where, io.github.rponte.penitent.internal.dialect.Session session);
 
+	/**
+	 * As {@link #encoded(Object, Where, io.github.rponte.penitent.internal.dialect.Session)}, for the element at
+	 * {@code index}, from 0, of {@code elements}: its {@code Where} made only if it is refused.
+	 */
+	Object encoded(Object value, Where.Elements elements, int index,
+			io.github.rponte.penitent.internal.dialect.Session session);
+
 	static OracleType of(OracleScalar declared) {
 		return OracleTypes.of(declared);
 	}

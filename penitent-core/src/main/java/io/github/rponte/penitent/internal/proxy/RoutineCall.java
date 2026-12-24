@@ -671,13 +671,14 @@ final class RoutineCall {
 	private Object call(RoutineMetadata routine, Method method, Object[] args, boolean expectsResult,
 			Connection connection) {
 		// a type that the driver does not know, such as JSON with driver 19, is converted in the database
-		DriverProfile profile = Session.of(connection).driver();
+		Session session = Session.of(connection);
+		DriverProfile profile = session.driver();
 		CallPlan plan = plans.of(method, routine, profile, p -> {
 			Carriers carriers = Carriers.of(p);
 			return CallPlan.of(method, routine, routine.statementLayout(args.length, expectsResult, carriers),
 					types.converters(), carriers);
 		});
-		return run.run(plan, args, connection);
+		return run.run(plan, args, connection, session);
 	}
 
 	/** The Oracle type of {@code argument}, as {@link TextConversions} decides by. */

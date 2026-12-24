@@ -16,6 +16,16 @@ public sealed interface Where
 	/** As a refusal names the place: {@code P_ID of SHOP.PKG.F}, {@code element 2 of SHOP.NAMES_T}. */
 	String shown();
 
+	/**
+	 * {@code where} itself, for an {@code index} below 0; otherwise its element at {@code index}, from 0,
+	 * {@code where} being the {@link Elements} of a collection. A check is given the collection's and the index, and
+	 * makes the element's only when it refuses it: made for each element, it cost a record each, which the JIT did
+	 * not always remove (#573).
+	 */
+	static Where at(Where where, int index) {
+		return index < 0 ? where : ((Elements) where).at(index);
+	}
+
 	/** A routine's parameter: {@code P_ID of SHOP.PKG.F}. */
 	record Parameter(String name, String routine) implements Where {
 
