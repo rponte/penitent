@@ -35,7 +35,14 @@ final class TypeCache {
 	/** {@code FOLLOW_SYNONYMS_ON_ERROR}, for every dictionary this proxy reads. */
 	private final boolean followSynonyms;
 
-	private final ConcurrentMap<String, TypeBinding> bindings = new ConcurrentHashMap<>();
+	private final ConcurrentMap<BindingKey, TypeBinding> bindings = new ConcurrentHashMap<>();
+
+	/**
+	 * A binding's key: the Java class and the type it binds. It was the class's name and the type's bind name, joined
+	 * on every call that bound an object (#577).
+	 */
+	private record BindingKey(Class<?> javaType, CompositeType type) {
+	}
 	private final ConcurrentMap<String, CollectionType> collectionTypes = new ConcurrentHashMap<>();
 	private final ConcurrentMap<String, BlockMetadata.DeclaredType> declaredTypes = new ConcurrentHashMap<>();
 	private final ConcurrentMap<Class<?>, CursorBinding> cursors = new ConcurrentHashMap<>();
@@ -83,9 +90,12 @@ final class TypeCache {
 	}
 
 	TypeBinding binding(Class<?> javaType, CompositeType type, Connection connection) {
-		String key = javaType.getName() + "@" + type.qualifiedBindName();
-		TypeBinding binding = Caches.get(bindings, key,
-				k -> TypeBinding.of(descriptions, dictionary(connection), javaType, type, converters));
+		BindingKey key = new BindingKey(javaType, type);
+		TypeBinding binding = bindings.get(key);
+		if (binding == null) {
+			binding = Caches.get(bindings, key,
+					k -> TypeBinding.of(descriptions, dictionary(connection), javaType, type, converters));
+		}
 		// a RECORD the database cannot describe, refused before the call, sent or read (#478)
 		binding.requireDescribable(connection);
 		return binding;
