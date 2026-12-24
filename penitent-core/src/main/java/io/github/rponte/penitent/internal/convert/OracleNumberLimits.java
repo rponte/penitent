@@ -68,6 +68,19 @@ public final class OracleNumberLimits {
 	 *         element adds it
 	 */
 	public static void requireWithin(BigDecimal value) {
+		// the decimal exponent of its first digit: well inside, or well beyond, it is decided without the driver's
+		// conversion, which made a byte[] for every value (#580); near an edge, where the driver's rounding to 39 or
+		// 40 digits decides, the driver decides, as it did
+		if (value.signum() == 0) {
+			return;
+		}
+		int exponent = value.precision() - value.scale() - 1;
+		if (exponent >= -129 && exponent <= 124) {
+			return;
+		}
+		if (exponent >= 127 || exponent <= -133) {
+			throw new Refusal.BeyondNumberRange(value).exception();
+		}
 		try {
 			NUMBER.toBytes(value);
 		} catch (SQLException e) {
@@ -76,6 +89,14 @@ public final class OracleNumberLimits {
 	}
 
 	public static void requireWithin(BigInteger value) {
+		// below 2^415, under 10^125, within; from 2^419, above 10^126, beyond: the driver decides between (#580)
+		int bits = value.bitLength();
+		if (bits <= 415) {
+			return;
+		}
+		if (bits >= 420) {
+			throw new Refusal.BeyondNumberRange(value).exception();
+		}
 		try {
 			NUMBER.toBytes(value);
 		} catch (SQLException e) {
@@ -87,6 +108,14 @@ public final class OracleNumberLimits {
 	public static void requireWithin(double value) {
 		if (!Double.isFinite(value)) {
 			return;
+		}
+		// as a BigDecimal's: well inside, or well beyond, decided here; near an edge, by the driver (#580)
+		double magnitude = Math.abs(value);
+		if (magnitude == 0 || (magnitude >= 1e-129 && magnitude <= 1e124)) {
+			return;
+		}
+		if (magnitude >= 1e127 || magnitude <= 1e-133) {
+			throw new Refusal.BeyondNumberRange(value).exception();
 		}
 		try {
 			NUMBER.toBytes(value);
