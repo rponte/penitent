@@ -80,6 +80,12 @@ public final class DatabaseCharset {
 	/** As {@link #requireHeld(Object, OracleScalar, Where, Connection)}, with the connection's session. */
 	public static void requireHeld(Object sent, OracleScalar target, Where what,
 			io.github.rponte.penitent.internal.dialect.Session session) {
+		requireHeld(sent, target, what, -1, session);
+	}
+
+	/** As above, for the element at {@code index} of {@code what}, which it names only if it refuses it. */
+	public static void requireHeld(Object sent, OracleScalar target, Where what, int index,
+			io.github.rponte.penitent.internal.dialect.Session session) {
 		if (!checks(sent, target)) {
 			return;
 		}
@@ -108,7 +114,8 @@ public final class DatabaseCharset {
 		}
 		byte[] replaced = set.convertWithReplacement(new String(Character.toChars(missing)));
 		String instead = set.toStringWithReplacement(replaced, 0, replaced.length);
-		throw new Refusal.CharacterNotHeld(target, String.valueOf(set), missing, instead).exception(what);
+		throw new Refusal.CharacterNotHeld(target, String.valueOf(set), missing, instead)
+				.exception(Where.at(what, index));
 	}
 
 	/** A text with a character beyond ASCII, to a type in the database's character set, or to a block's bind. */

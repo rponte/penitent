@@ -35,13 +35,18 @@ public final class DeclaredLength {
 	 * declared length, or none.
 	 */
 	public static void requireWithin(Object sent, OracleScalar target, Where what, Session session) {
+		requireWithin(sent, target, what, -1, session);
+	}
+
+	/** As {@link #requireWithin(Object, OracleScalar, Where, Session)}, for the element at {@code index} of {@code what}. */
+	public static void requireWithin(Object sent, OracleScalar target, Where what, int index, Session session) {
 		Integer declared = target == null ? null : target.length();
 		if (declared == null || sent == null || !target.isSized()) {
 			return;
 		}
 		if (sent instanceof byte[] bytes) {
 			if (target.isRaw() && bytes.length > declared) {
-				throw refused(what, target, bytes.length + " bytes");
+				throw refused(Where.at(what, index), target, bytes.length + " bytes");
 			}
 			return;
 		}
@@ -50,7 +55,7 @@ public final class DeclaredLength {
 		}
 		if (target.isNationalText()) {
 			if (text.length() > declared) {
-				throw refused(what, target, text.length() + " characters"
+				throw refused(Where.at(what, index), target, text.length() + " characters"
 						+ (hasSupplementary(text) ? ", an emoji or another character beyond U+FFFF counting two" : ""));
 			}
 		} else if ("C".equals(target.charUsed())) {
@@ -58,14 +63,14 @@ public final class DeclaredLength {
 			if (text.length() > declared) {
 				int characters = text.codePointCount(0, text.length());
 				if (characters > declared) {
-					throw refused(what, target, characters + " characters");
+					throw refused(Where.at(what, index), target, characters + " characters");
 				}
 			}
 		} else if ((long) text.length() * 4 > declared) {
 			// a Java char is at most four bytes, as in ZHS32GB18030, three in AL32UTF8: a short text fits, uncounted
 			long bytes = DatabaseCharset.bytesIn(text, session.charset());
 			if (bytes > declared) {
-				throw refused(what, target, bytes + " bytes in the database's character set");
+				throw refused(Where.at(what, index), target, bytes + " bytes in the database's character set");
 			}
 		}
 	}

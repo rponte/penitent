@@ -234,7 +234,8 @@ final class BlockCall {
 
 	Object call(Method method, PlsqlBlock block, Object[] args, Connection connection) {
 		BlockMetadata metadata = metadataOf(method, block);
-		CallPlan plan = plans.of(method, metadata, Session.of(connection).driver(), p -> compile(method, metadata));
+		Session session = Session.of(connection);
+		CallPlan plan = plans.of(method, metadata, session.driver(), p -> compile(method, metadata));
 		for (int i = 0; i < args.length; i++) {
 			if (args[i] == null) {
 				requireHolder(plan, i);
@@ -245,7 +246,7 @@ final class BlockCall {
 		// part of compiling, as a routine's checks are: refused before the run, which the log covers (#550)
 		checkTypes(method, metadata, sessionTypes, connection);
 
-		return run.run(plan, args, sessionTypes, connection);
+		return run.run(plan, args, sessionTypes, connection, session);
 	}
 
 	/** A {@code PlsqlOut} passed as {@code null}, at {@code index}, refused. */

@@ -51,7 +51,8 @@ final class ValueEncoder {
 		}
 		if (target.isCollection()) {
 			requireFinite(value, target);
-			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection, true);
+			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection,
+					Session.of(connection), true);
 		}
 		if (value instanceof Boolean flag) {
 			// a stub's value, written as the argument's: its strategy, by its type
@@ -75,7 +76,7 @@ final class ValueEncoder {
 	}
 
 	Object encode(Object value, Argument target, PlsqlBoolean literals, BooleanStrategy strategy, String schema,
-			Connection connection) throws SQLException {
+			Connection connection, Session session) throws SQLException {
 		requireFinite(value, target);
 
 		if (value == null) {
@@ -86,7 +87,8 @@ final class ValueEncoder {
 			return types.binding(value.getClass(), target.compositeType(schema), connection).toStruct(value, connection);
 		}
 		if (target.isCollection()) {
-			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection);
+			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection,
+					session, false);
 		}
 		if (value instanceof Boolean flag) {
 			// a literal for a CLOB or an NCLOB in a temporary LOB, as a text: as a VARCHAR2, an IN OUT, registered as
@@ -151,14 +153,13 @@ final class ValueEncoder {
 	 */
 	Object encodeCollection(Object value, CollectionType type, PlsqlBoolean literals, Connection connection)
 			throws SQLException {
-		return encodeCollection(value, type, literals, connection, false);
+		return encodeCollection(value, type, literals, connection, Session.of(connection), false);
 	}
 
 	/** As {@link #encodeCollection(Object, CollectionType, PlsqlBoolean, Connection)}, as a routine's output if so. */
 	private Object encodeCollection(Object value, CollectionType type, PlsqlBoolean literals, Connection connection,
-			boolean asOutput) throws SQLException {
+			Session session, boolean asOutput) throws SQLException {
 
-		Session session = Session.of(connection);
 		if (!asOutput && type.scalar() != null && type.scalar().isBoolean()) {
 			// sent, which drivers before 23 do wrong (#224); written elsewhere, as a stub's value, it is not sent (#558)
 			session.driver().requireBooleanElementsSent(null, type.bindName());
@@ -193,14 +194,13 @@ final class ValueEncoder {
 							+ type.collectionElement().bindName() + "), but the Java element is "
 							+ element.getClass().getName() + "; send a List or an array");
 				}
-				encoded[i] = encodeCollection(element, type.collectionElement(), literals, connection, asOutput);
+				encoded[i] = encodeCollection(element, type.collectionElement(), literals, connection, session, asOutput);
 			} else {
 				// a TIMESTAMP WITH LOCAL TIME ZONE element is built by the library: see OracleTimeZoneCodec
 				// an element of another kind than the collection's, converted in Java or refused (#199)
 				Object sent = elementType.sent(element, where);
 				// checked as the routine counts it, once encoded, as an enum's name() or a flag's literal (#458)
-				Object encodedElement = encodeElement(sent, i, type, elementType, where.at(i), session, flag,
-						flagRefusal);
+				Object encodedElement = encodeElement(sent, i, type, elementType, where, session, flag, flagRefusal);
 				// a CLOB, an NCLOB or a BLOB element in a temporary LOB, as an attribute: as a text or bytes, the
 				// driver failed with ORA-17059 (#509)
 				encoded[i] = TemporaryLobs.forLob(type.scalarElement(),
@@ -217,7 +217,7 @@ final class ValueEncoder {
 	 * declared length or the character set, goes as it is.
 	 */
 	private static Object encodeElement(Object element, int index, CollectionType type, OracleType elementType,
-			Where.Element position, Session session, BooleanStrategy flag, RuntimeException flagRefusal) {
+			Where.Elements where, Session session, BooleanStrategy flag, RuntimeException flagRefusal) {
 		try {
 			Object encoded;
 			if (element instanceof Boolean value) {
@@ -230,7 +230,7 @@ final class ValueEncoder {
 			} else {
 				encoded = ScalarCodec.encode(element, null);
 			}
-			return elementType.encoded(encoded, position, session);
+			return elementType.encoded(encoded, where, index, session);
 		} catch (ScalarCodec.ConversionException e) {
 			throw new PlsqlMappingException("element " + (index + 1) + " of " + type.bindName() + ": " + e.getMessage(),
 					e);

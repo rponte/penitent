@@ -1141,17 +1141,17 @@ public final class TypeBinding {
 
 		for (int i = 0; i < source.length; i++) {
 			Object element = source[i];
-			Where.Element position = where.at(i);
+			int index = i;
 			if (attribute.converter() != null) {
 				// a LOB element in a temporary LOB, as a LOB attribute (#509)
 				encoded[i] = TemporaryLobs.forLob(collection.elementTypeName(), OracleTimeZoneCodec.forComposite(
 						collection.elementTypeName(), withContext(attribute, () -> elementType.encoded(ScalarCodec.encode(
 								elementType.sent(attribute.converter().toDatabase(element), where),
-								attribute.conversion()), position, session)), connection), connection);
+								attribute.conversion()), where, index, session)), connection), connection);
 			} else if (source[i] == null) {
 				// a RECORD element goes as one of NULL fields, as a RECORD field does (#368)
 				if (collection.element() != null) {
-					attribute.nested().requireNullable(position, connection);
+					attribute.nested().requireNullable(where.at(i), connection);
 					encoded[i] = attribute.nested().emptyStruct(connection);
 				} else {
 					encoded[i] = null;
@@ -1164,7 +1164,7 @@ public final class TypeBinding {
 				// a LOB element in a temporary LOB, as a LOB attribute (#509)
 				encoded[i] = TemporaryLobs.forLob(collection.elementTypeName(), OracleTimeZoneCodec.forComposite(
 						collection.elementTypeName(), withContext(attribute, () -> elementType.encoded(ScalarCodec.encode(
-								sent, attribute.conversion()), position, session)), connection), connection);
+								sent, attribute.conversion()), where, index, session)), connection), connection);
 			}
 		}
 		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, collection.bindName()),
