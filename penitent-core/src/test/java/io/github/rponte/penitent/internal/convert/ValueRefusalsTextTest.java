@@ -71,7 +71,9 @@ class ValueRefusalsTextTest {
 			LocalDateTime.of(9999, 12, 31, 23, 59, 59, 999_999_999),
 			OffsetDateTime.of(9999, 12, 31, 23, 0, 0, 0, ZoneOffset.ofHours(-3)),
 			ZonedDateTime.of(-4713, 1, 1, 0, 0, 0, 0, ZoneId.of("America/Sao_Paulo")), Duration.ofDays(1),
-			Duration.ofDays(100), Duration.ofNanos(1), Duration.ofMillis(1500), Period.ofYears(1), Period.ofYears(100),
+			Duration.ofDays(100), Duration.ofNanos(1), Duration.ofMillis(1500), Duration.ofDays(-99), Duration.ofDays(-100),
+			Duration.ofNanos(-1), Duration.ofMillis(-1500), Period.ofYears(-99), Period.ofYears(-100), Period.ofMonths(-14),
+			Period.ofYears(1), Period.ofYears(100),
 			Period.ofDays(3), Period.ofMonths(14), "+01 02:03:04.5", "1 2:3:4", "+01 02:03:04.5678", "+100 00:00:00",
 			"P1D", "+01-02", "+100-00", "1-2", "P1Y", "+01 24:00:00", "+01 02:03:04.1234567891", "+01-13",
 			new StringBuilder("12"), new java.util.concurrent.atomic.AtomicInteger(1), true);
