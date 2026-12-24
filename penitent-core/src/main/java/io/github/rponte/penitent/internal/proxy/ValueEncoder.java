@@ -17,6 +17,7 @@ import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.OracleType;
+import io.github.rponte.penitent.internal.convert.Refusal;
 import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
@@ -136,9 +137,8 @@ final class ValueEncoder {
 		boolean finite = value instanceof Double doubleValue ? Double.isFinite(doubleValue)
 				: !(value instanceof Float floatValue) || Float.isFinite(floatValue);
 		if (!finite && !binaryFloatingPoint(target) && !target.isStruct() && !target.isCollection()) {
-			throw new PlsqlMappingException((target.name() == null ? "the value it returns" : target.name()) + " is "
-					+ target.dataType() + ", which holds no NaN nor infinity, and the value is " + value
-					+ ": declare the parameter BINARY_DOUBLE or BINARY_FLOAT, or send a finite value");
+			throw new Refusal.NotFiniteToType(target.dataType(), value)
+					.exception(new Where.Named(target.name() == null ? "the value it returns" : target.name()));
 		}
 	}
 
