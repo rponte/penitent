@@ -108,4 +108,102 @@ class OracleNumberLimitsTest {
 		assertThat(OracleNumberLimits.isBinaryFloatingPoint("FLOAT")).isFalse();
 		assertThat(OracleNumberLimits.isBinaryFloatingPoint(null)).isFalse();
 	}
+
+	/** Whether the driver's own conversion refuses {@code value}: the oracle of the checks that do not call it (#580). */
+	private static boolean driverRefuses(Object value) {
+		try {
+			if (value instanceof BigDecimal decimal) {
+				oracle.sql.NUMBER.toBytes(decimal);
+			} else if (value instanceof BigInteger integer) {
+				oracle.sql.NUMBER.toBytes(integer);
+			} else {
+				oracle.sql.NUMBER.toBytes(((Number) value).doubleValue());
+			}
+			return false;
+		} catch (java.sql.SQLException e) {
+			return true;
+		}
+	}
+
+	private static boolean refused(Object value) {
+		try {
+			OracleNumberLimits.requireWithinIfNumber(value);
+			return false;
+		} catch (ScalarCodec.ConversionException e) {
+			return true;
+		}
+	}
+
+	@Test
+	@DisplayName("BigDecimals of every exponent around both edges and of 1 to 45 digits, and BigIntegers around 10^126 and 2^415: refused exactly as the driver's conversion refuses them")
+	void same_as_the_driver_for_decimals_and_integers() {
+		java.util.List<Object> values = new java.util.ArrayList<>();
+		java.util.Random random = new java.util.Random(580);
+		for (int exponent = -140; exponent <= 136; exponent++) {
+			for (int digits : new int[] { 1, 2, 3, 20, 38, 39, 40, 41, 42, 45 }) {
+				String nines = "9".repeat(digits);
+				String one = "1" + "0".repeat(digits - 1);
+				StringBuilder any = new StringBuilder().append(1 + random.nextInt(9));
+				for (int i = 1; i < digits; i++) {
+					any.append(random.nextInt(10));
+				}
+				for (String mantissa : new String[] { nines, one, any.toString(), "5".repeat(digits) }) {
+					BigDecimal value = new BigDecimal(new BigInteger(mantissa), digits - 1 - exponent);
+					values.add(value);
+					values.add(value.negate());
+				}
+			}
+		}
+		for (int power = 118; power <= 130; power++) {
+			BigInteger ten = BigInteger.TEN.pow(power);
+			values.add(ten);
+			values.add(ten.subtract(BigInteger.ONE));
+			values.add(ten.add(BigInteger.ONE));
+			values.add(ten.negate());
+		}
+		for (int bits = 405; bits <= 425; bits++) {
+			values.add(BigInteger.ONE.shiftLeft(bits));
+			values.add(BigInteger.ONE.shiftLeft(bits).subtract(BigInteger.ONE));
+		}
+		values.add(BigDecimal.ZERO);
+		values.add(BigInteger.ZERO);
+		for (Object value : values) {
+			assertThat(refused(value)).as(value.getClass().getSimpleName() + " " + value).isEqualTo(driverRefuses(value));
+		}
+	}
+
+	@Test
+	@DisplayName("doubles and floats around both edges, every power of ten between, and the floats' extremes: refused exactly as the driver's conversion refuses them")
+	void same_as_the_driver_for_doubles() {
+		java.util.List<Object> values = new java.util.ArrayList<>();
+		for (double edge : new double[] { 1e-133, 1e-132, 1e-131, 1e-130, 1e-129, 1e124, 1e125, 1e126, 1e127 }) {
+			double up = edge;
+			double down = edge;
+			for (int step = 0; step < 2000; step++) {
+				values.add(up);
+				values.add(-down);
+				up = Math.nextUp(up);
+				down = Math.nextDown(down);
+			}
+		}
+		for (int power = -330; power <= 308; power++) {
+			values.add(Double.parseDouble("1e" + power));
+			values.add(Double.parseDouble("9.999999999999999e" + power));
+		}
+		values.add(Double.MIN_VALUE);
+		values.add(Double.MIN_NORMAL);
+		values.add(Double.MAX_VALUE);
+		values.add(0.0d);
+		values.add(-0.0d);
+		values.add(Float.MIN_VALUE);
+		values.add(Float.MAX_VALUE);
+		values.add(-Float.MAX_VALUE);
+		values.add(1.1f);
+		for (Object value : values) {
+			if (value instanceof Double d && !Double.isFinite(d)) {
+				continue;
+			}
+			assertThat(refused(value)).as(value.getClass().getSimpleName() + " " + value).isEqualTo(driverRefuses(value));
+		}
+	}
 }
