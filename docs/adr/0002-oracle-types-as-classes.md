@@ -74,8 +74,9 @@ sealed interface OracleType<D> permits OracleNumber, OracleBinaryFloat, OracleTe
     // the type: what it takes, sent, read or both ways, with the refusals of its own
     Optional<Refusal> refusal(Class<?> javaType, Direction direction);
 
-    // the value: its range, precision, declared length, character set, exactness
-    D checked(D value, Where where);
+    // the value, in two hooks, as it is sent and as the path encoded it (#573)
+    D sent(Object value, Where where);                        // a text to a number or an interval, a fraction
+    Object encoded(Object value, Where where, Session session); // range, exactness, declared length, character set
 
     // the path: how a value goes in and comes out of each context, as jOOQ's Binding does
     void bind(ParameterSlot slot, D value);                  // a CallableStatement's parameter, IN, OUT, IN OUT
@@ -114,7 +115,7 @@ do, and a refusal is a `String`, built whether it is shown or not.
 | `OracleBinaryFloat` | `Double` |
 | `OracleText`, `OracleClob`, `OracleRowid` | `String` |
 | `OracleDate`, `OracleTimestamp` | `LocalDateTime` |
-| `OracleTimestampTz` | `OffsetDateTime` |
+| `OracleTimestampTz` | `ZonedDateTime` |
 | `OracleIntervalDs`, `OracleIntervalYm` | `Duration`, `Period` |
 | `OracleRaw`, `OracleBlob` | `byte[]` |
 | `OracleBoolean` | `Boolean` |
@@ -146,22 +147,22 @@ before the call, `"P_VALUE of SHOP.PKG.F"`, passed as `what` to `TextConversions
 <!-- snippet: untested -->
 ```java
 sealed interface Where permits Parameter, ReturnValue, Attribute, Element, Column {
-    Session session();      // the connection's driver and dialect, which a type asks its facts of
     String shown();         // "P_VALUE of SHOP.PKG.F", "element 2 of TAGS of SHOP.ORDER_T": built only when shown
 }
 
-record Parameter(RoutineName routine, String name, InOut mode, Session session) implements Where {}
-record ReturnValue(RoutineName routine, Session session) implements Where {}
-record Attribute(CompositeType owner, String name, Where parent, Session session) implements Where {}  // or a field
-record Element(CollectionType owner, int position, Where parent, Session session) implements Where {}  // from 1
-record Column(String cursor, String name, Session session) implements Where {}
+record Parameter(RoutineName routine, String name, InOut mode) implements Where {}
+record ReturnValue(RoutineName routine) implements Where {}
+record Attribute(CompositeType owner, String name, Where parent) implements Where {}  // or a field
+record Element(CollectionType owner, int position, Where parent) implements Where {}  // from 1
+record Column(String cursor, String name) implements Where {}
 ```
 
 - **A rule that depends on the path** reads it by a `switch`: a declared length holds for an attribute and an element,
   not for a parameter, which PL/SQL does not constrain
   ([#431](https://github.com/rponte/penitent/issues/431)).
 - **A nested value is named by its parents,** as `element 2 of TAGS of SHOP.ORDER_T`, which is joined by hand today.
-- **The connection comes with it,** so that a type asks its facts without another parameter.
+- **The connection's `Session` does not come with it,** but beside it, as an argument: a parameter's and an
+  attribute's `Where` are made once, with the plan and the binding, which every connection shares (#573).
 - **Nothing is built** for a value that goes.
 
 **Where `Object` stays,** at the edges that are untyped by nature: a method's arguments, which reach the proxy by
@@ -351,7 +352,10 @@ In steps, each changing no behavior, each guarded by the full battery and by the
    move into the classes. A structural change: the matrix proves that nothing changes.
 2. **`checked`, and the way to `D`.** The limits, the declared length and the character set move into `checked`;
    a text to a number or an interval becomes the conversion of a `String` to the type's `D`, and the refusals become
-   `Refusal` values.
+   `Refusal` values. As built (#572, #573), `checked` is two hooks: `sent`, on the value as sent, before the path
+   encodes it, and `encoded`, on the value as encoded, an enum's name or a flag's literal, which a declared length,
+   a character set and a `BINARY_*`'s exactness measure; the path encodes between them, a boolean differently on
+   each path. A parameter's, a stub's and a block's own order of checks stays theirs, until one order is decided.
 3. **The paths.** `bind`, `toStructOrArray` and `read`, one path at a time. #508 to #511 are the first users, and the
    proof of the design: each becomes a change in one class, which then holds on every path.
 4. **The nodes.** `StructBinder` and `ArrayBinder` take what `TypeBinding` does for a value inside a `Struct` or an
