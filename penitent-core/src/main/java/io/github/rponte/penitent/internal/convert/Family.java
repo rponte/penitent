@@ -44,6 +44,25 @@ abstract class Family {
 		return declared;
 	}
 
+	/**
+	 * Two types are the same family of the same description: a record that holds one, a plan's slot or a collection,
+	 * stays equal to another that holds an equal one, whichever instance {@code OracleTypes} gave each (#582).
+	 */
+	@Override
+	public final boolean equals(Object other) {
+		return other != null && other.getClass() == getClass() && declared.equals(((Family) other).declared);
+	}
+
+	@Override
+	public final int hashCode() {
+		return getClass().hashCode() * 31 + declared.hashCode();
+	}
+
+	@Override
+	public String toString() {
+		return getClass().getSimpleName() + "[" + declared.shown() + "]";
+	}
+
 	/** The Java types this family takes (#507), or {@code null} for one whose own refusals decide, as a {@code RAW}. */
 	abstract List<Class<?>> takes();
 

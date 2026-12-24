@@ -3,6 +3,7 @@ package io.github.rponte.penitent.internal.metadata;
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
+import io.github.rponte.penitent.internal.convert.OracleType;
 
 /**
  * An Oracle collection type, with the name JDBC addresses it by and what it holds: scalars (both
@@ -18,7 +19,14 @@ import io.github.rponte.penitent.internal.convert.OracleScalar;
  * the value's offset: see {@code OracleTimeZoneCodec}.
  */
 public record CollectionType(String bindName, CompositeType compositeElement, CollectionType collectionElement,
-		String scalarElement, OracleScalar scalar) {
+		String scalarElement, OracleScalar scalar, OracleType scalarType) {
+
+	/** {@code scalarType}: the type of {@code scalar}, resolved once, with the description: a call asks it (#582). */
+	public CollectionType(String bindName, CompositeType compositeElement, CollectionType collectionElement,
+			String scalarElement, OracleScalar scalar) {
+		this(bindName, compositeElement, collectionElement, scalarElement, scalar,
+				scalar == null ? null : OracleType.of(scalar));
+	}
 
 	/** {@code scalar}: a scalar element's type with its precision and scale, what a value is sent by (#199). */
 	public CollectionType(String bindName, CompositeType compositeElement, CollectionType collectionElement,

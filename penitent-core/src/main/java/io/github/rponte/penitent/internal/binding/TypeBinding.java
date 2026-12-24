@@ -73,7 +73,14 @@ public final class TypeBinding {
 		 * which {@code ofCollections} says.
 		 */
 		record CollectionOf(String bindName, CompositeType element, String elementTypeName, String indexBy,
-				boolean ofCollections, OracleScalar scalar) implements Shape {
+				boolean ofCollections, OracleScalar scalar, OracleType scalarType) implements Shape {
+
+			/** {@code scalarType}: {@code scalar}'s type, resolved once, with the binding: a call asks it (#582). */
+			CollectionOf(String bindName, CompositeType element, String elementTypeName, String indexBy,
+					boolean ofCollections, OracleScalar scalar) {
+				this(bindName, element, elementTypeName, indexBy, ofCollections, scalar,
+						scalar == null ? null : OracleType.of(scalar));
+			}
 		}
 	}
 
@@ -1137,7 +1144,7 @@ public final class TypeBinding {
 		Object[] source = toArray(attribute, raw);
 		Object[] encoded = new Object[source.length];
 		Where.Elements where = new Where.Elements(attribute.where());
-		OracleType elementType = collection.scalar() == null ? null : OracleType.of(collection.scalar());
+		OracleType elementType = collection.scalarType();
 
 		for (int i = 0; i < source.length; i++) {
 			Object element = source[i];
