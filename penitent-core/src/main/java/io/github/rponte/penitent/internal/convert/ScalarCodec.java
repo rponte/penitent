@@ -127,7 +127,8 @@ public final class ScalarCodec {
 			return null;
 		}
 		if (value instanceof Enum<?> e) {
-			return new EnumConverter(e.getDeclaringClass()).toDatabase(e);
+			// its name, as EnumConverter writes it, with no converter made for each value (#580)
+			return e.name();
 		}
 		if (value instanceof Boolean b) {
 			// as a text, the literal: a number's and a BOOLEAN's are sent elsewhere as numbers, where they must be
