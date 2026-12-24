@@ -36,6 +36,14 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 	 * The type {@code declared} is, by its family; a type no rule checks, as {@code JSON}, is {@link OracleOther}. Kept
 	 * per description, which a path asks again for each value it sends: made once, it allocates nothing after.
 	 */
+	/**
+	 * {@code value} as it is sent to this type, where {@code where} names: converted where the type takes it so, a
+	 * number's text to a number, an interval's text to a {@code Duration} or a {@code Period}, a whole number to a
+	 * text; refused, naming {@code where}, where Oracle would change it or read it by the session. {@code null} for
+	 * {@code null}, or for an empty text to a number or an interval, as Oracle takes it.
+	 */
+	Object sent(Object value, Where where);
+
 	static OracleType of(OracleScalar declared) {
 		return OracleTypes.of(declared);
 	}

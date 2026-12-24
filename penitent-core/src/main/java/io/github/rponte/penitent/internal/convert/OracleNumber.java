@@ -13,4 +13,18 @@ public final class OracleNumber extends Family implements OracleType {
 	List<Class<?>> takes() {
 		return NUMBER_TAKES;
 	}
+
+	/**
+	 * A number's text as a number, read the same way on every session (#199), and a fraction to an integer refused,
+	 * which Oracle would round.
+	 */
+	@Override
+	Object sentValue(Object value, Where where) {
+		Object number = value instanceof CharSequence text ? TextConversions.numberOf(text.toString(), declared(), where)
+				: value;
+		if (number != null && declared().isInteger() && TextConversions.hasFraction(number)) {
+			throw new Refusal.IntegerFraction(declared(), number).exception(where);
+		}
+		return number;
+	}
 }

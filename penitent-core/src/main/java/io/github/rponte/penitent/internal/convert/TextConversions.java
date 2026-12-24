@@ -99,54 +99,26 @@ public final class TextConversions {
 	 * as {@code "P_VALUE of PKG.F"}, when no single conversion exists.
 	 */
 	public static Object toSend(Object value, OracleScalar target, Where what) {
-		if (value == null) {
-			return null;
+		return value == null ? null : OracleType.of(target).sent(value, what);
+	}
+
+	/** A number, to a text: a whole one as its plain text; one with a fraction, or not finite, refused. */
+	static Object numberAsText(Object value, OracleScalar target, Where what) {
+		if (!isNumber(value)) {
+			return value;
 		}
-		if (target.isSimple() && !ScalarCodec.isCarriedValue(value.getClass())) {
-			// declared as a type Penitent carries a subtype of, as Object or CharSequence, holding another (#206)
-			throw new Refusal.NotCarried(target, value.getClass()).exception(what);
+		if (!isFinite(value)) {
+			// not a fraction, as it was refused for (#570): a text of it would be Java's, NaN or Infinity
+			throw new Refusal.TextOfNonFinite(target, value).exception(what);
 		}
-		String refusal = OracleType.of(target).refusal(value.getClass(), Direction.SENT);
-		if (refusal != null) {
-			throw new Refusal.OfType(refusal).exception(what);
+		if (hasFraction(value)) {
+			throw new Refusal.TextOfFraction(target, value).exception(what);
 		}
-		if (target.isDayToSecond() && value instanceof CharSequence text) {
-			return IntervalText.duration(text.toString(), target, what);
-		}
-		if (target.isYearToMonth() && value instanceof CharSequence text) {
-			return IntervalText.period(text.toString(), target, what);
-		}
-		if (target.isDayToSecond() && value instanceof java.time.Duration duration) {
-			return IntervalText.checked(duration, target, what);
-		}
-		if (target.isYearToMonth() && value instanceof java.time.Period period) {
-			return IntervalText.checked(period, target, what);
-		}
-		if (target.isNumber() && value instanceof CharSequence text) {
-			value = numberOf(text.toString(), target, what);
-			if (value == null) {
-				return null;
-			}
-		}
-		if (target.isInteger() && hasFraction(value)) {
-			throw new Refusal.IntegerFraction(target, value).exception(what);
-		}
-		if (target.isText() && isNumber(value)) {
-			if (!isFinite(value)) {
-				// not a fraction, as it was refused for (#570): a text of it would be Java's, NaN or Infinity
-				throw new Refusal.TextOfNonFinite(target, value).exception(what);
-			}
-			if (hasFraction(value)) {
-				throw new Refusal.TextOfFraction(target, value).exception(what);
-			}
-			return integral(value).toPlainString();
-		}
-		// a number a BINARY_DOUBLE or a BINARY_FLOAT does not hold exactly, refused, rather than approximated (#508)
-		return BinaryFloatingPoint.sent(value, target, what);
+		return integral(value).toPlainString();
 	}
 
 	/** A number's text, as {@link BigDecimal} reads it, the blanks at its ends ignored: {@code null} for an empty one. */
-	private static BigDecimal numberOf(String text, OracleScalar target, Where what) {
+	static BigDecimal numberOf(String text, OracleScalar target, Where what) {
 		String trimmed = text.strip();
 		if (trimmed.isEmpty()) {
 			// as Oracle takes an empty text, NULL
@@ -172,7 +144,7 @@ public final class TextConversions {
 	}
 
 	/** Whether {@code value}, a number, is not a whole one: {@code 42.0} is one, {@code 1.5} is not. */
-	private static boolean hasFraction(Object value) {
+	static boolean hasFraction(Object value) {
 		if (value instanceof BigDecimal decimal) {
 			return decimal.signum() != 0 && decimal.stripTrailingZeros().scale() > 0;
 		}
