@@ -48,7 +48,7 @@ final class IntervalText {
 	}
 
 	/** {@code text} as a {@link Duration}, for {@code target}, an {@code INTERVAL DAY TO SECOND}; {@code null} if empty. */
-	static Duration duration(String text, OracleScalar target, String what) {
+	static Duration duration(String text, OracleScalar target, Where what) {
 		if (text.isEmpty()) {
 			return null;
 		}
@@ -94,7 +94,7 @@ final class IntervalText {
 	}
 
 	/** {@code text} as a {@link Period}, for {@code target}, an {@code INTERVAL YEAR TO MONTH}; {@code null} if empty. */
-	static Period period(String text, OracleScalar target, String what) {
+	static Period period(String text, OracleScalar target, Where what) {
 		if (text.isEmpty()) {
 			return null;
 		}
@@ -145,19 +145,19 @@ final class IntervalText {
 	 * Oracle rounded a fraction beyond it, refused more days as the routine's error, failed with {@code ORA-00600} in
 	 * an attribute and closed the connection in an element.
 	 */
-	static Duration checked(Duration value, OracleScalar target, String what) {
+	static Duration checked(Duration value, OracleScalar target, Where what) {
 		String text = "the Duration " + value;
 		int scale = target.fractionalPrecision();
 		String fraction = String.format(java.util.Locale.ROOT, "%09d", value.abs().getNano()).replaceAll("0+$", "");
 		if (fraction.length() > scale) {
-			throw new PlsqlMappingException(what + " is " + target.withArticle() + ", and " + text + " has "
+			throw new PlsqlMappingException(what.shown() + " is " + target.withArticle() + ", and " + text + " has "
 					+ fraction.length() + " digits of a second's fraction, which Oracle would round, silently: send at"
 					+ " most " + scale + ", rounding it in Java as it is meant");
 		}
 		BigInteger days = BigInteger.valueOf(value.abs().getSeconds()).divide(SECONDS_PER_DAY);
 		int leading = target.leadingPrecision();
 		if (days.compareTo(BigInteger.TEN.pow(leading)) >= 0) {
-			throw new PlsqlMappingException(what + " is " + target.withArticle() + ", and " + text + " is " + days
+			throw new PlsqlMappingException(what.shown() + " is " + target.withArticle() + ", and " + text + " is " + days
 					+ " days, more than it holds, up to " + BigInteger.TEN.pow(leading).subtract(BigInteger.ONE)
 					+ " days");
 		}
@@ -169,10 +169,10 @@ final class IntervalText {
 	 * months or more as a year and the months left, as Oracle reads the text {@code P14M}: as it was, {@code P14M} was
 	 * stored with 14 in the months, and 1200 months overflowed into {@code +00-55}.
 	 */
-	static Period checked(Period value, OracleScalar target, String what) {
+	static Period checked(Period value, OracleScalar target, Where what) {
 		String text = "the Period " + value;
 		if (value.getDays() != 0) {
-			throw new PlsqlMappingException(what + " is " + target.withArticle() + ", and " + text + " has days, which"
+			throw new PlsqlMappingException(what.shown() + " is " + target.withArticle() + ", and " + text + " has days, which"
 					+ " an INTERVAL YEAR TO MONTH does not hold: send years and months only, or a Duration to an"
 					+ " INTERVAL DAY TO SECOND");
 		}
@@ -180,7 +180,7 @@ final class IntervalText {
 		BigInteger years = total.abs().divide(BigInteger.valueOf(12));
 		int leading = target.leadingPrecision();
 		if (years.compareTo(BigInteger.TEN.pow(leading)) >= 0) {
-			throw new PlsqlMappingException(what + " is " + target.withArticle() + ", and " + text + " is " + years
+			throw new PlsqlMappingException(what.shown() + " is " + target.withArticle() + ", and " + text + " is " + years
 					+ " years, more than it holds, up to " + BigInteger.TEN.pow(leading).subtract(BigInteger.ONE)
 					+ " years");
 		}
@@ -209,7 +209,7 @@ final class IntervalText {
 		return fraction.isEmpty() ? 0 : Integer.parseInt((fraction + "000000000").substring(0, 9));
 	}
 
-	private static PlsqlMappingException refused(String what, OracleScalar target, String text, String why) {
-		return new PlsqlMappingException(what + " is " + target.withArticle() + ", and '" + text + "' " + why);
+	private static PlsqlMappingException refused(Where what, OracleScalar target, String text, String why) {
+		return new PlsqlMappingException(what.shown() + " is " + target.withArticle() + ", and '" + text + "' " + why);
 	}
 }

@@ -99,7 +99,7 @@ public final class TextConversions {
 	 * {@code value}, as it is sent to {@code target}: converted in Java, or as it is; refused, naming {@code what},
 	 * as {@code "P_VALUE of PKG.F"}, when no single conversion exists.
 	 */
-	public static Object toSend(Object value, OracleScalar target, String what) {
+	public static Object toSend(Object value, OracleScalar target, Where what) {
 		if (value == null) {
 			return null;
 		}
@@ -156,12 +156,12 @@ public final class TextConversions {
 		return BinaryFloatingPoint.sent(value, target, what);
 	}
 
-	private static PlsqlMappingException refused(String what, String why) {
-		return new PlsqlMappingException(what + " is " + why);
+	private static PlsqlMappingException refused(Where what, String why) {
+		return new PlsqlMappingException(what.shown() + " is " + why);
 	}
 
 	/** A number's text, as {@link BigDecimal} reads it, the blanks at its ends ignored: {@code null} for an empty one. */
-	private static BigDecimal numberOf(String text, OracleScalar target, String what) {
+	private static BigDecimal numberOf(String text, OracleScalar target, Where what) {
 		String trimmed = text.strip();
 		if (trimmed.isEmpty()) {
 			// as Oracle takes an empty text, NULL
