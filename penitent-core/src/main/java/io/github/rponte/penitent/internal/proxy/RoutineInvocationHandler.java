@@ -16,7 +16,7 @@ import io.github.rponte.penitent.exception.PlsqlExceptionTranslator;
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.binding.StructShapeMismatch;
-import io.github.rponte.penitent.internal.binding.TemporaryLobs;
+import io.github.rponte.penitent.internal.convert.TemporaryLobs;
 import io.github.rponte.penitent.internal.driver.DriverBoundary;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
