@@ -33,7 +33,8 @@ import oracle.jdbc.pool.OracleDataSource;
 
 /**
  * A scalar of each family of Oracle type, sent and read back by one call, and an {@code IN OUT} (#516): the paths of
- * architecture decision 0002, measured before its migration. Each function returns what it takes. The fake driver
+ * architecture decision 0002, measured before its migration. Each function returns what it takes; each procedure
+ * {@code take_} only takes a value, of a Java type the functions do not send: the side step 2c changes (#580). The fake driver
  * answers each output with what Oracle's own driver gave for it against the database, captured as the benchmark
  * starts, so that the library reads the driver's own objects, a {@code TIMESTAMPTZ} or an {@code INTERVALDS}.
  */
@@ -61,6 +62,22 @@ public class ScalarTypesBenchmark {
 		Boolean echoBoolean(Boolean p);
 
 		void bump(PlsqlOut<BigDecimal> p);
+
+		// sent only, the side step 2c of decision 0002 changes (#580): each procedure takes its value
+
+		void takeLong(Long p);
+
+		void takeTimestamp(java.sql.Timestamp p);
+
+		void takeRaw(byte[] p);
+
+		void takeBinaryDouble(Double p);
+
+		void takeEnum(Status p);
+	}
+
+	public enum Status {
+		ACTIVE, SUSPENDED
 	}
 
 	private static final BigDecimal NUMBER = new BigDecimal("19.9");
@@ -68,6 +85,10 @@ public class ScalarTypesBenchmark {
 	private static final LocalDateTime DATE = LocalDateTime.of(2026, 12, 22, 10, 30, 15);
 	private static final OffsetDateTime TIMESTAMP_TZ = OffsetDateTime.parse("2026-12-22T10:30:15.123456-03:00");
 	private static final Duration INTERVAL = Duration.ofHours(26).plusMillis(150);
+	private static final Long LONG = 4_200_000_042L;
+	private static final java.sql.Timestamp TIMESTAMP = java.sql.Timestamp.valueOf(DATE);
+	private static final byte[] RAW = { 0x0A, 0x1B, 0x2C, 0x3D, 0x4E, 0x5F, 0x60, 0x71 };
+	private static final Double BINARY_DOUBLE = 0.1d;
 
 	private Types types;
 	private Connection oracleConnection;
@@ -87,7 +108,9 @@ public class ScalarTypesBenchmark {
 					+ " FUNCTION echo_timestamp_tz(p TIMESTAMP WITH TIME ZONE) RETURN TIMESTAMP WITH TIME ZONE;"
 					+ " FUNCTION echo_interval(p INTERVAL DAY TO SECOND) RETURN INTERVAL DAY TO SECOND;"
 					+ " FUNCTION echo_boolean(p BOOLEAN) RETURN BOOLEAN;"
-					+ " PROCEDURE bump(p IN OUT NUMBER); END;");
+					+ " PROCEDURE bump(p IN OUT NUMBER);"
+					+ " PROCEDURE take_long(p NUMBER); PROCEDURE take_timestamp(p DATE); PROCEDURE take_raw(p RAW);"
+					+ " PROCEDURE take_binary_double(p BINARY_DOUBLE); PROCEDURE take_enum(p VARCHAR2); END;");
 			s.execute("CREATE OR REPLACE PACKAGE BODY bench_types_pkg AS"
 					+ " FUNCTION echo_number(p NUMBER) RETURN NUMBER IS BEGIN RETURN p; END;"
 					+ " FUNCTION echo_text(p VARCHAR2) RETURN VARCHAR2 IS BEGIN RETURN p; END;"
@@ -97,7 +120,12 @@ public class ScalarTypesBenchmark {
 					+ " FUNCTION echo_interval(p INTERVAL DAY TO SECOND) RETURN INTERVAL DAY TO SECOND IS"
 					+ " BEGIN RETURN p; END;"
 					+ " FUNCTION echo_boolean(p BOOLEAN) RETURN BOOLEAN IS BEGIN RETURN p; END;"
-					+ " PROCEDURE bump(p IN OUT NUMBER) IS BEGIN p := p + 1; END; END;");
+					+ " PROCEDURE bump(p IN OUT NUMBER) IS BEGIN p := p + 1; END;"
+					+ " PROCEDURE take_long(p NUMBER) IS BEGIN NULL; END;"
+					+ " PROCEDURE take_timestamp(p DATE) IS BEGIN NULL; END;"
+					+ " PROCEDURE take_raw(p RAW) IS BEGIN NULL; END;"
+					+ " PROCEDURE take_binary_double(p BINARY_DOUBLE) IS BEGIN NULL; END;"
+					+ " PROCEDURE take_enum(p VARCHAR2) IS BEGIN NULL; END; END;");
 		}
 		SwitchableDataSource dataSource = new SwitchableDataSource(oracle);
 		types = PlsqlPackages.create(Types.class, dataSource);
@@ -109,6 +137,11 @@ public class ScalarTypesBenchmark {
 		requireEqual(INTERVAL, types.echoInterval(INTERVAL), "echoInterval on Oracle");
 		requireEqual(true, types.echoBoolean(true), "echoBoolean on Oracle");
 		requireEqual(NUMBER.add(BigDecimal.ONE), bumped(), "bump on Oracle");
+		types.takeLong(LONG);
+		types.takeTimestamp(TIMESTAMP);
+		types.takeRaw(RAW);
+		types.takeBinaryDouble(BINARY_DOUBLE);
+		types.takeEnum(Status.SUSPENDED);
 
 		// the driver's own objects for each output, as the library reads them from it
 		Map<String, Object> answers = new LinkedHashMap<>();
@@ -192,5 +225,30 @@ public class ScalarTypesBenchmark {
 	@Benchmark
 	public BigDecimal inOut() {
 		return bumped();
+	}
+
+	@Benchmark
+	public void takeLong() {
+		types.takeLong(LONG);
+	}
+
+	@Benchmark
+	public void takeTimestamp() {
+		types.takeTimestamp(TIMESTAMP);
+	}
+
+	@Benchmark
+	public void takeRaw() {
+		types.takeRaw(RAW);
+	}
+
+	@Benchmark
+	public void takeBinaryDouble() {
+		types.takeBinaryDouble(BINARY_DOUBLE);
+	}
+
+	@Benchmark
+	public void takeEnum() {
+		types.takeEnum(Status.SUSPENDED);
 	}
 }
