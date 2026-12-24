@@ -143,7 +143,17 @@ abstract class Family {
 		return forStruct(encoded(ScalarCodec.encode(sent(value, where), flag), where, session), connection);
 	}
 
-	/** A value checked as encoded, as the driver takes it into a {@code Struct}: as it is, unless the family's needs more. */
+	/** Checked as encoded, then {@link #forStruct}: the steps an element took in each path, in the same order (#586). */
+	public final Object forArray(Object encoded, Where.Elements elements, int index,
+			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
+			throws java.sql.SQLException {
+		return forStruct(encoded(encoded, elements, index, session), connection);
+	}
+
+	/**
+	 * A value checked as encoded, as the driver takes it into a {@code Struct} or an {@code Array}: as it is, unless
+	 * the family's needs more.
+	 */
 	Object forStruct(Object held, java.sql.Connection connection) throws java.sql.SQLException {
 		return held;
 	}

@@ -27,10 +27,8 @@ import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
-import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
-import io.github.rponte.penitent.internal.convert.TemporaryLobs;
 import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.metadata.BlockMetadata;
@@ -1121,6 +1119,20 @@ public final class TypeBinding {
 	}
 
 	/**
+	 * An element of a collection attribute, as encoded, written by its type (#586): checked, then a local time zone's
+	 * bytes or a temporary LOB; a refusal of the value alone framed with the attribute, as before.
+	 */
+	private Object elementWritten(Attribute attribute, OracleType elementType, Where.Elements where, int index,
+			Object encoded, Session session, Connection connection) throws SQLException {
+		try {
+			return elementType.forArray(encoded, where, index, session, connection);
+		} catch (ScalarCodec.ConversionException e) {
+			throw new ScalarCodec.ConversionException("attribute " + attribute.oracleName() + " of " + oracleTypeName
+					+ ": " + e.getMessage() + temporaryLobGone(e), e);
+		}
+	}
+
+	/**
 	 * A scalar attribute's value, written by its type (#584): sent, encoded with the attribute's boolean strategy,
 	 * checked, then a local time zone's bytes or a temporary LOB, as the type needs. A value of another kind than the
 	 * attribute's is converted in Java, or refused, whatever the session (#199); a refusal of the value alone, such as
@@ -1159,11 +1171,10 @@ public final class TypeBinding {
 			Object element = source[i];
 			int index = i;
 			if (attribute.converter() != null) {
-				// a LOB element in a temporary LOB, as a LOB attribute (#509)
-				encoded[i] = TemporaryLobs.forLob(collection.elementTypeName(), OracleTimeZoneCodec.forComposite(
-						collection.elementTypeName(), withContext(attribute, () -> elementType.encoded(ScalarCodec.encode(
-								elementType.sent(attribute.converter().toDatabase(element), where),
-								attribute.conversion()), where, index, session)), connection), connection);
+				// a LOB element in a temporary LOB, as a LOB attribute (#509), by its type (#586)
+				encoded[i] = elementWritten(attribute, elementType, where, index, withContext(attribute,
+						() -> ScalarCodec.encode(elementType.sent(attribute.converter().toDatabase(element), where),
+								attribute.conversion())), session, connection);
 			} else if (source[i] == null) {
 				// a RECORD element goes as one of NULL fields, as a RECORD field does (#368)
 				if (collection.element() != null) {
@@ -1177,10 +1188,9 @@ public final class TypeBinding {
 			} else {
 				// the element inherits the attribute's conversion: that is how a List<Enum> becomes a VARCHAR2_LIST
 				Object sent = elementType.sent(element, where);
-				// a LOB element in a temporary LOB, as a LOB attribute (#509)
-				encoded[i] = TemporaryLobs.forLob(collection.elementTypeName(), OracleTimeZoneCodec.forComposite(
-						collection.elementTypeName(), withContext(attribute, () -> elementType.encoded(ScalarCodec.encode(
-								sent, attribute.conversion()), where, index, session)), connection), connection);
+				// a LOB element in a temporary LOB, as a LOB attribute (#509), by its type (#586)
+				encoded[i] = elementWritten(attribute, elementType, where, index, withContext(attribute,
+						() -> ScalarCodec.encode(sent, attribute.conversion())), session, connection);
 			}
 		}
 		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, collection.bindName()),

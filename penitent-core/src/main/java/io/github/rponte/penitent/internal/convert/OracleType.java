@@ -71,6 +71,16 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
 			throws java.sql.SQLException;
 
+	/**
+	 * {@code encoded}, the element at {@code index}, from 0, of {@code elements}, as the path encoded it with its own
+	 * boolean form, checked as encoded, then made what this type needs in an {@code Array}, a local time zone's bytes
+	 * or a temporary LOB (#586). The element's {@code Where} is made only if it is refused; a refusal of the value
+	 * alone is a {@link ScalarCodec.ConversionException}, for the path to frame.
+	 */
+	Object forArray(Object encoded, Where.Elements elements, int index,
+			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
+			throws java.sql.SQLException;
+
 	static OracleType of(OracleScalar declared) {
 		return OracleTypes.of(declared);
 	}

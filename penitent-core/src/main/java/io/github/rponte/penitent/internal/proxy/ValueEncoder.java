@@ -13,7 +13,6 @@ import io.github.rponte.penitent.internal.convert.TemporaryLobs;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
-import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.OracleType;
@@ -200,11 +199,9 @@ final class ValueEncoder {
 				// an element of another kind than the collection's, converted in Java or refused (#199)
 				Object sent = elementType.sent(element, where);
 				// checked as the routine counts it, once encoded, as an enum's name() or a flag's literal (#458)
-				Object encodedElement = encodeElement(sent, i, type, elementType, where, session, flag, flagRefusal);
-				// a CLOB, an NCLOB or a BLOB element in a temporary LOB, as an attribute: as a text or bytes, the
-				// driver failed with ORA-17059 (#509)
-				encoded[i] = TemporaryLobs.forLob(type.scalarElement(),
-						OracleTimeZoneCodec.forComposite(type.scalarElement(), encodedElement, connection), connection);
+				// then, by its type, a CLOB, an NCLOB or a BLOB element in a temporary LOB, as an attribute: as a text or
+				// bytes, the driver failed with ORA-17059 (#509); a local time zone's in the library's bytes (#586)
+				encoded[i] = encodeElement(sent, i, type, elementType, where, session, flag, flagRefusal, connection);
 			}
 		}
 		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, type.bindName()),
@@ -217,7 +214,8 @@ final class ValueEncoder {
 	 * declared length or the character set, goes as it is.
 	 */
 	private static Object encodeElement(Object element, int index, CollectionType type, OracleType elementType,
-			Where.Elements where, Session session, BooleanStrategy flag, RuntimeException flagRefusal) {
+			Where.Elements where, Session session, BooleanStrategy flag, RuntimeException flagRefusal,
+			Connection connection) throws SQLException {
 		try {
 			Object encoded;
 			if (element instanceof Boolean value) {
@@ -230,7 +228,7 @@ final class ValueEncoder {
 			} else {
 				encoded = ScalarCodec.encode(element, null);
 			}
-			return elementType.encoded(encoded, where, index, session);
+			return elementType.forArray(encoded, where, index, session, connection);
 		} catch (ScalarCodec.ConversionException e) {
 			throw new PlsqlMappingException("element " + (index + 1) + " of " + type.bindName() + ": " + e.getMessage(),
 					e);
