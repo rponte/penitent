@@ -138,7 +138,7 @@ class ValueRefusalsTextTest {
 							+ outcome(() -> BinaryFloatingPoint.encoded(going, type.type())));
 				}
 				lines.add(name + " | declared length | " + outcome(() -> {
-					DeclaredLength.requireWithin(going, type, WHAT, SETS.get(0));
+					DeclaredLength.requireWithin(going, type, WHAT, io.github.rponte.penitent.internal.dialect.Session.of(SETS.get(0)));
 					return going;
 				}));
 				if (going instanceof String) {

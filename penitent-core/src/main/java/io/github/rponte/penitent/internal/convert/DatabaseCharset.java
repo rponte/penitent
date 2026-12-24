@@ -72,13 +72,19 @@ public final class DatabaseCharset {
 	 * where the set is not known. {@code target} is {@code null} for a block's bind, which has no declared type.
 	 */
 	public static void requireHeld(Object sent, OracleScalar target, Where what, Connection connection) {
-		if (!(sent instanceof String text) || ascii(text)) {
+		if (checks(sent, target)) {
+			requireHeld(sent, target, what, io.github.rponte.penitent.internal.dialect.Session.of(connection));
+		}
+	}
+
+	/** As {@link #requireHeld(Object, OracleScalar, Where, Connection)}, with the connection's session. */
+	public static void requireHeld(Object sent, OracleScalar target, Where what,
+			io.github.rponte.penitent.internal.dialect.Session session) {
+		if (!checks(sent, target)) {
 			return;
 		}
-		if (target != null && (!target.isText() || target.isInNationalSet())) {
-			return;
-		}
-		int charset = io.github.rponte.penitent.internal.dialect.Session.of(connection).charset();
+		String text = (String) sent;
+		int charset = session.charset();
 		if (charset < 0) {
 			return;
 		}
@@ -103,6 +109,12 @@ public final class DatabaseCharset {
 		byte[] replaced = set.convertWithReplacement(new String(Character.toChars(missing)));
 		String instead = set.toStringWithReplacement(replaced, 0, replaced.length);
 		throw new Refusal.CharacterNotHeld(target, String.valueOf(set), missing, instead).exception(what);
+	}
+
+	/** A text with a character beyond ASCII, to a type in the database's character set, or to a block's bind. */
+	private static boolean checks(Object sent, OracleScalar target) {
+		return sent instanceof String text && !ascii(text)
+				&& (target == null || (target.isText() && !target.isInNationalSet()));
 	}
 
 	private static boolean ascii(String text) {

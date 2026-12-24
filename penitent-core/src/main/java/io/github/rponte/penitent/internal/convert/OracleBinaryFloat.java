@@ -24,4 +24,10 @@ public final class OracleBinaryFloat extends Family implements OracleType {
 				: value;
 		return number == null ? null : BinaryFloatingPoint.sent(number, declared(), where);
 	}
+
+	/** As the driver takes it, a {@code Double} or a {@code Float}, a flag's literal included (#508, #555). */
+	@Override
+	Object encodedValue(Object value) {
+		return BinaryFloatingPoint.encoded(value, declared().type());
+	}
 }
