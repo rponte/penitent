@@ -111,8 +111,8 @@ do, and a refusal is a `String`, built whether it is shown or not.
 
 | Family | `D` |
 |---|---|
-| `OracleNumber` | `BigDecimal` |
-| `OracleBinaryFloat` | `Double` |
+| `OracleNumber` | `Number`, its checks by subtype (#580) |
+| `OracleBinaryFloat` | `Float` for a `BINARY_FLOAT`, `Double` for a `BINARY_DOUBLE`, as each carries (#580) |
 | `OracleText`, `OracleClob`, `OracleRowid` | `String` |
 | `OracleDate`, `OracleTimestamp` | `LocalDateTime` |
 | `OracleTimestampTz` | `ZonedDateTime` |
@@ -172,6 +172,14 @@ until `read` gives a `D`; and what a `Struct` or an `Array` is built from, an `O
 **To measure:** a value made a `D` may allocate where today it goes as it is, a `Long` made a `BigDecimal` before the
 driver binds it. Either the measure of the migration finds it does not matter, or `OracleNumber` keeps `D` as
 `Number`, its checks by subtype in one place.
+
+**As built in step 2 (#580).** `D` types the rules of a value as sent, and only those. What the path encodes and what
+the driver gets stay as they were: a `LocalDate` stays a `LocalDate`, which a `TIMESTAMP` attribute gets as a `DATE`;
+a `Long` stays a `Long`; a `Duration` goes as the library's `INTERVALDS`, which drivers before 23 need. The rules on a
+value as encoded see an interval's bytes, an enum's name or a flag's literal, not the `D`. So `OracleType` takes no
+type parameter yet: it comes with step 3, when `bind`, `toStructOrArray` and `read` take the `D` (#568).
+`OracleNumber`'s `D` is `Number`, as a `BigDecimal` would be made for each `Long` only to check it. Its range is
+decided by the number's exponent, and by the driver's own conversion only near an edge, as tested against it.
 
 ### Why the description and the behavior apart
 
