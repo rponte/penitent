@@ -46,4 +46,15 @@ class CompositeTypeTest {
 		assertThat(CompositeType.qualified("PENITENT_IT_CORE", null, "Two Words_List"))
 				.isEqualTo("\"PENITENT_IT_CORE\".\"Two Words_List\"");
 	}
+
+	@Test
+	@DisplayName("a part goes plain only if SQL reads it the same without quotes: upper case, a letter first, then letters, digits, _, $ and #")
+	void ordinary_identifiers() {
+		assertThat(CompositeType.qualified("S", null, "A1_$#")).isEqualTo("S.A1_$#");
+		assertThat(CompositeType.qualified("S", null, "Z")).isEqualTo("S.Z");
+		for (String needsQuotes : new String[] { "a", "Ab", "1A", "_A", "$A", "A-B", "A B", "Ç", "AÇ", "A.B", "" }) {
+			assertThat(CompositeType.qualified("S", null, needsQuotes)).as(needsQuotes)
+					.isEqualTo("\"S\".\"" + needsQuotes + "\"");
+		}
+	}
 }

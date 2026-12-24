@@ -80,9 +80,26 @@ public record CompositeType(Kind kind, String schema, String container, String s
 		return quoted(owner) + "." + (container == null ? "" : quoted(container) + ".") + quoted(name);
 	}
 
-	/** An identifier that SQL reads the same without quotes: upper case, starting with a letter. */
+	/**
+	 * An identifier that SQL reads the same without quotes: upper case, starting with a letter, as
+	 * {@code [A-Z][A-Z0-9_$#]*}. Tested by its characters: a name is spelled on every call that binds a composite,
+	 * and {@code String.matches} compiled the expression each time, the most a collection's call allocated (#577).
+	 */
 	private static boolean ordinary(String part) {
-		return part.matches("[A-Z][A-Z0-9_$#]*");
+		if (part.isEmpty() || !upperLetter(part.charAt(0))) {
+			return false;
+		}
+		for (int i = 1; i < part.length(); i++) {
+			char c = part.charAt(i);
+			if (!upperLetter(c) && !(c >= '0' && c <= '9') && c != '_' && c != '$' && c != '#') {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static boolean upperLetter(char c) {
+		return c >= 'A' && c <= 'Z';
 	}
 
 	private static String quoted(String part) {
