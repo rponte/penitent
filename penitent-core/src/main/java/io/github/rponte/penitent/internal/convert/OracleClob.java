@@ -42,4 +42,10 @@ public final class OracleClob extends Family implements OracleType {
 	Object sentValue(Object value, Where where) {
 		return TextConversions.numberAsText(value, declared(), where);
 	}
+
+	/** A text, or a {@code Clob} not the driver's, in a temporary {@code CLOB}, or {@code NCLOB} (#509). */
+	@Override
+	Object forStruct(Object held, java.sql.Connection connection) throws java.sql.SQLException {
+		return TemporaryLobs.forLob(declared().type(), held, connection);
+	}
 }
