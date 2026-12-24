@@ -1,4 +1,4 @@
-package io.github.rponte.penitent.internal.binding;
+package io.github.rponte.penitent.internal.convert;
 
 import java.sql.Blob;
 import java.sql.Clob;
