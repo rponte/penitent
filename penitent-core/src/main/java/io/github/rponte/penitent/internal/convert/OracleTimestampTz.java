@@ -23,4 +23,13 @@ public final class OracleTimestampTz extends Family implements OracleType {
 	public String timeZoneRefusal(Class<?> javaType) {
 		return Texts.zonedTimeZoneRefusal(javaType);
 	}
+
+	/**
+	 * An instant, for a {@code WITH LOCAL TIME ZONE}, in the bytes the library builds, as driver 19 builds them
+	 * without the value's offset; a {@code WITH TIME ZONE}'s goes as it is (see {@code OracleTimeZoneCodec}).
+	 */
+	@Override
+	Object forStruct(Object held, java.sql.Connection connection) throws java.sql.SQLException {
+		return OracleTimeZoneCodec.forComposite(declared().type(), held, connection);
+	}
 }

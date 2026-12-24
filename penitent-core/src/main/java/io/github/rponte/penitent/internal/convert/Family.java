@@ -133,6 +133,21 @@ abstract class Family {
 		return value;
 	}
 
+	/**
+	 * Sent, encoded, checked as encoded, then {@link #forStruct}: the steps an attribute's value took in
+	 * {@code TypeBinding}, in the same order (#584).
+	 */
+	public final Object toStructOrArray(Object value, Where where, BooleanStrategy flag,
+			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
+			throws java.sql.SQLException {
+		return forStruct(encoded(ScalarCodec.encode(sent(value, where), flag), where, session), connection);
+	}
+
+	/** A value checked as encoded, as the driver takes it into a {@code Struct}: as it is, unless the family's needs more. */
+	Object forStruct(Object held, java.sql.Connection connection) throws java.sql.SQLException {
+		return held;
+	}
+
 	/** A value this family takes, as it is sent: as it is, unless the family converts or refuses it. */
 	Object sentValue(Object value, Where where) {
 		return value;

@@ -13,4 +13,10 @@ public final class OracleBlob extends Family implements OracleType {
 	List<Class<?>> takes() {
 		return List.of(byte[].class, java.sql.Blob.class);
 	}
+
+	/** Bytes, or a {@code Blob} not the driver's, in a temporary {@code BLOB} (#509). */
+	@Override
+	Object forStruct(Object held, java.sql.Connection connection) throws java.sql.SQLException {
+		return TemporaryLobs.forLob(declared().type(), held, connection);
+	}
 }

@@ -61,6 +61,16 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 	Object encoded(Object value, Where.Elements elements, int index,
 			io.github.rponte.penitent.internal.dialect.Session session);
 
+	/**
+	 * {@code value}, an attribute's or a field's, as the driver takes it into a {@code Struct}: sent, encoded with
+	 * {@code flag}, the attribute's own boolean strategy, checked as encoded, then made what this type needs, a local
+	 * time zone's bytes or a temporary LOB (#584). A refusal of the value alone is a
+	 * {@link ScalarCodec.ConversionException}, for the path to frame with where the value is.
+	 */
+	Object toStructOrArray(Object value, Where where, BooleanStrategy flag,
+			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
+			throws java.sql.SQLException;
+
 	static OracleType of(OracleScalar declared) {
 		return OracleTypes.of(declared);
 	}

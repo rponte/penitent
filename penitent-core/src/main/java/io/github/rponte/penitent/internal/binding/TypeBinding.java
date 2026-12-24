@@ -1099,13 +1099,9 @@ public final class TypeBinding {
 
 	private Object encodeAttribute(Attribute attribute, Object raw, Connection connection, Session session,
 			boolean asOutput) throws SQLException {
-		// a TIMESTAMP WITH LOCAL TIME ZONE attribute is built by the library: see OracleTimeZoneCodec
 		if (attribute.converter() != null && !attribute.converter().elementWise()) {
-			return TemporaryLobs.forLob(attribute.oracleType(), OracleTimeZoneCodec.forComposite(attribute.oracleType(),
-					withContext(attribute, () -> attribute.type().encoded(ScalarCodec.encode(attribute.type().sent(
-							attribute.converter().toDatabase(raw), attribute.where()), attribute.conversion()),
-							attribute.where(), session)),
-					connection), connection);
+			return written(attribute, withContext(attribute, () -> attribute.converter().toDatabase(raw)), connection,
+					session);
 		}
 		if (raw == null) {
 			// a RECORD field goes as one of NULL fields, which is what NULL is for a record in PL/SQL (#368)
@@ -1121,12 +1117,24 @@ public final class TypeBinding {
 		if (attribute.isCollection()) {
 			return encodeCollectionAttribute(attribute, raw, connection, session, asOutput);
 		}
-		// withContext names the attribute when the value is refused, such as a date beyond Oracle's range; a value of
-		// another kind than the attribute's is converted in Java, or refused, whatever the session (#199)
-		Object sent = attribute.type().sent(raw, attribute.where());
-		return TemporaryLobs.forLob(attribute.oracleType(), OracleTimeZoneCodec.forComposite(attribute.oracleType(),
-				withContext(attribute, () -> attribute.type().encoded(ScalarCodec.encode(sent, attribute.conversion()),
-						attribute.where(), session)), connection), connection);
+		return written(attribute, raw, connection, session);
+	}
+
+	/**
+	 * A scalar attribute's value, written by its type (#584): sent, encoded with the attribute's boolean strategy,
+	 * checked, then a local time zone's bytes or a temporary LOB, as the type needs. A value of another kind than the
+	 * attribute's is converted in Java, or refused, whatever the session (#199); a refusal of the value alone, such as
+	 * a date beyond Oracle's range, is framed with the attribute here.
+	 */
+	private Object written(Attribute attribute, Object value, Connection connection, Session session)
+			throws SQLException {
+		try {
+			return attribute.type().toStructOrArray(value, attribute.where(), attribute.conversion(), session,
+					connection);
+		} catch (ScalarCodec.ConversionException e) {
+			throw new ScalarCodec.ConversionException("attribute " + attribute.oracleName() + " of " + oracleTypeName
+					+ ": " + e.getMessage() + temporaryLobGone(e), e);
+		}
 	}
 
 	private Object encodeCollectionAttribute(Attribute attribute, Object raw, Connection connection, Session session,
