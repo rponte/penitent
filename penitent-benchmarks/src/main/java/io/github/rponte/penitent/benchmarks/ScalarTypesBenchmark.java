@@ -251,4 +251,24 @@ public class ScalarTypesBenchmark {
 	public void takeEnum() {
 		types.takeEnum(Status.SUSPENDED);
 	}
+
+	/**
+	 * A value of each family, sent and read in one operation: in one fork, as an application calls routines of many
+	 * types, so that the JIT sees each call site with every family behind it. Each benchmark above runs in a fork of
+	 * its own, with one family, whose profile is nearly monomorphic and hides a megamorphic call (#582).
+	 */
+	@Benchmark
+	public void mixedFamilies(org.openjdk.jmh.infra.Blackhole hole) {
+		hole.consume(types.echoNumber(NUMBER));
+		hole.consume(types.echoText(TEXT));
+		hole.consume(types.echoDate(DATE));
+		hole.consume(types.echoTimestampTz(TIMESTAMP_TZ));
+		hole.consume(types.echoInterval(INTERVAL));
+		hole.consume(types.echoBoolean(Boolean.TRUE));
+		types.takeLong(LONG);
+		types.takeTimestamp(TIMESTAMP);
+		types.takeRaw(RAW);
+		types.takeBinaryDouble(BINARY_DOUBLE);
+		types.takeEnum(Status.SUSPENDED);
+	}
 }
