@@ -5,7 +5,6 @@ import java.math.BigInteger;
 import java.math.MathContext;
 import java.math.RoundingMode;
 
-import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * A number sent to a {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT}, as the {@code double} or the {@code float} the
@@ -56,10 +55,7 @@ public final class BinaryFloatingPoint {
 			held = asDouble(number);
 		}
 		if (held == null) {
-			throw new PlsqlMappingException(what.shown() + " is " + target.withArticle() + ", binary floating point, which"
-					+ " does not hold " + shown(number) + " and would get " + arrival(number, single) + " instead,"
-					+ " silently: send " + (single ? "a Float, as value.floatValue()" : "a Double, as value.doubleValue()")
-					+ ", if the approximation is meant, or declare it a NUMBER in PL/SQL, if it is the application's");
+			throw new Refusal.NotExactBinary(target, number).exception(what);
 		}
 		return held;
 	}
@@ -191,7 +187,7 @@ public final class BinaryFloatingPoint {
 	}
 
 	/** What {@code number} would arrive as, written as {@link #shown} writes a value. */
-	private static String arrival(Number number, boolean single) {
+	static String arrival(Number number, boolean single) {
 		double approximated = single
 				? (number instanceof Double d ? (float) (double) d : decimal(number).floatValue())
 				: decimal(number).doubleValue();

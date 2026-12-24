@@ -4,7 +4,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Locale;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.dialect.Session;
@@ -85,11 +84,8 @@ final class PlsqlSizes {
 
 	private static PlsqlMappingException refused(Argument parameter, Where where, String counted, long size,
 			String lob) {
-		String type = parameter.dataType();
-		String article = type.startsWith("N") ? "an " : "a ";
-		return new PlsqlMappingException(where.shown() + " is " + article + type
-				+ ", which PL/SQL holds up to 32,767 bytes" + counted + ", and the value is "
-				+ String.format(Locale.ROOT, "%,d", size) + ": declare the parameter " + lob);
+		return new io.github.rponte.penitent.internal.convert.Refusal.PlsqlSize(parameter.dataType(), counted, size, lob)
+				.exception(where);
 	}
 
 	private static boolean isText(String type) {
