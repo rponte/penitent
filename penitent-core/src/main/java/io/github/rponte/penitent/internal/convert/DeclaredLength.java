@@ -1,8 +1,7 @@
 package io.github.rponte.penitent.internal.convert;
 
-import java.sql.Connection;
-
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.dialect.Session;
 
 /**
  * A text or bytes longer than an attribute, a field, a column (#431) or a collection's element (#458) declares, refused
@@ -35,7 +34,7 @@ public final class DeclaredLength {
 	 * {@code what}, as {@code "VC of APP.T_OBJ"} or {@code "element 2 of APP.NAMES_T"}. Nothing for a target without a
 	 * declared length, or none.
 	 */
-	public static void requireWithin(Object sent, OracleScalar target, Where what, Connection connection) {
+	public static void requireWithin(Object sent, OracleScalar target, Where what, Session session) {
 		Integer declared = target == null ? null : target.length();
 		if (declared == null || sent == null || !target.isSized()) {
 			return;
@@ -64,7 +63,7 @@ public final class DeclaredLength {
 			}
 		} else if ((long) text.length() * 4 > declared) {
 			// a Java char is at most four bytes, as in ZHS32GB18030, three in AL32UTF8: a short text fits, uncounted
-			long bytes = DatabaseCharset.bytesIn(text, io.github.rponte.penitent.internal.dialect.Session.of(connection).charset());
+			long bytes = DatabaseCharset.bytesIn(text, session.charset());
 			if (bytes > declared) {
 				throw refused(what, target, bytes + " bytes in the database's character set");
 			}

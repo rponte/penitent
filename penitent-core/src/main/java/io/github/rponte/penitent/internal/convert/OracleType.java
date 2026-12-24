@@ -44,6 +44,16 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 	 */
 	Object sent(Object value, Where where);
 
+	/**
+	 * {@code value}, as encoded for the driver, checked against this type: a number within what a {@code NUMBER}
+	 * holds, or exactly what a {@code BINARY_*} holds, a flag's literal included; a text or bytes within the declared
+	 * length, and a text in the database's character set, which {@code session} gives. A refusal of the value alone
+	 * is a {@link ScalarCodec.ConversionException}, for the path to frame with where the value is; one that names
+	 * {@code where} goes as it is. As the path checks an attribute, a field and an element: a parameter has checks of
+	 * its own.
+	 */
+	Object encoded(Object value, Where where, io.github.rponte.penitent.internal.dialect.Session session);
+
 	static OracleType of(OracleScalar declared) {
 		return OracleTypes.of(declared);
 	}

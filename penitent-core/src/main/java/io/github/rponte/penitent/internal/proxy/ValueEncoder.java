@@ -11,15 +11,12 @@ import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.binding.TemporaryLobs;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
-import io.github.rponte.penitent.internal.convert.BinaryFloatingPoint;
-import io.github.rponte.penitent.internal.convert.DatabaseCharset;
-import io.github.rponte.penitent.internal.convert.DeclaredLength;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.OracleTimeZoneCodec;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
-import io.github.rponte.penitent.internal.convert.TextConversions;
+import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
@@ -161,9 +158,10 @@ final class ValueEncoder {
 	private Object encodeCollection(Object value, CollectionType type, PlsqlBoolean literals, Connection connection,
 			boolean asOutput) throws SQLException {
 
+		Session session = Session.of(connection);
 		if (!asOutput && type.scalar() != null && type.scalar().isBoolean()) {
 			// sent, which drivers before 23 do wrong (#224); written elsewhere, as a stub's value, it is not sent (#558)
-			Session.of(connection).driver().requireBooleanElementsSent(null, type.bindName());
+			session.driver().requireBooleanElementsSent(null, type.bindName());
 		}
 		Object[] elements = toArray(value);
 		Object[] encoded = new Object[elements.length];
@@ -179,6 +177,7 @@ final class ValueEncoder {
 		}
 
 		Where.Elements where = new Where.Elements(new Where.Named(type.bindName().replace("\"", "")));
+		OracleType elementType = type.scalar() == null ? null : OracleType.of(type.scalar());
 		for (int i = 0; i < elements.length; i++) {
 			Object element = elements[i];
 			if (element == null) {
@@ -198,13 +197,10 @@ final class ValueEncoder {
 			} else {
 				// a TIMESTAMP WITH LOCAL TIME ZONE element is built by the library: see OracleTimeZoneCodec
 				// an element of another kind than the collection's, converted in Java or refused (#199)
-				Object sent = TextConversions.toSend(element, type.scalar(), where);
-				Object encodedElement = encodeElement(sent, i, type, flag, flagRefusal);
-				// as the routine counts it, once encoded, as an enum's name() or a flag's literal (#458)
-				Where.Element position = where.at(i);
-				DeclaredLength.requireWithin(encodedElement, type.scalar(), position, connection);
-				// a character the database's character set has not, which Oracle would replace, silently (#460)
-				DatabaseCharset.requireHeld(encodedElement, type.scalar(), position, connection);
+				Object sent = elementType.sent(element, where);
+				// checked as the routine counts it, once encoded, as an enum's name() or a flag's literal (#458)
+				Object encodedElement = encodeElement(sent, i, type, elementType, where.at(i), session, flag,
+						flagRefusal);
 				// a CLOB, an NCLOB or a BLOB element in a temporary LOB, as an attribute: as a text or bytes, the
 				// driver failed with ORA-17059 (#509)
 				encoded[i] = TemporaryLobs.forLob(type.scalarElement(),
@@ -216,11 +212,12 @@ final class ValueEncoder {
 	}
 
 	/**
-	 * An element, whose refusal names its position, counted from 1: a date beyond Oracle's range, or a number beyond
-	 * {@code NUMBER}'s, unless the element is a {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT}.
+	 * An element, encoded and checked against its type: a refusal of the value alone, as a date beyond Oracle's range
+	 * or a number beyond {@code NUMBER}'s, names its position, counted from 1; one that names where it is, as the
+	 * declared length or the character set, goes as it is.
 	 */
-	private static Object encodeElement(Object element, int index, CollectionType type, BooleanStrategy flag,
-			RuntimeException flagRefusal) {
+	private static Object encodeElement(Object element, int index, CollectionType type, OracleType elementType,
+			Where.Element position, Session session, BooleanStrategy flag, RuntimeException flagRefusal) {
 		try {
 			Object encoded;
 			if (element instanceof Boolean value) {
@@ -233,12 +230,7 @@ final class ValueEncoder {
 			} else {
 				encoded = ScalarCodec.encode(element, null);
 			}
-			if (!OracleNumberLimits.isBinaryFloatingPoint(type.scalarElement())) {
-				OracleNumberLimits.requireWithinIfNumber(encoded);
-				return encoded;
-			}
-			// as the driver takes it, a Double or a Float, a flag's literal included (#508)
-			return BinaryFloatingPoint.encoded(encoded, type.scalarElement());
+			return elementType.encoded(encoded, position, session);
 		} catch (ScalarCodec.ConversionException e) {
 			throw new PlsqlMappingException("element " + (index + 1) + " of " + type.bindName() + ": " + e.getMessage(),
 					e);

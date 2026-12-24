@@ -84,6 +84,26 @@ abstract class Family {
 		return sentValue(value, where);
 	}
 
+	/**
+	 * The checks of a value as encoded, in the order every path made them: the number's, then the declared length,
+	 * then the character set.
+	 */
+	public final Object encoded(Object value, Where where, io.github.rponte.penitent.internal.dialect.Session session) {
+		Object held = encodedValue(value);
+		DeclaredLength.requireWithin(held, declared, where, session);
+		DatabaseCharset.requireHeld(held, declared, where, session);
+		return held;
+	}
+
+	/**
+	 * A number, as encoded, within what a {@code NUMBER} holds: refused as a value alone, for the path to frame. A
+	 * family that holds numbers of its own, as {@code BINARY_DOUBLE}, checks its own.
+	 */
+	Object encodedValue(Object value) {
+		OracleNumberLimits.requireWithinIfNumber(value);
+		return value;
+	}
+
 	/** A value this family takes, as it is sent: as it is, unless the family converts or refuses it. */
 	Object sentValue(Object value, Where where) {
 		return value;
