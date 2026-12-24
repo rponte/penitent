@@ -87,9 +87,7 @@ public final class BinaryFloatingPoint {
 			held = asDouble(number);
 		}
 		if (held == null) {
-			throw new ScalarCodec.ConversionException((encoded instanceof Number ? "" : "the literal ") + shown(number)
-					+ " is not held by " + (single ? "a BINARY_FLOAT" : "a BINARY_DOUBLE") + ", which would get "
-					+ arrival(number, single) + " instead: declare a literal it holds with @PlsqlBoolean");
+			throw new Refusal.NotHeldEncoded(encoded, number, single).exception();
 		}
 		return held;
 	}
