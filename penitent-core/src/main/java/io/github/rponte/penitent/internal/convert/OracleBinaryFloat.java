@@ -30,4 +30,16 @@ public final class OracleBinaryFloat extends Family implements OracleType {
 	Object encodedValue(Object value) {
 		return BinaryFloatingPoint.encoded(value, declared().type());
 	}
+
+	/** A number bound with its type: as the default NUMBER, a NaN or an infinity fails in the driver. */
+	@Override
+	public void bind(java.sql.CallableStatement statement, int position, Object bindable, boolean inOut,
+			java.sql.Connection connection) throws java.sql.SQLException {
+		String type = declared().type();
+		if (bindable instanceof Number number && ("BINARY_DOUBLE".equals(type) || "BINARY_FLOAT".equals(type))) {
+			SqlTypes.setBinaryFloatingPoint(statement, position, number, type);
+		} else {
+			super.bind(statement, position, bindable, inOut, connection);
+		}
+	}
 }

@@ -34,4 +34,32 @@ public final class OracleText extends Family implements OracleType {
 	Object sentValue(Object value, Where where) {
 		return TextConversions.numberAsText(value, declared(), where);
 	}
+
+	/**
+	 * A national text in the national character set, which PL/SQL holds it in, as Oracle recommends: sent in the
+	 * database's, a text failed above 32,767 bytes there, 10,922 characters of three bytes, though the parameter holds
+	 * 16,383; and a database of a character set other than Unicode loses what it cannot hold (#215).
+	 */
+	@Override
+	public void bind(java.sql.CallableStatement statement, int position, Object bindable, boolean inOut,
+			java.sql.Connection connection) throws java.sql.SQLException {
+		String type = declared().type();
+		if (bindable instanceof String text && ("NVARCHAR2".equals(type) || "NCHAR".equals(type))) {
+			statement.setNString(position, text);
+		} else {
+			super.bind(statement, position, bindable, inOut, connection);
+		}
+	}
+
+	/**
+	 * A text of the database's character set that reaches 32,767 bytes in it, which the driver sends as a LOB; a
+	 * national one goes in the national set, where what PL/SQL holds is below the switch.
+	 */
+	@Override
+	public boolean sentAsLob(Object bound, io.github.rponte.penitent.internal.dialect.Session session) {
+		String type = declared().type();
+		return bound instanceof String text && text.length() > SqlTypes.ALWAYS_WITHIN
+				&& (type.equals("VARCHAR2") || type.equals("VARCHAR") || type.equals("CHAR") || type.equals("LONG"))
+				&& DatabaseCharset.bytesIn(text, session.charset()) >= SqlTypes.PLSQL_LIMIT;
+	}
 }

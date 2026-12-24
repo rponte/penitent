@@ -33,10 +33,10 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
  */
 final class PlsqlSizes {
 
-	static final int LIMIT = 32_767;
+	static final int LIMIT = io.github.rponte.penitent.internal.convert.SqlTypes.PLSQL_LIMIT;
 
 	/** The most characters a text can have without reaching 32,767 bytes, in any character set: three bytes each. */
-	private static final int ALWAYS_WITHIN = LIMIT / 3;
+	private static final int ALWAYS_WITHIN = io.github.rponte.penitent.internal.convert.SqlTypes.ALWAYS_WITHIN;
 
 	private PlsqlSizes() {
 	}
@@ -64,22 +64,6 @@ final class PlsqlSizes {
 				}
 			}
 		}
-	}
-
-	/**
-	 * Whether the driver sends {@code bound} as a LOB, so that an {@code IN OUT}'s output must be registered as one:
-	 * bytes, or a text in the database's character set, of 32,767 bytes or more.
-	 */
-	static boolean sentAsLob(Object bound, Argument parameter, Connection connection) {
-		String type = parameter.dataType();
-		if (bound instanceof byte[] bytes) {
-			return isBytes(type) && bytes.length >= LIMIT;
-		}
-		// an NVARCHAR2 goes in the national character set, where what PL/SQL holds is below the switch
-		if (bound instanceof String text && text.length() > ALWAYS_WITHIN && isText(type)) {
-			return DatabaseCharset.bytesIn(text, Session.of(connection).charset()) >= LIMIT;
-		}
-		return false;
 	}
 
 	private static PlsqlMappingException refused(Argument parameter, Where where, String counted, long size,
