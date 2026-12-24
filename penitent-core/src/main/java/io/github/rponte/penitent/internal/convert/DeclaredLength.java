@@ -64,7 +64,7 @@ public final class DeclaredLength {
 			}
 		} else if ((long) text.length() * 4 > declared) {
 			// a Java char is at most four bytes, as in ZHS32GB18030, three in AL32UTF8: a short text fits, uncounted
-			long bytes = DatabaseCharset.bytesIn(text, io.github.rponte.penitent.internal.dialect.Session.of(connection).charset(connection));
+			long bytes = DatabaseCharset.bytesIn(text, io.github.rponte.penitent.internal.dialect.Session.of(connection).charset());
 			if (bytes > declared) {
 				throw refused(what, target, bytes + " bytes in the database's character set");
 			}

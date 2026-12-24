@@ -29,17 +29,18 @@ public final class Session {
 	/** Each physical connection's session, by the driver's own connection, dropped with it. */
 	private static final Map<Object, Session> SESSIONS = Collections.synchronizedMap(new WeakHashMap<>());
 
-	/** A character set not read yet: a failure to read one, -1, is not kept, and is read again when next asked. */
+	/** A national character set not read yet: a failure to read one, -1, is not kept, and is read again when asked. */
 	private static final int UNREAD = -2;
 
 	private final DriverProfile driver;
 	private final OracleDialect dialect;
-	private volatile int charset = UNREAD;
+	private final int charset;
 	private volatile int nationalCharset = UNREAD;
 
-	private Session(DriverProfile driver, OracleDialect dialect) {
+	private Session(DriverProfile driver, OracleDialect dialect, int charset) {
 		this.driver = driver;
 		this.dialect = dialect;
+		this.charset = charset;
 	}
 
 	/** The session of {@code connection}'s physical connection: the one kept, or read and kept now. */
@@ -65,19 +66,13 @@ public final class Session {
 	}
 
 	/**
-	 * The database's character set's id, which a text goes in (#460), read from {@code connection} the first time,
-	 * without a round trip; or -1 when the connection does not give it. A database's, not a session's: no
-	 * {@code ALTER SESSION} changes it.
+	 * The database's character set's id, which a text goes in (#460), read as the session is, from the driver, without
+	 * a round trip; or -1 when the connection did not give it. A database's, not a session's: no {@code ALTER SESSION}
+	 * changes it. Read with the session, so that a check of a value asks the session alone, with no connection
+	 * (#573): a -1 is kept with it, where it was read again on each ask.
 	 */
-	public int charset(Connection connection) {
-		int known = charset;
-		if (known == UNREAD) {
-			known = io.github.rponte.penitent.internal.convert.DatabaseCharset.of(connection);
-			if (known >= 0) {
-				charset = known;
-			}
-		}
-		return known;
+	public int charset() {
+		return charset;
 	}
 
 	/**
@@ -101,7 +96,7 @@ public final class Session {
 			DatabaseMetaData metadata = connection.getMetaData();
 			int database = metadata.getDatabaseMajorVersion();
 			return new Session(new DriverProfile(metadata.getDriverMajorVersion(), database),
-					OracleDialect.of(database));
+					OracleDialect.of(database), io.github.rponte.penitent.internal.convert.DatabaseCharset.of(connection));
 		} catch (SQLException e) {
 			throw new SqlFailure(null, e, PlsqlFailure.Phase.PREPARATION);
 		}

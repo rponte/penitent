@@ -77,22 +77,34 @@ class SessionTest {
 	}
 
 	@Test
-	@DisplayName("the database's character set read once per physical connection; a failure to read it read again")
-	void charset_kept_but_not_a_failure() {
+	@DisplayName("the database's character set read with the session, once per physical connection, without a connection to ask it")
+	void charset_read_with_the_session() {
 		AtomicInteger reads = new AtomicInteger();
 		AtomicInteger charsetReads = new AtomicInteger();
 		OracleConnection physical = physical(23, 23, reads, () -> {
-			if (charsetReads.incrementAndGet() == 1) {
-				throw new IllegalStateException("not given yet");
-			}
+			charsetReads.incrementAndGet();
 			return 873;
 		});
 		Session session = Session.of(lease(physical));
 
-		assertThat(session.charset(lease(physical))).isEqualTo(-1);
-		assertThat(session.charset(lease(physical))).isEqualTo(873);
-		assertThat(session.charset(lease(physical))).isEqualTo(873);
-		assertThat(charsetReads).hasValue(2);
+		assertThat(session.charset()).isEqualTo(873);
+		assertThat(Session.of(lease(physical)).charset()).isEqualTo(873);
+		assertThat(charsetReads).hasValue(1);
+	}
+
+	@Test
+	@DisplayName("a character set the driver does not give is -1, kept with the session: a check of a value goes on as before")
+	void charset_not_given_kept_as_unknown() {
+		AtomicInteger charsetReads = new AtomicInteger();
+		OracleConnection physical = physical(23, 23, new AtomicInteger(), () -> {
+			charsetReads.incrementAndGet();
+			throw new IllegalStateException("not given");
+		});
+		Session session = Session.of(lease(physical));
+
+		assertThat(session.charset()).isEqualTo(-1);
+		assertThat(session.charset()).isEqualTo(-1);
+		assertThat(charsetReads).hasValue(1);
 	}
 
 	/** A pool's wrapper of {@code physical}: a new one on each lease, which unwraps to the driver's connection. */

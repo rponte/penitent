@@ -54,7 +54,7 @@ final class PlsqlSizes {
 			}
 		} else if (bound instanceof String text && text.length() > ALWAYS_WITHIN) {
 			if (isText(type)) {
-				long size = DatabaseCharset.bytesIn(text, Session.of(connection).charset(connection));
+				long size = DatabaseCharset.bytesIn(text, Session.of(connection).charset());
 				if (size > LIMIT) {
 					throw refused(parameter, where, " in the database's character set", size, "a CLOB");
 				}
@@ -78,7 +78,7 @@ final class PlsqlSizes {
 		}
 		// an NVARCHAR2 goes in the national character set, where what PL/SQL holds is below the switch
 		if (bound instanceof String text && text.length() > ALWAYS_WITHIN && isText(type)) {
-			return DatabaseCharset.bytesIn(text, Session.of(connection).charset(connection)) >= LIMIT;
+			return DatabaseCharset.bytesIn(text, Session.of(connection).charset()) >= LIMIT;
 		}
 		return false;
 	}
