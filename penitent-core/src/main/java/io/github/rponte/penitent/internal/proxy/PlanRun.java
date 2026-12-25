@@ -327,7 +327,7 @@ final class PlanRun {
 		String schema = routine.schema();
 		// a scalar's value checked and encoded by its type (#592); NULL, a composite and a collection by the encoder
 		Object bindable = value == null || parameter.isStruct() || parameter.isCollection()
-				? encoder.encode(value, parameter, literals, argument.flag(), schema, connection, session)
+				? encoder.encode(value, parameter, literals, schema, connection, session)
 				: argument.type().bindable(value, argument.flag(), (Where.Parameter) argument.where(), session,
 						connection);
 		log.bound(argument, bindable);

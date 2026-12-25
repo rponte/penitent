@@ -93,15 +93,15 @@ abstract class Family {
 	public final Object bindable(Object value, BooleanStrategy flag, Where.Parameter where,
 			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
 			throws java.sql.SQLException {
-		requireFiniteBound(value, where);
+		requireFiniteBound(value, where.name());
 		Object encoded;
 		if (value instanceof Boolean literal) {
 			// a literal for a CLOB or an NCLOB in a temporary LOB, as a text: as a VARCHAR2, an IN OUT, registered as
 			// the LOB, failed in the driver, ORA-17012 (#511)
 			encoded = lob(flag.toDatabase(literal), connection);
 		} else {
-			requireWithinNumberBound(value, where);
-			encoded = lob(encodedBound(value, where), connection);
+			requireWithinNumberBound(value, where.name());
+			encoded = lob(encodedBound(value, where.name()), connection);
 		}
 		// what PL/SQL cannot hold, before the call (#215)
 		requirePlsqlLimit(encoded, where, session, connection);
@@ -113,15 +113,30 @@ abstract class Family {
 	}
 
 	/**
+	 * A stub's scalar, which {@code penitent-test} writes as PL/SQL and never sends (#606): checked as
+	 * {@link #bindable} checks a value, in its order and with its messages, {@code named} naming it, as
+	 * "the value it returns" for a return value. Without the temporary LOB a call binds a text or bytes through, and
+	 * without PL/SQL's 32,767, which a stub does not check (#605). A {@code Boolean} is {@code flag}'s literal.
+	 */
+	public final Object writable(Object value, BooleanStrategy flag, String named) {
+		if (value instanceof Boolean literal) {
+			return flag.toDatabase(literal);
+		}
+		requireFiniteBound(value, named);
+		requireWithinNumberBound(value, named);
+		return encodedBound(value, named);
+	}
+
+	/**
 	 * {@code NaN} or an infinity, for a type that does not hold it, such as a {@code NUMBER}: refused here, where the
 	 * parameter is known, rather than as the driver's {@code IllegalArgumentException} or {@code NumberFormatException}.
 	 * A {@code BINARY_*} holds it.
 	 */
-	void requireFiniteBound(Object value, Where.Parameter where) {
+	void requireFiniteBound(Object value, String named) {
 		boolean finite = value instanceof Double doubleValue ? Double.isFinite(doubleValue)
 				: !(value instanceof Float floatValue) || Float.isFinite(floatValue);
 		if (!finite) {
-			throw new Refusal.NotFiniteToType(declared.type(), value).exception(new Where.Named(where.name()));
+			throw new Refusal.NotFiniteToType(declared.type(), value).exception(new Where.Named(named));
 		}
 	}
 
@@ -129,26 +144,26 @@ abstract class Family {
 	 * A number beyond {@code NUMBER}'s range, for a type that holds no more than a {@code NUMBER}: refused here, where
 	 * the parameter is known, rather than as each driver's own error while binding. A {@code BINARY_*} holds it.
 	 */
-	void requireWithinNumberBound(Object value, Where.Parameter where) {
+	void requireWithinNumberBound(Object value, String named) {
 		try {
 			OracleNumberLimits.requireWithinIfNumber(value);
 		} catch (ScalarCodec.ConversionException e) {
-			throw framed(e, where);
+			throw framed(e, named);
 		}
 	}
 
 	/** A scalar encoded, whose refusal, such as a date beyond Oracle's range, names the parameter as above. */
-	private Object encodedBound(Object value, Where.Parameter where) {
+	private Object encodedBound(Object value, String named) {
 		try {
 			return ScalarCodec.encode(value, null);
 		} catch (ScalarCodec.ConversionException e) {
-			throw framed(e, where);
+			throw framed(e, named);
 		}
 	}
 
 	private io.github.rponte.penitent.exception.PlsqlMappingException framed(ScalarCodec.ConversionException e,
-			Where.Parameter where) {
-		return new io.github.rponte.penitent.exception.PlsqlMappingException(where.name() + " is " + declared.type()
+			String named) {
+		return new io.github.rponte.penitent.exception.PlsqlMappingException(named + " is " + declared.type()
 				+ ": " + e.getMessage(), e);
 	}
 
