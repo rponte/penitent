@@ -1300,12 +1300,13 @@ public final class TypeBinding {
 			throw new PlsqlMappingException("failed to read attribute "
 					+ attribute.oracleName() + " of " + oracleTypeName + ": " + e.getMessage());
 		}
+		// received by its type (#596)
 		return withContext(attribute, () -> {
 			AppliedConverter applied = attribute.converter();
 			return applied == null
-					? ScalarCodec.decode(raw, attribute.javaType(), attribute.conversion(), connection)
+					? attribute.type().received(raw, attribute.javaType(), attribute.conversion(), connection)
 					: applied.fromDatabase(
-							ScalarCodec.decode(raw, applied.databaseType(), attribute.conversion(), connection));
+							attribute.type().received(raw, applied.databaseType(), attribute.conversion(), connection));
 		});
 	}
 
@@ -1360,17 +1361,20 @@ public final class TypeBinding {
 		Object[] source = toArray(attribute, OracleArrays.elements((java.sql.Array) raw, received));
 
 		List<Object> decoded = new ArrayList<>(source.length);
+		// a scalar element received by its type (#596)
+		OracleType elementType = collection.scalarType();
 		for (Object element : source) {
 			if (applied != null) {
-				decoded.add(withContext(attribute, () -> applied.fromDatabase(
-						ScalarCodec.decode(element, received, attribute.conversion(), connection))));
+				decoded.add(withContext(attribute, () -> applied.fromDatabase(elementType == null
+						? ScalarCodec.decode(element, received, attribute.conversion(), connection)
+						: elementType.received(element, received, attribute.conversion(), connection))));
 			} else if (element == null) {
 				decoded.add(null);
 			} else if (collection.element() != null) {
 				decoded.add(attribute.nested().fromStruct((Struct) element, connection));
 			} else {
 				// named by its attribute, as a scalar attribute is: a LOB gone, of a RECORD's collection, says why (#529)
-				decoded.add(withContext(attribute, () -> ScalarCodec.decode(element, attribute.javaElementType(),
+				decoded.add(withContext(attribute, () -> elementType.received(element, attribute.javaElementType(),
 						attribute.conversion(), connection)));
 			}
 		}

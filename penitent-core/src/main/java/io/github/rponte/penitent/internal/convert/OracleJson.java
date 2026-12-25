@@ -35,6 +35,15 @@ public final class OracleJson extends Family implements OracleType {
 	}
 
 	/**
+	 * A JSON value from its text, as the declared type takes it: see {@link JsonCodec#read}. The driver's
+	 * {@code getObject} gives its own type, which needs a connection property.
+	 */
+	@Override
+	public Object read(CallableStatement statement, int position, Class<?> declared, boolean out) throws SQLException {
+		return JsonCodec.read(statement.getString(position), declared);
+	}
+
+	/**
 	 * The JSON text with the JSON type, which drivers 21 and later parse into OSON, Oracle's binary form, before
 	 * sending it. The text was already checked ({@code JsonCodec.requireValid}), so what the driver still refuses here
 	 * is a limit of the binary form, which each driver sets by version (#140): a key longer than 256 bytes with driver

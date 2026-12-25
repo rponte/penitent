@@ -9,6 +9,14 @@ public final class OracleBoolean extends Family implements OracleType {
 		super(declared);
 	}
 
+	/** Driver 21 returns {@code false} for a {@code NULL}, and only {@code wasNull()} tells them apart. */
+	@Override
+	public Object read(java.sql.CallableStatement statement, int position, Class<?> declared, boolean out)
+			throws java.sql.SQLException {
+		Object value = super.read(statement, position, declared, out);
+		return value instanceof Boolean && statement.wasNull() ? null : value;
+	}
+
 	@Override
 	List<Class<?>> takes() {
 		return List.of(Boolean.class);

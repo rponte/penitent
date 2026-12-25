@@ -88,6 +88,21 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 	int sqlType();
 
 	/**
+	 * An {@code OUT}'s or a return value's value at {@code position}, as the driver gives it for {@code declared}, the
+	 * Java type it becomes or a converter's database type (#596): {@code JSON} from its text, an {@code OUT}
+	 * {@code CHAR}'s or {@code NCHAR}'s without the blanks PL/SQL padded it with, a {@code BOOLEAN}'s {@code NULL} told
+	 * by {@code wasNull}. {@code out} for an {@code OUT} or an {@code IN OUT}, not a return value.
+	 */
+	Object read(java.sql.CallableStatement statement, int position, Class<?> declared, boolean out)
+			throws java.sql.SQLException;
+
+	/**
+	 * {@code raw}, the driver's value of this type, an {@code OUT}'s, a return value's, an attribute's or an
+	 * element's, as Java receives it into {@code javaType} (#596).
+	 */
+	Object received(Object raw, Class<?> javaType, BooleanStrategy flag, java.sql.Connection connection);
+
+	/**
 	 * {@code bindable}, a parameter's value as encoded and checked, bound at {@code position}: with the type's own
 	 * setter, or as the type, which an {@code IN OUT} is registered with (#204). {@code inOut} when the parameter is
 	 * also an output (#510). {@code where} names the parameter, for a refusal of the driver's (#594). A carrier, a
