@@ -173,7 +173,7 @@ abstract class Family {
 
 	/**
 	 * Two types are the same family of the same description: a record that holds one, a plan's slot or a collection,
-	 * stays equal to another that holds an equal one, whichever instance {@code OracleTypes} gave each (#582).
+	 * stays equal to another that holds an equal one, whichever instance each resolved (#582).
 	 */
 	@Override
 	public final boolean equals(Object other) {
