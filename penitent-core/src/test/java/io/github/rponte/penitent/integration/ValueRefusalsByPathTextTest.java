@@ -96,6 +96,10 @@ class ValueRefusalsByPathTextTest extends OracleIntegrationTest {
 
 		@PlsqlRoutine("P_RAW") void raw(byte[] p);
 
+		@PlsqlRoutine("P_NVC") void nationalText(String p);
+
+		@PlsqlRoutine("IO_VC") void inOutLongText(PlsqlOut<String> p);
+
 		@PlsqlRoutine("IO_NUM") void inOutNumber(PlsqlOut<BigDecimal> p);
 
 		@PlsqlRoutine("IO_NUM") void inOutNumberOfDouble(PlsqlOut<Double> p);
@@ -151,7 +155,8 @@ class ValueRefusalsByPathTextTest extends OracleIntegrationTest {
 				"CREATE OR REPLACE PACKAGE vrp_pkg AS PROCEDURE p_num(p NUMBER); PROCEDURE p_int(p PLS_INTEGER);"
 						+ " PROCEDURE p_vc(p VARCHAR2); PROCEDURE p_bf(p BINARY_FLOAT); PROCEDURE p_date(p DATE);"
 						+ " PROCEDURE p_tstz(p TIMESTAMP WITH TIME ZONE); PROCEDURE p_ds(p INTERVAL DAY TO SECOND);"
-						+ " PROCEDURE p_raw(p RAW); PROCEDURE io_num(p IN OUT NUMBER); PROCEDURE io_vc(p IN OUT VARCHAR2);"
+						+ " PROCEDURE p_raw(p RAW); PROCEDURE p_nvc(p NVARCHAR2); PROCEDURE io_num(p IN OUT NUMBER);"
+						+ " PROCEDURE io_vc(p IN OUT VARCHAR2);"
 						+ " PROCEDURE f_num_t(t vrp_num_t); PROCEDURE f_int_t(t vrp_int_t); PROCEDURE f_vc_t(t vrp_vc_t);"
 						+ " PROCEDURE f_bf_t(t vrp_bf_t); PROCEDURE f_date_t(t vrp_date_t); PROCEDURE f_raw_t(t vrp_raw_t);"
 						+ " PROCEDURE f_ds_t(t vrp_ds_t); PROCEDURE f_obj(o vrp_obj_t); END;",
@@ -160,7 +165,8 @@ class ValueRefusalsByPathTextTest extends OracleIntegrationTest {
 						+ " PROCEDURE p_bf(p BINARY_FLOAT) IS BEGIN NULL; END; PROCEDURE p_date(p DATE) IS BEGIN NULL; END;"
 						+ " PROCEDURE p_tstz(p TIMESTAMP WITH TIME ZONE) IS BEGIN NULL; END;"
 						+ " PROCEDURE p_ds(p INTERVAL DAY TO SECOND) IS BEGIN NULL; END;"
-						+ " PROCEDURE p_raw(p RAW) IS BEGIN NULL; END; PROCEDURE io_num(p IN OUT NUMBER) IS BEGIN NULL; END;"
+						+ " PROCEDURE p_raw(p RAW) IS BEGIN NULL; END; PROCEDURE p_nvc(p NVARCHAR2) IS BEGIN NULL; END;"
+						+ " PROCEDURE io_num(p IN OUT NUMBER) IS BEGIN NULL; END;"
 						+ " PROCEDURE io_vc(p IN OUT VARCHAR2) IS BEGIN NULL; END;"
 						+ " PROCEDURE f_num_t(t vrp_num_t) IS BEGIN NULL; END; PROCEDURE f_int_t(t vrp_int_t) IS BEGIN NULL; END;"
 						+ " PROCEDURE f_vc_t(t vrp_vc_t) IS BEGIN NULL; END; PROCEDURE f_bf_t(t vrp_bf_t) IS BEGIN NULL; END;"
@@ -246,10 +252,14 @@ class ValueRefusalsByPathTextTest extends OracleIntegrationTest {
 		cases.put("parameter INTERVAL DAY TO SECOND | Duration 1 ns", () -> paths.interval(Duration.ofNanos(1)));
 		cases.put("parameter INTERVAL DAY TO SECOND | String abc", () -> paths.interval("abc"));
 		cases.put("parameter RAW | byte[32768]", () -> paths.raw(new byte[32768]));
+		cases.put("parameter NVARCHAR2 | String of 16384", () -> paths.nationalText("a".repeat(16384)));
+		cases.put("parameter NVARCHAR2 | String of 16383", () -> paths.nationalText("a".repeat(16383)));
+		cases.put("parameter VARCHAR2 | Double Infinity", () -> paths.text(Double.POSITIVE_INFINITY));
 
 		cases.put("IN OUT NUMBER | BigDecimal 1E+126", () -> paths.inOutNumber(PlsqlOut.of(beyond)));
 		cases.put("IN OUT NUMBER | Double NaN", () -> paths.inOutNumberOfDouble(PlsqlOut.of(Double.NaN)));
 		cases.put("IN OUT VARCHAR2 | Double 1.5", () -> paths.inOutText(PlsqlOut.of(1.5d)));
+		cases.put("IN OUT VARCHAR2 | String of 32768", () -> paths.inOutLongText(PlsqlOut.of("a".repeat(32768))));
 
 		cases.put("element NUMBER | BigDecimal 1E+126", () -> paths.numbers(List.of(BigDecimal.ONE, beyond)));
 		cases.put("element NUMBER | Double NaN", () -> paths.numbersOfDouble(List.of(Double.NaN)));
