@@ -1120,13 +1120,15 @@ public final class TypeBinding {
 	}
 
 	/**
-	 * An element of a collection attribute, as encoded, written by its type (#586): checked, then a local time zone's
-	 * bytes or a temporary LOB; a refusal of the value alone framed with the attribute, as before.
+	 * An element of a collection attribute, written by its type (#586, #608): sent, encoded by the attribute's
+	 * {@code encoding}, checked, then a local time zone's bytes or a temporary LOB; a refusal of the value alone framed
+	 * with the attribute, as before.
 	 */
 	private Object elementWritten(Attribute attribute, OracleType elementType, Where.Elements where, int index,
-			Object encoded, Session session, Connection connection) throws SQLException {
+			Object element, java.util.function.UnaryOperator<Object> encoding, Session session, Connection connection)
+			throws SQLException {
 		try {
-			return elementType.forArray(encoded, where, index, session, connection);
+			return elementType.toStructOrArray(element, where, index, encoding, session, connection);
 		} catch (ScalarCodec.ConversionException e) {
 			throw new ScalarCodec.ConversionException("attribute " + attribute.oracleName() + " of " + oracleTypeName
 					+ ": " + e.getMessage() + temporaryLobGone(e), e);
@@ -1167,15 +1169,18 @@ public final class TypeBinding {
 		Object[] encoded = new Object[source.length];
 		Where.Elements where = new Where.Elements(attribute.where());
 		OracleType elementType = collection.scalarType();
+		// the element inherits the attribute's conversion, this path's form of a boolean: that is how a List<Enum>
+		// becomes a VARCHAR2_LIST
+		java.util.function.UnaryOperator<Object> encoding = sent -> ScalarCodec.encode(sent, attribute.conversion());
 
 		for (int i = 0; i < source.length; i++) {
 			Object element = source[i];
 			int index = i;
 			if (attribute.converter() != null) {
-				// a LOB element in a temporary LOB, as a LOB attribute (#509), by its type (#586)
-				encoded[i] = elementWritten(attribute, elementType, where, index, withContext(attribute,
-						() -> ScalarCodec.encode(elementType.sent(attribute.converter().toDatabase(element), where),
-								attribute.conversion())), session, connection);
+				// a LOB element in a temporary LOB, as a LOB attribute (#509), by its type (#586, #608)
+				encoded[i] = elementWritten(attribute, elementType, where, index,
+						withContext(attribute, () -> attribute.converter().toDatabase(element)), encoding, session,
+						connection);
 			} else if (source[i] == null) {
 				// a RECORD element goes as one of NULL fields, as a RECORD field does (#368)
 				if (collection.element() != null) {
@@ -1187,11 +1192,9 @@ public final class TypeBinding {
 			} else if (collection.element() != null) {
 				encoded[i] = attribute.nested().toStruct(source[i], connection, asOutput);
 			} else {
-				// the element inherits the attribute's conversion: that is how a List<Enum> becomes a VARCHAR2_LIST
-				Object sent = elementType.sent(element, where);
-				// a LOB element in a temporary LOB, as a LOB attribute (#509), by its type (#586)
-				encoded[i] = elementWritten(attribute, elementType, where, index, withContext(attribute,
-						() -> ScalarCodec.encode(sent, attribute.conversion())), session, connection);
+				// a LOB element in a temporary LOB, as a LOB attribute (#509), by its type (#586, #608)
+				encoded[i] = elementWritten(attribute, elementType, where, index, element, encoding, session,
+						connection);
 			}
 		}
 		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, collection.bindName()),

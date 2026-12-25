@@ -58,18 +58,18 @@ class OracleJsonTest {
 	@Test
 	@DisplayName("a value is sent as its JSON text: a Map written, a text checked and kept, a null as it is")
 	void sent_as_text() {
-		assertThat(JSON.sent(java.util.Map.of("a", 1), DOC)).isEqualTo("{\"a\":1}");
-		assertThat(JSON.sent("[1, 2]", DOC)).isEqualTo("[1, 2]");
-		assertThat(JSON.sent(null, DOC)).isNull();
+		assertThat(((Family) JSON).sent(java.util.Map.of("a", 1), DOC)).isEqualTo("{\"a\":1}");
+		assertThat(((Family) JSON).sent("[1, 2]", DOC)).isEqualTo("[1, 2]");
+		assertThat(((Family) JSON).sent(null, DOC)).isNull();
 	}
 
 	@Test
 	@DisplayName("a text that is not JSON, or a value JSON has no form for, is refused naming the parameter and its"
 			+ " routine, with the codec's refusal as the cause")
 	void refused_as_sent() {
-		assertThatThrownBy(() -> JSON.sent("{", DOC)).isInstanceOf(PlsqlMappingException.class)
+		assertThatThrownBy(() -> ((Family) JSON).sent("{", DOC)).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageStartingWith("P_DOC of SHOP.PKG.P: ").hasCauseInstanceOf(ScalarCodec.ConversionException.class);
-		assertThatThrownBy(() -> JSON.sent(java.time.LocalTime.NOON, DOC)).isInstanceOf(PlsqlMappingException.class)
+		assertThatThrownBy(() -> ((Family) JSON).sent(java.time.LocalTime.NOON, DOC)).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageStartingWith("P_DOC of SHOP.PKG.P: ");
 	}
 

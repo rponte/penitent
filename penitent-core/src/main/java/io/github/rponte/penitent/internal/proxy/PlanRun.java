@@ -183,14 +183,14 @@ final class PlanRun {
 							+ " is " + parameter.inOut() + "; pass a PlsqlOut, not null");
 				}
 				// from 32,767 bytes the driver sends the value as a LOB, and the output must match (#215)
-				boolean sentAsLob = false;
+				int lobSqlType = SqlTypes.NONE;
 				if (parameter.isIn()) {
 					Object bound = bindValue(statement, slot.in(), toDatabase(((PlsqlOut<?>) arg).get(), argument,
 							routine), argument, literals, routine, connection, session, log);
-					sentAsLob = argument.type().sentAsLob(bound, session);
+					lobSqlType = argument.type().sentAsLobSqlType(bound, session);
 				}
-				if (sentAsLob) {
-					statement.registerOutParameter(slot.out(), argument.type().sentAsLobSqlType());
+				if (lobSqlType != SqlTypes.NONE) {
+					statement.registerOutParameter(slot.out(), lobSqlType);
 				} else {
 					registerOut(statement, slot.out(), parameter, argument.type(), argument.carrier(), routine.schema(),
 							connection);
@@ -267,9 +267,9 @@ final class PlanRun {
 	static Object toDatabase(Object value, CallPlan.RoutineSlot argument, RoutineMetadata routine) {
 		Argument parameter = argument.argument();
 		Object converted = textOfDocument(converted(argument.converter(), value, parameter.name(), routine));
-		// a scalar of another kind than its target's, converted in Java or refused, whatever the session (#199)
-		return parameter.isStruct() || parameter.isCollection() ? converted
-				: argument.type().sent(converted, argument.where());
+		// a scalar is sent to its type, converted in Java or refused whatever the session (#199), by bindable or
+		// writable (#608)
+		return converted;
 	}
 
 	/**

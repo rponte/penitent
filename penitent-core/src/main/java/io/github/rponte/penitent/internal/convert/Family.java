@@ -90,9 +90,14 @@ abstract class Family {
 		statement.setObject(position, ScalarCodec.forDriver(bindable, declared.type()));
 	}
 
-	public final Object bindable(Object value, BooleanStrategy flag, Where.Parameter where,
+	public final Object bindable(Object given, BooleanStrategy flag, Where.Parameter where,
 			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
 			throws java.sql.SQLException {
+		// sent first, as the path sent it before it checked it (#608)
+		Object value = sent(given, where);
+		if (value == null) {
+			return null;
+		}
 		requireFiniteBound(value, where.name());
 		Object encoded;
 		if (value instanceof Boolean literal) {
@@ -118,7 +123,12 @@ abstract class Family {
 	 * "the value it returns" for a return value. Without the temporary LOB a call binds a text or bytes through, and
 	 * without PL/SQL's 32,767, which a stub does not check (#605). A {@code Boolean} is {@code flag}'s literal.
 	 */
-	public final Object writable(Object value, BooleanStrategy flag, String named) {
+	public final Object writable(Object given, BooleanStrategy flag, Where where, String named) {
+		// sent first, as the stub sent it before it checked it (#608)
+		Object value = sent(given, where);
+		if (value == null) {
+			return null;
+		}
 		if (value instanceof Boolean literal) {
 			return flag.toDatabase(literal);
 		}
@@ -177,12 +187,17 @@ abstract class Family {
 			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection) {
 	}
 
-	/** Never, but for a text's or bytes' family. */
-	public boolean sentAsLob(Object bound, io.github.rponte.penitent.internal.dialect.Session session) {
+	public final int sentAsLobSqlType(Object bound, io.github.rponte.penitent.internal.dialect.Session session) {
+		return sentAsLob(bound, session) ? lobSqlType() : SqlTypes.NONE;
+	}
+
+	/** Whether the driver sends {@code bound} as a LOB: never, but for a text's or bytes' family. */
+	boolean sentAsLob(Object bound, io.github.rponte.penitent.internal.dialect.Session session) {
 		return false;
 	}
 
-	public int sentAsLobSqlType() {
+	/** The LOB the driver sends it as: a {@code CLOB}, but for bytes. */
+	int lobSqlType() {
 		return java.sql.Types.CLOB;
 	}
 
@@ -231,7 +246,7 @@ abstract class Family {
 	 * What every family refuses of a value sent, first: a class Penitent does not carry, held by a declaration of one
 	 * it does (#206), and a Java type the family does not take (#507); then the family's own, {@link #sentValue}.
 	 */
-	public final Object sent(Object value, Where where) {
+	final Object sent(Object value, Where where) {
 		if (value == null) {
 			return null;
 		}
@@ -249,14 +264,10 @@ abstract class Family {
 	 * The checks of a value as encoded, in the order every path made them: the number's, then the declared length,
 	 * then the character set.
 	 */
-	public final Object encoded(Object value, Where where, io.github.rponte.penitent.internal.dialect.Session session) {
+	final Object encoded(Object value, Where where, io.github.rponte.penitent.internal.dialect.Session session) {
 		return encoded(value, where, -1, session);
 	}
 
-	public final Object encoded(Object value, Where.Elements elements, int index,
-			io.github.rponte.penitent.internal.dialect.Session session) {
-		return encoded(value, (Where) elements, index, session);
-	}
 
 	private Object encoded(Object value, Where where, int index,
 			io.github.rponte.penitent.internal.dialect.Session session) {
@@ -285,11 +296,14 @@ abstract class Family {
 		return forStruct(encoded(ScalarCodec.encode(sent(value, where), flag), where, session), connection);
 	}
 
-	/** Checked as encoded, then {@link #forStruct}: the steps an element took in each path, in the same order (#586). */
-	public final Object forArray(Object encoded, Where.Elements elements, int index,
-			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
-			throws java.sql.SQLException {
-		return forStruct(encoded(encoded, elements, index, session), connection);
+	/**
+	 * Sent, encoded by the path's {@code encoding}, checked as encoded, then {@link #forStruct}: the steps an element
+	 * took in each path, in the same order (#586, #608).
+	 */
+	public final Object toStructOrArray(Object value, Where.Elements elements, int index,
+			java.util.function.UnaryOperator<Object> encoding, io.github.rponte.penitent.internal.dialect.Session session,
+			java.sql.Connection connection) throws java.sql.SQLException {
+		return forStruct(encoded(encoding.apply(sent(value, elements)), elements, index, session), connection);
 	}
 
 	/**

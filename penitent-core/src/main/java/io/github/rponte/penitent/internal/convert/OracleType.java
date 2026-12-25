@@ -1,10 +1,11 @@
 package io.github.rponte.penitent.internal.convert;
 
 /**
- * An Oracle type's behavior, a class per family of scalar type, each owning the rules of its type (decision 0002,
- * #567). {@link OracleScalar} stays what it is, the description the dictionary or a cursor's metadata gives; a type is
- * resolved from it by {@link #of}, and holds it. Step 1 of the decision: what a type takes and refuses of a Java type,
- * with the refusals' texts as they were. The typed database value, its checks and its paths come with the next steps.
+ * An Oracle type's behavior, a class per family of scalar type, each owning the rules of its type on every path
+ * (decision 0002, #567). {@link OracleScalar} stays what it is, the description the dictionary or a cursor's metadata
+ * gives; a type is resolved from it by {@link #of}, and holds it. What the paths ask, and only that (#608): the type's
+ * rules, as a plan is compiled; a parameter's value, bound; a stub's, written; an attribute's and an element's, into a
+ * {@code Struct} or an {@code Array}; and a value read. How a value is sent and checked as encoded is the family's.
  */
 public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, OracleText, OracleClob, OracleRowid,
 		OracleDate, OracleTimestamp, OracleTimestampTz, OracleIntervalDs, OracleIntervalYm, OracleRaw, OracleBlob,
@@ -33,31 +34,6 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 	}
 
 	/**
-	 * {@code value} as it is sent to this type, where {@code where} names: converted where the type takes it so, a
-	 * number's text to a number, an interval's text to a {@code Duration} or a {@code Period}, a whole number to a
-	 * text; refused, naming {@code where}, where Oracle would change it or read it by the session. {@code null} for
-	 * {@code null}, or for an empty text to a number or an interval, as Oracle takes it.
-	 */
-	Object sent(Object value, Where where);
-
-	/**
-	 * {@code value}, as encoded for the driver, checked against this type: a number within what a {@code NUMBER}
-	 * holds, or exactly what a {@code BINARY_*} holds, a flag's literal included; a text or bytes within the declared
-	 * length, and a text in the database's character set, which {@code session} gives. A refusal of the value alone
-	 * is a {@link ScalarCodec.ConversionException}, for the path to frame with where the value is; one that names
-	 * {@code where} goes as it is. As the path checks an attribute, a field and an element: a parameter has checks of
-	 * its own.
-	 */
-	Object encoded(Object value, Where where, io.github.rponte.penitent.internal.dialect.Session session);
-
-	/**
-	 * As {@link #encoded(Object, Where, io.github.rponte.penitent.internal.dialect.Session)}, for the element at
-	 * {@code index}, from 0, of {@code elements}: its {@code Where} made only if it is refused.
-	 */
-	Object encoded(Object value, Where.Elements elements, int index,
-			io.github.rponte.penitent.internal.dialect.Session session);
-
-	/**
 	 * {@code value}, an attribute's or a field's, as the driver takes it into a {@code Struct}: sent, encoded with
 	 * {@code flag}, the attribute's own boolean strategy, checked as encoded, then made what this type needs, a local
 	 * time zone's bytes or a temporary LOB (#584). A refusal of the value alone is a
@@ -68,14 +44,15 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 			throws java.sql.SQLException;
 
 	/**
-	 * {@code encoded}, the element at {@code index}, from 0, of {@code elements}, as the path encoded it with its own
-	 * boolean form, checked as encoded, then made what this type needs in an {@code Array}, a local time zone's bytes
-	 * or a temporary LOB (#586). The element's {@code Where} is made only if it is refused; a refusal of the value
-	 * alone is a {@link ScalarCodec.ConversionException}, for the path to frame.
+	 * {@code value}, the element at {@code index}, from 0, of {@code elements}, as the driver takes it into an
+	 * {@code Array}: sent, encoded by {@code encoding}, the path's own form of a boolean, checked as encoded, then made
+	 * what this type needs, a local time zone's bytes or a temporary LOB (#586, #608). The element's {@code Where} is
+	 * made only if it is refused; a refusal of the value alone is a {@link ScalarCodec.ConversionException}, for the
+	 * path to frame.
 	 */
-	Object forArray(Object encoded, Where.Elements elements, int index,
-			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
-			throws java.sql.SQLException;
+	Object toStructOrArray(Object value, Where.Elements elements, int index,
+			java.util.function.UnaryOperator<Object> encoding, io.github.rponte.penitent.internal.dialect.Session session,
+			java.sql.Connection connection) throws java.sql.SQLException;
 
 	/**
 	 * The JDBC type a parameter or a return value of this type is bound and registered with, as {@link SqlTypes#of}
@@ -115,29 +92,29 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 			Where.Parameter where, java.sql.Connection connection) throws java.sql.SQLException;
 
 	/**
-	 * Whether the driver sends {@code bound} as a LOB, from 32,767 bytes, so that an {@code IN OUT}'s output must be
-	 * registered as one, {@link #sentAsLobSqlType()} (#215).
+	 * The JDBC type an {@code IN OUT}'s output is registered with when the driver sends {@code bound} as a LOB, from
+	 * 32,767 bytes, a {@code BLOB} for bytes and a {@code CLOB} for a text (#215); {@link SqlTypes#NONE} when it does
+	 * not, and the output is registered as the type.
 	 */
-	boolean sentAsLob(Object bound, io.github.rponte.penitent.internal.dialect.Session session);
-
-	/** The JDBC type an {@code IN OUT} sent as a LOB is registered with: a {@code BLOB} for bytes, a {@code CLOB}. */
-	int sentAsLobSqlType();
+	int sentAsLobSqlType(Object bound, io.github.rponte.penitent.internal.dialect.Session session);
 
 	/**
-	 * {@code value}, a scalar parameter's as sent, not {@code null}, checked and encoded as it is bound (#592), in the
-	 * order the path made the checks: {@code NaN} and the infinities, a {@code NUMBER}'s range, the encoding with a
+	 * {@code value}, a scalar parameter's, not {@code null}, sent to this type, then checked and encoded as it is
+	 * bound (#592, #608), in the order the path made the checks: {@code NaN} and the infinities, a {@code NUMBER}'s range, the encoding with a
 	 * date's range, the temporary LOB, PL/SQL's 32,767 bytes, the database's character set. {@code flag} encodes a
 	 * {@code Boolean}, which goes as its literal, a LOB's included (#511). Refused naming the parameter, each as it was.
+	 * {@code null} for a value that is sent as {@code NULL}, as an empty text to a number.
 	 */
 	Object bindable(Object value, BooleanStrategy flag, Where.Parameter where,
 			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
 			throws java.sql.SQLException;
 
 	/**
-	 * A stub's scalar, as {@code penitent-test} writes it, never sent (#606): {@link #bindable}'s checks, in its
-	 * order, without the temporary LOB nor PL/SQL's 32,767 (#605); {@code named} names it in a refusal.
+	 * A stub's scalar, as {@code penitent-test} writes it, never sent to the driver (#606): sent to this type, as
+	 * {@code where} names it, then {@link #bindable}'s checks, in its order, without the temporary LOB nor PL/SQL's
+	 * 32,767 (#605); {@code named} names it in a refusal of the checks.
 	 */
-	Object writable(Object value, BooleanStrategy flag, String named);
+	Object writable(Object value, BooleanStrategy flag, Where where, String named);
 
 	/**
 	 * The type {@code declared} is, by its family, made anew; a type no rule checks, as {@code XMLTYPE}, is
