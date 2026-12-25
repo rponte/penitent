@@ -62,4 +62,29 @@ public final class OracleText extends Family implements OracleType {
 				&& (type.equals("VARCHAR2") || type.equals("VARCHAR") || type.equals("CHAR") || type.equals("LONG"))
 				&& DatabaseCharset.bytesIn(text, session.charset()) >= SqlTypes.PLSQL_LIMIT;
 	}
+
+	/**
+	 * A text above 32,767 bytes, which PL/SQL does not hold, counted in the character set it travels in: the
+	 * database's, for a {@code CLOB} to hold it, or the national, for an {@code NCLOB}, which costs a round trip, once
+	 * per physical connection (#215). A text of up to 10,922 characters never reaches it, uncounted.
+	 */
+	@Override
+	void requirePlsqlLimit(Object bound, Where.Parameter where,
+			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection) {
+		if (!(bound instanceof String text) || text.length() <= SqlTypes.ALWAYS_WITHIN) {
+			return;
+		}
+		String type = declared().type();
+		if (type.equals("VARCHAR2") || type.equals("VARCHAR") || type.equals("CHAR") || type.equals("LONG")) {
+			long size = DatabaseCharset.bytesIn(text, session.charset());
+			if (size > SqlTypes.PLSQL_LIMIT) {
+				throw new Refusal.PlsqlSize(type, " in the database's character set", size, "a CLOB").exception(where);
+			}
+		} else if (type.equals("NVARCHAR2") || type.equals("NCHAR")) {
+			long size = DatabaseCharset.bytesIn(text, session.nationalCharset(connection));
+			if (size > SqlTypes.PLSQL_LIMIT) {
+				throw new Refusal.PlsqlSize(type, " in the national character set", size, "an NCLOB").exception(where);
+			}
+		}
+	}
 }

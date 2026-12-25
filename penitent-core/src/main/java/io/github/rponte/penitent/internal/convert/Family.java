@@ -64,6 +64,78 @@ abstract class Family {
 		statement.setObject(position, ScalarCodec.forDriver(bindable, declared.type()));
 	}
 
+	public final Object bindable(Object value, BooleanStrategy flag, Where.Parameter where,
+			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
+			throws java.sql.SQLException {
+		requireFiniteBound(value, where);
+		Object encoded;
+		if (value instanceof Boolean literal) {
+			// a literal for a CLOB or an NCLOB in a temporary LOB, as a text: as a VARCHAR2, an IN OUT, registered as
+			// the LOB, failed in the driver, ORA-17012 (#511)
+			encoded = lob(flag.toDatabase(literal), connection);
+		} else {
+			requireWithinNumberBound(value, where);
+			encoded = lob(encodedBound(value, where), connection);
+		}
+		// what PL/SQL cannot hold, before the call (#215)
+		requirePlsqlLimit(encoded, where, session, connection);
+		// a character the database's character set has not, which Oracle would replace, silently (#460); a CLOB's text
+		// is checked as it goes in the temporary LOB made of it
+		DatabaseCharset.requireHeld(encoded instanceof java.sql.Clob && !(encoded instanceof java.sql.NClob)
+				? ScalarCodec.encode(value, flag) : encoded, declared, where, session);
+		return encoded;
+	}
+
+	/**
+	 * {@code NaN} or an infinity, for a type that does not hold it, such as a {@code NUMBER}: refused here, where the
+	 * parameter is known, rather than as the driver's {@code IllegalArgumentException} or {@code NumberFormatException}.
+	 * A {@code BINARY_*} holds it.
+	 */
+	void requireFiniteBound(Object value, Where.Parameter where) {
+		boolean finite = value instanceof Double doubleValue ? Double.isFinite(doubleValue)
+				: !(value instanceof Float floatValue) || Float.isFinite(floatValue);
+		if (!finite) {
+			throw new Refusal.NotFiniteToType(declared.type(), value).exception(new Where.Named(where.name()));
+		}
+	}
+
+	/**
+	 * A number beyond {@code NUMBER}'s range, for a type that holds no more than a {@code NUMBER}: refused here, where
+	 * the parameter is known, rather than as each driver's own error while binding. A {@code BINARY_*} holds it.
+	 */
+	void requireWithinNumberBound(Object value, Where.Parameter where) {
+		try {
+			OracleNumberLimits.requireWithinIfNumber(value);
+		} catch (ScalarCodec.ConversionException e) {
+			throw framed(e, where);
+		}
+	}
+
+	/** A scalar encoded, whose refusal, such as a date beyond Oracle's range, names the parameter as above. */
+	private Object encodedBound(Object value, Where.Parameter where) {
+		try {
+			return ScalarCodec.encode(value, null);
+		} catch (ScalarCodec.ConversionException e) {
+			throw framed(e, where);
+		}
+	}
+
+	private io.github.rponte.penitent.exception.PlsqlMappingException framed(ScalarCodec.ConversionException e,
+			Where.Parameter where) {
+		return new io.github.rponte.penitent.exception.PlsqlMappingException(where.name() + " is " + declared.type()
+				+ ": " + e.getMessage(), e);
+	}
+
+	/** A value as the driver takes it in a temporary LOB: as it is, but for a {@code CLOB}'s and a {@code BLOB}'s. */
+	Object lob(Object encoded, java.sql.Connection connection) throws java.sql.SQLException {
+		return encoded;
+	}
+
+	/** What PL/SQL cannot hold of a parameter, 32,767 bytes: nothing, but for a text's and bytes' family (#215). */
+	void requirePlsqlLimit(Object bound, Where.Parameter where,
+			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection) {
+	}
+
 	/** Never, but for a text's or bytes' family. */
 	public boolean sentAsLob(Object bound, io.github.rponte.penitent.internal.dialect.Session session) {
 		return false;
