@@ -44,6 +44,18 @@ public final class OracleJson extends Family implements OracleType {
 	}
 
 	/**
+	 * A JSON column, of the driver's code 2016, from 21c on, from its text: {@code getObject} fails with
+	 * {@code ORA-18722} on driver 23, and with "getOracleObject not implemented" on driver 21, unless the connection sets
+	 * {@code oracle.jdbc.jsonDefaultGetObjectType}. Told by the code, not the name, as before (#598): a column the
+	 * driver gives another code is read by {@code getObject}.
+	 */
+	@Override
+	public Object read(java.sql.ResultSet rs, int column, Class<?> declared, int code) throws SQLException {
+		return code == SqlTypes.JSON ? JsonCodec.read(rs.getString(column), declared) : super.read(rs, column, declared,
+				code);
+	}
+
+	/**
 	 * The JSON text with the JSON type, which drivers 21 and later parse into OSON, Oracle's binary form, before
 	 * sending it. The text was already checked ({@code JsonCodec.requireValid}), so what the driver still refuses here
 	 * is a limit of the binary form, which each driver sets by version (#140): a key longer than 256 bytes with driver

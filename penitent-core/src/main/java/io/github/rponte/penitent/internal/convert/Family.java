@@ -71,6 +71,14 @@ abstract class Family {
 		return ScalarCodec.readObject(statement, position, declared);
 	}
 
+	/**
+	 * A cursor's column, of the code {@code code} the metadata gives, which the column's plan keeps (#598): by
+	 * {@code getObject}, as the driver gives it, unless the family asks otherwise.
+	 */
+	public Object read(java.sql.ResultSet rs, int column, Class<?> declared, int code) throws java.sql.SQLException {
+		return rs.getObject(column);
+	}
+
 	/** The codec's decode, by the Java type, which the driver's class guides, for every family alike, for now. */
 	public final Object received(Object raw, Class<?> javaType, BooleanStrategy flag, java.sql.Connection connection) {
 		return ScalarCodec.decode(raw, javaType, flag, connection);

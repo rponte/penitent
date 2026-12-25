@@ -97,8 +97,15 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 			throws java.sql.SQLException;
 
 	/**
+	 * A cursor's column at {@code column}, of the metadata's code {@code code}, as the driver gives it for
+	 * {@code declared} (#598): a {@code JSON} column from its text, a {@code DATE} or a {@code TIMESTAMP} as a local
+	 * date and time, not through the JVM's zone.
+	 */
+	Object read(java.sql.ResultSet rs, int column, Class<?> declared, int code) throws java.sql.SQLException;
+
+	/**
 	 * {@code raw}, the driver's value of this type, an {@code OUT}'s, a return value's, an attribute's or an
-	 * element's, as Java receives it into {@code javaType} (#596).
+	 * element's or a cursor's column's, as Java receives it into {@code javaType} (#596).
 	 */
 	Object received(Object raw, Class<?> javaType, BooleanStrategy flag, java.sql.Connection connection);
 
