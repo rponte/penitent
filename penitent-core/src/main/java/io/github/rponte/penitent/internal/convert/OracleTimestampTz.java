@@ -40,12 +40,12 @@ public final class OracleTimestampTz extends Family implements OracleType {
 	 */
 	@Override
 	public void bind(java.sql.CallableStatement statement, int position, Object bindable, boolean inOut,
-			java.sql.Connection connection) throws java.sql.SQLException {
+			Where.Parameter where, java.sql.Connection connection) throws java.sql.SQLException {
 		String type = declared().type();
 		if (inOut && "TIMESTAMP WITH LOCAL TIME ZONE".equals(type)) {
 			statement.setObject(position, OracleTimeZoneCodec.forComposite(type, bindable, connection));
 		} else {
-			super.bind(statement, position, bindable, inOut, connection);
+			super.bind(statement, position, bindable, inOut, where, connection);
 		}
 	}
 }

@@ -69,6 +69,9 @@ final class OracleTypes {
 		if (declared.isBlob()) {
 			return new OracleBlob(declared);
 		}
+		if (declared.isJson()) {
+			return new OracleJson(declared);
+		}
 		return new OracleOther(declared);
 	}
 }

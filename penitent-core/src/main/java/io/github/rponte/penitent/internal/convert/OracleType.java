@@ -8,7 +8,7 @@ package io.github.rponte.penitent.internal.convert;
  */
 public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, OracleText, OracleClob, OracleRowid,
 		OracleDate, OracleTimestamp, OracleTimestampTz, OracleIntervalDs, OracleIntervalYm, OracleRaw, OracleBlob,
-		OracleBoolean, OracleOther {
+		OracleBoolean, OracleJson, OracleOther {
 
 	/** The description it was resolved from. */
 	OracleScalar declared();
@@ -33,7 +33,7 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 	}
 
 	/**
-	 * The type {@code declared} is, by its family; a type no rule checks, as {@code JSON}, is {@link OracleOther}. Kept
+	 * The type {@code declared} is, by its family; a type no rule checks, as {@code XMLTYPE}, is {@link OracleOther}. Kept
 	 * per description, which a path asks again for each value it sends: made once, it allocates nothing after.
 	 */
 	/**
@@ -90,10 +90,11 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 	/**
 	 * {@code bindable}, a parameter's value as encoded and checked, bound at {@code position}: with the type's own
 	 * setter, or as the type, which an {@code IN OUT} is registered with (#204). {@code inOut} when the parameter is
-	 * also an output (#510). A carrier, a composite, a collection and JSON are bound by the path, before (#588).
+	 * also an output (#510). {@code where} names the parameter, for a refusal of the driver's (#594). A carrier, a
+	 * composite and a collection are bound by the path, before (#588).
 	 */
 	void bind(java.sql.CallableStatement statement, int position, Object bindable, boolean inOut,
-			java.sql.Connection connection) throws java.sql.SQLException;
+			Where.Parameter where, java.sql.Connection connection) throws java.sql.SQLException;
 
 	/**
 	 * Whether the driver sends {@code bound} as a LOB, from 32,767 bytes, so that an {@code IN OUT}'s output must be

@@ -99,6 +99,11 @@ public record OracleScalar(String type, String plsType, Integer precision, Integ
 		return base().equals("BLOB");
 	}
 
+	/** Oracle's {@code JSON} type, from 21c on. */
+	public boolean isJson() {
+		return base().equals("JSON");
+	}
+
 	/** A {@code CLOB} or an {@code NCLOB}, which a {@code java.sql.Clob} goes to. */
 	public boolean isClob() {
 		return base().equals("CLOB") || base().equals("NCLOB");
