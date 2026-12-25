@@ -232,33 +232,19 @@ public final class ScalarCodec {
 		return value;
 	}
 
-	/** {@code OracleTypes.JSON}, the type of a JSON column in a cursor, as drivers 21 and later give it. */
-	private static final int JSON_COLUMN = 2016;
-
-	public static boolean isJsonColumn(ResultSet rs, int column) throws SQLException {
-		return rs.getMetaData().getColumnType(column) == JSON_COLUMN;
-	}
-
 	/**
-	 * A cursor column, for the reason in {@link #read(CallableStatement, int, Class)}. Only a
-	 * {@code DATE} or {@code TIMESTAMP} column: asked for a {@code LocalDateTime}, the driver would also
-	 * drop the time zone of a column that has one, which has to be refused instead. A parameter needs
-	 * no such check, because the dictionary already refused it before the call.
+	 * A {@code DATE} or a {@code TIMESTAMP} column, of the code {@code code}, for the reason in
+	 * {@link #read(CallableStatement, int, Class)}: a {@code LocalDateTime} or a {@code LocalDate} asked as such, and a
+	 * {@code String} or a {@code java.sql.Date} as a {@code LocalDateTime} (#199, #204). Only such a column: asked for a
+	 * {@code LocalDateTime}, the driver would also drop the time zone of a column that has one, which has to be refused
+	 * instead. A parameter needs no such check, because the dictionary already refused it before the call. Otherwise
+	 * by {@code getObject}.
 	 */
-	public static Object read(ResultSet rs, int column, Class<?> declared) throws SQLException {
-		// a JSON column, from 21c on, from its text: getObject fails with ORA-18722 on driver 23, and with
-		// "getOracleObject not implemented" on driver 21, unless the connection sets oracle.jdbc.jsonDefaultGetObjectType
-		if (isJsonColumn(rs, column)) {
-			return JsonCodec.read(rs.getString(column), declared);
-		}
-		// a String too, for a date written into it (#199), as in read(CallableStatement, int, Class)
-		// a java.sql.Date as well (#204)
-		if (isLocalTemporal(declared) || declared == String.class || declared == java.sql.Date.class) {
-			int type = rs.getMetaData().getColumnType(column);
-			if (type == java.sql.Types.DATE || type == java.sql.Types.TIMESTAMP) {
-				Class<?> asked = isLocalTemporal(declared) ? declared : LocalDateTime.class;
-				return rs.getObject(column, asked);
-			}
+	public static Object readLocalColumn(ResultSet rs, int column, Class<?> declared, int code) throws SQLException {
+		if ((isLocalTemporal(declared) || declared == String.class || declared == java.sql.Date.class)
+				&& (code == java.sql.Types.DATE || code == java.sql.Types.TIMESTAMP)) {
+			Class<?> asked = isLocalTemporal(declared) ? declared : LocalDateTime.class;
+			return rs.getObject(column, asked);
 		}
 		return rs.getObject(column);
 	}

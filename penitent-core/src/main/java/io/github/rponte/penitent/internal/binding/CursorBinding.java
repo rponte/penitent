@@ -19,6 +19,7 @@ import io.github.rponte.penitent.internal.binding.JavaProperties.Assignment;
 import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
 import io.github.rponte.penitent.internal.convert.Direction;
 import io.github.rponte.penitent.internal.convert.OracleType;
+import io.github.rponte.penitent.internal.convert.SqlTypes;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
@@ -130,19 +131,33 @@ public final class CursorBinding {
 		}
 		// nested cursors a List property reads, each with the binding of its element type (#121)
 		Map<Integer, CursorBinding> children = new java.util.HashMap<>();
-		for (Column column : columns) {
+		// the plan of the columns, as the cursor opens, which each row then only reads by (#598)
+		AppliedConverter[] applieds = new AppliedConverter[columns.size()];
+		OracleType[] types = new OracleType[columns.size()];
+		int[] codes = new int[columns.size()];
+		String[] labels = new String[columns.size()];
+		String[] jsonProblems = new String[columns.size()];
+		for (int i = 0; i < columns.size(); i++) {
+			Column column = columns.get(i);
 			JavaProperty property = column.property();
 			AppliedConverter applied = ConverterLookup.find(converters, property.annotation(PlsqlConvert.class),
 					property.type(), property.elementType(), javaType.getSimpleName() + "." + property.name());
-			String what = javaType.getSimpleName() + "." + property.name() + ": cursor column "
-					+ metadata.getColumnLabel(column.index());
+			applieds[i] = applied;
+			labels[i] = metadata.getColumnLabel(column.index());
+			String what = javaType.getSimpleName() + "." + property.name() + ": cursor column " + labels[i];
 			if (isNestedCursor(metadata, column.index())) {
 				requireList(property, applied, what);
 				children.put(column.index(), CursorBinding.of(property.elementType(), converters, bindings));
 				continue;
 			}
-			requireReadable(metadata, column.index(), applied == null || applied.elementWise() ? property.type()
-					: applied.databaseType(), what, applied == null ? property.genericType() : null);
+			types[i] = requireReadable(metadata, column.index(), applied == null || applied.elementWise()
+					? property.type() : applied.databaseType(), what, applied == null ? property.genericType() : null);
+			codes[i] = metadata.getColumnType(column.index());
+			// refused as a row is read, as before: a cursor with no rows passes
+			String problem = applied == null && codes[i] == SqlTypes.JSON
+					? JsonCodec.typeArgumentProblem(property.genericType()) : null;
+			jsonProblems[i] = problem == null ? null : javaType.getSimpleName() + "." + property.name()
+					+ ": cursor column " + labels[i] + " is Oracle's JSON type, " + problem;
 		}
 		java.util.Set<String> claimed = new java.util.HashSet<>();
 		columns.forEach(column -> claimed.add(column.property().name()));
@@ -182,14 +197,14 @@ public final class CursorBinding {
 			for (int i = 0; i < columns.size(); i++) {
 				Column column = columns.get(i);
 				JavaProperty property = column.property();
-				BooleanStrategy propertyConversion = conversions[i];
-				String label = metadata.getColumnLabel(column.index());
+				String label = labels[i];
 				CursorBinding child = children.get(column.index());
 				try {
 					assignments.add(new JavaProperties.SimpleAssignment(property.name(), property.writer(),
 							child != null
-									? readNested(rs, column.index(), label, property, child, connection)
-									: decode(rs, column.index(), label, property, propertyConversion, connection)));
+									? readNested(rs, column.index(), label, property, child, applieds[i], connection)
+									: decode(rs, column.index(), property, conversions[i], applieds[i], types[i],
+											codes[i], jsonProblems[i], connection)));
 				} catch (ScalarCodec.ConversionException e) {
 					throw new ScalarCodec.ConversionException("cursor column " + label + ": " + e.getMessage(), e);
 				}
@@ -208,12 +223,10 @@ public final class CursorBinding {
 	 * rows is an empty list. A refusal of the child's rows names the parent's column first.
 	 */
 	private Object readNested(ResultSet rs, int column, String label, JavaProperty property, CursorBinding child,
-			Connection connection) throws SQLException {
+			AppliedConverter applied, Connection connection) throws SQLException {
 		if (!(rs.getObject(column) instanceof ResultSet nested)) {
 			return new ArrayList<>();
 		}
-		AppliedConverter applied = ConverterLookup.find(converters, property.annotation(PlsqlConvert.class),
-				property.type(), property.elementType(), javaType.getSimpleName() + "." + property.name());
 		try (ResultSet rows = nested) {
 			return child.readAll(rows, connection, property.annotation(PlsqlBoolean.class), applied);
 		} catch (ScalarCodec.ConversionException e) {
@@ -333,9 +346,10 @@ public final class CursorBinding {
 	/**
 	 * A column Penitent does not read into {@code type}, refused by the column's type, as the cursor opens, with rows or
 	 * none: an {@code XMLTYPE} (#386), a collection (#409), a nested cursor outside a {@code List} (#389), and a text
-	 * column read into a date or a time (#199), whose format is the developer's to know.
+	 * column read into a date or a time (#199), whose format is the developer's to know. The column's type, which
+	 * reads it (#598).
 	 */
-	private void requireReadable(ResultSetMetaData metadata, int column, Class<?> type, String what,
+	private OracleType requireReadable(ResultSetMetaData metadata, int column, Class<?> type, String what,
 			java.lang.reflect.Type declared) throws SQLException {
 		if (isXmlType(metadata, column)) {
 			// before, a NoClassDefFoundError without Oracle's XML jars, and an XMLType's toString() with them (#386)
@@ -371,10 +385,12 @@ public final class CursorBinding {
 		if (unknown != null) {
 			throw new PlsqlMappingException(what + " is " + unknown);
 		}
-		String refusal = OracleType.of(source).refusal(type, Direction.READ);
+		OracleType resolved = OracleType.of(source);
+		String refusal = resolved.refusal(type, Direction.READ);
 		if (refusal != null) {
 			throw new PlsqlMappingException(what + " is " + refusal);
 		}
+		return resolved;
 	}
 
 	/**
@@ -451,16 +467,18 @@ public final class CursorBinding {
 					+ ". Select a single column, or declare a record or JavaBean, matched by column name");
 		}
 		String label = metadata.getColumnLabel(1);
-		requireReadable(metadata, 1, converter == null ? javaType : converter.databaseType(), "cursor column " + label,
-				null);
+		Class<?> asked = converter == null ? javaType : converter.databaseType();
+		// read by its type, with its code, kept as the cursor opens (#598)
+		OracleType type = requireReadable(metadata, 1, asked, "cursor column " + label, null);
+		int code = metadata.getColumnType(1);
 		BooleanStrategy conversion = flagOf(metadata, 1, literals, "");
 		List<Object> rows = new ArrayList<>();
 		while (rs.next()) {
-			Object raw = ScalarCodec.read(rs, 1, converter == null ? javaType : converter.databaseType());
+			Object raw = type.read(rs, 1, asked, code);
 			try {
 				rows.add(converter == null
-						? ScalarCodec.decode(raw, javaType, conversion, connection)
-						: converter.fromDatabase(ScalarCodec.decode(raw, converter.databaseType(), conversion,
+						? type.received(raw, javaType, conversion, connection)
+						: converter.fromDatabase(type.received(raw, converter.databaseType(), conversion,
 								connection)));
 			} catch (ScalarCodec.ConversionException e) {
 				throw new ScalarCodec.ConversionException("cursor column " + label + ": " + e.getMessage(), e);
@@ -474,26 +492,21 @@ public final class CursorBinding {
 	 * comes as a {@link Struct}, which carries its own type name, {@code SCHEMA.TYPE}: the dictionary
 	 * does the rest, as for an OBJECT parameter.
 	 */
-	private Object decode(ResultSet rs, int column, String label, JavaProperty property, BooleanStrategy conversion,
-			Connection connection) throws SQLException {
-		AppliedConverter applied = ConverterLookup.find(converters, property.annotation(PlsqlConvert.class),
-				property.type(), property.elementType(), javaType.getSimpleName() + "." + property.name());
-		if (applied == null && ScalarCodec.isJsonColumn(rs, column)) {
-			String problem = JsonCodec.typeArgumentProblem(property.genericType());
-			if (problem != null) {
-				throw new PlsqlMappingException(javaType.getSimpleName() + "." + property.name() + ": cursor column "
-						+ label + " is Oracle's JSON type, " + problem);
-			}
+	private Object decode(ResultSet rs, int column, JavaProperty property, BooleanStrategy conversion,
+			AppliedConverter applied, OracleType type, int code, String jsonProblem, Connection connection)
+			throws SQLException {
+		if (jsonProblem != null) {
+			throw new PlsqlMappingException(jsonProblem);
 		}
-		Object raw = ScalarCodec.read(rs, column,
-				applied == null || applied.elementWise() ? property.type() : applied.databaseType());
+		Object raw = type.read(rs, column,
+				applied == null || applied.elementWise() ? property.type() : applied.databaseType(), code);
 		if (applied == null && raw instanceof Struct struct && JavaProperties.isComposite(property.type())) {
 			return bindings.of(property.type(), objectTypeOf(struct), connection).fromStruct(struct, connection);
 		}
 		if (applied == null || applied.elementWise()) {
-			return ScalarCodec.decode(raw, property.type(), conversion, connection);
+			return type.received(raw, property.type(), conversion, connection);
 		}
-		return applied.fromDatabase(ScalarCodec.decode(raw, applied.databaseType(), conversion, connection));
+		return applied.fromDatabase(type.received(raw, applied.databaseType(), conversion, connection));
 	}
 
 	/** Only an OBJECT can be a column: a RECORD or {@code %ROWTYPE} does not exist in SQL. */

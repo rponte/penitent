@@ -9,6 +9,12 @@ public final class OracleTimestamp extends Family implements OracleType {
 		super(declared);
 	}
 
+	/** As a local date and time, by the column's code: see {@link ScalarCodec#readLocalColumn}. */
+	@Override
+	public Object read(java.sql.ResultSet rs, int column, Class<?> declared, int code) throws java.sql.SQLException {
+		return ScalarCodec.readLocalColumn(rs, column, declared, code);
+	}
+
 	@Override
 	List<Class<?>> takes() {
 		return LOCAL_TAKES;
