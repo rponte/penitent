@@ -99,7 +99,7 @@ public final class TextConversions {
 	 * as {@code "P_VALUE of PKG.F"}, when no single conversion exists.
 	 */
 	public static Object toSend(Object value, OracleScalar target, Where what) {
-		return value == null ? null : OracleType.of(target).sent(value, what);
+		return value == null ? null : ((Family) OracleType.of(target)).sent(value, what);
 	}
 
 	/** A number, to a text: a whole one as its plain text; one with a fraction, or not finite, refused. */

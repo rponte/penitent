@@ -34,8 +34,8 @@ final class ValueEncoder {
 	 * temporary LOB for a {@code CLOB} or a {@code BLOB} attribute or element: the driver takes no text nor bytes there,
 	 * {@code ORA-17059}, measured with driver 23.
 	 */
-	Object encodeForWriting(Object value, Argument target, OracleType type, PlsqlBoolean literals, String schema,
-			Connection connection) throws SQLException {
+	Object encodeForWriting(Object value, Argument target, OracleType type, Where where, PlsqlBoolean literals,
+			String schema, Connection connection) throws SQLException {
 		if (value == null) {
 			requireNullable(target, schema, connection);
 			return null;
@@ -49,7 +49,7 @@ final class ValueEncoder {
 					Session.of(connection), true);
 		}
 		// a stub's value, written as the argument's: its strategy, by its type
-		return type.writable(value, CallPlan.flagOf(target, literals),
+		return type.writable(value, CallPlan.flagOf(target, literals), where,
 				target.name() == null ? "the value it returns" : target.name());
 	}
 
@@ -119,6 +119,7 @@ final class ValueEncoder {
 
 		Where.Elements where = new Where.Elements(new Where.Named(type.bindName().replace("\"", "")));
 		OracleType elementType = type.scalarType();
+		java.util.function.UnaryOperator<Object> encoding = elementEncoding(flag, flagRefusal);
 		for (int i = 0; i < elements.length; i++) {
 			Object element = elements[i];
 			if (element == null) {
@@ -136,13 +137,12 @@ final class ValueEncoder {
 				}
 				encoded[i] = encodeCollection(element, type.collectionElement(), literals, connection, session, asOutput);
 			} else {
-				// a TIMESTAMP WITH LOCAL TIME ZONE element is built by the library: see OracleTimeZoneCodec
-				// an element of another kind than the collection's, converted in Java or refused (#199)
-				Object sent = elementType.sent(element, where);
-				// checked as the routine counts it, once encoded, as an enum's name() or a flag's literal (#458)
-				// then, by its type, a CLOB, an NCLOB or a BLOB element in a temporary LOB, as an attribute: as a text or
-				// bytes, the driver failed with ORA-17059 (#509); a local time zone's in the library's bytes (#586)
-				encoded[i] = encodeElement(sent, i, type, elementType, where, session, flag, flagRefusal, connection);
+				// by its type (#608): sent, an element of another kind than the collection's converted in Java or refused
+				// (#199); encoded in this path's form of a boolean; checked as the routine counts it, as an enum's name()
+				// or a flag's literal (#458); then a CLOB, an NCLOB or a BLOB element in a temporary LOB, as an attribute:
+				// as a text or bytes, the driver failed with ORA-17059 (#509); a local time zone's in the library's bytes
+				// (#586)
+				encoded[i] = encodeElement(element, i, type, elementType, where, session, encoding, connection);
 			}
 		}
 		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, type.bindName()),
@@ -155,25 +155,34 @@ final class ValueEncoder {
 	 * declared length or the character set, goes as it is.
 	 */
 	private static Object encodeElement(Object element, int index, CollectionType type, OracleType elementType,
-			Where.Elements where, Session session, BooleanStrategy flag, RuntimeException flagRefusal,
+			Where.Elements where, Session session, java.util.function.UnaryOperator<Object> encoding,
 			Connection connection) throws SQLException {
 		try {
-			Object encoded;
-			if (element instanceof Boolean value) {
-				if (flagRefusal != null) {
-					throw flagRefusal;
-				}
-				// a BOOLEAN element goes as 1 or 0, as the driver builds the collection
-				encoded = flag instanceof BooleanStrategy.NativeBoolean ? (value ? java.math.BigDecimal.ONE
-						: java.math.BigDecimal.ZERO) : flag.toDatabase(value);
-			} else {
-				encoded = ScalarCodec.encode(element, null);
-			}
-			return elementType.forArray(encoded, where, index, session, connection);
+			return elementType.toStructOrArray(element, where, index, encoding, session, connection);
 		} catch (ScalarCodec.ConversionException e) {
 			throw new PlsqlMappingException("element " + (index + 1) + " of " + type.bindName() + ": " + e.getMessage(),
 					e);
 		}
+	}
+
+	/**
+	 * This path's form of an element's boolean, as encoded (#608): a native {@code BOOLEAN}'s 1 or 0, as the driver
+	 * builds the collection, or {@code flag}'s literal, unless {@code flagRefusal} refuses it, as each element meets
+	 * it; anything else as the codec encodes it.
+	 */
+	private static java.util.function.UnaryOperator<Object> elementEncoding(BooleanStrategy flag,
+			RuntimeException flagRefusal) {
+		return sent -> {
+			if (sent instanceof Boolean value) {
+				if (flagRefusal != null) {
+					throw flagRefusal;
+				}
+				// a BOOLEAN element goes as 1 or 0, as the driver builds the collection
+				return flag instanceof BooleanStrategy.NativeBoolean ? (value ? java.math.BigDecimal.ONE
+						: java.math.BigDecimal.ZERO) : flag.toDatabase(value);
+			}
+			return ScalarCodec.encode(sent, null);
+		};
 	}
 
 

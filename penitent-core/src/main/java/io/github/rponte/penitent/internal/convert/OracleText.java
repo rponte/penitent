@@ -96,7 +96,7 @@ public final class OracleText extends Family implements OracleType {
 	 * national one goes in the national set, where what PL/SQL holds is below the switch.
 	 */
 	@Override
-	public boolean sentAsLob(Object bound, io.github.rponte.penitent.internal.dialect.Session session) {
+	boolean sentAsLob(Object bound, io.github.rponte.penitent.internal.dialect.Session session) {
 		String type = declared().type();
 		return bound instanceof String text && text.length() > SqlTypes.ALWAYS_WITHIN
 				&& (type.equals("VARCHAR2") || type.equals("VARCHAR") || type.equals("CHAR") || type.equals("LONG"))

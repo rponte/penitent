@@ -47,14 +47,14 @@ public final class OracleRaw extends Family implements OracleType {
 
 	/** Bytes that reach 32,767, which the driver sends as a {@code BLOB}. */
 	@Override
-	public boolean sentAsLob(Object bound, io.github.rponte.penitent.internal.dialect.Session session) {
+	boolean sentAsLob(Object bound, io.github.rponte.penitent.internal.dialect.Session session) {
 		String type = declared().type();
 		return bound instanceof byte[] bytes && (type.equals("RAW") || type.equals("LONG RAW"))
 				&& bytes.length >= SqlTypes.PLSQL_LIMIT;
 	}
 
 	@Override
-	public int sentAsLobSqlType() {
+	int lobSqlType() {
 		return java.sql.Types.BLOB;
 	}
 

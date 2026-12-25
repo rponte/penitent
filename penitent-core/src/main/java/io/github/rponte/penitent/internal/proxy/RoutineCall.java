@@ -236,11 +236,8 @@ final class RoutineCall {
 		OracleType type = OracleType.of(scalarOf(target));
 		Where.ReturnValue where = new Where.ReturnValue(routine.qualifiedName());
 		boolean scalar = !target.isStruct() && !target.isCollection();
-		if (scalar) {
-			converted = type.sent(converted, where);
-		}
-		Object encoded = encoder.encodeForWriting(converted, target, type, method.getAnnotation(PlsqlBoolean.class),
-				routine.schema(), connection);
+		Object encoded = encoder.encodeForWriting(converted, target, type, where,
+				method.getAnnotation(PlsqlBoolean.class), routine.schema(), connection);
 		if (scalar && !(type instanceof OracleJson)) {
 			// a value the routine could not return, as a call could not send it (#460)
 			DatabaseCharset.requireHeld(encoded, type.declared(), where, connection);
@@ -260,7 +257,7 @@ final class RoutineCall {
 				new StatementLayout.Positions(StatementLayout.Positions.NONE, StatementLayout.Positions.NONE),
 				types.converters(), null, routine);
 		Object encoded = encoder.encodeForWriting(PlanRun.toDatabase(value, argument, routine), target,
-				argument.type(), argument.literals(), routine.schema(), connection);
+				argument.type(), argument.where(), argument.literals(), routine.schema(), connection);
 		if (!(argument.type() instanceof OracleJson) && !target.isStruct() && !target.isCollection()) {
 			// a value a call could not send (#460)
 			DatabaseCharset.requireHeld(encoded, scalarOf(target), argument.where(), connection);
