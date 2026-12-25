@@ -104,6 +104,16 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 	/** The JDBC type an {@code IN OUT} sent as a LOB is registered with: a {@code BLOB} for bytes, a {@code CLOB}. */
 	int sentAsLobSqlType();
 
+	/**
+	 * {@code value}, a scalar parameter's as sent, not {@code null}, checked and encoded as it is bound (#592), in the
+	 * order the path made the checks: {@code NaN} and the infinities, a {@code NUMBER}'s range, the encoding with a
+	 * date's range, the temporary LOB, PL/SQL's 32,767 bytes, the database's character set. {@code flag} encodes a
+	 * {@code Boolean}, which goes as its literal, a LOB's included (#511). Refused naming the parameter, each as it was.
+	 */
+	Object bindable(Object value, BooleanStrategy flag, Where.Parameter where,
+			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
+			throws java.sql.SQLException;
+
 	static OracleType of(OracleScalar declared) {
 		return OracleTypes.of(declared);
 	}

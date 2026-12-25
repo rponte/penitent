@@ -332,13 +332,11 @@ final class PlanRun {
 			throws SQLException {
 		Argument parameter = argument.argument();
 		String schema = routine.schema();
-		Object bindable = encoder.encode(value, parameter, literals, argument.flag(), schema, connection, session);
-		// what PL/SQL cannot hold, before the call (#215)
-		PlsqlSizes.requireWithin(bindable, parameter, argument.where(), connection);
-		// a character the database's character set has not, which Oracle would replace, silently (#460)
-		// a CLOB's text is checked as it goes in the temporary LOB, which the encoder made of it
-		DatabaseCharset.requireHeld(bindable instanceof java.sql.Clob && !(bindable instanceof java.sql.NClob)
-				? ScalarCodec.encode(value, argument.flag()) : bindable, argument.scalar(), argument.where(), connection);
+		// a scalar's value checked and encoded by its type (#592); NULL, a composite and a collection by the encoder
+		Object bindable = value == null || parameter.isStruct() || parameter.isCollection()
+				? encoder.encode(value, parameter, literals, argument.flag(), schema, connection, session)
+				: argument.type().bindable(value, argument.flag(), (Where.Parameter) argument.where(), session,
+						connection);
 		log.bound(argument, bindable);
 		Carrier carrier = argument.carrier();
 		if (bindable == null) {

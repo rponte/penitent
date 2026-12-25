@@ -48,4 +48,10 @@ public final class OracleClob extends Family implements OracleType {
 	Object forStruct(Object held, java.sql.Connection connection) throws java.sql.SQLException {
 		return TemporaryLobs.forLob(declared().type(), held, connection);
 	}
+
+	/** A parameter's value in a temporary LOB, as an attribute's (#509). */
+	@Override
+	Object lob(Object encoded, java.sql.Connection connection) throws java.sql.SQLException {
+		return TemporaryLobs.forLob(declared().type(), encoded, connection);
+	}
 }
