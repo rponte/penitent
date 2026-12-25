@@ -34,12 +34,12 @@ public final class OracleBinaryFloat extends Family implements OracleType {
 	/** A number bound with its type: as the default NUMBER, a NaN or an infinity fails in the driver. */
 	@Override
 	public void bind(java.sql.CallableStatement statement, int position, Object bindable, boolean inOut,
-			java.sql.Connection connection) throws java.sql.SQLException {
+			Where.Parameter where, java.sql.Connection connection) throws java.sql.SQLException {
 		String type = declared().type();
 		if (bindable instanceof Number number && ("BINARY_DOUBLE".equals(type) || "BINARY_FLOAT".equals(type))) {
 			SqlTypes.setBinaryFloatingPoint(statement, position, number, type);
 		} else {
-			super.bind(statement, position, bindable, inOut, connection);
+			super.bind(statement, position, bindable, inOut, where, connection);
 		}
 	}
 

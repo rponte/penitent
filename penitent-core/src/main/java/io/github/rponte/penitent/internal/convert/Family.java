@@ -60,7 +60,7 @@ abstract class Family {
 
 	/** As the parameter's type, which an {@code IN OUT} is registered with (#204): a family with a setter of its own overrides it. */
 	public void bind(java.sql.CallableStatement statement, int position, Object bindable, boolean inOut,
-			java.sql.Connection connection) throws java.sql.SQLException {
+			Where.Parameter where, java.sql.Connection connection) throws java.sql.SQLException {
 		statement.setObject(position, ScalarCodec.forDriver(bindable, declared.type()));
 	}
 

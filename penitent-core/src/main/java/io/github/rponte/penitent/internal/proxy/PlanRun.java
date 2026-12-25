@@ -261,22 +261,14 @@ final class PlanRun {
 
 	/**
 	 * The value that actually goes to the database. A whole collection that is null does not go through the converter.
-	 * A JSON value goes as its text, which {@link JsonCodec#text} writes from a {@code Map}, a {@code List} or a scalar.
+	 * A JSON value goes as its text, which its type writes (#594).
 	 */
 	static Object toDatabase(Object value, CallPlan.RoutineSlot argument, RoutineMetadata routine) {
 		Argument parameter = argument.argument();
 		Object converted = textOfDocument(converted(argument.converter(), value, parameter.name(), routine));
-		if (!parameter.isJson()) {
-			// a scalar of another kind than its target's, converted in Java or refused, whatever the session (#199)
-			return parameter.isStruct() || parameter.isCollection() ? converted
-					: argument.type().sent(converted, argument.where());
-		}
-		try {
-			return JsonCodec.text(converted);
-		} catch (ScalarCodec.ConversionException e) {
-			throw new PlsqlMappingException(parameter.name() + " of " + routine.qualifiedName() + ": " + e.getMessage(),
-					e);
-		}
+		// a scalar of another kind than its target's, converted in Java or refused, whatever the session (#199)
+		return parameter.isStruct() || parameter.isCollection() ? converted
+				: argument.type().sent(converted, argument.where());
 	}
 
 	/**
@@ -343,53 +335,14 @@ final class PlanRun {
 			bindNull(statement, position, parameter, argument.type(), carrier, schema, connection);
 		} else if (carrier != null) {
 			carrier.bind(statement, position, bindable);
-		} else if (parameter.isJson()) {
-			// the JSON text, with the JSON type; as plain text, PLS-00306
-			bindJson(statement, position, bindable, parameter);
 		} else {
 			// by its type: a BOOLEAN's code, a BINARY_*'s setter, a national text's, an IN OUT's local time zone
-			// (#510), or as the parameter's type, which an IN OUT is registered with (#204, #588)
-			argument.type().bind(statement, position, bindable, parameter.isOut(), connection);
+			// (#510), JSON's type, as plain text PLS-00306 (#594), or as the parameter's type, which an IN OUT is
+			// registered with (#204, #588)
+			argument.type().bind(statement, position, bindable, parameter.isOut(), (Where.Parameter) argument.where(),
+					connection);
 		}
 		return bindable;
-	}
-
-	/**
-	 * The JSON text with the JSON type, which drivers 21 and later parse into OSON, Oracle's binary form, before
-	 * sending it. The text was already checked ({@code JsonCodec.requireValid}), so what the driver still refuses here
-	 * is a limit of the binary form, which each driver sets by version (#140): a key longer than 256 bytes with driver
-	 * 21 ("the UTF-8 encoded key length must not be greater than 256 bytes"), or 65,535 with driver 23
-	 * ({@code ORA-26338}); and nesting that driver 21 does not handle, as a bare {@code ArrayIndexOutOfBoundsException}
-	 * at 10,000 levels, which driver 23 takes. Each becomes a {@code PlsqlMappingException} with the driver's own
-	 * message, rather than a runtime exception escaping, or an error that looks like the database's: the library
-	 * writes no such limit of its own, so a driver that raises it just works.
-	 *
-	 * <p>Only the driver's JSON errors are taken: its codes for JSON, {@code ORA-26300} to {@code ORA-26399} with driver
-	 * 23 and the internal error {@code ORA-17001} with driver 21, and a runtime exception. Any other failure while
-	 * binding goes as it is.
-	 */
-	static void bindJson(CallableStatement statement, int position, Object text, Argument parameter)
-			throws SQLException {
-		try {
-			statement.setObject(position, text, Jdbc.ORACLE_JSON);
-		} catch (DriverFailure e) {
-			// behind the boundary, the driver's runtime exception comes marked
-			throw refusedJson(parameter, (Exception) e.getCause());
-		} catch (RuntimeException e) {
-			throw refusedJson(parameter, e);
-		} catch (SQLException e) {
-			int code = e.getErrorCode();
-			if (code == 17001 || (code >= 26300 && code <= 26399)) {
-				throw refusedJson(parameter, e);
-			}
-			throw e;
-		}
-	}
-
-	private static PlsqlMappingException refusedJson(Argument parameter, Exception cause) {
-		return new PlsqlMappingException(parameter.name() + " is Oracle's JSON type, and the driver refused the text"
-				+ " while binding it, at a limit of its own: " + cause.getClass().getSimpleName() + ": "
-				+ cause.getMessage(), cause);
 	}
 
 	/**

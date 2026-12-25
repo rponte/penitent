@@ -39,7 +39,7 @@ class OracleTypeTest {
 		assertThat(of("LONG RAW")).isEqualTo(OracleRaw.class);
 		assertThat(of("BLOB")).isEqualTo(OracleBlob.class);
 		assertThat(of("PL/SQL BOOLEAN")).isEqualTo(OracleBoolean.class);
-		assertThat(of("JSON")).isEqualTo(OracleOther.class);
+		assertThat(of("JSON")).isEqualTo(OracleJson.class);
 		assertThat(of("XMLTYPE")).isEqualTo(OracleOther.class);
 		assertThat(of("VECTOR")).isEqualTo(OracleOther.class);
 	}
@@ -47,10 +47,10 @@ class OracleTypeTest {
 	@Test
 	@DisplayName("a type with no rule of the families refuses nothing, as before")
 	void other_refuses_nothing() {
-		OracleType json = OracleType.of(OracleScalar.of("JSON"));
+		OracleType xml = OracleType.of(OracleScalar.of("XMLTYPE"));
 		for (Direction direction : Direction.values()) {
-			assertThat(json.refusal(java.time.LocalTime.class, direction)).isNull();
+			assertThat(xml.refusal(java.time.LocalTime.class, direction)).isNull();
 		}
-		assertThat(json.timeZoneRefusal(java.time.Instant.class)).isNull();
+		assertThat(xml.timeZoneRefusal(java.time.Instant.class)).isNull();
 	}
 }

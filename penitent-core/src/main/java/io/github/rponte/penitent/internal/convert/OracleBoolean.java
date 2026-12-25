@@ -22,11 +22,11 @@ public final class OracleBoolean extends Family implements OracleType {
 	/** A {@code Boolean} with PL/SQL's own {@code BOOLEAN} code, on every driver version: see {@code Jdbc}. */
 	@Override
 	public void bind(java.sql.CallableStatement statement, int position, Object bindable, boolean inOut,
-			java.sql.Connection connection) throws java.sql.SQLException {
+			Where.Parameter where, java.sql.Connection connection) throws java.sql.SQLException {
 		if (bindable instanceof Boolean && OracleScalar.isBoolean(declared().type())) {
 			statement.setObject(position, bindable, SqlTypes.PLSQL_BOOLEAN);
 		} else {
-			super.bind(statement, position, bindable, inOut, connection);
+			super.bind(statement, position, bindable, inOut, where, connection);
 		}
 	}
 }
