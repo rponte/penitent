@@ -25,7 +25,7 @@ import oracle.sql.NUMBER;
  *
  * <p><b>Only where the value becomes a {@code NUMBER}:</b> a {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT} holds a
  * magnitude up to about {@code 1.8E+308}, so the callers skip the check for those types, which they know. A
- * {@code NaN} or an infinity is {@code ValueEncoder.requireFinite}'s, and passes here.
+ * {@code NaN} or an infinity is its type's to refuse, {@code Family.requireFiniteBound}, and passes here.
  */
 public final class OracleNumberLimits {
 

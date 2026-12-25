@@ -7,16 +7,11 @@ import java.util.Collection;
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.dialect.Session;
-import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
-import io.github.rponte.penitent.internal.convert.TemporaryLobs;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
-import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
-import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.OracleType;
-import io.github.rponte.penitent.internal.convert.Refusal;
 import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
@@ -31,35 +26,31 @@ final class ValueEncoder {
 	}
 
 	/**
-	 * As {@link #encode}, without the temporary LOB that a call binds a text or bytes for a {@code CLOB} or a
-	 * {@code BLOB} through: for a tool that writes the value elsewhere, and not to the driver, as the mocks of
-	 * {@code penitent-test}, which write a stub's answer as PL/SQL. A composite is encoded as a routine's output, which
-	 * is what a stub's value is: see {@link io.github.rponte.penitent.internal.binding.TypeBinding#toStruct(Object,
-	 * Connection, boolean)}.
+	 * As {@link #encode}, for a tool that writes the value elsewhere, and not to the driver, as the mocks of
+	 * {@code penitent-test}, which write a stub's answer as PL/SQL. A scalar is checked by its type, {@code type},
+	 * without the temporary LOB a call binds a text or bytes through (see {@link OracleType#writable}, #606). A
+	 * composite and a collection are encoded as a routine's output, which is what a stub's value is (see
+	 * {@link io.github.rponte.penitent.internal.binding.TypeBinding#toStruct(Object, Connection, boolean)}), with a
+	 * temporary LOB for a {@code CLOB} or a {@code BLOB} attribute or element: the driver takes no text nor bytes there,
+	 * {@code ORA-17059}, measured with driver 23.
 	 */
-	Object encodeForWriting(Object value, Argument target, PlsqlBoolean literals, String schema, Connection connection)
-			throws SQLException {
+	Object encodeForWriting(Object value, Argument target, OracleType type, PlsqlBoolean literals, String schema,
+			Connection connection) throws SQLException {
 		if (value == null) {
 			requireNullable(target, schema, connection);
 			return null;
 		}
 		if (target.isStruct()) {
-			requireFinite(value, target);
 			return types.binding(value.getClass(), target.compositeType(schema), connection).toStruct(value, connection,
 					true);
 		}
 		if (target.isCollection()) {
-			requireFinite(value, target);
 			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection,
 					Session.of(connection), true);
 		}
-		if (value instanceof Boolean flag) {
-			// a stub's value, written as the argument's: its strategy, by its type
-			return CallPlan.flagOf(target, literals).toDatabase(flag);
-		}
-		requireFinite(value, target);
-		requireWithinNumber(value, target);
-		return encodeScalar(value, target);
+		// a stub's value, written as the argument's: its strategy, by its type
+		return type.writable(value, CallPlan.flagOf(target, literals),
+				target.name() == null ? "the value it returns" : target.name());
 	}
 
 	/**
@@ -74,10 +65,12 @@ final class ValueEncoder {
 		}
 	}
 
-	Object encode(Object value, Argument target, PlsqlBoolean literals, BooleanStrategy strategy, String schema,
-			Connection connection, Session session) throws SQLException {
-		requireFinite(value, target);
-
+	/**
+	 * A parameter's {@code NULL}, composite or collection, as a call binds it: a scalar is checked and encoded by its
+	 * type, {@link OracleType#bindable} (#592).
+	 */
+	Object encode(Object value, Argument target, PlsqlBoolean literals, String schema, Connection connection,
+			Session session) throws SQLException {
 		if (value == null) {
 			requireNullable(target, schema, connection);
 			return null;
@@ -89,60 +82,8 @@ final class ValueEncoder {
 			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection,
 					session, false);
 		}
-		if (value instanceof Boolean flag) {
-			// a literal for a CLOB or an NCLOB in a temporary LOB, as a text: as a VARCHAR2, an IN OUT, registered as
-			// the LOB, failed in the driver, ORA-17012 (#511)
-			return TemporaryLobs.forLob(target.dataType(), strategy.toDatabase(flag), connection);
-		}
-		requireWithinNumber(value, target);
-		return TemporaryLobs.forLob(target.dataType(), encodeScalar(value, target), connection);
+		throw new IllegalStateException("a scalar is encoded by its type, not here: " + target.name());
 	}
-
-	/**
-	 * A number beyond {@code NUMBER}'s range, for a type that holds no more than a {@code NUMBER}: refused here, where
-	 * the parameter is known, rather than as each driver's own error while binding (see {@code OracleNumberLimits}). A
-	 * {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT} holds it.
-	 */
-	private static void requireWithinNumber(Object value, Argument target) {
-		if (binaryFloatingPoint(target) || target.isStruct() || target.isCollection()) {
-			return;
-		}
-		try {
-			OracleNumberLimits.requireWithinIfNumber(value);
-		} catch (ScalarCodec.ConversionException e) {
-			throw new PlsqlMappingException((target.name() == null ? "the value it returns" : target.name()) + " is "
-					+ target.dataType() + ": " + e.getMessage(), e);
-		}
-	}
-
-	/** A scalar, whose refusal, such as a date beyond Oracle's range, names the parameter as {@code requireFinite} does. */
-	private static Object encodeScalar(Object value, Argument target) {
-		try {
-			return ScalarCodec.encode(value, null);
-		} catch (ScalarCodec.ConversionException e) {
-			throw new PlsqlMappingException((target.name() == null ? "the value it returns" : target.name()) + " is "
-					+ target.dataType() + ": " + e.getMessage(), e);
-		}
-	}
-
-	/** {@code BINARY_DOUBLE} or {@code BINARY_FLOAT}: the types that hold {@code NaN} and the infinities. */
-	static boolean binaryFloatingPoint(Argument target) {
-		return "BINARY_DOUBLE".equals(target.dataType()) || "BINARY_FLOAT".equals(target.dataType());
-	}
-
-	/**
-	 * {@code NaN} or an infinity, for a type that does not hold it, such as a {@code NUMBER}: refused here, where the
-	 * parameter is known, rather than as the driver's {@code IllegalArgumentException} or {@code NumberFormatException}.
-	 */
-	private static void requireFinite(Object value, Argument target) {
-		boolean finite = value instanceof Double doubleValue ? Double.isFinite(doubleValue)
-				: !(value instanceof Float floatValue) || Float.isFinite(floatValue);
-		if (!finite && !binaryFloatingPoint(target) && !target.isStruct() && !target.isCollection()) {
-			throw new Refusal.NotFiniteToType(target.dataType(), value)
-					.exception(new Where.Named(target.name() == null ? "the value it returns" : target.name()));
-		}
-	}
-
 
 	/**
 	 * The collection's name and the element's are two distinct Oracle identifiers, and both

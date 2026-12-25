@@ -134,6 +134,12 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 			throws java.sql.SQLException;
 
 	/**
+	 * A stub's scalar, as {@code penitent-test} writes it, never sent (#606): {@link #bindable}'s checks, in its
+	 * order, without the temporary LOB nor PL/SQL's 32,767 (#605); {@code named} names it in a refusal.
+	 */
+	Object writable(Object value, BooleanStrategy flag, String named);
+
+	/**
 	 * The type {@code declared} is, by its family, made anew; a type no rule checks, as {@code XMLTYPE}, is
 	 * {@link OracleOther}. Asked as a plan, a binding, a collection's or an argument's description, or a cursor's
 	 * columns are made, each of which keeps it: no path asks it again for each value (#598).

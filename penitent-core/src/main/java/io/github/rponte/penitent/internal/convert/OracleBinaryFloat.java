@@ -45,11 +45,11 @@ public final class OracleBinaryFloat extends Family implements OracleType {
 
 	/** {@code NaN} and the infinities, which a {@code BINARY_*} holds. */
 	@Override
-	void requireFiniteBound(Object value, Where.Parameter where) {
+	void requireFiniteBound(Object value, String named) {
 	}
 
 	/** A magnitude beyond {@code NUMBER}'s, which a {@code BINARY_*} holds. */
 	@Override
-	void requireWithinNumberBound(Object value, Where.Parameter where) {
+	void requireWithinNumberBound(Object value, String named) {
 	}
 }
