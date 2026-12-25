@@ -33,10 +33,6 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 	}
 
 	/**
-	 * The type {@code declared} is, by its family; a type no rule checks, as {@code XMLTYPE}, is {@link OracleOther}. Kept
-	 * per description, which a path asks again for each value it sends: made once, it allocates nothing after.
-	 */
-	/**
 	 * {@code value} as it is sent to this type, where {@code where} names: converted where the type takes it so, a
 	 * number's text to a number, an interval's text to a {@code Duration} or a {@code Period}, a whole number to a
 	 * text; refused, naming {@code where}, where Oracle would change it or read it by the session. {@code null} for
@@ -137,8 +133,51 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection)
 			throws java.sql.SQLException;
 
+	/**
+	 * The type {@code declared} is, by its family, made anew; a type no rule checks, as {@code XMLTYPE}, is
+	 * {@link OracleOther}. Asked as a plan, a binding, a collection's or an argument's description, or a cursor's
+	 * columns are made, each of which keeps it: no path asks it again for each value (#598).
+	 */
 	static OracleType of(OracleScalar declared) {
-		return OracleTypes.of(declared);
+		if (declared.isBoolean()) {
+			return new OracleBoolean(declared);
+		}
+		if (declared.isBinaryFloatingPoint()) {
+			return new OracleBinaryFloat(declared);
+		}
+		if (declared.isNumber()) {
+			return new OracleNumber(declared);
+		}
+		if (declared.isClob()) {
+			return new OracleClob(declared);
+		}
+		if (declared.isText()) {
+			return new OracleText(declared);
+		}
+		if (declared.isRowid()) {
+			return new OracleRowid(declared);
+		}
+		if (declared.isDateTime()) {
+			String type = declared.type().toUpperCase(java.util.Locale.ROOT);
+			return type.contains(" WITH ") ? new OracleTimestampTz(declared)
+					: type.startsWith("TIMESTAMP") ? new OracleTimestamp(declared) : new OracleDate(declared);
+		}
+		if (declared.isDayToSecond()) {
+			return new OracleIntervalDs(declared);
+		}
+		if (declared.isYearToMonth()) {
+			return new OracleIntervalYm(declared);
+		}
+		if (declared.isRaw()) {
+			return new OracleRaw(declared);
+		}
+		if (declared.isBlob()) {
+			return new OracleBlob(declared);
+		}
+		if (declared.isJson()) {
+			return new OracleJson(declared);
+		}
+		return new OracleOther(declared);
 	}
 
 }
