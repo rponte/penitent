@@ -458,7 +458,10 @@ Penitent are timed as well, as a check that nothing escaped the benchmarks, not 
 - **The type is resolved once and kept in the plan's slot** of decision 0003, for a parameter and a return value; an
   attribute's, a field's, an element's and a column's in the node's description that holds them.
 - **`JSON` and `XMLTYPE` keep their own code,** out of this migration's steps; whether `JSON` becomes a leaf or a node
-  is for after them.
+  is for after them. Step 3 gave `JSON` a leaf for what it already did, between its parts 3 and 4 (#594):
+  `OracleJson` sends a value as its JSON text and binds it with the JSON type, taking the driver's own JSON refusals.
+  Its read, a block's and the carriers of a driver that does not know the type stay as they were; `XMLTYPE` stays in
+  `OracleOther`.
 - **A dialect per major version,** whose facts read the minor version or the release where a fact depends on it, as
   the queries of #354 and #360 do.
 
