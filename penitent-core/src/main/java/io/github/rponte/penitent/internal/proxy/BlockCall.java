@@ -17,6 +17,7 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.json.PlsqlJson;
 import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
+import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.binding.JavaProperties;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
@@ -299,7 +300,8 @@ final class BlockCall {
 		return new CallPlan.BlockSlot(index, parameter, name, position, output, cursor, literals, applied, sent,
 				carriedClassOf(parameter), carriedTypeOf(parameter), declared,
 				output ? JavaTarget.ofBlockOutput(parameter, name, applied) : null,
-				output && !cursor && declared == null ? scalarSqlType(sent, BooleanStrategy.declaresLiterals(literals)) : 0,
+				cursor || declared != null ? null
+						: CallPlan.blockTypeOf(sent, BooleanStrategy.declaresLiterals(literals)),
 				cursor || declared != null ? null : CallPlan.blockFlagOf(literals));
 	}
 
@@ -312,7 +314,7 @@ final class BlockCall {
 		return new CallPlan.BlockSlot(CallPlan.Slot.RESULT, null, "result", metadata.resultPosition(), true, cursor,
 				method.getAnnotation(PlsqlBoolean.class), applied, received, ReturnType.of(method),
 				ReturnType.genericOf(method), declared, JavaTarget.ofReturn(method, types.converters()),
-				!cursor && declared == null ? resultSqlType(method) : 0,
+				!cursor && declared == null ? resultTypeOf(method) : null,
 				cursor || declared != null ? null : CallPlan.blockFlagOf(method.getAnnotation(PlsqlBoolean.class)));
 	}
 
@@ -340,7 +342,7 @@ final class BlockCall {
 				requireResultToFit(method, metadata, declared);
 				requireIndexByReadable(":result", declared, ReturnType.genericOf(method));
 				sessionTypes.bindingsOf(declared, ReturnType.genericOf(method));
-			} else if (resultSqlType(method) == Jdbc.ORACLE_JSON) {
+			} else if (resultTypeOf(method).sqlType() == Jdbc.ORACLE_JSON) {
 				SessionTypes.requireJsonType(connection, ":result", "declare a String, and assign the JSON text to :result, as in"
 						+ " :result := o.to_clob");
 			}
@@ -489,38 +491,11 @@ final class BlockCall {
 	}
 
 
-	/**
-	 * Without a dictionary, the SQL type of a scalar comes from what Java declares, and this is the
-	 * only place in the library where that happens.
-	 */
-	private int resultSqlType(Method method) {
+	/** {@code :result}'s type, a scalar's, the one its Java type maps to: see {@link CallPlan#blockTypeOf} (#601). */
+	private OracleType resultTypeOf(Method method) {
 		AppliedConverter applied = scalarInBlock(RoutineMetadata.converterOfReturn(method, types.converters()), method);
-		return scalarSqlType(applied == null ? ReturnType.of(method) : applied.databaseType(),
+		return CallPlan.blockTypeOf(applied == null ? ReturnType.of(method) : applied.databaseType(),
 				BooleanStrategy.declaresLiterals(method.getAnnotation(PlsqlBoolean.class)));
-	}
-
-	/** The SQL type a scalar output is registered with, from its Java type: {@code :result} and a {@code PlsqlOut}. */
-	private static int scalarSqlType(Class<?> returnType, boolean literals) {
-		if (returnType == boolean.class || returnType == Boolean.class) {
-			return literals ? Types.VARCHAR : Jdbc.ORACLE_PLSQL_BOOLEAN;
-		}
-		if (returnType == PlsqlJson.class) {
-			return Jdbc.ORACLE_JSON;
-		}
-		if (returnType == java.time.LocalDate.class || returnType == java.sql.Date.class) {
-			return Types.DATE;
-		}
-		if (returnType == java.time.LocalDateTime.class) {
-			return Types.TIMESTAMP;
-		}
-		if (returnType == java.time.OffsetDateTime.class || returnType == java.time.ZonedDateTime.class
-				|| returnType == java.time.Instant.class) {
-			return Jdbc.ORACLE_TIMESTAMPTZ;
-		}
-		if (Number.class.isAssignableFrom(returnType) || returnType.isPrimitive()) {
-			return Types.NUMERIC;
-		}
-		return Types.VARCHAR;
 	}
 
 	/** A block has no scalar collection to convert per element, nor a dictionary to validate against. */

@@ -203,21 +203,12 @@ public final class ScalarCodec {
 	}
 
 	/**
-	 * A parameter or a function's return value. A {@code LocalDateTime} or {@code LocalDate} is asked
-	 * of the driver as such, because its default, a {@code Timestamp}, goes through the JVM's time
-	 * zone and moves a local time that zone skips.
+	 * An {@code OUT}'s or a return value's value, a routine's or a block's. A {@code LocalDateTime} or
+	 * {@code LocalDate} is asked of the driver as such, because its default, a {@code Timestamp}, goes through the
+	 * JVM's time zone and moves a local time that zone skips. A {@code BOOLEAN}'s {@code NULL}, which driver 21 reads
+	 * as {@code false}, is its type's to tell, {@code OracleBoolean} (#596, #601).
 	 *
 	 * @param declared the Java type the value becomes, or the converter's database type
-	 */
-	public static Object read(CallableStatement statement, int position, Class<?> declared) throws SQLException {
-		Object value = readObject(statement, position, declared);
-		// Driver 21 returns false for a null BOOLEAN, and only wasNull() tells them apart.
-		return value instanceof Boolean && statement.wasNull() ? null : value;
-	}
-
-	/**
-	 * As {@link #read(CallableStatement, int, Class)}, without telling a {@code BOOLEAN}'s {@code NULL}: its type
-	 * does, {@code OracleBoolean} (#596).
 	 */
 	public static Object readObject(CallableStatement statement, int position, Class<?> declared) throws SQLException {
 		// a java.sql.Date by its date, from the local date and time the driver reads without the JVM's zone (#204)
@@ -234,7 +225,7 @@ public final class ScalarCodec {
 
 	/**
 	 * A {@code DATE} or a {@code TIMESTAMP} column, of the code {@code code}, for the reason in
-	 * {@link #read(CallableStatement, int, Class)}: a {@code LocalDateTime} or a {@code LocalDate} asked as such, and a
+	 * {@link #readObject(CallableStatement, int, Class)}: a {@code LocalDateTime} or a {@code LocalDate} asked as such, and a
 	 * {@code String} or a {@code java.sql.Date} as a {@code LocalDateTime} (#199, #204). Only such a column: asked for a
 	 * {@code LocalDateTime}, the driver would also drop the time zone of a column that has one, which has to be refused
 	 * instead. A parameter needs no such check, because the dictionary already refused it before the call. Otherwise

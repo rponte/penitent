@@ -20,10 +20,11 @@ import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
-import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.OracleType;
+import io.github.rponte.penitent.internal.convert.OracleBoolean;
+import io.github.rponte.penitent.internal.convert.OracleJson;
 import io.github.rponte.penitent.internal.convert.SqlTypes;
 import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.dialect.Session;
@@ -238,7 +239,7 @@ final class PlanRun {
 		Object read;
 		try {
 			read = decodeOutput(statement, value.position(), value.out(), value.cursor(), value.declaredType(),
-					value.flag(), sessionTypes, connection);
+					value.type(), value.index() != CallPlan.Slot.RESULT, value.flag(), sessionTypes, connection);
 		} catch (ScalarCodec.ConversionException e) {
 			throw new PlsqlMappingException(e.getMessage(), e);
 		}
@@ -391,7 +392,8 @@ final class PlanRun {
 			return;
 		}
 		if (result.declaredType() == null) {
-			int sqlType = result.sqlType();
+			// by its type, the one its Java type maps to (#601)
+			int sqlType = result.type().sqlType();
 			if (sqlType == Jdbc.ORACLE_JSON) {
 				SessionTypes.requireJsonType(statement.getConnection(), ":result", "declare a String, and assign the"
 						+ " JSON text to :result, as in :result := o.to_clob");
@@ -432,20 +434,22 @@ final class PlanRun {
 					slot.carriedGeneric(), literals, connection, log);
 			return;
 		}
-		if (javaType == PlsqlJson.class) {
+		// a JSON and a native BOOLEAN with their type's SQL code, as before (#601): the driver's refusals of a JSON text
+		// are a routine's way in #600
+		OracleType type = slot.type();
+		if (type instanceof OracleJson) {
 			SessionTypes.requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it in the"
 					+ " block, as in json_object_t(:" + name + ")");
 			log.bound(slot, value);
 			if (value == null) {
-				statement.setNull(position, Jdbc.ORACLE_JSON);
+				statement.setNull(position, type.sqlType());
 			} else {
 				// checked when it was made; the driver parses it into OSON, Oracle's binary form, before sending it
-				statement.setObject(position, ((PlsqlJson) value).text(), Jdbc.ORACLE_JSON);
+				statement.setObject(position, ((PlsqlJson) value).text(), type.sqlType());
 			}
-		} else if (slot.flag() instanceof BooleanStrategy.NativeBoolean
-				&& (javaType == boolean.class || javaType == Boolean.class)) {
+		} else if (type instanceof OracleBoolean) {
 			log.bound(slot, value);
-			statement.setObject(position, value, Jdbc.ORACLE_PLSQL_BOOLEAN);
+			statement.setObject(position, value, type.sqlType());
 		} else {
 			Object bindable;
 			try {
@@ -515,8 +519,8 @@ final class PlanRun {
 	 * composite by the type the block names, and a scalar by its Java type.
 	 */
 	private Object decodeOutput(CallableStatement statement, int position, JavaTarget target, boolean cursor,
-			String typeName, BooleanStrategy flag, SessionTypes sessionTypes, Connection connection)
-			throws SQLException {
+			String typeName, OracleType type, boolean out, BooleanStrategy flag, SessionTypes sessionTypes,
+			Connection connection) throws SQLException {
 		if (cursor) {
 			return decoder.decodeCursor((java.sql.ResultSet) statement.getObject(position), target, "the block",
 					connection);
@@ -525,15 +529,12 @@ final class PlanRun {
 			// a scalar's converter, which compiling the block checked: see BlockCall.scalarInBlock
 			AppliedConverter applied = target.converter();
 			Class<?> read = applied == null ? target.type() : applied.databaseType();
-			// Oracle's JSON type by its text: getObject would need a connection property
-			Object raw = read == PlsqlJson.class
-					? JsonCodec.read(statement.getString(position), PlsqlJson.class)
-					: ScalarCodec.read(statement, position, read);
+			// read and received by its type, the one its Java type maps to (#601): JSON by its text, a BOOLEAN's NULL
+			Object raw = type.read(statement, position, read, out);
 			return applied == null
 					// a flag by the block's strategy, resolved as it was compiled (#457)
-					? ScalarCodec.decode(raw, target.type(), flag, connection)
-					: applied.fromDatabase(ScalarCodec.decode(raw, applied.databaseType(), flag,
-							connection));
+					? type.received(raw, target.type(), flag, connection)
+					: applied.fromDatabase(type.received(raw, applied.databaseType(), flag, connection));
 		}
 		Object raw = statement.getObject(position);
 		BlockMetadata.DeclaredType declared = sessionTypes.of(typeName);
@@ -585,7 +586,8 @@ final class PlanRun {
 		if (value != null) {
 			bindParameter(statement, slot, value, sessionTypes, connection, log);
 		}
-		int sqlType = slot.sqlType();
+		// by its type, the one its Java type maps to (#601)
+		int sqlType = slot.type().sqlType();
 		if (sqlType == Jdbc.ORACLE_JSON) {
 			SessionTypes.requireJsonType(connection, "parameter " + name, "declare a String, and assign the JSON text to :"
 					+ name);
