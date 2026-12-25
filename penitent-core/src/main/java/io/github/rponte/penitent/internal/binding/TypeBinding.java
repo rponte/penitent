@@ -247,12 +247,13 @@ public final class TypeBinding {
 	private void requireSendableType(Attribute attribute) {
 		boolean whole = attribute.converter() != null && !attribute.converter().elementWise();
 		Class<?> sent = whole ? attribute.converter().databaseType() : attribute.javaType();
-		OracleScalar target = attribute.scalar();
+		// the types the binding holds, as a block's call runs this each time (#598)
+		OracleType target = attribute.type();
 		if (attribute.shape() instanceof Shape.CollectionOf collection) {
 			sent = attribute.converter() != null ? attribute.converter().databaseType() : attribute.javaElementType();
-			target = collection.scalar();
+			target = collection.scalarType();
 		}
-		String refusal = OracleType.of(target).refusal(sent, Direction.SENT);
+		String refusal = target.refusal(sent, Direction.SENT);
 		if (refusal != null) {
 			throw new PlsqlMappingException(where(attribute) + " is " + refusal);
 		}
