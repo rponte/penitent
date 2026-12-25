@@ -31,7 +31,7 @@ final class Jdbc {
 	 * {@link Types#BOOLEAN}: before driver 23, {@code Types.BOOLEAN} fails with "Invalid column type: 16",
 	 * while {@code PLSQL_BOOLEAN} exists since driver 12.2 and binds the same on 21 and 23, in both
 	 * directions, null included. One SQL type for every version means one path, which the build tests on
-	 * each driver. A null that comes back needs {@code wasNull()} on driver 21: see {@code ScalarCodec.read}.
+	 * each driver. A null that comes back needs {@code wasNull()} on driver 21: see {@code OracleBoolean.read}.
 	 * The one exception is driver 23 or later against a database before 23ai, which reads a null that
 	 * comes back as true or false: see {@link NullBooleanOutputs}.
 	 *

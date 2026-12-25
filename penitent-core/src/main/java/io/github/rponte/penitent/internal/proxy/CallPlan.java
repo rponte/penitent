@@ -127,13 +127,48 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 	 * {@code PlsqlOut} or {@code :result}, and a cursor; its {@code @PlsqlBoolean}; its converter; the class it is sent
 	 * or read as, through the converter; the class and type it carries, the {@code T} of a {@code PlsqlOut<T>}; the
 	 * Oracle type it declares, by {@code @PlsqlType} or {@code resultType}, or {@code null}, resolved by each run in the
-	 * session's schema; the target an output is read into; and the SQL type a scalar output is registered with, from
-	 * its Java type, or {@code 0}. A block has no dictionary: this is all it knows of a value (#550).
+	 * session's schema; the target an output is read into; and a scalar's type, the one its Java type maps to
+	 * ({@link #blockTypeOf}), or {@code null} for a cursor and a declared type. A block has no dictionary: this is all
+	 * it knows of a value (#550, #601).
 	 */
 	record BlockSlot(int index, Parameter java, String name, int position, boolean output, boolean cursor,
 			PlsqlBoolean literals, AppliedConverter converter, Class<?> sent, Class<?> carried,
-			java.lang.reflect.Type carriedGeneric, String declaredType, JavaTarget out, int sqlType, BooleanStrategy flag)
-			implements Slot {
+			java.lang.reflect.Type carriedGeneric, String declaredType, JavaTarget out, OracleType type,
+			BooleanStrategy flag) implements Slot {
+	}
+
+	/**
+	 * A block's scalar's type, which has no dictionary to say it: the one its Java type, {@code javaType}, maps to, as
+	 * the plan is compiled, whose SQL code registers an output (#601). This is the only place in the library where a
+	 * type comes from Java. A {@code Boolean} is PL/SQL's {@code BOOLEAN}, unless {@code literals}: then a text, as
+	 * the block binds and registers it. A number, or a primitive, is a {@code NUMBER}; anything else not named is a
+	 * text.
+	 */
+	static OracleType blockTypeOf(Class<?> javaType, boolean literals) {
+		return OracleType.of(OracleScalar.of(blockTypeName(javaType, literals)));
+	}
+
+	private static String blockTypeName(Class<?> javaType, boolean literals) {
+		if (javaType == boolean.class || javaType == Boolean.class) {
+			return literals ? "VARCHAR2" : "PL/SQL BOOLEAN";
+		}
+		if (javaType == io.github.rponte.penitent.json.PlsqlJson.class) {
+			return "JSON";
+		}
+		if (javaType == java.time.LocalDate.class || javaType == java.sql.Date.class) {
+			return "DATE";
+		}
+		if (javaType == java.time.LocalDateTime.class) {
+			return "TIMESTAMP";
+		}
+		if (javaType == java.time.OffsetDateTime.class || javaType == java.time.ZonedDateTime.class
+				|| javaType == java.time.Instant.class) {
+			return "TIMESTAMP WITH TIME ZONE";
+		}
+		if (Number.class.isAssignableFrom(javaType) || javaType.isPrimitive()) {
+			return "NUMBER";
+		}
+		return "VARCHAR2";
 	}
 
 	/**
