@@ -36,8 +36,15 @@ abstract class Family {
 
 	private final OracleScalar declared;
 
+	/**
+	 * {@link OracleScalar#isSimple}, kept: asked for each value sent, it reads the type's name once per predicate, all
+	 * of them for a type that is none, as {@code JSON} (#594).
+	 */
+	private final boolean simple;
+
 	Family(OracleScalar declared) {
 		this.declared = declared;
+		this.simple = declared.isSimple();
 	}
 
 	public OracleScalar declared() {
@@ -194,7 +201,7 @@ abstract class Family {
 		if (value == null) {
 			return null;
 		}
-		if (declared.isSimple() && !ScalarCodec.isCarriedValue(value.getClass())) {
+		if (simple && !ScalarCodec.isCarriedValue(value.getClass())) {
 			throw new Refusal.NotCarried(declared, value.getClass()).exception(where);
 		}
 		String refusal = refusal(value.getClass(), Direction.SENT);
