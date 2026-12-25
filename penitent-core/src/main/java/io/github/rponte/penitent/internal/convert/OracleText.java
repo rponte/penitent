@@ -9,6 +9,46 @@ public final class OracleText extends Family implements OracleType {
 		super(declared);
 	}
 
+	/**
+	 * An {@code OUT} {@code CHAR} or {@code NCHAR} without its padding, from 32,767 bytes registered as a
+	 * {@code CLOB} (#215) and read whole; any other text as the driver gives it.
+	 */
+	@Override
+	public Object read(java.sql.CallableStatement statement, int position, Class<?> declared, boolean out)
+			throws java.sql.SQLException {
+		Object value = super.read(statement, position, declared, out);
+		if (!out || !isFixedLength()) {
+			return value;
+		}
+		if (value instanceof java.sql.Clob clob) {
+			value = clob.getSubString(1, Math.toIntExact(clob.length()));
+		}
+		return value instanceof String text ? withoutPadding(text) : value;
+	}
+
+	/** A {@code CHAR} or an {@code NCHAR}, which PL/SQL pads with blanks to its length. */
+	private boolean isFixedLength() {
+		String type = declared().type();
+		return "CHAR".equals(type) || "NCHAR".equals(type);
+	}
+
+	/**
+	 * An {@code OUT} or an {@code IN OUT} {@code CHAR} or {@code NCHAR} without the blanks PL/SQL padded it with (#216).
+	 * A formal {@code CHAR} parameter has no length of its own: it takes the bind's, 32,767 characters, and PL/SQL pads
+	 * the value to it as the routine assigns it, so that {@code 'ab'} and {@code 'ab  '} are the same bytes before they
+	 * leave the routine, and no way of calling it tells them apart. The blanks, U+0020, and only they, are taken off: a
+	 * tab or a line break is the routine's, and a value is never cut, as a shorter registration would cut it. A return
+	 * value, an attribute, a field, an element and a cursor's column have the length Oracle declares, and stay as they
+	 * come.
+	 */
+	static String withoutPadding(String text) {
+		int end = text.length();
+		while (end > 0 && text.charAt(end - 1) == ' ') {
+			end--;
+		}
+		return end == text.length() ? text : text.substring(0, end);
+	}
+
 	@Override
 	List<Class<?>> takes() {
 		return TEXT_TAKES;

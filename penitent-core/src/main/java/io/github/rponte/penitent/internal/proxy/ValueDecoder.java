@@ -12,9 +12,9 @@ import java.util.List;
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
-import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
+import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.metadata.CollectionType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
@@ -55,59 +55,20 @@ final class ValueDecoder {
 					connection);
 		} else {
 			AppliedConverter applied = target.converter();
+			CallPlan.RoutineSlot routineSlot = (CallPlan.RoutineSlot) slot;
+			// read and received by its type (#596): JSON's text, a CHAR's blanks, a BOOLEAN's NULL
+			OracleType type = routineSlot.type();
+			boolean out = outName != null;
 			value = applied == null
-					? ScalarCodec.decode(read(statement, position, argument, target.type(), outName), target.type(),
-							((CallPlan.RoutineSlot) slot).flag(), connection)
-					: applied.fromDatabase(ScalarCodec.decode(read(statement, position, argument,
-							applied.databaseType(), outName), applied.databaseType(), ((CallPlan.RoutineSlot) slot).flag(),
-							connection));
+					? type.received(type.read(statement, position, target.type(), out), target.type(), routineSlot.flag(),
+							connection)
+					: applied.fromDatabase(type.received(type.read(statement, position, applied.databaseType(), out),
+							applied.databaseType(), routineSlot.flag(), connection));
 		}
 		received(log, slot, value);
 		return value;
 	}
 
-
-	/**
-	 * A JSON value from its text, as the declared type takes it: see {@link JsonCodec#read}. The driver's
-	 * {@code getObject} gives its own type, which needs a connection property.
-	 */
-	private static Object read(CallableStatement statement, int position, Argument argument, Class<?> declared,
-			String outName) throws SQLException {
-		if (argument.isJson()) {
-			return JsonCodec.read(statement.getString(position), declared);
-		}
-		Object value = ScalarCodec.read(statement, position, declared);
-		if (outName == null || !isFixedLength(argument)) {
-			return value;
-		}
-		// from 32,767 bytes an IN OUT's output is registered as a CLOB (#215), and comes as one
-		if (value instanceof java.sql.Clob clob) {
-			value = clob.getSubString(1, Math.toIntExact(clob.length()));
-		}
-		return value instanceof String text ? withoutPadding(text) : value;
-	}
-
-	/** A {@code CHAR} or an {@code NCHAR}, which PL/SQL pads with blanks to its length. */
-	private static boolean isFixedLength(Argument argument) {
-		return "CHAR".equals(argument.dataType()) || "NCHAR".equals(argument.dataType());
-	}
-
-	/**
-	 * An {@code OUT} or an {@code IN OUT} {@code CHAR} or {@code NCHAR} without the blanks PL/SQL padded it with (#216).
-	 * A formal {@code CHAR} parameter has no length of its own: it takes the bind's, 32,767 characters, and PL/SQL pads
-	 * the value to it as the routine assigns it, so that {@code 'ab'} and {@code 'ab  '} are the same bytes before they
-	 * leave the routine, and no way of calling it tells them apart. The blanks, U+0020, and only they, are taken off: a
-	 * tab or a line break is the routine's, and a value is never cut, as a shorter registration would cut it. A return
-	 * value, an attribute, a field, an element and a cursor's column have the length Oracle declares, and stay as they
-	 * come.
-	 */
-	static String withoutPadding(String text) {
-		int end = text.length();
-		while (end > 0 && text.charAt(end - 1) == ' ') {
-			end--;
-		}
-		return end == text.length() ? text : text.substring(0, end);
-	}
 
 	/** The result's slot, of index {@code RESULT}, is the function's return value. */
 	private static void received(CallListener log, CallPlan.Slot slot, Object value) {
@@ -183,13 +144,16 @@ final class ValueDecoder {
 			conversion = BooleanStrategy.text(literals);
 		}
 
+		// a scalar element received by its type (#596)
+		OracleType elementType = type.scalarType();
 		for (Object element : raw) {
 			if (applied != null) {
-				result.add(applied.fromDatabase(ScalarCodec.decode(element, applied.databaseType(), conversion,
-						connection)));
+				result.add(applied.fromDatabase(elementType == null
+						? ScalarCodec.decode(element, applied.databaseType(), conversion, connection)
+						: elementType.received(element, applied.databaseType(), conversion, connection)));
 			} else if (element == null) {
 				// a scalar's NULL as the conversion reads it: a flag's nullAs (#197); otherwise null
-				result.add(type.holdsScalars() ? ScalarCodec.decode(null, javaClass, conversion, connection) : null);
+				result.add(type.holdsScalars() ? elementType.received(null, javaClass, conversion, connection) : null);
 			} else if (type.collectionElement() != null && element instanceof Array inner) {
 				java.lang.reflect.Type innerElement = RoutineMetadata.elementTypeOf(javaElement);
 				List<?> decoded = (List<?>) decodeElements(OracleArrays.elements(inner, classOf(innerElement)),
@@ -198,7 +162,7 @@ final class ValueDecoder {
 			} else if (element instanceof Struct struct) {
 				result.add(types.binding(javaClass, type.compositeElement(), connection).fromStruct(struct, connection));
 			} else {
-				result.add(ScalarCodec.decode(element, javaClass, conversion, connection));
+				result.add(elementType.received(element, javaClass, conversion, connection));
 			}
 		}
 		return result;

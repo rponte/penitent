@@ -65,6 +65,17 @@ abstract class Family {
 		return known;
 	}
 
+	/** By {@code getObject}, as the driver gives it: a family that the path tested by its name overrides it (#596). */
+	public Object read(java.sql.CallableStatement statement, int position, Class<?> declared, boolean out)
+			throws java.sql.SQLException {
+		return ScalarCodec.readObject(statement, position, declared);
+	}
+
+	/** The codec's decode, by the Java type, which the driver's class guides, for every family alike, for now. */
+	public final Object received(Object raw, Class<?> javaType, BooleanStrategy flag, java.sql.Connection connection) {
+		return ScalarCodec.decode(raw, javaType, flag, connection);
+	}
+
 	/** As the parameter's type, which an {@code IN OUT} is registered with (#204): a family with a setter of its own overrides it. */
 	public void bind(java.sql.CallableStatement statement, int position, Object bindable, boolean inOut,
 			Where.Parameter where, java.sql.Connection connection) throws java.sql.SQLException {

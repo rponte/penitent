@@ -210,6 +210,16 @@ public final class ScalarCodec {
 	 * @param declared the Java type the value becomes, or the converter's database type
 	 */
 	public static Object read(CallableStatement statement, int position, Class<?> declared) throws SQLException {
+		Object value = readObject(statement, position, declared);
+		// Driver 21 returns false for a null BOOLEAN, and only wasNull() tells them apart.
+		return value instanceof Boolean && statement.wasNull() ? null : value;
+	}
+
+	/**
+	 * As {@link #read(CallableStatement, int, Class)}, without telling a {@code BOOLEAN}'s {@code NULL}: its type
+	 * does, {@code OracleBoolean} (#596).
+	 */
+	public static Object readObject(CallableStatement statement, int position, Class<?> declared) throws SQLException {
 		// a java.sql.Date by its date, from the local date and time the driver reads without the JVM's zone (#204)
 		Object value = isLocalTemporal(declared) ? statement.getObject(position, declared)
 				: declared == java.sql.Date.class ? statement.getObject(position, LocalDateTime.class)
@@ -219,8 +229,7 @@ public final class ScalarCodec {
 			// both go through the JVM's time zone, moving a time it skips, and lose a year before Christ
 			value = statement.getObject(position, LocalDateTime.class);
 		}
-		// Driver 21 returns false for a null BOOLEAN, and only wasNull() tells them apart.
-		return value instanceof Boolean && statement.wasNull() ? null : value;
+		return value;
 	}
 
 	/** {@code OracleTypes.JSON}, the type of a JSON column in a cursor, as drivers 21 and later give it. */
