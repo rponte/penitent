@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Collectors;
 
 import io.github.rponte.penitent.internal.convert.OracleScalar;
+import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.PlsqlBind;
 import io.github.rponte.penitent.PlsqlBlock;
 import io.github.rponte.penitent.PlsqlBoolean;
@@ -66,9 +67,20 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 * parameter, a detail that costs a wrong arity to anyone who does not know it.
 	 */
 	public record Argument(int position, String name, String dataType, String inOut, String typeOwner, String typeName,
-			String typeSubname, boolean defaulted, String plsType, Integer precision, Integer scale) {
+			String typeSubname, boolean defaulted, String plsType, Integer precision, Integer scale,
+			OracleType declaredType) {
 
-		/** {@code precision} and {@code scale}: {@code DATA_PRECISION} and {@code DATA_SCALE}, an INTERVAL's (#199). */
+		/**
+		 * {@code precision} and {@code scale}: {@code DATA_PRECISION} and {@code DATA_SCALE}, an INTERVAL's (#199).
+		 * {@code declaredType}: the type of its {@code DATA_TYPE} and {@code PLS_TYPE}, resolved once, as the argument is
+		 * described, which the checks of each call ask (#598).
+		 */
+		public Argument(int position, String name, String dataType, String inOut, String typeOwner, String typeName,
+				String typeSubname, boolean defaulted, String plsType, Integer precision, Integer scale) {
+			this(position, name, dataType, inOut, typeOwner, typeName, typeSubname, defaulted, plsType, precision, scale,
+					dataType == null ? null : OracleType.of(new OracleScalar(dataType, plsType, null, null)));
+		}
+
 		public Argument(int position, String name, String dataType, String inOut, String typeOwner, String typeName,
 				String typeSubname, boolean defaulted, String plsType) {
 			this(position, name, dataType, inOut, typeOwner, typeName, typeSubname, defaulted, plsType, null, null);
