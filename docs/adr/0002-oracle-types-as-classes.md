@@ -181,6 +181,50 @@ type parameter yet: it comes with step 3, when `bind`, `toStructOrArray` and `re
 `OracleNumber`'s `D` is `Number`, as a `BigDecimal` would be made for each `Long` only to check it. Its range is
 decided by the number's exponent, and by the driver's own conversion only near an edge, as tested against it.
 
+**As built in step 3 (#568).** Every path asks the type and no longer tests a type's name. In parts:
+
+0. Each slot and collection keeps its type (#582).
+1. An attribute's write (#584).
+2. An element's write (#586).
+3. A parameter's bind and registration (#588), then its value's checks (#592). `JSON` got a leaf between parts 3
+   and 4 (#594).
+4. A read: an `OUT`, a return value, an attribute, an element (#596).
+5. A cursor's columns, from a plan made as it opens, and `OracleTypes` went (#598).
+6. A block's scalar, given the type its Java type maps to (#601).
+7. A stub's scalar (#606).
+8. The interface (#608).
+
+The interface is what the paths ask, and only that, in 14 methods:
+
+| Group | Methods |
+|---|---|
+| the type's rules, as a plan is compiled | `declared`, `shown`, `refusal`, `timeZoneRefusal`, `sqlType` |
+| a parameter | `bindable`, `bind`, `sentAsLobSqlType` |
+| a stub | `writable` |
+| an attribute, an element | `toStructOrArray`, in a form for each |
+| a read | `read`, from a statement or a cursor, and `received` |
+
+How a value is sent and checked as encoded is the family's, so that no path takes a step of it apart, in another
+order. **`OracleType` takes no `D`:** no method of it carries a typed value.
+
+- `bind` takes the value as encoded for the driver;
+- `read` gives the driver's;
+- `received` gives Java's.
+
+`D` types the rules of a value sent, inside each family, as step 2 built it. Typing the binds and the reads would
+change values and allocations, a change of its own.
+
+An element's boolean keeps each path's form, which the path hands its type, as do a parameter's and an attribute's:
+making the forms one is a decision of its own. Weighed for after the step:
+
+- the call's context (#575);
+- the dictionary's checks at the plan's compile (#589);
+- the order of the checks by their cost (#590);
+- a block's `JSON` refused as a routine's (#600);
+- a block's scalar of a declared type (#602);
+- a type added as its class alone, and the interface an extension would get (#603, #100);
+- a stub's 32,767 (#605).
+
 ### Why the description and the behavior apart
 
 - **A description is data, and comes from several places:** `ALL_ARGUMENTS`, `ALL_TYPE_ATTRS`, a package type's
@@ -468,4 +512,5 @@ Penitent are timed as well, as a check that nothing escaped the benchmarks, not 
 ## Open questions
 
 - **`penitent-test`**, which writes a value as a PL/SQL literal: whether the literal becomes a method of the type too.
-  Decided in step 3, as the paths move.
+  Step 3 left it in the mocks, which write it by the class of the value as encoded (#606). Weighed with a type added
+  as its class alone (#603).
