@@ -711,6 +711,7 @@ Oracle manages, with `SYS` and the usual network access. Nothing in it is specif
 | Failure obtaining the connection | Goes through the same translator | ✅ Validated |
 | Package with an invalid body | Exception with `ORA-04063` as the cause | ✅ Validated |
 | Value that does not convert (enum, number, decimal or `Integer` overflow) | `PlsqlMappingException` with the routine, the attribute or the column, and the value. The original cause is preserved | ✅ Validated |
+| A `SQLException` the driver reports while reading a nested object's attributes or a collection attribute's elements | `PlsqlMappingException` naming the attribute and its type, with the driver's message; the `SQLException` is the cause, with its error code. Before [#628](https://github.com/rponte/penitent/issues/628)'s fix, only its message was kept. Validated with a driver made to fail there, through a JDK proxy | ✅ Validated |
 
 ## Converters
 

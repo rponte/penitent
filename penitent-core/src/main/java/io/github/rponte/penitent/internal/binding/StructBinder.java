@@ -351,9 +351,10 @@ final class StructBinder {
 				attribute.type().received(raw, applied.databaseType(), attribute.conversion(), connection)));
 	}
 
+	/** Names the attribute, and keeps the driver's exception, its error code and its trace, as the cause (#628). */
 	private PlsqlMappingException failedToRead(TypeBinding.Attribute attribute, SQLException e) {
 		return new PlsqlMappingException("failed to read attribute " + attribute.oracleName() + " of " + oracleTypeName
-				+ ": " + e.getMessage());
+				+ ": " + e.getMessage(), e);
 	}
 
 	/**
