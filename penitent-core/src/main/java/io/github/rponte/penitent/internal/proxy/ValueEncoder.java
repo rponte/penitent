@@ -2,16 +2,15 @@ package io.github.rponte.penitent.internal.proxy;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.Collection;
 
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.dialect.Session;
-import io.github.rponte.penitent.internal.binding.OracleArrays;
-import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
+import io.github.rponte.penitent.internal.binding.ArrayBinder;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.OracleType;
+import io.github.rponte.penitent.internal.convert.CompositeType;
 import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.convert.CollectionType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
@@ -20,6 +19,9 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 final class ValueEncoder {
 
 	private final TypeCache types;
+	/** Each collection's binder, by its name, made once (#614). */
+	private final java.util.concurrent.ConcurrentMap<String, ArrayBinder> binders =
+			new java.util.concurrent.ConcurrentHashMap<>();
 
 	ValueEncoder(TypeCache types) {
 		this.types = types;
@@ -99,15 +101,66 @@ final class ValueEncoder {
 	/** As {@link #encodeCollection(Object, CollectionType, PlsqlBoolean, Connection)}, as a routine's output if so. */
 	private Object encodeCollection(Object value, CollectionType type, PlsqlBoolean literals, Connection connection,
 			Session session, boolean asOutput) throws SQLException {
+		return binderOf(type).write(value, literals, session, connection, asOutput);
+	}
 
-		if (!asOutput && type.scalar() != null && type.scalar().isBoolean()) {
-			// sent, which drivers before 23 do wrong (#224); written elsewhere, as a stub's value, it is not sent (#558)
-			session.driver().requireBooleanElementsSent(null, type.bindName());
+	/**
+	 * The binder of {@code type}, made once and kept (#614); made again if the type was described again, which gives
+	 * another description under the same name.
+	 */
+	private ArrayBinder binderOf(CollectionType type) {
+		ArrayBinder binder = binders.get(type.bindName());
+		if (binder == null || binder.type() != type) {
+			binder = binder(type);
+			binders.put(type.bindName(), binder);
 		}
-		Object[] elements = toArray(value);
-		Object[] encoded = new Object[elements.length];
-		// the elements' flag, by their type, once for the collection (#457); a number's literal that is not a number
-		// refused as an element that is a flag is encoded, as it was
+		return binder;
+	}
+
+	/**
+	 * The collection's name and the element's are two distinct Oracle identifiers, and both come from the dictionary.
+	 * A RECORD element that is {@code null} goes as one of {@code NULL} fields, which is what {@code NULL} is for a
+	 * record in PL/SQL (#368); a composite element by its own class's binding; an element that is itself a collection
+	 * the same way, one level down; a scalar one by its type (#608): sent, an element of another kind than the
+	 * collection's converted in Java or refused (#199); encoded in this path's form of a boolean; checked as the
+	 * routine counts it, as an enum's name() or a flag's literal (#458); then a CLOB, an NCLOB or a BLOB element in a
+	 * temporary LOB, as an attribute: as a text or bytes, the driver failed with ORA-17059 (#509); a local time zone's
+	 * in the library's bytes (#586). A refusal of a scalar's value alone, as a date beyond Oracle's range or a number
+	 * beyond {@code NUMBER}'s, names its position, counted from 1; one that names where it is, as the declared length
+	 * or the character set, goes as it is.
+	 */
+	private ArrayBinder binder(CollectionType type) {
+		ArrayBinder.Element element;
+		if (type.compositeElement() != null) {
+			CompositeType composite = type.compositeElement();
+			element = (value, index, where, literals, encoding, session, connection, asOutput) -> {
+				if (value == null) {
+					types.requireNullable(composite, where.at(index), connection);
+					return types.emptyRecord(composite, connection);
+				}
+				return types.binding(value.getClass(), composite, connection).toStruct(value, connection, asOutput);
+			};
+		} else if (type.collectionElement() != null) {
+			element = ArrayBinder.collection(binderOf(type.collectionElement()), type.bindName());
+		} else {
+			element = ArrayBinder.scalar(type.scalarType(), (e, index) -> new PlsqlMappingException("element "
+					+ (index + 1) + " of " + type.bindName() + ": " + e.getMessage(), e));
+		}
+		return new ArrayBinder(type,
+				new Where.Elements(new Where.Named(type.bindName().replace("\"", ""))), element,
+				type.scalar() != null && type.scalar().isBoolean(), literals -> elementEncoding(type, literals),
+				value -> new PlsqlMappingException("expected an array or Collection for a collection parameter, got "
+						+ value.getClass().getName()));
+	}
+
+	/**
+	 * This path's form of an element's boolean, as encoded (#608), by the elements' type, once for the collection
+	 * (#457): a native {@code BOOLEAN}'s 1 or 0, as the driver builds the collection, or the flag's literal; a
+	 * number's literal that is not a number refused as an element that is a flag is encoded, as it was. Anything else
+	 * as the codec encodes it.
+	 */
+	private static java.util.function.UnaryOperator<Object> elementEncoding(CollectionType type,
+			PlsqlBoolean literals) {
 		BooleanStrategy flag = null;
 		RuntimeException flagRefusal = null;
 		try {
@@ -116,59 +169,12 @@ final class ValueEncoder {
 			flagRefusal = new ScalarCodec.ConversionException("the element is " + type.scalarElement() + ", and "
 					+ e.getMessage(), e);
 		}
-
-		Where.Elements where = new Where.Elements(new Where.Named(type.bindName().replace("\"", "")));
-		OracleType elementType = type.scalarType();
-		java.util.function.UnaryOperator<Object> encoding = elementEncoding(flag, flagRefusal);
-		for (int i = 0; i < elements.length; i++) {
-			Object element = elements[i];
-			if (element == null) {
-				// a RECORD element goes as one of NULL fields, which is what NULL is for a record in PL/SQL (#368)
-				types.requireNullable(type.compositeElement(), where.at(i), connection);
-				encoded[i] = types.emptyRecord(type.compositeElement(), connection);
-			} else if (type.compositeElement() != null) {
-				encoded[i] = types.binding(element.getClass(), type.compositeElement(), connection).toStruct(element,
-						connection, asOutput);
-			} else if (type.collectionElement() != null) {
-				if (!(element instanceof Collection<?>) && !element.getClass().isArray()) {
-					throw new PlsqlMappingException("an element of " + type.bindName() + " is a collection ("
-							+ type.collectionElement().bindName() + "), but the Java element is "
-							+ element.getClass().getName() + "; send a List or an array");
-				}
-				encoded[i] = encodeCollection(element, type.collectionElement(), literals, connection, session, asOutput);
-			} else {
-				// by its type (#608): sent, an element of another kind than the collection's converted in Java or refused
-				// (#199); encoded in this path's form of a boolean; checked as the routine counts it, as an enum's name()
-				// or a flag's literal (#458); then a CLOB, an NCLOB or a BLOB element in a temporary LOB, as an attribute:
-				// as a text or bytes, the driver failed with ORA-17059 (#509); a local time zone's in the library's bytes
-				// (#586)
-				encoded[i] = encodeElement(element, i, type, elementType, where, session, encoding, connection);
-			}
-		}
-		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, type.bindName()),
-				encoded);
+		return elementEncoding(flag, flagRefusal);
 	}
 
 	/**
-	 * An element, encoded and checked against its type: a refusal of the value alone, as a date beyond Oracle's range
-	 * or a number beyond {@code NUMBER}'s, names its position, counted from 1; one that names where it is, as the
-	 * declared length or the character set, goes as it is.
-	 */
-	private static Object encodeElement(Object element, int index, CollectionType type, OracleType elementType,
-			Where.Elements where, Session session, java.util.function.UnaryOperator<Object> encoding,
-			Connection connection) throws SQLException {
-		try {
-			return elementType.toStructOrArray(element, where, index, encoding, session, connection);
-		} catch (ScalarCodec.ConversionException e) {
-			throw new PlsqlMappingException("element " + (index + 1) + " of " + type.bindName() + ": " + e.getMessage(),
-					e);
-		}
-	}
-
-	/**
-	 * This path's form of an element's boolean, as encoded (#608): a native {@code BOOLEAN}'s 1 or 0, as the driver
-	 * builds the collection, or {@code flag}'s literal, unless {@code flagRefusal} refuses it, as each element meets
-	 * it; anything else as the codec encodes it.
+	 * As {@link #elementEncoding(CollectionType, PlsqlBoolean)}: {@code flag}'s literal, unless {@code flagRefusal}
+	 * refuses it, as each element meets it.
 	 */
 	private static java.util.function.UnaryOperator<Object> elementEncoding(BooleanStrategy flag,
 			RuntimeException flagRefusal) {
@@ -187,21 +193,11 @@ final class ValueEncoder {
 
 
 	static Object[] toArray(Object value) {
-		if (value instanceof Object[] array) {
-			return array;
+		Object[] elements = ArrayBinder.elementsOf(value);
+		if (elements == null) {
+			throw new PlsqlMappingException("expected an array or Collection for a collection parameter, got "
+					+ value.getClass().getName());
 		}
-		if (value instanceof Collection<?> collection) {
-			return collection.toArray();
-		}
-		if (value.getClass().isArray()) {
-			int length = java.lang.reflect.Array.getLength(value);
-			Object[] boxed = new Object[length];
-			for (int i = 0; i < length; i++) {
-				boxed[i] = java.lang.reflect.Array.get(value, i);
-			}
-			return boxed;
-		}
-		throw new PlsqlMappingException("expected an array or Collection for a collection parameter, got "
-				+ value.getClass().getName());
+		return elements;
 	}
 }
