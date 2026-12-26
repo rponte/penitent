@@ -1315,7 +1315,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	}
 
 	/** The name as the dictionary spells it, including for a scalar element: {@code TIMESTAMP(6) WITH TIME ZONE}. */
-	public static String elementTypeNameOf(TypeDescriptions types, Dictionary dictionary, String schema, String container, String typeName) {
+	private static String elementTypeNameOf(TypeDescriptions types, Dictionary dictionary, String schema, String container, String typeName) {
 		return types.collection(new TypeDescription.TypeName(schema, container, typeName), dictionary).elementTypeName();
 	}
 
