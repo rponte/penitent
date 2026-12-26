@@ -16,14 +16,10 @@ import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.convert.PlsqlConvert;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
-import io.github.rponte.penitent.internal.driver.DriverBoundary;
-import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
 import io.github.rponte.penitent.internal.convert.Direction;
 import io.github.rponte.penitent.internal.convert.OracleType;
-import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
@@ -72,7 +68,7 @@ public final class TypeBinding {
 	 * {@code List<T>} or {@code T[]} declared in Java, because the dictionary gives the element's
 	 * Oracle type but not the Java class it should land in.
 	 */
-	private record Attribute(int attrNo, String oracleName, String oracleType, String javaName, Class<?> javaType,
+	record Attribute(int attrNo, String oracleName, String oracleType, String javaName, Class<?> javaType,
 			Class<?> javaElementType, Method reader, Method writer, BooleanStrategy conversion, OracleTypeDescription description,
 			AppliedConverter converter, TypeBinding nested, OracleScalar scalar, Where.Attribute where, OracleType type,
 			ArrayBinder array) {
@@ -126,6 +122,8 @@ public final class TypeBinding {
 	private final List<String> plsqlIntegerFields;
 	/** Whether this type, and every one it holds, was found describable: checked once (#478). */
 	private volatile boolean described;
+	/** The walk of a value of this type, into a {@code Struct} and back (#627). */
+	private final StructBinder binder;
 
 	private TypeBinding(Class<?> javaType, CompositeType type, List<Attribute> attributes, List<String> attributeNames,
 			List<String> ignored, List<String> ignoredXmlTypes, boolean writesNull, Constructor<?> recordConstructor,
@@ -140,10 +138,11 @@ public final class TypeBinding {
 		this.javaType = javaType;
 		this.type = type;
 		this.oracleTypeName = type.qualifiedBindName();
-		// a collection's binder, made once with the binding, its composite element's binding in place (#614)
-		this.attributes = attributes.stream().map(a -> a.isCollection() ? a.with(arrayOf(a)) : a).toList();
+		this.attributes = attributes;
 		this.recordConstructor = recordConstructor;
 		this.empty = empty;
+		// the walk of a value, made once with the binding, its nested ones in place (#627)
+		this.binder = new StructBinder(this, javaType, type, attributes, attributeNames.size(), recordConstructor, empty);
 	}
 
 	/**
@@ -314,7 +313,7 @@ public final class TypeBinding {
 	 * or what a converter gave, or an ignored field. Answered from what {@code validate} or the method's first call
 	 * asked; asked of PL/SQL here only for a type neither did, as a stub's value.
 	 */
-	private void requireNotNullFilled(Object[] values, Connection connection) {
+	void requireNotNullFilled(Object[] values, Connection connection) {
 		if (notNullCandidates.isEmpty()) {
 			return;
 		}
@@ -476,7 +475,7 @@ public final class TypeBinding {
 	 * {@code writesNull}: writing it would send {@code NULL} in them, which a routine that writes from the value, as
 	 * {@code UPDATE ... SET ROW}, would store, emptying them, without a word (#178).
 	 */
-	private void requireWritable() {
+	void requireWritable() {
 		if (ignored.isEmpty() || writesNull) {
 			return;
 		}
@@ -520,6 +519,11 @@ public final class TypeBinding {
 				+ ", with @PlsqlIgnoreAttributes, so it can be sent, but not read: Oracle's driver reads every"
 				+ " attribute of the value, the ignored ones too, and cannot read an XMLTYPE without Oracle's XML jars,"
 				+ " failing with ORA-17001. Declare the attribute a CLOB or a VARCHAR2 in a type of the application");
+	}
+
+	/** Every attribute of the type, in Oracle's order, the ones the class ignores included. */
+	List<String> attributeNames() {
+		return attributeNames;
 	}
 
 	String oracleTypeName() {
@@ -1037,11 +1041,11 @@ public final class TypeBinding {
 						: List.of(owner, typeName)) + " in the dictionary; does it exist and is it visible to this user?"));
 	}
 
-	// --- conversion -----------------------------------------------------------------
+	// --- conversion: the walk of a value, its StructBinder's (#627) ------------------------------
 
 	/** Java → {@link Struct}, with the attributes in the order Oracle declares them. */
 	public Struct toStruct(Object source, Connection connection) throws SQLException {
-		return toStruct(source, connection, false);
+		return binder.toStruct(source, connection, false);
 	}
 
 	/**
@@ -1050,27 +1054,7 @@ public final class TypeBinding {
 	 * written from, so a class that ignores attributes is not refused, at any depth, and they go {@code NULL} (#178).
 	 */
 	public Struct toStruct(Object source, Connection connection, boolean asOutput) throws SQLException {
-		if (!asOutput) {
-			requireWritable();
-		}
-		// as wide as the type: an attribute the class ignores goes NULL, which writesNull allowed
-		Object[] values = new Object[attributeNames.size()];
-		Session session = Session.of(connection);
-		for (Attribute attribute : attributes) {
-			values[attribute.attrNo() - 1] = encodeAttribute(attribute, read(source, attribute), connection, session,
-					asOutput);
-		}
-		requireNotNullFilled(values, connection);
-		try {
-			return connection.createStruct(TypeNameIntegration.compositeNameOf(connection, type),
-					ScalarCodec.forComposite(values));
-		} catch (IllegalArgumentException | ClassCastException | DriverFailure e) {
-			// the driver converts the value right here, and does not say which attribute it was; behind the boundary,
-			// any runtime exception of the driver comes marked (#147)
-			Throwable driver = e instanceof DriverFailure marked ? marked.getCause() : e;
-			throw new PlsqlMappingException("a value does not fit in " + oracleTypeName + ": " + driver.getMessage()
-					+ ". Attributes: " + describe(values), driver);
-		}
+		return binder.toStruct(source, connection, asOutput);
 	}
 
 	/**
@@ -1078,296 +1062,11 @@ public final class TypeBinding {
 	 * {@code null} for an OBJECT, which PL/SQL holds as {@code NULL} itself: see {@link EmptyRecord}.
 	 */
 	Struct emptyStruct(Connection connection) throws SQLException {
-		return empty == null ? null : empty.toStruct(connection);
+		return binder.emptyStruct(connection);
 	}
 
-	private String describe(Object[] values) {
-		return attributes.stream()
-				.map(attribute -> {
-					Object value = values[attribute.attrNo() - 1];
-					return attribute.oracleName() + "=" + (value == null ? "null" : value.getClass().getSimpleName());
-				})
-				.toList().toString();
-	}
-
-	private Object encodeAttribute(Attribute attribute, Object raw, Connection connection, Session session,
-			boolean asOutput) throws SQLException {
-		if (attribute.converter() != null && !attribute.converter().elementWise()) {
-			return written(attribute, withContext(attribute, () -> attribute.converter().toDatabase(raw)), connection,
-					session);
-		}
-		if (raw == null) {
-			// a RECORD field goes as one of NULL fields, which is what NULL is for a record in PL/SQL (#368)
-			if (attribute.isComposite()) {
-				attribute.nested().requireNullable(attribute.where(), connection);
-				return attribute.nested().emptyStruct(connection);
-			}
-			return null;
-		}
-		if (attribute.isComposite()) {
-			return attribute.nested().toStruct(raw, connection, asOutput);
-		}
-		if (attribute.isCollection()) {
-			return encodeCollectionAttribute(attribute, raw, connection, session, asOutput);
-		}
-		return written(attribute, raw, connection, session);
-	}
-
-	/**
-	 * A scalar attribute's value, written by its type (#584): sent, encoded with the attribute's boolean strategy,
-	 * checked, then a local time zone's bytes or a temporary LOB, as the type needs. A value of another kind than the
-	 * attribute's is converted in Java, or refused, whatever the session (#199); a refusal of the value alone, such as
-	 * a date beyond Oracle's range, is framed with the attribute here.
-	 */
-	private Object written(Attribute attribute, Object value, Connection connection, Session session)
-			throws SQLException {
-		try {
-			return attribute.type().toStructOrArray(value, attribute.where(), attribute.conversion(), session,
-					connection);
-		} catch (ScalarCodec.ConversionException e) {
-			throw new ScalarCodec.ConversionException("attribute " + attribute.oracleName() + " of " + oracleTypeName
-					+ ": " + e.getMessage() + temporaryLobGone(e), e);
-		}
-	}
-
-	private Object encodeCollectionAttribute(Attribute attribute, Object raw, Connection connection, Session session,
-			boolean asOutput) throws SQLException {
-
-		CollectionType collection = attribute.collection();
-		requireNotOfCollections(attribute, collection);
-		if (collection.indexBy() != null) {
-			throw new PlsqlMappingException(attribute.oracleName() + " of " + oracleTypeName
-					+ " is INDEX BY, and the driver would write it starting at index 0, not 1. Declare the field with"
-					+ " a TABLE OF collection");
-		}
-		// sent, its BOOLEAN elements are checked against the driver, as a parameter's; written as a stub's value, which
-		// is not sent, they are not (#615)
-		return attribute.array().write(raw, null, session, connection, asOutput);
-	}
-
-	/**
-	 * The binder of {@code attribute}, a collection (#614), its element's type resolved once with the binding: an
-	 * element a converter writes, {@code null} included, then by its type; a RECORD element that is {@code null} as one
-	 * of {@code NULL} fields, as a RECORD field is (#368); a composite one by the attribute's binding; any other by its
-	 * type, in the attribute's conversion, this path's form of a boolean: that is how a {@code List<Enum>} becomes a
-	 * {@code VARCHAR2_LIST}. A LOB element goes in a temporary LOB, as a LOB attribute (#509), by its type (#586, #608);
-	 * a refusal of the value alone framed with the attribute.
-	 */
-	private ArrayBinder arrayOf(Attribute attribute) {
-		CollectionType collection = attribute.collection();
-		OracleType elementType = attribute.type();
-		ArrayBinder.Framing framing = (e, index) -> new ScalarCodec.ConversionException("attribute "
-				+ attribute.oracleName() + " of " + oracleTypeName + ": " + e.getMessage() + temporaryLobGone(e), e);
-		ArrayBinder.Element element;
-		if (attribute.converter() != null) {
-			element = (value, index, where, literals, encoding, session, connection, asOutput) -> ArrayBinder.written(
-					elementType, withContext(attribute, () -> attribute.converter().toDatabase(value)), index, where,
-					encoding, session, connection, framing);
-		} else if (collection.compositeElement() != null) {
-			element = (value, index, where, literals, encoding, session, connection, asOutput) -> {
-				if (value == null) {
-					attribute.nested().requireNullable(where.at(index), connection);
-					return attribute.nested().emptyStruct(connection);
-				}
-				return attribute.nested().toStruct(value, connection, asOutput);
-			};
-		} else {
-			element = ArrayBinder.scalar(elementType, framing);
-		}
-		java.util.function.UnaryOperator<Object> encoding = sent -> ScalarCodec.encode(sent, attribute.conversion());
-		return new ArrayBinder(collection, new Where.Elements(attribute.where()), element,
-				elementType.declared().isBoolean(), literals -> encoding, raw -> notACollection(attribute, raw))
-				.reading(readerOf(attribute), attribute.javaType().isArray() ? attribute.javaElementType() : null);
-	}
-
-	/**
-	 * How an element of {@code attribute}, a collection, is read (#624), into what Java declares, {@code List<T>} or
-	 * {@code T[]}: through its converter, {@code null} included; a composite one by the attribute's binding, {@code null}
-	 * as it is; any other received by its type (#596), {@code null} included, through the flag's nullAs (#623), named by
-	 * its attribute, as a scalar attribute is: a LOB gone, of a RECORD's collection, says why (#529).
-	 */
-	private ArrayBinder.ElementReader readerOf(Attribute attribute) {
-		OracleType elementType = attribute.type();
-		AppliedConverter applied = attribute.converter();
-		if (applied != null) {
-			Class<?> received = applied.databaseType();
-			return (element, connection) -> withContext(attribute, () -> applied.fromDatabase(elementType == null
-					? ScalarCodec.decode(element, received, attribute.conversion(), connection)
-					: elementType.received(element, received, attribute.conversion(), connection)));
-		}
-		if (attribute.collection().compositeElement() != null) {
-			return (element, connection) -> element == null ? null
-					: attribute.nested().fromStruct((Struct) element, connection);
-		}
-		// a NULL element too, as the conversion reads it: a flag's nullAs, as a parameter's element (#623)
-		return (element, connection) -> withContext(attribute, () -> elementType.received(element,
-				attribute.javaElementType(), attribute.conversion(), connection));
-	}
-
-	/**
-	 * Only when there is a value: a null attribute crosses without looking inside, as it did before a
-	 * collection of collections was recognized.
-	 */
-	private void requireNotOfCollections(Attribute attribute, CollectionType collection) {
-		if (collection.collectionElement() != null) {
-			throw new PlsqlMappingException(attribute.oracleName() + " of " + oracleTypeName + " is "
-					+ collection.bindName() + ", a collection of collections, which is supported as a parameter or"
-					+ " return value, not as an attribute");
-		}
-	}
-
-	private Object[] toArray(Attribute attribute, Object raw) {
-		Object[] elements = ArrayBinder.elementsOf(raw);
-		if (elements == null) {
-			throw notACollection(attribute, raw);
-		}
-		return elements;
-	}
-
-	private PlsqlMappingException notACollection(Attribute attribute, Object raw) {
-		return new PlsqlMappingException(attribute.oracleName() + " of " + oracleTypeName
-				+ " is a collection in Oracle; declare List<T> or T[] in Java, not " + raw.getClass().getSimpleName());
-	}
-
-	/** {@link Struct} → Java. */
+	/** {@link Struct} → Java, the class's record or bean. */
 	public Object fromStruct(Struct struct, Connection connection) throws SQLException {
-		// wherever the value comes from, a cursor's column and a block's included, before the driver's ORA-17001
-		requireReadable();
-		Object[] values = attributesOf(struct, connection);
-		// read by the binding's positions, a value of another shape would run past its end, or fill the wrong properties;
-		// a subtype, as a CHILD_T returned as its BASE_T, has more, after its supertype's, which are the ones read
-		if (values.length < attributeNames.size() || values.length > attributeNames.size() && isOfThisType(struct)) {
-			throw new StructShapeMismatch(oracleTypeName, values.length, attributeNames);
-		}
-		return instantiate(values, connection);
-	}
-
-	/**
-	 * Whether {@code struct} is of this binding's type itself, not of a subtype: by its name, without quotes. A name the
-	 * driver spells otherwise, as a {@code %ROWTYPE}'s may be, reads as a subtype, whose attributes beyond this type's
-	 * are left: the check stays on the side of reading, never of refusing a value it cannot tell.
-	 */
-	private boolean isOfThisType(Struct struct) throws SQLException {
-		String name = struct.getSQLTypeName();
-		return name != null && name.replace("\"", "").equals(oracleTypeName.replace("\"", ""));
-	}
-
-	/**
-	 * {@code getAttributes()} turns a date into a {@code Timestamp}, through the JVM's time zone, and a
-	 * {@code TIMESTAMP WITH TIME ZONE} into an {@code OffsetDateTime}, without the region. The driver's
-	 * own types still carry both, so those attributes are taken from them; and a {@code TIMESTAMP WITH LOCAL TIME
-	 * ZONE}, whose instant it gives in the JVM's zone.
-	 */
-	private static Object[] attributesOf(Struct struct, Connection connection) throws SQLException {
-		Object[] values = struct.getAttributes();
-		// the driver's own class, behind the boundary's proxy, whose call the boundary guards (#147)
-		if (DriverBoundary.real(struct) instanceof oracle.sql.STRUCT oracle) {
-			oracle.sql.Datum[] datums = DriverBoundary.guarded("STRUCT.getOracleAttributes", connection,
-					oracle::getOracleAttributes);
-			for (int i = 0; i < values.length; i++) {
-				if (datums[i] instanceof oracle.sql.DATE || datums[i] instanceof oracle.sql.TIMESTAMP
-						|| datums[i] instanceof oracle.sql.TIMESTAMPTZ || datums[i] instanceof oracle.sql.TIMESTAMPLTZ) {
-					values[i] = datums[i];
-				}
-			}
-		}
-		return values;
-	}
-
-	/** Builds through the record's canonical constructor or the bean's setters. */
-	private Object instantiate(Object[] values, Connection connection) {
-		List<JavaProperties.Assignment> assignments = new ArrayList<>();
-		for (Attribute attribute : attributes) {
-			assignments.add(new JavaProperties.SimpleAssignment(attribute.javaName(), attribute.writer(),
-					decodeAttribute(attribute, values[attribute.attrNo() - 1], connection)));
-		}
-		return JavaProperties.instantiate(javaType, recordConstructor, assignments);
-	}
-
-	/** A composite attribute comes back as a {@link Struct} and a collection one as an {@code Array}. */
-	private Object decodeAttribute(Attribute attribute, Object raw, Connection connection) {
-		if (raw == null && (attribute.isComposite() || attribute.isCollection())) {
-			return null;
-		}
-		try {
-			if (attribute.isComposite()) {
-				return attribute.nested().fromStruct((Struct) raw, connection);
-			}
-			if (attribute.isCollection()) {
-				return decodeCollectionAttribute(attribute, raw, connection);
-			}
-		} catch (SQLException e) {
-			throw new PlsqlMappingException("failed to read attribute "
-					+ attribute.oracleName() + " of " + oracleTypeName + ": " + e.getMessage());
-		}
-		// received by its type (#596)
-		return withContext(attribute, () -> {
-			AppliedConverter applied = attribute.converter();
-			return applied == null
-					? attribute.type().received(raw, attribute.javaType(), attribute.conversion(), connection)
-					: applied.fromDatabase(
-							attribute.type().received(raw, applied.databaseType(), attribute.conversion(), connection));
-		});
-	}
-
-	/**
-	 * A number beyond {@code NUMBER}'s range, for an attribute or an element whose Oracle type holds no more: refused
-	 * here, with the attribute named by {@link #withContext}, rather than as the driver's {@code ORA-17059}. A
-	 * {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT} holds it (see {@code OracleNumberLimits}), and takes it as its
-	 * {@code Double} or {@code Float}.
-	 */
-	private Object withContext(Attribute attribute, java.util.function.Supplier<Object> conversion) {
-		try {
-			return conversion.get();
-		} catch (ScalarCodec.ConversionException e) {
-			throw new ScalarCodec.ConversionException("attribute " + attribute.oracleName() + " of "
-					+ oracleTypeName + ": " + e.getMessage() + temporaryLobGone(e), e);
-		}
-	}
-
-	/** {@code ORA-22922}, "LOB value does not exist": the LOB was gone when its value was read. */
-	private static final int LOB_GONE = 22922;
-
-	/** The explanation, said once however deep the RECORD that held the LOB. */
-	private static final String LOB_GONE_WHY = "a temporary LOB that the routine put in a RECORD";
-
-	/**
-	 * Why a LOB read from a RECORD or a {@code %ROWTYPE} was gone, or nothing: a temporary LOB that the routine put in
-	 * it, which Oracle and the driver free when they convert the RECORD for the driver, before it can be read, whatever
-	 * its duration, as plain JDBC shows on every version and driver (#529). A persistent LOB, read from a table, and one
-	 * the application sent, are read; an OBJECT's attribute too. Reading it from the RECORD is #532.
-	 */
-	private String temporaryLobGone(ScalarCodec.ConversionException e) {
-		if (type.kind() == CompositeType.Kind.OBJECT || e.getMessage().contains(LOB_GONE_WHY)) {
-			return "";
-		}
-		for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-			if (cause instanceof SQLException sql && sql.getErrorCode() == LOB_GONE) {
-				return ". It is " + LOB_GONE_WHY + ", which Oracle frees as it hands the RECORD to the driver, before the"
-						+ " LOB can be read, whatever its duration: declare an OBJECT type instead of the RECORD, whose LOBs"
-						+ " are read, or hand the LOB back in an OUT of its own";
-			}
-		}
-		return "";
-	}
-
-	/** The target is what Java declares: {@code List<T>} or {@code T[]}, read by the attribute's binder (#624). */
-	private Object decodeCollectionAttribute(Attribute attribute, Object raw, Connection connection)
-			throws SQLException {
-		requireNotOfCollections(attribute, attribute.collection());
-		AppliedConverter applied = attribute.converter();
-		Class<?> received = applied != null ? applied.databaseType() : attribute.javaElementType();
-		return attribute.array().read(toArray(attribute, OracleArrays.elements((java.sql.Array) raw, received)),
-				connection);
-	}
-
-	private Object read(Object source, Attribute attribute) {
-		try {
-			attribute.reader().setAccessible(true);
-			return attribute.reader().invoke(source);
-		} catch (ReflectiveOperationException e) {
-			throw new PlsqlMappingException("failed to read " + attribute.javaName()
-					+ " of " + javaType.getName() + ": " + e.getMessage());
-		}
+		return binder.fromStruct(struct, connection);
 	}
 }
