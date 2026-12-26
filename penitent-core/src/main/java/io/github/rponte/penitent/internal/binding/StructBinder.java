@@ -38,6 +38,14 @@ final class StructBinder {
 	private final EmptyRecord empty;
 	/** Each attribute's writer, in the order of {@link #attributes}, picked once. */
 	private final Writer[] writers;
+	/** Each attribute's reader, in the order of {@link #attributes}, picked once. */
+	private final Reader[] readers;
+
+	/** How an attribute's value the driver gave, {@code null} included, is read into Java: picked once. */
+	@FunctionalInterface
+	private interface Reader {
+		Object read(Object raw, Connection connection);
+	}
 
 	/** How an attribute's value, {@code null} included, is written into the {@code Struct}: picked once. */
 	@FunctionalInterface
@@ -57,6 +65,7 @@ final class StructBinder {
 		// a collection's binder, made once with the binding, its composite element's binding in place (#614)
 		this.attributes = attributes.stream().map(a -> a.isCollection() ? a.with(arrayOf(a)) : a).toList();
 		this.writers = this.attributes.stream().map(this::writerOf).toArray(Writer[]::new);
+		this.readers = this.attributes.stream().map(this::readerOfAttribute).toArray(Reader[]::new);
 	}
 
 	/**
@@ -295,37 +304,56 @@ final class StructBinder {
 	/** Builds through the record's canonical constructor or the bean's setters. */
 	private Object instantiate(Object[] values, Connection connection) {
 		List<JavaProperties.Assignment> assignments = new ArrayList<>();
-		for (TypeBinding.Attribute attribute : attributes) {
+		for (int i = 0; i < readers.length; i++) {
+			TypeBinding.Attribute attribute = attributes.get(i);
 			assignments.add(new JavaProperties.SimpleAssignment(attribute.javaName(), attribute.writer(),
-					decodeAttribute(attribute, values[attribute.attrNo() - 1], connection)));
+					readers[i].read(values[attribute.attrNo() - 1], connection)));
 		}
 		return JavaProperties.instantiate(javaType, recordConstructor, assignments);
 	}
 
-	/** A composite attribute comes back as a {@link Struct} and a collection one as an {@code Array}. */
-	private Object decodeAttribute(TypeBinding.Attribute attribute, Object raw, Connection connection) {
-		if (raw == null && (attribute.isComposite() || attribute.isCollection())) {
-			return null;
+	/**
+	 * The reader of {@code attribute}, picked once (#627): a composite comes back as a {@link Struct} and a collection
+	 * as an {@code Array}, {@code null} as it is; a scalar received by its type, through its converter if it has one.
+	 */
+	private Reader readerOfAttribute(TypeBinding.Attribute attribute) {
+		if (attribute.isComposite()) {
+			return (raw, connection) -> {
+				if (raw == null) {
+					return null;
+				}
+				try {
+					return attribute.nested().fromStruct((Struct) raw, connection);
+				} catch (SQLException e) {
+					throw failedToRead(attribute, e);
+				}
+			};
 		}
-		try {
-			if (attribute.isComposite()) {
-				return attribute.nested().fromStruct((Struct) raw, connection);
-			}
-			if (attribute.isCollection()) {
-				return decodeCollectionAttribute(attribute, raw, connection);
-			}
-		} catch (SQLException e) {
-			throw new PlsqlMappingException("failed to read attribute "
-					+ attribute.oracleName() + " of " + oracleTypeName + ": " + e.getMessage());
+		if (attribute.isCollection()) {
+			return (raw, connection) -> {
+				if (raw == null) {
+					return null;
+				}
+				try {
+					return decodeCollectionAttribute(attribute, raw, connection);
+				} catch (SQLException e) {
+					throw failedToRead(attribute, e);
+				}
+			};
 		}
 		// received by its type (#596)
-		return withContext(attribute, () -> {
-			AppliedConverter applied = attribute.converter();
-			return applied == null
-					? attribute.type().received(raw, attribute.javaType(), attribute.conversion(), connection)
-					: applied.fromDatabase(
-							attribute.type().received(raw, applied.databaseType(), attribute.conversion(), connection));
-		});
+		AppliedConverter applied = attribute.converter();
+		if (applied == null) {
+			return (raw, connection) -> withContext(attribute,
+					() -> attribute.type().received(raw, attribute.javaType(), attribute.conversion(), connection));
+		}
+		return (raw, connection) -> withContext(attribute, () -> applied.fromDatabase(
+				attribute.type().received(raw, applied.databaseType(), attribute.conversion(), connection)));
+	}
+
+	private PlsqlMappingException failedToRead(TypeBinding.Attribute attribute, SQLException e) {
+		return new PlsqlMappingException("failed to read attribute " + attribute.oracleName() + " of " + oracleTypeName
+				+ ": " + e.getMessage());
 	}
 
 	/**
