@@ -207,6 +207,10 @@ All notable changes to this project are listed here. The format follows
 - A stub that returns a package `TABLE OF BOOLEAN` writes its elements as `TRUE`, `NULL` and `FALSE`, with every
   driver ([#558](https://github.com/rponte/penitent/issues/558)). With driver 23 they were written as `1` and `0`, and
   the mocked body failed to compile; drivers 19 and 21 refused the stub, as if its value were sent, which it is not.
+- A stub that returns a package RECORD with a `TABLE OF BOOLEAN` field works with drivers 19 and 21
+  ([#615](https://github.com/rponte/penitent/issues/615)). Those drivers refused it with the message of
+  [#224](https://github.com/rponte/penitent/issues/224), as if its value were sent, which it is not. A RECORD with such
+  a field sent to a routine is still refused with them.
 - A stub that returns a package RECORD with a `BOOLEAN` field writes the field as `TRUE`, `FALSE` or `NULL`
   ([#557](https://github.com/rponte/penitent/issues/557)). It was written as `1` or `0`, as the value the core binds,
   and the mocked body failed to compile with `PLS-00306`.
