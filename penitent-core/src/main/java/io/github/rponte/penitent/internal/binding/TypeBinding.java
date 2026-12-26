@@ -1176,7 +1176,32 @@ public final class TypeBinding {
 		}
 		java.util.function.UnaryOperator<Object> encoding = sent -> ScalarCodec.encode(sent, attribute.conversion());
 		return new ArrayBinder(collection, new Where.Elements(attribute.where()), element,
-				elementType.declared().isBoolean(), literals -> encoding, raw -> notACollection(attribute, raw));
+				elementType.declared().isBoolean(), literals -> encoding, raw -> notACollection(attribute, raw))
+				.reading(readerOf(attribute), attribute.javaType().isArray() ? attribute.javaElementType() : null);
+	}
+
+	/**
+	 * How an element of {@code attribute}, a collection, is read (#624), into what Java declares, {@code List<T>} or
+	 * {@code T[]}: through its converter, {@code null} included; {@code null} as it is; a composite one by the
+	 * attribute's binding; any other received by its type (#596), named by its attribute, as a scalar attribute is: a
+	 * LOB gone, of a RECORD's collection, says why (#529).
+	 */
+	private ArrayBinder.ElementReader readerOf(Attribute attribute) {
+		OracleType elementType = attribute.type();
+		AppliedConverter applied = attribute.converter();
+		if (applied != null) {
+			Class<?> received = applied.databaseType();
+			return (element, connection) -> withContext(attribute, () -> applied.fromDatabase(elementType == null
+					? ScalarCodec.decode(element, received, attribute.conversion(), connection)
+					: elementType.received(element, received, attribute.conversion(), connection)));
+		}
+		if (attribute.collection().compositeElement() != null) {
+			return (element, connection) -> element == null ? null
+					: attribute.nested().fromStruct((Struct) element, connection);
+		}
+		return (element, connection) -> element == null ? null
+				: withContext(attribute, () -> elementType.received(element, attribute.javaElementType(),
+						attribute.conversion(), connection));
 	}
 
 	/**
@@ -1326,42 +1351,14 @@ public final class TypeBinding {
 		return "";
 	}
 
-	/** The target is what Java declares: {@code List<T>} or {@code T[]}. */
+	/** The target is what Java declares: {@code List<T>} or {@code T[]}, read by the attribute's binder (#624). */
 	private Object decodeCollectionAttribute(Attribute attribute, Object raw, Connection connection)
 			throws SQLException {
-		CollectionType collection = attribute.collection();
-		requireNotOfCollections(attribute, collection);
+		requireNotOfCollections(attribute, attribute.collection());
 		AppliedConverter applied = attribute.converter();
 		Class<?> received = applied != null ? applied.databaseType() : attribute.javaElementType();
-		Object[] source = toArray(attribute, OracleArrays.elements((java.sql.Array) raw, received));
-
-		List<Object> decoded = new ArrayList<>(source.length);
-		// a scalar element received by its type (#596)
-		OracleType elementType = attribute.type();
-		for (Object element : source) {
-			if (applied != null) {
-				decoded.add(withContext(attribute, () -> applied.fromDatabase(elementType == null
-						? ScalarCodec.decode(element, received, attribute.conversion(), connection)
-						: elementType.received(element, received, attribute.conversion(), connection))));
-			} else if (element == null) {
-				decoded.add(null);
-			} else if (collection.compositeElement() != null) {
-				decoded.add(attribute.nested().fromStruct((Struct) element, connection));
-			} else {
-				// named by its attribute, as a scalar attribute is: a LOB gone, of a RECORD's collection, says why (#529)
-				decoded.add(withContext(attribute, () -> elementType.received(element, attribute.javaElementType(),
-						attribute.conversion(), connection)));
-			}
-		}
-
-		if (attribute.javaType().isArray()) {
-			Object array = java.lang.reflect.Array.newInstance(attribute.javaElementType(), decoded.size());
-			for (int i = 0; i < decoded.size(); i++) {
-				java.lang.reflect.Array.set(array, i, decoded.get(i));
-			}
-			return array;
-		}
-		return decoded;
+		return attribute.array().read(toArray(attribute, OracleArrays.elements((java.sql.Array) raw, received)),
+				connection);
 	}
 
 	private Object read(Object source, Attribute attribute) {
