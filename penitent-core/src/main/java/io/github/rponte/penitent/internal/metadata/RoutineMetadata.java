@@ -1368,14 +1368,13 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		String elementContainer = element.get().packageName();
 		String elementName = element.get().name();
 		if (isCollection(types, dictionary, schema, elementOwner, elementContainer, elementName)) {
-			return new CollectionType(bindName, null, collectionTypeOf(types, dictionary,
-					elementOwner != null ? elementOwner : schema, elementContainer, elementName), null);
+			return new CollectionType(bindName, collectionTypeOf(types, dictionary,
+					elementOwner != null ? elementOwner : schema, elementContainer, elementName));
 		}
 		CompositeType composite = elementOf(schema, elementOwner, elementContainer, elementName);
-		return new CollectionType(bindName, composite, null, composite == null ? elementName : null,
-				composite == null ? new OracleScalar(elementName, null, element.get().precision(), element.get().scale(),
-						element.get().length(), element.get().charUsed())
-						: null);
+		return new CollectionType(bindName, composite != null ? composite
+				: new OracleScalar(elementName, null, element.get().precision(), element.get().scale(),
+						element.get().length(), element.get().charUsed()));
 	}
 
 	private static boolean isCollection(TypeDescriptions types, Dictionary dictionary, String schema, String owner, String container,

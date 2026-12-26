@@ -24,7 +24,7 @@ import java.util.Set;
  * @param charUsed a text's length semantics, {@code B} for bytes or {@code C} for characters, or {@code null}
  */
 public record OracleScalar(String type, String plsType, Integer precision, Integer scale, Integer length,
-		String charUsed) {
+		String charUsed) implements OracleTypeDescription {
 
 	/** Without a declared length, as a parameter, a return value or a collection's element has. */
 	public OracleScalar(String type, String plsType, Integer precision, Integer scale) {
