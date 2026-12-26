@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
+import io.github.rponte.penitent.internal.convert.CompositeType;
 import io.github.rponte.penitent.internal.metadata.TypeDescription.TypeName;
 
 /**

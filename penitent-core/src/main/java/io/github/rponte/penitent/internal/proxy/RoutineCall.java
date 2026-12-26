@@ -31,7 +31,7 @@ import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.log.CallLog;
 import io.github.rponte.penitent.internal.metadata.Dictionary.SqlFailure;
 import io.github.rponte.penitent.internal.metadata.StatementLayout;
-import io.github.rponte.penitent.internal.metadata.CollectionType;
+import io.github.rponte.penitent.internal.convert.CollectionType;
 import io.github.rponte.penitent.internal.metadata.Dictionary;
 import io.github.rponte.penitent.internal.metadata.OutParameters;
 import io.github.rponte.penitent.internal.metadata.ReturnType;

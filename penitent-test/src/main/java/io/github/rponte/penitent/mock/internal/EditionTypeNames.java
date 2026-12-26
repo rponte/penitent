@@ -4,7 +4,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
-import io.github.rponte.penitent.internal.metadata.CompositeType;
+import io.github.rponte.penitent.internal.convert.CompositeType;
 
 /**
  * In the test's edition, a {@code %ROWTYPE} record, a table's or a cursor's (#350), goes by the name of a subtype of it,

@@ -16,7 +16,7 @@ import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
-import io.github.rponte.penitent.internal.metadata.CollectionType;
+import io.github.rponte.penitent.internal.convert.CollectionType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 

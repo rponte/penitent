@@ -15,6 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Collectors;
 
+import io.github.rponte.penitent.internal.convert.CollectionType;
+import io.github.rponte.penitent.internal.convert.CompositeType;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
 import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.PlsqlBind;

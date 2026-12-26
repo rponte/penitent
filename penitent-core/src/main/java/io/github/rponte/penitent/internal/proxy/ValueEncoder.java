@@ -13,7 +13,7 @@ import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.internal.convert.Where;
-import io.github.rponte.penitent.internal.metadata.CollectionType;
+import io.github.rponte.penitent.internal.convert.CollectionType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 
 /** Java -> JDBC: the value as the driver has to receive it, a {@code Struct}, an {@code Array} or a scalar. */

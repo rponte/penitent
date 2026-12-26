@@ -24,7 +24,7 @@ import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.metadata.BlockMetadata;
-import io.github.rponte.penitent.internal.metadata.CollectionType;
+import io.github.rponte.penitent.internal.convert.CollectionType;
 import io.github.rponte.penitent.internal.metadata.OutParameters;
 import io.github.rponte.penitent.internal.metadata.ReturnType;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;

@@ -1,4 +1,4 @@
-package io.github.rponte.penitent.internal.metadata;
+package io.github.rponte.penitent.internal.convert;
 
 /**
  * An Oracle composite type, with the name JDBC addresses it by and the place where its attributes are
