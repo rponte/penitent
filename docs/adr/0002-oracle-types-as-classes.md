@@ -157,9 +157,9 @@ record Element(CollectionType owner, int position, Where parent) implements Wher
 record Column(String cursor, String name) implements Where {}
 ```
 
-- **A rule that depends on the path** reads it by a `switch`: a declared length holds for an attribute and an element,
-  not for a parameter, which PL/SQL does not constrain
-  ([#431](https://github.com/rponte/penitent/issues/431)).
+- **A rule that depends on the path** follows the description the path is given, not a test of the `Where`: a declared
+  length holds for an attribute and an element, which carry it, not for a parameter, which PL/SQL does not constrain
+  and whose description comes without one ([#431](https://github.com/rponte/penitent/issues/431)).
 - **A nested value is named by its parents,** as `element 2 of TAGS of SHOP.ORDER_T`, which is joined by hand today.
 - **The connection's `Session` does not come with it,** but beside it, as an argument: a parameter's and an
   attribute's `Where` are made once, with the plan and the binding, which every connection shares (#573).
@@ -224,6 +224,33 @@ making the forms one is a decision of its own. Weighed for after the step:
 - a block's scalar of a declared type (#602);
 - a type added as its class alone, and the interface an extension would get (#603, #100);
 - a stub's 32,767 (#605).
+
+**As built in step 4 (#610).** A node walks its values, and hands each to its leaf's `OracleType`. In parts:
+
+1. **One sealed family of descriptions** (#611): `OracleTypeDescription`, permitting `OracleScalar`, `CompositeType`
+   and `CollectionType`, which keep their names. A `CollectionType` holds one `element`, a description, in place of
+   a field for each kind; the binding's `Shape` went, and an attribute keeps its description. The dictionary's
+   rows, `TypeDescription`, stay what they read.
+2. **An `ArrayBinder`, writing** (#614): one walk of a collection for every path, a parameter's, a return value's, a
+   stub's, a block's and an attribute's, in place of one in `ValueEncoder` and one in `TypeBinding`. How an element
+   is written, a scalar, a composite or a nested collection, is picked once, as the binder is made. Writing a stub's
+   RECORD with a `TABLE OF BOOLEAN` field, drivers 19 and 21 refused it as if it were sent: the driver's check of
+   `BOOLEAN` elements now holds for a value sent only (#615).
+3. **The `ArrayBinder`, reading** (#624): the same binder reads, into a `List` or an array. A parameter's and a return
+   value's is kept in the plan's slot, made again only if the collection's description changed; an attribute's, in
+   its composite's binder. A `NULL` element of an attribute's collection of flags now goes through the attribute's
+   `nullAs`, as a parameter's does (#623).
+4. **A `StructBinder`** (#627): the walk of a composite's value, `toStruct` and `fromStruct`, out of `TypeBinding`,
+   which keeps the joining of a Java class to the type and the rules of its shape. Each attribute's writer and reader,
+   a converter's, a nested composite's, a collection's or a scalar's, is picked once, as the binder is made, instead
+   of asking the attribute's kind for each value.
+5. This paragraph (#630).
+
+No allocation was added, with escape analysis off, and the time and the bytes are the same within the noise with it
+on, against `main` before each part; where the benchmarks' bytes moved in steps between runs, a deterministic probe
+compared them at the same step. A collection of collections stays refused as an attribute: enabling it is its own
+issue. A `SQLException` reading a composite's or a collection's attribute is still reported without its cause
+(#628).
 
 ### Why the description and the behavior apart
 
@@ -381,7 +408,8 @@ final class ArrayBinder {    // a collection: each element by element.type(), a 
 ```
 
 - **One sealed family of descriptions,** as `Shape` already is on the binding's side: an attribute has one
-  description, and whoever uses it decides by a `switch`, instead of by the fields that are `null`.
+  description, and whoever uses it tells it by its class, instead of by the fields that are `null`. The library
+  targets Java 17, which has no pattern matching in a `switch`: it is an `instanceof` with a pattern.
 - **A node holds no rule of a value.** It walks its attributes or its elements, and hands each value to the leaf's
   `OracleType`, the same one a parameter of that type uses. A `BINARY_FLOAT` attribute (#508) and a `CLOB` element
   (#509) then take what a parameter takes, by construction.
@@ -411,7 +439,8 @@ In steps, each changing no behavior, each guarded by the full battery and by the
 3. **The paths.** `bind`, `toStructOrArray` and `read`, one path at a time. #508 to #511 are the first users, and the
    proof of the design: each becomes a change in one class, which then holds on every path.
 4. **The nodes.** `StructBinder` and `ArrayBinder` take what `TypeBinding` does for a value inside a `Struct` or an
-   `Array`, delegating it to the leaves; the descriptions become one sealed family.
+   `Array`, delegating it to the leaves; the descriptions become one sealed family. As built: see
+   [As built in step 4](#typed-values-and-refusals).
 5. **The dialect.** The comparisons of a version above move into `OracleDialect` and its strategies, as the rules that
    ask them move, and before 11g adds to them.
 6. **Measured before and after,** at every step, as below.
@@ -436,7 +465,7 @@ hundreds of microseconds or more.
 
 - **CPU:** a call on an interface of thirteen classes may find its call site megamorphic, which the JIT neither
   inlines nor predicts, where an `if` costs nothing; most sites see one type or two, a parameter's type being fixed,
-  and a `switch` over the sealed type is the way out where one does not. And a value crosses more layers: its
+  and a test of the class over the sealed type is the way out where one does not. And a value crosses more layers: its
   converter, `checked`, `bind`.
 - **Memory:** a `Where` per value and per call; a value made its `D`, as a `Long` made a `BigDecimal`; an `Optional`
   or an intermediate object the JIT's escape analysis does not remove.
