@@ -27,6 +27,7 @@ import io.github.rponte.penitent.internal.convert.OracleNumberLimits;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.ConverterLookup;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
+import io.github.rponte.penitent.internal.convert.OracleTypeDescription;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
@@ -53,37 +54,6 @@ import io.github.rponte.penitent.internal.log.CallLog;
 public final class TypeBinding {
 
 	/**
-	 * The shape of an attribute, which decides how it crosses over: a scalar as is, a composite as a
-	 * nested {@link Struct}, or a collection as a {@link java.sql.Array}.
-	 *
-	 * <p>These are the three the dictionary distinguishes, and the distinction matters: treating a
-	 * collection as a composite yields {@code ORA-17060}, and the reverse, a failed cast.
-	 */
-	private sealed interface Shape {
-
-		record Scalar() implements Shape {
-		}
-
-		record Composite(CompositeType type) implements Shape {
-		}
-
-		/**
-		 * {@code element} is null when the collection holds scalars, and also when it holds collections,
-		 * which {@code ofCollections} says.
-		 */
-		record CollectionOf(String bindName, CompositeType element, String elementTypeName, String indexBy,
-				boolean ofCollections, OracleScalar scalar, OracleType scalarType) implements Shape {
-
-			/** {@code scalarType}: {@code scalar}'s type, resolved once, with the binding: a call asks it (#582). */
-			CollectionOf(String bindName, CompositeType element, String elementTypeName, String indexBy,
-					boolean ofCollections, OracleScalar scalar) {
-				this(bindName, element, elementTypeName, indexBy, ofCollections, scalar,
-						scalar == null ? null : OracleType.of(scalar));
-			}
-		}
-	}
-
-	/**
 	 * An attribute of the composite type, already resolved to how it is read and written in Java.
 	 *
 	 * <p>{@code nested} is the binding of a composite attribute, or of a collection attribute's element, built with
@@ -92,26 +62,37 @@ public final class TypeBinding {
 	 * itself other than through a {@code REF} ({@code PLS-00318}, {@code ORA-04055}), and Penitent does not follow a
 	 * {@code REF}.
 	 *
-	 * <p>{@code javaElementType} only applies to {@link Shape.CollectionOf}: it is the {@code T} of a
+	 * <p>{@code description} is what the attribute is, which decides how it crosses over (#611): a scalar as is, a
+	 * composite as a nested {@link Struct}, or a collection as a {@link java.sql.Array}. These are the three the
+	 * dictionary distinguishes, and the distinction matters: treating a collection as a composite yields
+	 * {@code ORA-17060}, and the reverse, a failed cast. {@code type} is a scalar's type, or a collection's element's,
+	 * resolved once.
+	 *
+	 * <p>{@code javaElementType} only applies to a collection: it is the {@code T} of a
 	 * {@code List<T>} or {@code T[]} declared in Java, because the dictionary gives the element's
 	 * Oracle type but not the Java class it should land in.
 	 */
 	private record Attribute(int attrNo, String oracleName, String oracleType, String javaName, Class<?> javaType,
-			Class<?> javaElementType, Method reader, Method writer, BooleanStrategy conversion, Shape shape,
+			Class<?> javaElementType, Method reader, Method writer, BooleanStrategy conversion, OracleTypeDescription description,
 			AppliedConverter converter, TypeBinding nested, OracleScalar scalar, Where.Attribute where, OracleType type) {
 
 		/** The same attribute, with the binding of its composite, or of its collection's element. */
 		Attribute with(TypeBinding binding) {
 			return new Attribute(attrNo, oracleName, oracleType, javaName, javaType, javaElementType, reader, writer,
-					conversion, shape, converter, binding, scalar, where, type);
+					conversion, description, converter, binding, scalar, where, type);
 		}
 
 		boolean isComposite() {
-			return shape instanceof Shape.Composite;
+			return description instanceof CompositeType;
 		}
 
 		boolean isCollection() {
-			return shape instanceof Shape.CollectionOf;
+			return description instanceof CollectionType;
+		}
+
+		/** The collection it is, or {@code null}. */
+		CollectionType collection() {
+			return description instanceof CollectionType collection ? collection : null;
 		}
 	}
 
@@ -230,10 +211,10 @@ public final class TypeBinding {
 		askNotNull(List.of(this), connection);
 		requireIgnoredNullable(connection);
 		for (Attribute attribute : attributes) {
-			if (attribute.shape() instanceof Shape.CollectionOf collection && collection.scalar() != null
-					&& collection.scalar().isBoolean()) {
+			// the element's type, resolved once with the binding: a block's call runs this each time (#598)
+			if (attribute.collection() != null && attribute.type().declared().isBoolean()) {
 				// a collection of BOOLEAN, which drivers before 23 send wrong (#224)
-				driver.requireBooleanElementsSent(where(attribute), collection.bindName());
+				driver.requireBooleanElementsSent(where(attribute), attribute.collection().bindName());
 			}
 			if (attribute.nested() != null) {
 				attribute.nested().requireSendable(driver, connection);
@@ -249,9 +230,8 @@ public final class TypeBinding {
 		Class<?> sent = whole ? attribute.converter().databaseType() : attribute.javaType();
 		// the types the binding holds, as a block's call runs this each time (#598)
 		OracleType target = attribute.type();
-		if (attribute.shape() instanceof Shape.CollectionOf collection) {
+		if (attribute.isCollection()) {
 			sent = attribute.converter() != null ? attribute.converter().databaseType() : attribute.javaElementType();
-			target = collection.scalarType();
 		}
 		String refusal = target.refusal(sent, Direction.SENT);
 		if (refusal != null) {
@@ -597,13 +577,13 @@ public final class TypeBinding {
 				mismatched.add(attr.name() + " " + attr.typeName());
 				continue;
 			}
-			if (attr.shape() instanceof Shape.CollectionOf collection && collection.ofCollections()
+			if (attr.description() instanceof CollectionType collection && collection.collectionElement() != null
 					&& property.elementType() == null) {
 				throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is " + collection.bindName()
 						+ ", a collection of collections, which is supported as a parameter or return value, not as an"
 						+ " attribute");
 			}
-			if (attr.shape() instanceof Shape.CollectionOf && property.elementType() == null) {
+			if (attr.description() instanceof CollectionType && property.elementType() == null) {
 				throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is a collection ("
 						+ attr.typeName() + "), but " + javaType.getSimpleName() + "." + property.name()
 						+ " is " + property.type().getSimpleName()
@@ -616,13 +596,13 @@ public final class TypeBinding {
 			if (applied == null) {
 				requireNotObject(attr, type, javaType, property);
 			}
-			if (attr.shape() instanceof Shape.CollectionOf collection && collection.indexBy() != null) {
+			if (attr.description() instanceof CollectionType collection && collection.indexBy() != null) {
 				String indexByRefusal = RoutineValidation.indexByRefusal(sent != null ? sent : property.elementType());
 				if (indexByRefusal != null) {
 					throw new PlsqlMappingException(attr.name() + " of " + oracleType + ": " + indexByRefusal);
 				}
 			}
-			String refusal = attr.shape() instanceof Shape.CollectionOf collection
+			String refusal = attr.description() instanceof CollectionType collection
 					? property.elementType() == null ? null
 							: OracleType.of(OracleScalar.of(collection.elementTypeName()))
 									.timeZoneRefusal(sent != null ? sent : property.elementType())
@@ -634,14 +614,13 @@ public final class TypeBinding {
 			}
 			// a type Penitent does not carry, which was written as its toString() (#206); a date or a time for a
 			// text (#199): refused as the binding is made, since it writes and reads the attribute
-			boolean ofCollection = attr.shape() instanceof Shape.CollectionOf;
-			boolean scalarElements = ofCollection && ((Shape.CollectionOf) attr.shape()).element() == null
-					&& !((Shape.CollectionOf) attr.shape()).ofCollections();
-			String unknown = attr.shape() instanceof Shape.Scalar
+			boolean ofCollection = attr.description() instanceof CollectionType;
+			boolean scalarElements = ofCollection && ((CollectionType) attr.description()).holdsScalars();
+			String unknown = attr.description() instanceof OracleScalar
 					? TextConversions.unknownRefusal(new OracleScalar(attr.typeName(), null, null, null),
 							sent != null ? sent : property.type(), ConverterLookup.javaTypes(converters))
 					: scalarElements && property.elementType() != null
-							? TextConversions.unknownRefusal(((Shape.CollectionOf) attr.shape()).scalar(),
+							? TextConversions.unknownRefusal(elementScalar((CollectionType) attr.description()),
 									sent != null ? sent : property.elementType(), ConverterLookup.javaTypes(converters))
 							: null;
 			if (unknown != null) {
@@ -650,14 +629,14 @@ public final class TypeBinding {
 						+ (ofCollection ? "a collection whose element is " : "") + unknown);
 			}
 			// a LONG RAW field of a RECORD, which no class can map (#124): an OBJECT type cannot have one
-			if (attr.shape() instanceof Shape.Scalar && OracleScalar.of(attr.typeName()).isLongRaw()) {
+			if (attr.description() instanceof OracleScalar && OracleScalar.of(attr.typeName()).isLongRaw()) {
 				throw new PlsqlMappingException(attr.name() + " of " + type.qualifiedBindName().replace("\"", "")
 						+ ", which " + javaType.getSimpleName() + "." + property.name() + " maps, is a LONG RAW, which"
 						+ " Oracle does not carry in a RECORD: read, it fails with ORA-00600 on the server, and sent,"
 						+ " with ORA-17072 in the driver; declare the field a RAW(32767) or a BLOB");
 			}
 			String textRefusal = ofCollection
-					? OracleType.of(((Shape.CollectionOf) attr.shape()).scalar())
+					? OracleType.of(elementScalar((CollectionType) attr.description()))
 							.refusal(sent != null ? sent : property.elementType(), Direction.BOTH_WAYS)
 					: OracleType.of(new OracleScalar(attr.typeName(), null, null, null))
 							.refusal(sent != null ? sent : property.type(), Direction.BOTH_WAYS);
@@ -669,7 +648,7 @@ public final class TypeBinding {
 			}
 			// a LONG field of a RECORD before 18c (#341): Oracle 12.2 carried 100 bytes, and from 255 on, read, failed
 			// with ORA-00600 [kopp2pic661] and ORA-07445, which closed the connection, and sent, with ORA-17072
-			if (attr.shape() instanceof Shape.Scalar && OracleScalar.of(attr.typeName()).isLong()
+			if (attr.description() instanceof OracleScalar && OracleScalar.of(attr.typeName()).isLong()
 					&& !dictionary.dialect().carriesLongInRecord()) {
 				throw new PlsqlMappingException(attr.name() + " of " + type.qualifiedBindName().replace("\"", "")
 						+ ", which " + javaType.getSimpleName() + "." + property.name() + " maps, is a LONG, which"
@@ -680,9 +659,10 @@ public final class TypeBinding {
 			bound.add(new Attribute(attr.attrNo(), attr.name(), attr.typeName(), property.name(), property.type(),
 					property.elementType(), property.reader(), property.writer(),
 					conversionOf(attr, property.annotation(PlsqlBoolean.class), type.qualifiedBindName().replace("\"", "")),
-					attr.shape(), applied, null, attr.scalar(),
+					attr.description(), applied, null, attr.scalar(),
 					new Where.Attribute(attr.name(), type.qualifiedBindName().replace("\"", "")),
-					attr.scalar() == null ? null : OracleType.of(attr.scalar())));
+					attr.description() instanceof CollectionType collection ? OracleType.of(elementScalar(collection))
+							: attr.scalar() == null ? null : OracleType.of(attr.scalar())));
 		}
 
 		if (!mismatched.isEmpty()) {
@@ -740,12 +720,13 @@ public final class TypeBinding {
 		if (attribute.converter() != null) {
 			return null;
 		}
-		if (attribute.shape() instanceof Shape.Composite composite) {
-			return of(types, dictionary, attribute.javaType(), composite.type(), converters, depth + 1);
+		if (attribute.description() instanceof CompositeType composite) {
+			return of(types, dictionary, attribute.javaType(), composite, converters, depth + 1);
 		}
-		if (attribute.shape() instanceof Shape.CollectionOf collection && collection.element() != null
+		if (attribute.collection() != null && attribute.collection().compositeElement() != null
 				&& attribute.javaElementType() != null) {
-			return of(types, dictionary, attribute.javaElementType(), collection.element(), converters, depth + 1);
+			return of(types, dictionary, attribute.javaElementType(), attribute.collection().compositeElement(),
+					converters, depth + 1);
 		}
 		return null;
 	}
@@ -761,20 +742,20 @@ public final class TypeBinding {
 				+ javaType.getSimpleName() + "." + property.name() + " maps, is ";
 		java.lang.reflect.Type declared = property.genericType();
 		boolean object = property.type() == Object.class && RoutineValidation.isObject(declared);
-		if (object && attr.shape() instanceof Shape.Composite composite) {
-			throw new PlsqlMappingException(maps + composite.type().bindName().replace("\"", "") + ", "
+		if (object && attr.description() instanceof CompositeType composite) {
+			throw new PlsqlMappingException(maps + composite.bindName().replace("\"", "") + ", "
 					+ RoutineValidation.compositeNotObject(declared));
 		}
-		if (object && attr.shape() instanceof Shape.Scalar) {
+		if (object && attr.description() instanceof OracleScalar) {
 			OracleScalar scalar = new OracleScalar(attr.typeName(), null, null, null);
 			throw new PlsqlMappingException(maps + RoutineValidation.scalarNotObject(scalar.shown(), scalar,
 					declared));
 		}
 		if (RoutineValidation.isObject(RoutineMetadata.elementTypeOf(declared))
-				&& attr.shape() instanceof Shape.CollectionOf collection
-				&& collection.element() == null && !collection.ofCollections() && collection.scalar() != null) {
+				&& attr.description() instanceof CollectionType collection && collection.holdsScalars()) {
+			OracleScalar element = elementScalar(collection);
 			throw new PlsqlMappingException(maps + collection.bindName().replace("\"", "") + ", a collection of "
-					+ collection.scalar().shown() + ", " + RoutineValidation.elementNotObject(collection.scalar(),
+					+ element.shown() + ", " + RoutineValidation.elementNotObject(element,
 							RoutineValidation.simpleNameOf(property.genericType())));
 		}
 	}
@@ -785,9 +766,9 @@ public final class TypeBinding {
 		if (applied == null) {
 			return;
 		}
-		boolean fits = attr.shape() instanceof Shape.CollectionOf collection
-				? applied.elementWise() && collection.element() == null
-				: !(attr.shape() instanceof Shape.Composite) && !applied.elementWise();
+		boolean fits = attr.description() instanceof CollectionType collection
+				? applied.elementWise() && collection.compositeElement() == null
+				: !(attr.description() instanceof CompositeType) && !applied.elementWise();
 		if (!fits) {
 			throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is " + attr.typeName() + ", and "
 					+ javaType.getSimpleName() + "." + property.name() + " has a converter, which only applies to a"
@@ -835,7 +816,8 @@ public final class TypeBinding {
 				.isPresent();
 	}
 
-	private record OracleAttribute(int attrNo, String name, String typeName, Shape shape, Integer precision,
+	private record OracleAttribute(int attrNo, String name, String typeName, OracleTypeDescription description,
+			Integer precision,
 			Integer scale, Integer length, String charUsed) {
 
 		/** The scalar it is, with its declared length (#431). */
@@ -855,8 +837,8 @@ public final class TypeBinding {
 	 * read: a number's are {@code 1} and {@code 0}.
 	 */
 	private static BooleanStrategy conversionOf(OracleAttribute attribute, PlsqlBoolean annotation, String typeName) {
-		boolean ofCollection = attribute.shape() instanceof Shape.CollectionOf;
-		OracleScalar scalar = attribute.shape() instanceof Shape.CollectionOf collection ? collection.scalar()
+		boolean ofCollection = attribute.description() instanceof CollectionType;
+		OracleScalar scalar = attribute.description() instanceof CollectionType collection ? elementScalar(collection)
 				: attribute.scalar();
 		String blanks = BooleanStrategy.blanksRefusal(annotation);
 		if (blanks != null) {
@@ -930,9 +912,10 @@ public final class TypeBinding {
 			}
 			requireNamedCursorColumns(types, dictionary, type, attribute);
 			attributes.add(new OracleAttribute(attribute.position(), attribute.name(), attribute.typeName(),
-					shapeOf(types, dictionary, type.schema(), attribute.typePackage(), attribute.typeOwner(),
-							attribute.typeName()), attribute.precision(), attribute.scale(), attribute.length(),
-					attribute.charUsed()));
+					descriptionOf(types, dictionary, type.schema(), attribute.typePackage(), attribute.typeOwner(),
+							attribute.typeName(), new OracleScalar(attribute.typeName(), null, attribute.precision(),
+									attribute.scale(), attribute.length(), attribute.charUsed())),
+					attribute.precision(), attribute.scale(), attribute.length(), attribute.charUsed()));
 		}
 
 		if (attributes.isEmpty()) {
@@ -955,7 +938,8 @@ public final class TypeBinding {
 	}
 
 	/**
-	 * The shape of an attribute, decided by the dictionary's {@code typecode}.
+	 * What an attribute is, decided by the dictionary's {@code typecode}: a scalar, {@code scalar}; a composite; or a
+	 * collection.
 	 *
 	 * <p>Without an owner, it is a scalar. With an owner, it is a user-defined type, and then only the
 	 * {@code typecode} says whether it is an OBJECT/RECORD (becomes a {@code Struct}) or a COLLECTION
@@ -963,36 +947,38 @@ public final class TypeBinding {
 	 * {@code PERIOD_T} can both be schema-level types in the same schema, and only one of them is a
 	 * collection.
 	 */
-	private static Shape shapeOf(TypeDescriptions types, Dictionary dictionary, String schema, String container,
-			String owner, String typeName) {
+	private static OracleTypeDescription descriptionOf(TypeDescriptions types, Dictionary dictionary, String schema,
+			String container, String owner, String typeName, OracleScalar scalar) {
 
 		if (owner == null && container == null) {
-			return new Shape.Scalar();
+			return scalar;
 		}
 
 		String typeOwner = owner != null ? owner : schema;
 		if (typeName != null && typeName.endsWith(ROWTYPE)) {
 			// a cursor's %ROWTYPE has its package, a table's has none (#349, #350)
-			return container != null ? new Shape.Composite(CompositeType.cursorRowtype(typeOwner, container, typeName))
-					: rowtypeShapeOf(typeOwner, typeName);
+			return container != null ? CompositeType.cursorRowtype(typeOwner, container, typeName)
+					: rowtypeOf(typeOwner, typeName);
 		}
 		String typecode = typecodeOf(types, dictionary, typeOwner, container, typeName);
 
 		if ("COLLECTION".equals(typecode)) {
-			String indexBy = RoutineMetadata.indexByOf(types, dictionary, typeOwner, container, typeName);
-			RoutineValidation.requireNotIndexedByText(indexBy, container, typeName);
-			CollectionType collection = RoutineMetadata.collectionTypeOf(types, dictionary, typeOwner, container,
-					typeName);
-			return new Shape.CollectionOf(collection.bindName(), collection.compositeElement(),
-					RoutineMetadata.elementTypeNameOf(types, dictionary, typeOwner, container, typeName), indexBy,
-					collection.collectionElement() != null, collection.scalar() != null ? collection.scalar()
-							: OracleScalar.of(RoutineMetadata.elementTypeNameOf(types, dictionary, typeOwner, container,
-									typeName)));
+			RoutineValidation.requireNotIndexedByText(
+					RoutineMetadata.indexByOf(types, dictionary, typeOwner, container, typeName), container, typeName);
+			return RoutineMetadata.collectionTypeOf(types, dictionary, typeOwner, container, typeName);
 		}
-		return new Shape.Composite(container != null
+		return container != null
 				? new CompositeType(CompositeType.Kind.PLSQL_RECORD, typeOwner, container, typeName,
 						container + "." + typeName)
-				: new CompositeType(CompositeType.Kind.OBJECT, typeOwner, null, typeName, typeName));
+				: new CompositeType(CompositeType.Kind.OBJECT, typeOwner, null, typeName, typeName);
+	}
+
+	/**
+	 * A collection's element as a scalar, which a binding checks it by: the scalar it holds, or, holding a composite or
+	 * a collection, the name the dictionary lists it by, which no scalar's rule takes.
+	 */
+	private static OracleScalar elementScalar(CollectionType collection) {
+		return collection.scalar() != null ? collection.scalar() : OracleScalar.of(collection.elementTypeName());
 	}
 
 	private static final String ROWTYPE = "%ROWTYPE";
@@ -1001,9 +987,9 @@ public final class TypeBinding {
 	 * An attribute of a table's or a view's {@code %ROWTYPE}, which the dictionary names {@code TABLE%ROWTYPE} with the
 	 * table's owner, as it names a collection's element: read as the table's columns, as the element is (#349).
 	 */
-	private static Shape rowtypeShapeOf(String owner, String typeName) {
+	private static CompositeType rowtypeOf(String owner, String typeName) {
 		String table = typeName.substring(0, typeName.length() - ROWTYPE.length());
-		return new Shape.Composite(new CompositeType(CompositeType.Kind.ROWTYPE, owner, null, table, typeName));
+		return new CompositeType(CompositeType.Kind.ROWTYPE, owner, null, table, typeName);
 	}
 
 	/**
@@ -1155,20 +1141,21 @@ public final class TypeBinding {
 	private Object encodeCollectionAttribute(Attribute attribute, Object raw, Connection connection, Session session,
 			boolean asOutput) throws SQLException {
 
-		Shape.CollectionOf collection = (Shape.CollectionOf) attribute.shape();
+		CollectionType collection = attribute.collection();
 		requireNotOfCollections(attribute, collection);
 		if (collection.indexBy() != null) {
 			throw new PlsqlMappingException(attribute.oracleName() + " of " + oracleTypeName
 					+ " is INDEX BY, and the driver would write it starting at index 0, not 1. Declare the field with"
 					+ " a TABLE OF collection");
 		}
-		if (collection.scalar() != null && collection.scalar().isBoolean()) {
+		// the element's type, resolved once with the binding, not a scalar made on each call
+		if (attribute.type().declared().isBoolean()) {
 			session.driver().requireBooleanElementsSent(null, collection.bindName());
 		}
 		Object[] source = toArray(attribute, raw);
 		Object[] encoded = new Object[source.length];
 		Where.Elements where = new Where.Elements(attribute.where());
-		OracleType elementType = collection.scalarType();
+		OracleType elementType = attribute.type();
 		// the element inherits the attribute's conversion, this path's form of a boolean: that is how a List<Enum>
 		// becomes a VARCHAR2_LIST
 		java.util.function.UnaryOperator<Object> encoding = sent -> ScalarCodec.encode(sent, attribute.conversion());
@@ -1183,13 +1170,13 @@ public final class TypeBinding {
 						connection);
 			} else if (source[i] == null) {
 				// a RECORD element goes as one of NULL fields, as a RECORD field does (#368)
-				if (collection.element() != null) {
+				if (collection.compositeElement() != null) {
 					attribute.nested().requireNullable(where.at(i), connection);
 					encoded[i] = attribute.nested().emptyStruct(connection);
 				} else {
 					encoded[i] = null;
 				}
-			} else if (collection.element() != null) {
+			} else if (collection.compositeElement() != null) {
 				encoded[i] = attribute.nested().toStruct(source[i], connection, asOutput);
 			} else {
 				// a LOB element in a temporary LOB, as a LOB attribute (#509), by its type (#586, #608)
@@ -1205,8 +1192,8 @@ public final class TypeBinding {
 	 * Only when there is a value: a null attribute crosses without looking inside, as it did before a
 	 * collection of collections was recognized.
 	 */
-	private void requireNotOfCollections(Attribute attribute, Shape.CollectionOf collection) {
-		if (collection.ofCollections()) {
+	private void requireNotOfCollections(Attribute attribute, CollectionType collection) {
+		if (collection.collectionElement() != null) {
 			throw new PlsqlMappingException(attribute.oracleName() + " of " + oracleTypeName + " is "
 					+ collection.bindName() + ", a collection of collections, which is supported as a parameter or"
 					+ " return value, not as an attribute");
@@ -1358,7 +1345,7 @@ public final class TypeBinding {
 	/** The target is what Java declares: {@code List<T>} or {@code T[]}. */
 	private Object decodeCollectionAttribute(Attribute attribute, Object raw, Connection connection)
 			throws SQLException {
-		Shape.CollectionOf collection = (Shape.CollectionOf) attribute.shape();
+		CollectionType collection = attribute.collection();
 		requireNotOfCollections(attribute, collection);
 		AppliedConverter applied = attribute.converter();
 		Class<?> received = applied != null ? applied.databaseType() : attribute.javaElementType();
@@ -1366,7 +1353,7 @@ public final class TypeBinding {
 
 		List<Object> decoded = new ArrayList<>(source.length);
 		// a scalar element received by its type (#596)
-		OracleType elementType = collection.scalarType();
+		OracleType elementType = attribute.type();
 		for (Object element : source) {
 			if (applied != null) {
 				decoded.add(withContext(attribute, () -> applied.fromDatabase(elementType == null
@@ -1374,7 +1361,7 @@ public final class TypeBinding {
 						: elementType.received(element, received, attribute.conversion(), connection))));
 			} else if (element == null) {
 				decoded.add(null);
-			} else if (collection.element() != null) {
+			} else if (collection.compositeElement() != null) {
 				decoded.add(attribute.nested().fromStruct((Struct) element, connection));
 			} else {
 				// named by its attribute, as a scalar attribute is: a LOB gone, of a RECORD's collection, says why (#529)
