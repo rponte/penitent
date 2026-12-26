@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import io.github.rponte.penitent.internal.binding.ArrayBinder;
 import io.github.rponte.penitent.PlsqlBlock;
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.PlsqlOut;
@@ -302,7 +303,7 @@ final class BlockCall {
 				output ? JavaTarget.ofBlockOutput(parameter, name, applied) : null,
 				cursor || declared != null ? null
 						: CallPlan.blockTypeOf(sent, BooleanStrategy.declaresLiterals(literals)),
-				cursor || declared != null ? null : CallPlan.blockFlagOf(literals));
+				cursor || declared != null ? null : CallPlan.blockFlagOf(literals), new ArrayBinder.Held());
 	}
 
 	/** The slot of {@code :result}: a cursor, the type {@code resultType} names, or a scalar by its Java type. */
@@ -315,7 +316,8 @@ final class BlockCall {
 				method.getAnnotation(PlsqlBoolean.class), applied, received, ReturnType.of(method),
 				ReturnType.genericOf(method), declared, JavaTarget.ofReturn(method, types.converters()),
 				!cursor && declared == null ? resultTypeOf(method) : null,
-				cursor || declared != null ? null : CallPlan.blockFlagOf(method.getAnnotation(PlsqlBoolean.class)));
+				cursor || declared != null ? null : CallPlan.blockFlagOf(method.getAnnotation(PlsqlBoolean.class)),
+				new ArrayBinder.Held());
 	}
 
 

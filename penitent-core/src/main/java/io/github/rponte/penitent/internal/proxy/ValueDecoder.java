@@ -11,6 +11,7 @@ import java.util.List;
 
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.binding.ArrayBinder;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
@@ -122,58 +123,67 @@ final class ValueDecoder {
 		}
 		Object[] raw = OracleArrays.elements(array, received);
 		received(log, slot, raw);
-		return decodeElements(raw, type, javaElement, applied, target.literals(), connection);
+		return readerOf(((CallPlan.RoutineSlot) slot).arrays(), type, javaElement, applied, target.literals())
+				.read(raw, connection);
 	}
 
 	/**
-	 * The elements of one level. An inner collection is a {@code List}, or an array if Java declares
-	 * one, decoded with the element type of that level.
+	 * The binder that reads {@code type} into {@code javaElement}, kept in {@code held}, its slot's (#624): made on the
+	 * first read, and again only for another collection.
 	 */
-	Object decodeElements(Object[] raw, CollectionType type, java.lang.reflect.Type javaElement,
-			AppliedConverter applied, PlsqlBoolean literals, Connection connection) throws SQLException {
-		Class<?> javaClass = classOf(javaElement);
-		List<Object> result = new ArrayList<>(raw.length);
-		// the elements' flag by their type, once for the collection (#457): a BOOLEAN's has no literals, whatever
-		// @PlsqlBoolean declares, only its nullAs (#556). A number's literal that is not a number, which validate
-		// refuses for a routine (#559), fails as each element is read, as it did
-		BooleanStrategy conversion;
-		try {
-			conversion = type.flagOf(literals);
-		} catch (ScalarCodec.ConversionException e) {
-			// read as text, whose literals the elements then fail to match, as they are read
-			conversion = BooleanStrategy.text(literals);
-		}
-
-		// a scalar element received by its type (#596)
-		OracleType elementType = type.scalarType();
-		for (Object element : raw) {
-			if (applied != null) {
-				result.add(applied.fromDatabase(elementType == null
-						? ScalarCodec.decode(element, applied.databaseType(), conversion, connection)
-						: elementType.received(element, applied.databaseType(), conversion, connection)));
-			} else if (element == null) {
-				// a scalar's NULL as the conversion reads it: a flag's nullAs (#197); otherwise null
-				result.add(type.holdsScalars() ? elementType.received(null, javaClass, conversion, connection) : null);
-			} else if (type.collectionElement() != null && element instanceof Array inner) {
-				java.lang.reflect.Type innerElement = RoutineMetadata.elementTypeOf(javaElement);
-				List<?> decoded = (List<?>) decodeElements(OracleArrays.elements(inner, classOf(innerElement)),
-						type.collectionElement(), innerElement, null, literals, connection);
-				result.add(javaClass.isArray() ? toJavaArray(decoded, javaClass.getComponentType()) : decoded);
-			} else if (element instanceof Struct struct) {
-				result.add(types.binding(javaClass, type.compositeElement(), connection).fromStruct(struct, connection));
-			} else {
-				result.add(elementType.received(element, javaClass, conversion, connection));
-			}
-		}
-		return result;
+	ArrayBinder readerOf(ArrayBinder.Held held, CollectionType type, java.lang.reflect.Type javaElement,
+			AppliedConverter applied, PlsqlBoolean literals) {
+		ArrayBinder kept = held.of(type);
+		return kept != null ? kept : held.keep(reader(type, javaElement, applied, literals, null));
 	}
 
-	private static Object toJavaArray(List<?> values, Class<?> component) {
-		Object array = java.lang.reflect.Array.newInstance(component, values.size());
-		for (int i = 0; i < values.size(); i++) {
-			java.lang.reflect.Array.set(array, i, values.get(i));
+	/**
+	 * The elements of one level, read into a {@code List}, or an array of {@code asArrayOf}. An inner collection is a
+	 * {@code List}, or an array if Java declares one, read with the element type of that level. The elements' flag by
+	 * their type, once for the collection (#457): a BOOLEAN's has no literals, whatever {@code @PlsqlBoolean}
+	 * declares, only its nullAs (#556). A number's literal that is not a number, which validate refuses for a routine
+	 * (#559), fails as each element is read, as it did: read as text, whose literals the elements then fail to match.
+	 * A scalar element is received by its type (#596); a scalar's NULL as the conversion reads it, a flag's nullAs
+	 * (#197); a composite one, told by its value, by its class's binding.
+	 */
+	private ArrayBinder reader(CollectionType type, java.lang.reflect.Type javaElement, AppliedConverter applied,
+			PlsqlBoolean literals, Class<?> asArrayOf) {
+		Class<?> javaClass = classOf(javaElement);
+		BooleanStrategy flag;
+		try {
+			flag = type.flagOf(literals);
+		} catch (ScalarCodec.ConversionException e) {
+			flag = BooleanStrategy.text(literals);
 		}
-		return array;
+		BooleanStrategy conversion = flag;
+		OracleType elementType = type.scalarType();
+		ArrayBinder.ElementReader read;
+		if (applied != null) {
+			read = (element, connection) -> applied.fromDatabase(elementType == null
+					? ScalarCodec.decode(element, applied.databaseType(), conversion, connection)
+					: elementType.received(element, applied.databaseType(), conversion, connection));
+		} else {
+			java.lang.reflect.Type innerElement = type.collectionElement() == null ? null
+					: RoutineMetadata.elementTypeOf(javaElement);
+			ArrayBinder inner = type.collectionElement() == null ? null
+					: reader(type.collectionElement(), innerElement, null, literals,
+							javaClass.isArray() ? javaClass.getComponentType() : null);
+			Class<?> innerClass = classOf(innerElement);
+			boolean holdsScalars = type.holdsScalars();
+			read = (element, connection) -> {
+				if (element == null) {
+					return holdsScalars ? elementType.received(null, javaClass, conversion, connection) : null;
+				}
+				if (inner != null && element instanceof Array array) {
+					return inner.read(OracleArrays.elements(array, innerClass), connection);
+				}
+				if (element instanceof Struct struct) {
+					return types.binding(javaClass, type.compositeElement(), connection).fromStruct(struct, connection);
+				}
+				return elementType.received(element, javaClass, conversion, connection);
+			};
+		}
+		return ArrayBinder.forReading(type, read, asArrayOf);
 	}
 
 	/** @param source what returns the value: the routine, or the block's {@code :result} */
