@@ -1140,10 +1140,8 @@ public final class TypeBinding {
 					+ " is INDEX BY, and the driver would write it starting at index 0, not 1. Declare the field with"
 					+ " a TABLE OF collection");
 		}
-		if (asOutput && attribute.array().booleans()) {
-			// written as a stub's value, which is not sent, checked all the same, unlike a parameter's (#615)
-			session.driver().requireBooleanElementsSent(null, collection.bindName());
-		}
+		// sent, its BOOLEAN elements are checked against the driver, as a parameter's; written as a stub's value, which
+		// is not sent, they are not (#615)
 		return attribute.array().write(raw, null, session, connection, asOutput);
 	}
 

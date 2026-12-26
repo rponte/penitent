@@ -31,6 +31,9 @@ class StubRecordBooleanTest {
 	record Flagged(Long id, Boolean active) {
 	}
 
+	record Ballot(Long id, List<Boolean> votes) {
+	}
+
 	@PlsqlPackage("SRB_PKG")
 	interface Flags {
 		@PlsqlRoutine("FLAGGED_OF")
@@ -38,6 +41,9 @@ class StubRecordBooleanTest {
 
 		@PlsqlRoutine("BOOLS_OF")
 		List<Boolean> boolsOf(BigDecimal id);
+
+		@PlsqlRoutine("BALLOT_OF")
+		Ballot ballotOf(BigDecimal id);
 	}
 
 	private static DataSource dataSource;
@@ -48,11 +54,13 @@ class StubRecordBooleanTest {
 	static void startDatabase() {
 		TestDatabase.execute(TestDatabase.pool(),
 				"CREATE OR REPLACE PACKAGE srb_pkg AS TYPE flagged IS RECORD (id NUMBER, active BOOLEAN);"
-						+ " TYPE bools IS TABLE OF BOOLEAN; FUNCTION flagged_of(p_id NUMBER) RETURN flagged;"
-						+ " FUNCTION bools_of(p_id NUMBER) RETURN bools; END;",
+						+ " TYPE bools IS TABLE OF BOOLEAN; TYPE ballot IS RECORD (id NUMBER, votes bools);"
+						+ " FUNCTION flagged_of(p_id NUMBER) RETURN flagged;"
+						+ " FUNCTION bools_of(p_id NUMBER) RETURN bools; FUNCTION ballot_of(p_id NUMBER) RETURN ballot; END;",
 				"CREATE OR REPLACE PACKAGE BODY srb_pkg AS FUNCTION flagged_of(p_id NUMBER) RETURN flagged IS"
 						+ " BEGIN RAISE_APPLICATION_ERROR(-20552, 'real'); END;"
 						+ " FUNCTION bools_of(p_id NUMBER) RETURN bools IS BEGIN RAISE_APPLICATION_ERROR(-20552, 'real'); END;"
+						+ " FUNCTION ballot_of(p_id NUMBER) RETURN ballot IS BEGIN RAISE_APPLICATION_ERROR(-20552, 'real'); END;"
 						+ " END;");
 		dataSource = PlsqlMocks.wrap(TestDatabase.pool());
 	}
@@ -90,5 +98,16 @@ class StubRecordBooleanTest {
 
 		assertThat(PlsqlPackages.create(Flags.class, dataSource).boolsOf(BigDecimal.ONE)).containsExactly(true, null,
 				false);
+	}
+
+	@Test
+	@DisplayName("a RECORD's TABLE OF BOOLEAN field: true, null and false, written by the stub and read by the call,"
+			+ " any driver")
+	void record_table_of_boolean_field() {
+		Flags mock = mocks.mock(Flags.class);
+		when(mock.ballotOf(BigDecimal.ONE)).thenReturn(new Ballot(1L, Arrays.asList(true, null, false)));
+
+		assertThat(PlsqlPackages.create(Flags.class, dataSource).ballotOf(BigDecimal.ONE))
+				.isEqualTo(new Ballot(1L, Arrays.asList(true, null, false)));
 	}
 }
