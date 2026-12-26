@@ -27,7 +27,8 @@ package io.github.rponte.penitent.internal.convert;
  * <b>addressing</b> moves: the collection's name comes from {@code ALL_ARGUMENTS}, the element's from
  * {@code ALL_COLL_TYPES}/{@code ALL_PLSQL_COLL_TYPES}.
  */
-public record CompositeType(Kind kind, String schema, String container, String simpleName, String bindName) {
+public record CompositeType(Kind kind, String schema, String container, String simpleName, String bindName)
+		implements OracleTypeDescription {
 
 	public enum Kind {
 		OBJECT, PLSQL_RECORD, ROWTYPE
