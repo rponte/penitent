@@ -37,6 +37,10 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 	public record Holder(Long id, List<Boolean> flags) {
 	}
 
+	/** Its elements' NULL read as false, as a collection's that a routine returns is (#623). */
+	public record NullFalseHolder(Long id, @PlsqlBoolean(nullAs = PlsqlBoolean.NullAs.FALSE) List<Boolean> flags) {
+	}
+
 	@PlsqlPackage("BCT_PKG")
 	interface Flags {
 		@PlsqlRoutine("BOOLS_SENT") String boolsSent(List<Boolean> flags);
@@ -54,6 +58,9 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 		@PlsqlRoutine("REC_OF") Holder recordOf();
 		@PlsqlRoutine("OBJ_SENT") String objectSent(Holder holder);
 		@PlsqlRoutine("OBJ_OF") Holder objectOf();
+		@PlsqlRoutine("NUMS_OF") @PlsqlBoolean(nullAs = PlsqlBoolean.NullAs.FALSE) List<Boolean> numsOfNullFalse();
+		@PlsqlRoutine("REC_OF") NullFalseHolder recordOfNullFalse();
+		@PlsqlRoutine("OBJ_OF") NullFalseHolder objectOfNullFalse();
 	}
 
 	/** Only reads collections of BOOLEAN: right with every driver, so never refused. */
@@ -232,5 +239,16 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 		assertThat(flags.textsSent(Arrays.asList(true, null, false))).isEqualTo("Y,NULL,N");
 		assertThat(flags.textsSentSn(Arrays.asList(true, null, false))).isEqualTo("S,NULL,N");
 		assertThat(flags.textsOfSn()).containsExactly(true, null, false);
+	}
+
+	@Test
+	@DisplayName("a collection attribute's NULL element read through its nullAs, as a returned collection's is: a RECORD's"
+			+ " TABLE OF BOOLEAN and an OBJECT's TABLE OF NUMBER (#623)")
+	void null_element_of_an_attribute_read_through_null_as() {
+		assertThat(flags.boolsOfSn()).containsExactly(true, false, false);
+		assertThat(flags.numsOfNullFalse()).containsExactly(true, false, false);
+
+		assertThat(flags.recordOfNullFalse()).isEqualTo(new NullFalseHolder(1L, Arrays.asList(true, false, false)));
+		assertThat(flags.objectOfNullFalse()).isEqualTo(new NullFalseHolder(1L, Arrays.asList(true, false, false)));
 	}
 }

@@ -1182,9 +1182,9 @@ public final class TypeBinding {
 
 	/**
 	 * How an element of {@code attribute}, a collection, is read (#624), into what Java declares, {@code List<T>} or
-	 * {@code T[]}: through its converter, {@code null} included; {@code null} as it is; a composite one by the
-	 * attribute's binding; any other received by its type (#596), named by its attribute, as a scalar attribute is: a
-	 * LOB gone, of a RECORD's collection, says why (#529).
+	 * {@code T[]}: through its converter, {@code null} included; a composite one by the attribute's binding, {@code null}
+	 * as it is; any other received by its type (#596), {@code null} included, through the flag's nullAs (#623), named by
+	 * its attribute, as a scalar attribute is: a LOB gone, of a RECORD's collection, says why (#529).
 	 */
 	private ArrayBinder.ElementReader readerOf(Attribute attribute) {
 		OracleType elementType = attribute.type();
@@ -1199,9 +1199,9 @@ public final class TypeBinding {
 			return (element, connection) -> element == null ? null
 					: attribute.nested().fromStruct((Struct) element, connection);
 		}
-		return (element, connection) -> element == null ? null
-				: withContext(attribute, () -> elementType.received(element, attribute.javaElementType(),
-						attribute.conversion(), connection));
+		// a NULL element too, as the conversion reads it: a flag's nullAs, as a parameter's element (#623)
+		return (element, connection) -> withContext(attribute, () -> elementType.received(element,
+				attribute.javaElementType(), attribute.conversion(), connection));
 	}
 
 	/**
