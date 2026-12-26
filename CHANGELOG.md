@@ -215,6 +215,10 @@ All notable changes to this project are listed here. The format follows
   ([#615](https://github.com/rponte/penitent/issues/615)). Those drivers refused it with the message of
   [#224](https://github.com/rponte/penitent/issues/224), as if its value were sent, which it is not. A RECORD with such
   a field sent to a routine is still refused with them.
+- A `SQLException` the driver reports while reading a nested object's attributes or a collection attribute's
+  elements is kept as the cause of the `PlsqlMappingException` that names the attribute
+  ([#628](https://github.com/rponte/penitent/issues/628)), with its error code and its trace. Only its message was
+  kept.
 - A stub that returns a package RECORD with a `BOOLEAN` field writes the field as `TRUE`, `FALSE` or `NULL`
   ([#557](https://github.com/rponte/penitent/issues/557)). It was written as `1` or `0`, as the value the core binds,
   and the mocked body failed to compile with `PLS-00306`.
