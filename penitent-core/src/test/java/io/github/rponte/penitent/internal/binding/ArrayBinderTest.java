@@ -89,4 +89,42 @@ class ArrayBinderTest {
 				.hasMessage("an element of APP.MATRIX_T is a collection (APP.NUMBERS_T), but the Java element is"
 						+ " java.lang.String; send a List or an array");
 	}
+
+	@Test
+	@DisplayName("read: each element by its reader, into a List, or into the array Java declares")
+	void read() throws Exception {
+		ArrayBinder.ElementReader twice = (element, connection) -> element == null ? null : (Integer) element * 2;
+
+		assertThat(ArrayBinder.forReading(NUMBERS, twice, null).read(new Object[] { 1, null, 3 }, null))
+				.isEqualTo(java.util.Arrays.asList(2, null, 6));
+		assertThat(ArrayBinder.forReading(NUMBERS, twice, Integer.class).read(new Object[] { 1, null, 3 }, null))
+				.isEqualTo(new Integer[] { 2, null, 6 });
+	}
+
+	@Test
+	@DisplayName("a binder made to read does not write, and one made to write does not read")
+	void one_side() {
+		ArrayBinder reads = ArrayBinder.forReading(NUMBERS, (element, connection) -> element, null);
+		ArrayBinder writes = new ArrayBinder(NUMBERS, WHERE, ArrayBinder.scalar(OracleType.of(NUMBERS.scalar()),
+				(e, index) -> e), false, literals -> sent -> sent, value -> new PlsqlMappingException("no"));
+
+		assertThatThrownBy(() -> reads.write(List.of(1), null, null, null, false))
+				.isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> writes.read(new Object[0], null)).isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	@DisplayName("a slot's binder: none until one is kept; the one kept for its collection; none for another one, as"
+			+ " one described again")
+	void held() {
+		ArrayBinder.Held held = new ArrayBinder.Held();
+		CollectionType again = new CollectionType("APP.NUMBERS_T", OracleScalar.of("NUMBER"));
+		ArrayBinder made = ArrayBinder.forReading(NUMBERS, (element, connection) -> element, null);
+
+		assertThat(held.of(NUMBERS)).isNull();
+		assertThat(held.keep(made)).isSameAs(made);
+		assertThat(held.of(NUMBERS)).isSameAs(made);
+		assertThat(again).isEqualTo(NUMBERS);
+		assertThat(held.of(again)).isNull();
+	}
 }

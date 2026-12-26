@@ -2,7 +2,9 @@ package io.github.rponte.penitent.internal.binding;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
@@ -15,11 +17,12 @@ import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.dialect.Session;
 
 /**
- * Writes a collection's elements, the one walk of every path that writes a collection (#614): a parameter's, a return
- * value's, a stub's, a block's and an attribute's. Made once per collection and kept, with its element's writer picked
- * from the element's description, a scalar, a composite or another collection, and not asked again for each element.
- * What a path does its own way, how it frames a refusal, how it writes a composite element, the form of a boolean, is
- * given as it is made.
+ * Writes and reads a collection's elements, the one walk of every path that writes or reads a collection (#614, #624):
+ * a parameter's, a return value's, a stub's, a block's and an attribute's. Made once and kept, with its element's
+ * writer and reader picked from the element's description, a scalar, a composite or another collection, and not asked
+ * again for each element. What a path does its own way, how it frames a refusal, how it writes or reads a composite
+ * element, the form of a boolean, the Java type it reads into, is given as it is made. A binder that only reads, as a
+ * routine's output is read, is made for the Java side that reads it: see {@link Held}.
  */
 public final class ArrayBinder {
 
@@ -32,6 +35,12 @@ public final class ArrayBinder {
 		Object write(Object element, int index, Where.Elements where, PlsqlBoolean literals,
 				UnaryOperator<Object> encoding, Session session, Connection connection, boolean asOutput)
 				throws SQLException;
+	}
+
+	/** How an element the driver gave, {@code null} included, is read into Java: picked once, as the binder is made. */
+	@FunctionalInterface
+	public interface ElementReader {
+		Object read(Object element, Connection connection) throws SQLException;
 	}
 
 	/** A refusal of the value at {@code index} alone, framed with where the collection is. */
@@ -50,9 +59,21 @@ public final class ArrayBinder {
 	private final Function<PlsqlBoolean, UnaryOperator<Object>> encodingOf;
 	/** The refusal of a value that is neither an array nor a {@code Collection}. */
 	private final Function<Object, RuntimeException> notACollection;
+	/** How an element is read, or {@code null} for a binder that only writes. */
+	private final ElementReader reader;
+	/** The component of the Java array the elements are read into, or {@code null} for a {@code List}. */
+	private final Class<?> asArrayOf;
 
 	public ArrayBinder(CollectionType type, Where.Elements where, Element element, boolean booleans,
 			Function<PlsqlBoolean, UnaryOperator<Object>> encodingOf, Function<Object, RuntimeException> notACollection) {
+		this(type, where, element, booleans, encodingOf, notACollection, null, null);
+	}
+
+	private ArrayBinder(CollectionType type, Where.Elements where, Element element, boolean booleans,
+			Function<PlsqlBoolean, UnaryOperator<Object>> encodingOf, Function<Object, RuntimeException> notACollection,
+			ElementReader reader, Class<?> asArrayOf) {
+		this.reader = reader;
+		this.asArrayOf = asArrayOf;
 		this.type = type;
 		this.bindName = type.bindName();
 		this.where = where;
@@ -60,6 +81,18 @@ public final class ArrayBinder {
 		this.booleans = booleans;
 		this.encodingOf = encodingOf;
 		this.notACollection = notACollection;
+	}
+
+	/** A binder of {@code type} that only reads, each element by {@code reader}, into a {@code List}, or an array of
+	 * {@code asArrayOf} if it is not {@code null}. */
+	public static ArrayBinder forReading(CollectionType type, ElementReader reader, Class<?> asArrayOf) {
+		return new ArrayBinder(type, null, null, false, null, null, reader, asArrayOf);
+	}
+
+	/** This binder, which also reads, each element by {@code reader}, into a {@code List}, or an array of
+	 * {@code asArrayOf} if it is not {@code null}. */
+	public ArrayBinder reading(ElementReader reader, Class<?> asArrayOf) {
+		return new ArrayBinder(type, where, element, booleans, encodingOf, notACollection, reader, asArrayOf);
 	}
 
 	/** The collection it writes. */
@@ -79,6 +112,9 @@ public final class ArrayBinder {
 	 */
 	public Object write(Object value, PlsqlBoolean literals, Session session, Connection connection, boolean asOutput)
 			throws SQLException {
+		if (element == null) {
+			throw new IllegalStateException("a binder made to read " + bindName + " does not write it");
+		}
 		if (!asOutput && booleans) {
 			session.driver().requireBooleanElementsSent(null, bindName);
 		}
@@ -92,6 +128,51 @@ public final class ArrayBinder {
 			encoded[i] = element.write(elements[i], i, where, literals, encoding, session, connection, asOutput);
 		}
 		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, bindName), encoded);
+	}
+
+	/**
+	 * The elements the driver gave, {@code raw}, as Java reads them: each by its reader, into a {@code List}, or the
+	 * array Java declares.
+	 */
+	public Object read(Object[] raw, Connection connection) throws SQLException {
+		if (reader == null) {
+			throw new IllegalStateException("a binder made to write " + bindName + " does not read it");
+		}
+		List<Object> read = new ArrayList<>(raw.length);
+		for (Object element : raw) {
+			read.add(reader.read(element, connection));
+		}
+		if (asArrayOf == null) {
+			return read;
+		}
+		Object array = java.lang.reflect.Array.newInstance(asArrayOf, read.size());
+		for (int i = 0; i < read.size(); i++) {
+			java.lang.reflect.Array.set(array, i, read.get(i));
+		}
+		return array;
+	}
+
+	/**
+	 * The binder a plan's slot reads its collection with, kept with the slot (#624): the slot holds the Java side, the
+	 * element's type, its converter and its {@code @PlsqlBoolean}, and the collection comes with each call. Made on the
+	 * first read and kept; made again only for another collection, as one described again, or a block's type resolved
+	 * in another session's schema. Nothing is looked up by a key on a call.
+	 */
+	public static final class Held {
+
+		private volatile ArrayBinder binder;
+
+		/** The binder kept for {@code type}, or {@code null} if none is, or the one kept is for another collection. */
+		public ArrayBinder of(CollectionType type) {
+			ArrayBinder kept = binder;
+			return kept != null && kept.type == type ? kept : null;
+		}
+
+		/** Keeps {@code made}, made for its collection, and returns it. */
+		public ArrayBinder keep(ArrayBinder made) {
+			binder = made;
+			return made;
+		}
 	}
 
 	/** {@code value}'s elements, if it is an array or a {@code Collection}; {@code null} if it is neither. */
