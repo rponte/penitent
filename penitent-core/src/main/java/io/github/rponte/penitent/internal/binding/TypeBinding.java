@@ -74,12 +74,19 @@ public final class TypeBinding {
 	 */
 	private record Attribute(int attrNo, String oracleName, String oracleType, String javaName, Class<?> javaType,
 			Class<?> javaElementType, Method reader, Method writer, BooleanStrategy conversion, OracleTypeDescription description,
-			AppliedConverter converter, TypeBinding nested, OracleScalar scalar, Where.Attribute where, OracleType type) {
+			AppliedConverter converter, TypeBinding nested, OracleScalar scalar, Where.Attribute where, OracleType type,
+			ArrayBinder array) {
 
 		/** The same attribute, with the binding of its composite, or of its collection's element. */
 		Attribute with(TypeBinding binding) {
 			return new Attribute(attrNo, oracleName, oracleType, javaName, javaType, javaElementType, reader, writer,
-					conversion, description, converter, binding, scalar, where, type);
+					conversion, description, converter, binding, scalar, where, type, array);
+		}
+
+		/** The same attribute, a collection, with the binder that writes its elements (#614). */
+		Attribute with(ArrayBinder binder) {
+			return new Attribute(attrNo, oracleName, oracleType, javaName, javaType, javaElementType, reader, writer,
+					conversion, description, converter, nested, scalar, where, type, binder);
 		}
 
 		boolean isComposite() {
@@ -133,7 +140,8 @@ public final class TypeBinding {
 		this.javaType = javaType;
 		this.type = type;
 		this.oracleTypeName = type.qualifiedBindName();
-		this.attributes = attributes;
+		// a collection's binder, made once with the binding, its composite element's binding in place (#614)
+		this.attributes = attributes.stream().map(a -> a.isCollection() ? a.with(arrayOf(a)) : a).toList();
 		this.recordConstructor = recordConstructor;
 		this.empty = empty;
 	}
@@ -662,7 +670,7 @@ public final class TypeBinding {
 					attr.description(), applied, null, attr.scalar(),
 					new Where.Attribute(attr.name(), type.qualifiedBindName().replace("\"", "")),
 					attr.description() instanceof CollectionType collection ? OracleType.of(elementScalar(collection))
-							: attr.scalar() == null ? null : OracleType.of(attr.scalar())));
+							: attr.scalar() == null ? null : OracleType.of(attr.scalar()), null));
 		}
 
 		if (!mismatched.isEmpty()) {
@@ -1106,22 +1114,6 @@ public final class TypeBinding {
 	}
 
 	/**
-	 * An element of a collection attribute, written by its type (#586, #608): sent, encoded by the attribute's
-	 * {@code encoding}, checked, then a local time zone's bytes or a temporary LOB; a refusal of the value alone framed
-	 * with the attribute, as before.
-	 */
-	private Object elementWritten(Attribute attribute, OracleType elementType, Where.Elements where, int index,
-			Object element, java.util.function.UnaryOperator<Object> encoding, Session session, Connection connection)
-			throws SQLException {
-		try {
-			return elementType.toStructOrArray(element, where, index, encoding, session, connection);
-		} catch (ScalarCodec.ConversionException e) {
-			throw new ScalarCodec.ConversionException("attribute " + attribute.oracleName() + " of " + oracleTypeName
-					+ ": " + e.getMessage() + temporaryLobGone(e), e);
-		}
-	}
-
-	/**
 	 * A scalar attribute's value, written by its type (#584): sent, encoded with the attribute's boolean strategy,
 	 * checked, then a local time zone's bytes or a temporary LOB, as the type needs. A value of another kind than the
 	 * attribute's is converted in Java, or refused, whatever the session (#199); a refusal of the value alone, such as
@@ -1148,44 +1140,45 @@ public final class TypeBinding {
 					+ " is INDEX BY, and the driver would write it starting at index 0, not 1. Declare the field with"
 					+ " a TABLE OF collection");
 		}
-		// the element's type, resolved once with the binding, not a scalar made on each call
-		if (attribute.type().declared().isBoolean()) {
+		if (asOutput && attribute.array().booleans()) {
+			// written as a stub's value, which is not sent, checked all the same, unlike a parameter's (#615)
 			session.driver().requireBooleanElementsSent(null, collection.bindName());
 		}
-		Object[] source = toArray(attribute, raw);
-		Object[] encoded = new Object[source.length];
-		Where.Elements where = new Where.Elements(attribute.where());
-		OracleType elementType = attribute.type();
-		// the element inherits the attribute's conversion, this path's form of a boolean: that is how a List<Enum>
-		// becomes a VARCHAR2_LIST
-		java.util.function.UnaryOperator<Object> encoding = sent -> ScalarCodec.encode(sent, attribute.conversion());
+		return attribute.array().write(raw, null, session, connection, asOutput);
+	}
 
-		for (int i = 0; i < source.length; i++) {
-			Object element = source[i];
-			int index = i;
-			if (attribute.converter() != null) {
-				// a LOB element in a temporary LOB, as a LOB attribute (#509), by its type (#586, #608)
-				encoded[i] = elementWritten(attribute, elementType, where, index,
-						withContext(attribute, () -> attribute.converter().toDatabase(element)), encoding, session,
-						connection);
-			} else if (source[i] == null) {
-				// a RECORD element goes as one of NULL fields, as a RECORD field does (#368)
-				if (collection.compositeElement() != null) {
-					attribute.nested().requireNullable(where.at(i), connection);
-					encoded[i] = attribute.nested().emptyStruct(connection);
-				} else {
-					encoded[i] = null;
+	/**
+	 * The binder of {@code attribute}, a collection (#614), its element's type resolved once with the binding: an
+	 * element a converter writes, {@code null} included, then by its type; a RECORD element that is {@code null} as one
+	 * of {@code NULL} fields, as a RECORD field is (#368); a composite one by the attribute's binding; any other by its
+	 * type, in the attribute's conversion, this path's form of a boolean: that is how a {@code List<Enum>} becomes a
+	 * {@code VARCHAR2_LIST}. A LOB element goes in a temporary LOB, as a LOB attribute (#509), by its type (#586, #608);
+	 * a refusal of the value alone framed with the attribute.
+	 */
+	private ArrayBinder arrayOf(Attribute attribute) {
+		CollectionType collection = attribute.collection();
+		OracleType elementType = attribute.type();
+		ArrayBinder.Framing framing = (e, index) -> new ScalarCodec.ConversionException("attribute "
+				+ attribute.oracleName() + " of " + oracleTypeName + ": " + e.getMessage() + temporaryLobGone(e), e);
+		ArrayBinder.Element element;
+		if (attribute.converter() != null) {
+			element = (value, index, where, literals, encoding, session, connection, asOutput) -> ArrayBinder.written(
+					elementType, withContext(attribute, () -> attribute.converter().toDatabase(value)), index, where,
+					encoding, session, connection, framing);
+		} else if (collection.compositeElement() != null) {
+			element = (value, index, where, literals, encoding, session, connection, asOutput) -> {
+				if (value == null) {
+					attribute.nested().requireNullable(where.at(index), connection);
+					return attribute.nested().emptyStruct(connection);
 				}
-			} else if (collection.compositeElement() != null) {
-				encoded[i] = attribute.nested().toStruct(source[i], connection, asOutput);
-			} else {
-				// a LOB element in a temporary LOB, as a LOB attribute (#509), by its type (#586, #608)
-				encoded[i] = elementWritten(attribute, elementType, where, index, element, encoding, session,
-						connection);
-			}
+				return attribute.nested().toStruct(value, connection, asOutput);
+			};
+		} else {
+			element = ArrayBinder.scalar(elementType, framing);
 		}
-		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, collection.bindName()),
-				encoded);
+		java.util.function.UnaryOperator<Object> encoding = sent -> ScalarCodec.encode(sent, attribute.conversion());
+		return new ArrayBinder(collection, new Where.Elements(attribute.where()), element,
+				elementType.declared().isBoolean(), literals -> encoding, raw -> notACollection(attribute, raw));
 	}
 
 	/**
@@ -1201,23 +1194,16 @@ public final class TypeBinding {
 	}
 
 	private Object[] toArray(Attribute attribute, Object raw) {
-		if (raw instanceof java.util.Collection<?> collection) {
-			return collection.toArray();
+		Object[] elements = ArrayBinder.elementsOf(raw);
+		if (elements == null) {
+			throw notACollection(attribute, raw);
 		}
-		if (raw instanceof Object[] array) {
-			return array;
-		}
-		if (raw.getClass().isArray()) {
-			int length = java.lang.reflect.Array.getLength(raw);
-			Object[] boxed = new Object[length];
-			for (int i = 0; i < length; i++) {
-				boxed[i] = java.lang.reflect.Array.get(raw, i);
-			}
-			return boxed;
-		}
-		throw new PlsqlMappingException(attribute.oracleName() + " of " + oracleTypeName
-				+ " is a collection in Oracle; declare List<T> or T[] in Java, not "
-				+ raw.getClass().getSimpleName());
+		return elements;
+	}
+
+	private PlsqlMappingException notACollection(Attribute attribute, Object raw) {
+		return new PlsqlMappingException(attribute.oracleName() + " of " + oracleTypeName
+				+ " is a collection in Oracle; declare List<T> or T[] in Java, not " + raw.getClass().getSimpleName());
 	}
 
 	/** {@link Struct} → Java. */
