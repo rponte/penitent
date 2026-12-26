@@ -36,6 +36,14 @@ final class StructBinder {
 	private final Constructor<?> recordConstructor;
 	/** The type with every field {@code NULL}, sent where Java has {@code null} for it: none for an OBJECT (#368). */
 	private final EmptyRecord empty;
+	/** Each attribute's writer, in the order of {@link #attributes}, picked once. */
+	private final Writer[] writers;
+
+	/** How an attribute's value, {@code null} included, is written into the {@code Struct}: picked once. */
+	@FunctionalInterface
+	private interface Writer {
+		Object write(Object raw, Connection connection, Session session, boolean asOutput) throws SQLException;
+	}
 
 	StructBinder(TypeBinding shape, Class<?> javaType, CompositeType type, List<TypeBinding.Attribute> attributes,
 			int width, Constructor<?> recordConstructor, EmptyRecord empty) {
@@ -48,6 +56,7 @@ final class StructBinder {
 		this.empty = empty;
 		// a collection's binder, made once with the binding, its composite element's binding in place (#614)
 		this.attributes = attributes.stream().map(a -> a.isCollection() ? a.with(arrayOf(a)) : a).toList();
+		this.writers = this.attributes.stream().map(this::writerOf).toArray(Writer[]::new);
 	}
 
 	/**
@@ -62,9 +71,9 @@ final class StructBinder {
 		// as wide as the type: an attribute the class ignores goes NULL, which writesNull allowed
 		Object[] values = new Object[width];
 		Session session = Session.of(connection);
-		for (TypeBinding.Attribute attribute : attributes) {
-			values[attribute.attrNo() - 1] = encodeAttribute(attribute, read(source, attribute), connection, session,
-					asOutput);
+		for (int i = 0; i < writers.length; i++) {
+			TypeBinding.Attribute attribute = attributes.get(i);
+			values[attribute.attrNo() - 1] = writers[i].write(read(source, attribute), connection, session, asOutput);
 		}
 		shape.requireNotNullFilled(values, connection);
 		try {
@@ -96,27 +105,30 @@ final class StructBinder {
 				.toList().toString();
 	}
 
-	private Object encodeAttribute(TypeBinding.Attribute attribute, Object raw, Connection connection, Session session,
-			boolean asOutput) throws SQLException {
+	/**
+	 * The writer of {@code attribute}, picked once (#627): one a converter writes whole, {@code null} included, then by
+	 * its type; a composite, {@code null} as one of NULL fields, which is what NULL is for a record in PL/SQL (#368);
+	 * a collection by its binder; a scalar by its type. A {@code null} that is neither goes as {@code NULL}.
+	 */
+	private Writer writerOf(TypeBinding.Attribute attribute) {
 		if (attribute.converter() != null && !attribute.converter().elementWise()) {
-			return written(attribute, withContext(attribute, () -> attribute.converter().toDatabase(raw)), connection,
-					session);
-		}
-		if (raw == null) {
-			// a RECORD field goes as one of NULL fields, which is what NULL is for a record in PL/SQL (#368)
-			if (attribute.isComposite()) {
-				attribute.nested().requireNullable(attribute.where(), connection);
-				return attribute.nested().emptyStruct(connection);
-			}
-			return null;
+			return (raw, connection, session, asOutput) -> written(attribute,
+					withContext(attribute, () -> attribute.converter().toDatabase(raw)), connection, session);
 		}
 		if (attribute.isComposite()) {
-			return attribute.nested().toStruct(raw, connection, asOutput);
+			return (raw, connection, session, asOutput) -> {
+				if (raw == null) {
+					attribute.nested().requireNullable(attribute.where(), connection);
+					return attribute.nested().emptyStruct(connection);
+				}
+				return attribute.nested().toStruct(raw, connection, asOutput);
+			};
 		}
 		if (attribute.isCollection()) {
-			return encodeCollectionAttribute(attribute, raw, connection, session, asOutput);
+			return (raw, connection, session, asOutput) -> raw == null ? null
+					: encodeCollectionAttribute(attribute, raw, connection, session, asOutput);
 		}
-		return written(attribute, raw, connection, session);
+		return (raw, connection, session, asOutput) -> raw == null ? null : written(attribute, raw, connection, session);
 	}
 
 	/**
