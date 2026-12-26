@@ -1,6 +1,6 @@
 package io.github.rponte.penitent.mock.internal;
 
-import io.github.rponte.penitent.internal.metadata.CompositeType;
+import io.github.rponte.penitent.internal.convert.CompositeType;
 
 /**
  * What a connection in the test's edition answers to {@code unwrap}: the names its {@code %ROWTYPE} records go by

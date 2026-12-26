@@ -6,7 +6,7 @@ import java.sql.Struct;
 import java.util.List;
 
 import io.github.rponte.penitent.exception.PlsqlMappingException;
-import io.github.rponte.penitent.internal.metadata.CompositeType;
+import io.github.rponte.penitent.internal.convert.CompositeType;
 import io.github.rponte.penitent.internal.metadata.Dictionary;
 import io.github.rponte.penitent.internal.metadata.TypeDescription;
 import io.github.rponte.penitent.internal.metadata.TypeDescriptions;

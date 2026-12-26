@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 
 import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.convert.CompositeType;
 import io.github.rponte.penitent.internal.dialect.DictionaryQueries;
 import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.binding.OracleArrays;

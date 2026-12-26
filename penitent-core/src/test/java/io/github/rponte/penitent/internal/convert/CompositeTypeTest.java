@@ -1,11 +1,11 @@
-package io.github.rponte.penitent.internal.metadata;
+package io.github.rponte.penitent.internal.convert;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import io.github.rponte.penitent.internal.metadata.CompositeType.Kind;
+import io.github.rponte.penitent.internal.convert.CompositeType.Kind;
 
 /** The name the driver addresses each form by: {@code DriverAddressingTest} shows why. */
 class CompositeTypeTest {

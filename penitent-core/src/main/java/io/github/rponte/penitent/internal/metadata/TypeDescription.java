@@ -1,5 +1,6 @@
 package io.github.rponte.penitent.internal.metadata;
 
+import io.github.rponte.penitent.internal.convert.CompositeType;
 import java.util.List;
 
 /**

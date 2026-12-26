@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.ServiceLoader;
 
 import io.github.rponte.penitent.internal.log.CallLog;
-import io.github.rponte.penitent.internal.metadata.CompositeType;
+import io.github.rponte.penitent.internal.convert.CompositeType;
 
 /**
  * Where another module, such as {@code penitent-test}, gives the driver another name for a type on a connection. Every

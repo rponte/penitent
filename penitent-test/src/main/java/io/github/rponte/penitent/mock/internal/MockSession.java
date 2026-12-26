@@ -21,7 +21,7 @@ import javax.sql.DataSource;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlSettings;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
-import io.github.rponte.penitent.internal.metadata.CompositeType;
+import io.github.rponte.penitent.internal.convert.CompositeType;
 import io.github.rponte.penitent.internal.metadata.Dictionary;
 import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.proxy.RoutineInvocationHandler;

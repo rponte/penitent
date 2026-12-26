@@ -28,7 +28,7 @@ import io.github.rponte.penitent.internal.metadata.RoutineValidation;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.TextConversions;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
-import io.github.rponte.penitent.internal.metadata.CompositeType;
+import io.github.rponte.penitent.internal.convert.CompositeType;
 
 /**
  * The binding between a Java type and the rows of a {@code REF CURSOR}, matched by column name.

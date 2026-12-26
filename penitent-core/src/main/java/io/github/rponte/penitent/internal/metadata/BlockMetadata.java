@@ -15,6 +15,8 @@ import io.github.rponte.penitent.PlsqlParam;
 import io.github.rponte.penitent.PlsqlTransient;
 import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.convert.CollectionType;
+import io.github.rponte.penitent.internal.convert.CompositeType;
 import io.github.rponte.penitent.internal.metadata.Dictionary.ObjectName;
 
 /**

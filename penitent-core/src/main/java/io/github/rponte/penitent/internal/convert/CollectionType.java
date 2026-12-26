@@ -1,4 +1,4 @@
-package io.github.rponte.penitent.internal.metadata;
+package io.github.rponte.penitent.internal.convert;
 
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
