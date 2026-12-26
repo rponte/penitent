@@ -23,10 +23,12 @@ class OracleTypeDescriptionTest {
 	}
 
 	@Test
-	@DisplayName("a collection holds one element, a description, and its type resolved once")
+	@DisplayName("a collection holds one element, a description, as the dictionary lists it, its INDEX BY, and its"
+			+ " type resolved once")
 	void a_collection_holds_one_element() {
 		assertThat(Arrays.stream(CollectionType.class.getRecordComponents()).map(RecordComponent::getName))
-				.containsExactly("bindName", "element", "scalarType");
+				.containsExactly("bindName", "element", "elementTypeName", "indexBy",
+						"scalarType");
 		assertThat(CollectionType.class.getRecordComponents()[1].getType()).isEqualTo(OracleTypeDescription.class);
 	}
 
@@ -35,8 +37,8 @@ class OracleTypeDescriptionTest {
 	void the_elements_type() {
 		CollectionType numbers = new CollectionType("APP.NUMBERS_T", OracleScalar.of("NUMBER"));
 		CompositeType point = new CompositeType(CompositeType.Kind.OBJECT, "APP", null, "POINT_T", "POINT_T");
-		CollectionType points = new CollectionType("APP.POINTS_T", point);
-		CollectionType matrix = new CollectionType("APP.MATRIX_T", numbers);
+		CollectionType points = new CollectionType("APP.POINTS_T", point, "POINT_T", null);
+		CollectionType matrix = new CollectionType("APP.MATRIX_T", numbers, "NUMBERS_T", null);
 
 		assertThat(numbers.scalarType()).isInstanceOf(OracleNumber.class);
 		assertThat(points.scalarType()).isNull();
@@ -49,9 +51,9 @@ class OracleTypeDescriptionTest {
 	void told_by_its_class() {
 		CompositeType point = new CompositeType(CompositeType.Kind.OBJECT, "APP", null, "POINT_T", "POINT_T");
 		assertThat(kind(new CollectionType("APP.NAMES_T", OracleScalar.of("VARCHAR2")))).isEqualTo("scalar VARCHAR2");
-		assertThat(kind(new CollectionType("APP.POINTS_T", point))).isEqualTo("composite POINT_T");
+		assertThat(kind(new CollectionType("APP.POINTS_T", point, "POINT_T", null))).isEqualTo("composite POINT_T");
 		assertThat(kind(new CollectionType("APP.MATRIX_T", new CollectionType("APP.NAMES_T",
-				OracleScalar.of("VARCHAR2"))))).isEqualTo("collection APP.NAMES_T");
+				OracleScalar.of("VARCHAR2")), "NAMES_T", null))).isEqualTo("collection APP.NAMES_T");
 	}
 
 	private static String kind(CollectionType collection) {

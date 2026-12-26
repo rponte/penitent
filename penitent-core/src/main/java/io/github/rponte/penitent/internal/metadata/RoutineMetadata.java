@@ -1346,8 +1346,9 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	 * apart; treated as an OBJECT, it would be looked up for attributes it does not have.
 	 */
 	public static CollectionType collectionTypeOf(TypeDescriptions types, Dictionary dictionary, String schema, String container, String typeName) {
-		java.util.Optional<Dictionary.Element> element = java.util.Optional.ofNullable(
-				types.collection(new TypeDescription.TypeName(schema, container, typeName), dictionary).element());
+		TypeDescription.Collection described = types.collection(new TypeDescription.TypeName(schema, container,
+				typeName), dictionary);
+		java.util.Optional<Dictionary.Element> element = java.util.Optional.ofNullable(described.element());
 		if (element.isPresent() && element.get().isRef()) {
 			throw new PlsqlMappingException("collection " + (container == null ? typeName : container + "." + typeName)
 					+ " holds REFs to " + element.get().name() + ", pointers to rows of an object table, which"
@@ -1369,12 +1370,14 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		String elementName = element.get().name();
 		if (isCollection(types, dictionary, schema, elementOwner, elementContainer, elementName)) {
 			return new CollectionType(bindName, collectionTypeOf(types, dictionary,
-					elementOwner != null ? elementOwner : schema, elementContainer, elementName));
+					elementOwner != null ? elementOwner : schema, elementContainer, elementName),
+					described.elementTypeName(), described.indexBy());
 		}
 		CompositeType composite = elementOf(schema, elementOwner, elementContainer, elementName);
 		return new CollectionType(bindName, composite != null ? composite
 				: new OracleScalar(elementName, null, element.get().precision(), element.get().scale(),
-						element.get().length(), element.get().charUsed()));
+						element.get().length(), element.get().charUsed()),
+				described.elementTypeName(), described.indexBy());
 	}
 
 	private static boolean isCollection(TypeDescriptions types, Dictionary dictionary, String schema, String owner, String container,

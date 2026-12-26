@@ -15,14 +15,24 @@ import io.github.rponte.penitent.PlsqlBoolean;
  * {@code TIMESTAMP WITH LOCAL TIME ZONE} element is built by the library, because driver 19 builds it without
  * the value's offset: see {@code OracleTimeZoneCodec}.
  *
+ * @param elementTypeName its element's type name as the dictionary lists it, a composite's or a collection's too, as
+ *        {@code TIMESTAMP(6) WITH TIME ZONE} or {@code POINT_T}
+ * @param indexBy its {@code INDEX BY}, as {@code PLS_INTEGER}, or {@code null} for a {@code TABLE OF} or a
+ *        {@code VARRAY}
  * @param scalarType a scalar element's type, resolved once, with the description: a call asks it (#582); {@code null}
  *        for a collection of composites or of collections
  */
-public record CollectionType(String bindName, OracleTypeDescription element, OracleType scalarType)
-		implements OracleTypeDescription {
+public record CollectionType(String bindName, OracleTypeDescription element, String elementTypeName, String indexBy,
+		OracleType scalarType) implements OracleTypeDescription {
 
-	public CollectionType(String bindName, OracleTypeDescription element) {
-		this(bindName, element, element instanceof OracleScalar scalar ? OracleType.of(scalar) : null);
+	public CollectionType(String bindName, OracleTypeDescription element, String elementTypeName, String indexBy) {
+		this(bindName, element, elementTypeName, indexBy,
+				element instanceof OracleScalar scalar ? OracleType.of(scalar) : null);
+	}
+
+	/** A {@code TABLE OF} the scalar {@code element}, the name the dictionary lists it by its own. */
+	public CollectionType(String bindName, OracleScalar element) {
+		this(bindName, element, element.type(), null);
 	}
 
 	/** The composite it holds, or {@code null}. */
