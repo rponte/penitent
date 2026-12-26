@@ -9,6 +9,7 @@ import java.sql.Struct;
 import java.sql.Types;
 import java.util.Collection;
 
+import io.github.rponte.penitent.internal.binding.ArrayBinder;
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlType;
@@ -239,7 +240,8 @@ final class PlanRun {
 		Object read;
 		try {
 			read = decodeOutput(statement, value.position(), value.out(), value.cursor(), value.declaredType(),
-					value.type(), value.index() != CallPlan.Slot.RESULT, value.flag(), sessionTypes, connection);
+					value.type(), value.index() != CallPlan.Slot.RESULT, value.flag(), value.arrays(), sessionTypes,
+					connection);
 		} catch (ScalarCodec.ConversionException e) {
 			throw new PlsqlMappingException(e.getMessage(), e);
 		}
@@ -519,8 +521,8 @@ final class PlanRun {
 	 * composite by the type the block names, and a scalar by its Java type.
 	 */
 	private Object decodeOutput(CallableStatement statement, int position, JavaTarget target, boolean cursor,
-			String typeName, OracleType type, boolean out, BooleanStrategy flag, SessionTypes sessionTypes,
-			Connection connection) throws SQLException {
+			String typeName, OracleType type, boolean out, BooleanStrategy flag, ArrayBinder.Held arrays,
+			SessionTypes sessionTypes, Connection connection) throws SQLException {
 		if (cursor) {
 			return decoder.decodeCursor((java.sql.ResultSet) statement.getObject(position), target, "the block",
 					connection);
@@ -544,8 +546,9 @@ final class PlanRun {
 				return null;
 			}
 			java.lang.reflect.Type element = ValueDecoder.elementGenericOf(target);
-			return decoder.decodeElements(OracleArrays.elements((Array) raw, ValueDecoder.classOf(element)),
-					declared.collection(), element, null, target.literals(), connection);
+			// read by the binder kept in the slot, made again for another session's collection (#624)
+			return decoder.readerOf(arrays, declared.collection(), element, null, target.literals())
+					.read(OracleArrays.elements((Array) raw, ValueDecoder.classOf(element)), connection);
 		}
 		return raw == null ? null
 				: types.binding(target.type(), declared.composite(), connection).fromStruct((Struct) raw, connection);

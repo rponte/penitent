@@ -5,6 +5,7 @@ import java.lang.reflect.Parameter;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.github.rponte.penitent.internal.binding.ArrayBinder;
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
@@ -108,7 +109,7 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 	 */
 	record RoutineSlot(int index, Parameter java, Argument argument, StatementLayout.Positions positions,
 			PlsqlBoolean literals, AppliedConverter converter, OracleScalar scalar, JavaTarget out, Carrier carrier,
-			BooleanStrategy flag, Where where, OracleType type) implements Slot {
+			BooleanStrategy flag, Where where, OracleType type, ArrayBinder.Held arrays) implements Slot {
 
 		@Override
 		public boolean output() {
@@ -134,7 +135,7 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 	record BlockSlot(int index, Parameter java, String name, int position, boolean output, boolean cursor,
 			PlsqlBoolean literals, AppliedConverter converter, Class<?> sent, Class<?> carried,
 			java.lang.reflect.Type carriedGeneric, String declaredType, JavaTarget out, OracleType type,
-			BooleanStrategy flag) implements Slot {
+			BooleanStrategy flag, ArrayBinder.Held arrays) implements Slot {
 	}
 
 	/**
@@ -205,7 +206,8 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 					method.getAnnotation(PlsqlBoolean.class), null, RoutineCall.scalarOf(returned),
 					JavaTarget.ofReturn(method, converters), carriers.of(returned).orElse(null),
 					flagOf(returned, method.getAnnotation(PlsqlBoolean.class)),
-					new Where.ReturnValue(routine.qualifiedName()), typeOf(RoutineCall.scalarOf(returned)));
+					new Where.ReturnValue(routine.qualifiedName()), typeOf(RoutineCall.scalarOf(returned)),
+					new ArrayBinder.Held());
 		}
 		return new CallPlan(method, new Routine(routine, layout), slots, result);
 	}
@@ -222,7 +224,8 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 				argument.isOut() ? JavaTarget.ofOut(method, java, argument, converters) : null,
 				carriers == null ? null : carriers.of(argument).orElse(null),
 				flagOf(argument, java.getAnnotation(PlsqlBoolean.class)),
-				new Where.Parameter(argument.name(), routine.qualifiedName()), typeOf(RoutineCall.scalarOf(argument)));
+				new Where.Parameter(argument.name(), routine.qualifiedName()), typeOf(RoutineCall.scalarOf(argument)),
+				new ArrayBinder.Held());
 	}
 
 	/** The type of a slot's description, resolved once, with the plan: a call asks the slot's (#582). */
