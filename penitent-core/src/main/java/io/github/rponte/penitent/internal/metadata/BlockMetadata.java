@@ -361,19 +361,20 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 	 * parameter: a composite or a collection, never both. The block has no dictionary entry, but the
 	 * type does.
 	 */
-	public record DeclaredType(CompositeType composite, CollectionType collection, String indexBy) {
-
-		public DeclaredType(CompositeType composite, CollectionType collection) {
-			this(composite, collection, null);
-		}
+	public record DeclaredType(CompositeType composite, CollectionType collection) {
 
 		public boolean isCollection() {
 			return collection != null;
 		}
 
+		/** A package's {@code INDEX BY} table's, as {@code PLS_INTEGER}, or {@code null}: its collection's (#611). */
+		public String indexBy() {
+			return collection == null ? null : collection.indexBy();
+		}
+
 		/** Whether it is a package's {@code INDEX BY} table, which the driver reads but writes from index 0. */
 		public boolean isIndexBy() {
-			return indexBy != null;
+			return indexBy() != null;
 		}
 	}
 
@@ -438,8 +439,7 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 		boolean collection = types.typecode(new TypeDescription.TypeName(pkg.owner(), pkg.name(), name), dictionary)
 				.filter("COLLECTION"::equals).isPresent();
 		return collection
-				? new DeclaredType(null, RoutineMetadata.collectionTypeOf(types, dictionary, pkg.owner(), pkg.name(), name),
-						RoutineMetadata.indexByOf(types, dictionary, pkg.owner(), pkg.name(), name))
+				? new DeclaredType(null, RoutineMetadata.collectionTypeOf(types, dictionary, pkg.owner(), pkg.name(), name))
 				: new DeclaredType(new CompositeType(CompositeType.Kind.PLSQL_RECORD, pkg.owner(), pkg.name(), name,
 						pkg.name() + "." + name), null);
 	}
