@@ -16,6 +16,7 @@ import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.convert.PlsqlConvert;
 import io.github.rponte.penitent.convert.PlsqlConverters;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
+import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.binding.JavaProperties.JavaProperty;
 import io.github.rponte.penitent.internal.convert.Direction;
@@ -1043,18 +1044,22 @@ public final class TypeBinding {
 
 	// --- conversion: the walk of a value, its StructBinder's (#627) ------------------------------
 
-	/** Java → {@link Struct}, with the attributes in the order Oracle declares them. */
-	public Struct toStruct(Object source, Connection connection) throws SQLException {
-		return binder.toStruct(source, connection, false);
+	/**
+	 * Java → {@link Struct}, with the attributes in the order Oracle declares them, on {@code connection}, whose
+	 * {@code session} the call already has: a struct does not look it up again, nor each one it holds (#633).
+	 */
+	public Struct toStruct(Object source, Connection connection, Session session) throws SQLException {
+		return binder.toStruct(source, connection, session, false);
 	}
 
 	/**
-	 * As {@link #toStruct(Object, Connection)}; if {@code asOutput}, as a routine's output, the value a stub of
+	 * As {@link #toStruct(Object, Connection, Session)}; if {@code asOutput}, as a routine's output, the value a stub of
 	 * {@code penitent-test} answers with, returned or set in an {@code OUT}: read by whoever called the routine, never
 	 * written from, so a class that ignores attributes is not refused, at any depth, and they go {@code NULL} (#178).
 	 */
-	public Struct toStruct(Object source, Connection connection, boolean asOutput) throws SQLException {
-		return binder.toStruct(source, connection, asOutput);
+	public Struct toStruct(Object source, Connection connection, Session session, boolean asOutput)
+			throws SQLException {
+		return binder.toStruct(source, connection, session, asOutput);
 	}
 
 	/**

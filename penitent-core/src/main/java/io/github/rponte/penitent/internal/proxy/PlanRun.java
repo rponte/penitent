@@ -98,7 +98,7 @@ final class PlanRun {
 							session, log);
 				} else {
 					bindBlockValue(statement, plan, (CallPlan.BlockSlot) slot, args[slot.index()], sessionTypes,
-							connection, log);
+							connection, session, log);
 				}
 			}
 
@@ -207,12 +207,12 @@ final class PlanRun {
 
 	/** A block's value bound, its output registered, or both for a {@code PlsqlOut} that holds a value. */
 	private void bindBlockValue(CallableStatement statement, CallPlan plan, CallPlan.BlockSlot slot, Object arg,
-			SessionTypes sessionTypes, Connection connection, CallListener log) throws SQLException {
+			SessionTypes sessionTypes, Connection connection, Session session, CallListener log) throws SQLException {
 		try {
 			if (slot.output()) {
-				bindOutput(statement, slot, (PlsqlOut<?>) arg, plan.method(), sessionTypes, connection, log);
+				bindOutput(statement, slot, (PlsqlOut<?>) arg, plan.method(), sessionTypes, connection, session, log);
 			} else {
-				bindParameter(statement, slot, arg, sessionTypes, connection, log);
+				bindParameter(statement, slot, arg, sessionTypes, connection, session, log);
 			}
 		} catch (DriverFailure e) {
 			throw bindingFailure(e, slot, plan, plan.source().sql());
@@ -422,7 +422,7 @@ final class PlanRun {
 	 * type with {@link PlsqlType}: the block has no signature to take it from.
 	 */
 	private void bindParameter(CallableStatement statement, CallPlan.BlockSlot slot, Object declaredValue,
-			SessionTypes sessionTypes, Connection connection, CallListener log) throws SQLException {
+			SessionTypes sessionTypes, Connection connection, Session session, CallListener log) throws SQLException {
 		int position = slot.position();
 		String name = slot.name();
 		PlsqlBoolean literals = slot.literals();
@@ -433,7 +433,7 @@ final class PlanRun {
 		String typeName = slot.declaredType();
 		if (typeName != null) {
 			bindDeclared(statement, slot, value, sessionTypes.of(typeName), slot.carried(),
-					slot.carriedGeneric(), literals, connection, log);
+					slot.carriedGeneric(), literals, connection, session, log);
 			return;
 		}
 		// a JSON and a native BOOLEAN with their type's SQL code, as before (#601): the driver's refusals of a JSON text
@@ -475,7 +475,7 @@ final class PlanRun {
 					throw new PlsqlMappingException("parameter " + name + ": " + e.getMessage(), e);
 				}
 				// a text goes in the database's character set, which may not hold all of it (#460)
-				DatabaseCharset.requireHeld(bindable, null, new Where.BlockParameter(name), connection);
+				DatabaseCharset.requireHeld(bindable, null, new Where.BlockParameter(name), session);
 				statement.setObject(position, ScalarCodec.forDriver(bindable));
 			}
 		}
@@ -484,7 +484,7 @@ final class PlanRun {
 	/** A null still needs the type's name: without it, Oracle does not know what the block receives. */
 	private void bindDeclared(CallableStatement statement, CallPlan.BlockSlot slot, Object value,
 			BlockMetadata.DeclaredType type, Class<?> javaType, java.lang.reflect.Type generic, PlsqlBoolean literals,
-			Connection connection, CallListener log) throws SQLException {
+			Connection connection, Session session, CallListener log) throws SQLException {
 		int position = slot.position();
 		String name = slot.name();
 		boolean many = value instanceof Collection<?> || (value != null && value.getClass().isArray());
@@ -510,8 +510,8 @@ final class PlanRun {
 			return;
 		}
 		Object bindable = type.isCollection()
-				? encoder.encodeCollection(value, type.collection(), literals, connection)
-				: types.binding(value.getClass(), type.composite(), connection).toStruct(value, connection);
+				? encoder.encodeCollection(value, type.collection(), literals, connection, session)
+				: types.binding(value.getClass(), type.composite(), connection).toStruct(value, connection, session);
 		log.bound(slot, bindable);
 		statement.setObject(position, bindable);
 	}
@@ -560,7 +560,7 @@ final class PlanRun {
 	 * cursor is only read, and an {@code INDEX BY} only read too: the driver would write it from index 0.
 	 */
 	private void bindOutput(CallableStatement statement, CallPlan.BlockSlot slot, PlsqlOut<?> holder, Method method,
-			SessionTypes sessionTypes, Connection connection, CallListener log) throws SQLException {
+			SessionTypes sessionTypes, Connection connection, Session session, CallListener log) throws SQLException {
 		int position = slot.position();
 		String name = slot.name();
 		Object value = holder.get();
@@ -580,14 +580,14 @@ final class PlanRun {
 			if (value != null) {
 				requireSendable(name, type, slot.carriedGeneric(), sessionTypes, connection);
 				bindDeclared(statement, slot, applied == null ? value : applied.toDatabase(value), type,
-						slot.carried(), slot.carriedGeneric(), literals, connection, log);
+						slot.carried(), slot.carriedGeneric(), literals, connection, session, log);
 			}
 			statement.registerOutParameter(position, type.isCollection() ? Types.ARRAY : Types.STRUCT,
 					SessionTypes.bindNameOf(type, connection));
 			return;
 		}
 		if (value != null) {
-			bindParameter(statement, slot, value, sessionTypes, connection, log);
+			bindParameter(statement, slot, value, sessionTypes, connection, session, log);
 		}
 		// by its type, the one its Java type maps to (#601)
 		int sqlType = slot.type().sqlType();

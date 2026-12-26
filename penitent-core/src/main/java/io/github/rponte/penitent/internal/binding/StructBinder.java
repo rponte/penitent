@@ -69,17 +69,18 @@ final class StructBinder {
 	}
 
 	/**
-	 * As {@link #toStruct(Object, Connection)}; if {@code asOutput}, as a routine's output, the value a stub of
+	 * Java → {@link Struct}, on {@code connection}, with the {@code session} the call already has, handed to each
+	 * attribute and each struct it holds (#633); if {@code asOutput}, as a routine's output, the value a stub of
 	 * {@code penitent-test} answers with, returned or set in an {@code OUT}: read by whoever called the routine, never
 	 * written from, so a class that ignores attributes is not refused, at any depth, and they go {@code NULL} (#178).
 	 */
-	public Struct toStruct(Object source, Connection connection, boolean asOutput) throws SQLException {
+	public Struct toStruct(Object source, Connection connection, Session session, boolean asOutput)
+			throws SQLException {
 		if (!asOutput) {
 			shape.requireWritable();
 		}
 		// as wide as the type: an attribute the class ignores goes NULL, which writesNull allowed
 		Object[] values = new Object[width];
-		Session session = Session.of(connection);
 		for (int i = 0; i < writers.length; i++) {
 			TypeBinding.Attribute attribute = attributes.get(i);
 			values[attribute.attrNo() - 1] = writers[i].write(read(source, attribute), connection, session, asOutput);
@@ -130,7 +131,7 @@ final class StructBinder {
 					attribute.nested().requireNullable(attribute.where(), connection);
 					return attribute.nested().emptyStruct(connection);
 				}
-				return attribute.nested().toStruct(raw, connection, asOutput);
+				return attribute.nested().toStruct(raw, connection, session, asOutput);
 			};
 		}
 		if (attribute.isCollection()) {
@@ -196,7 +197,7 @@ final class StructBinder {
 					attribute.nested().requireNullable(where.at(index), connection);
 					return attribute.nested().emptyStruct(connection);
 				}
-				return attribute.nested().toStruct(value, connection, asOutput);
+				return attribute.nested().toStruct(value, connection, session, asOutput);
 			};
 		} else {
 			element = ArrayBinder.scalar(elementType, framing);

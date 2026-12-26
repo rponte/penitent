@@ -32,7 +32,7 @@ final class ValueEncoder {
 	 * {@code penitent-test}, which write a stub's answer as PL/SQL. A scalar is checked by its type, {@code type},
 	 * without the temporary LOB a call binds a text or bytes through (see {@link OracleType#writable}, #606). A
 	 * composite and a collection are encoded as a routine's output, which is what a stub's value is (see
-	 * {@link io.github.rponte.penitent.internal.binding.TypeBinding#toStruct(Object, Connection, boolean)}), with a
+	 * {@link io.github.rponte.penitent.internal.binding.TypeBinding#toStruct(Object, Connection, Session, boolean)}), with a
 	 * temporary LOB for a {@code CLOB} or a {@code BLOB} attribute or element: the driver takes no text nor bytes there,
 	 * {@code ORA-17059}, measured with driver 23.
 	 */
@@ -44,7 +44,7 @@ final class ValueEncoder {
 		}
 		if (target.isStruct()) {
 			return types.binding(value.getClass(), target.compositeType(schema), connection).toStruct(value, connection,
-					true);
+					Session.of(connection), true);
 		}
 		if (target.isCollection()) {
 			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection,
@@ -78,7 +78,8 @@ final class ValueEncoder {
 			return null;
 		}
 		if (target.isStruct()) {
-			return types.binding(value.getClass(), target.compositeType(schema), connection).toStruct(value, connection);
+			return types.binding(value.getClass(), target.compositeType(schema), connection).toStruct(value, connection,
+					session);
 		}
 		if (target.isCollection()) {
 			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection,
@@ -93,12 +94,12 @@ final class ValueEncoder {
 	 * by hand on every call. An element that is itself a collection is encoded the same way, one
 	 * level down.
 	 */
-	Object encodeCollection(Object value, CollectionType type, PlsqlBoolean literals, Connection connection)
-			throws SQLException {
-		return encodeCollection(value, type, literals, connection, Session.of(connection), false);
+	Object encodeCollection(Object value, CollectionType type, PlsqlBoolean literals, Connection connection,
+			Session session) throws SQLException {
+		return encodeCollection(value, type, literals, connection, session, false);
 	}
 
-	/** As {@link #encodeCollection(Object, CollectionType, PlsqlBoolean, Connection)}, as a routine's output if so. */
+	/** As {@link #encodeCollection(Object, CollectionType, PlsqlBoolean, Connection, Session)}, as a routine's output if so. */
 	private Object encodeCollection(Object value, CollectionType type, PlsqlBoolean literals, Connection connection,
 			Session session, boolean asOutput) throws SQLException {
 		return binderOf(type).write(value, literals, session, connection, asOutput);
@@ -138,7 +139,8 @@ final class ValueEncoder {
 					types.requireNullable(composite, where.at(index), connection);
 					return types.emptyRecord(composite, connection);
 				}
-				return types.binding(value.getClass(), composite, connection).toStruct(value, connection, asOutput);
+				return types.binding(value.getClass(), composite, connection).toStruct(value, connection, session,
+						asOutput);
 			};
 		} else if (type.collectionElement() != null) {
 			element = ArrayBinder.collection(binderOf(type.collectionElement()), type.bindName());
