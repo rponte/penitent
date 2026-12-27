@@ -90,6 +90,10 @@ All notable changes to this project are listed here. The format follows
     `1.2345679`, a `Double` `1e300` in a `BINARY_FLOAT` as an infinity. The shortest decimal of a value the type holds
     goes, as `0.1`, and so do a `Double` to a `BINARY_DOUBLE` and a `Float` to either. Send a `Double`, as
     `value.doubleValue()`, or a `Float`, if the approximation is meant, or declare the parameter a `NUMBER`.
+14. An `INDEX BY` of `DATE` or `TIMESTAMP` read into a `LocalDateTime`, a `LocalDate`, a `String` or a
+    `java.sql.Date` is refused before the call ([#639](https://github.com/rponte/penitent/issues/639)). The first two
+    came back with `null` elements, and the other two through the JVM's time zone. Declare `java.sql.Timestamp`, or
+    have the routine hand back a `TABLE OF`.
 
 ### Added
 
@@ -341,6 +345,12 @@ All notable changes to this project are listed here. The format follows
   edition's row and whether it is usable, or that it had none, and the other editions of the mocks
   ([#480](https://github.com/rponte/penitent/issues/480)). An edition already gone, `ORA-38802`, which the CI saw once
   on 21c, no longer blames a connection left open in the test.
+- An `INDEX BY` of `DATE` or `TIMESTAMP` read into a `LocalDateTime` or a `LocalDate` came back with its elements
+  `null`, without an error, and into a `String` or a `java.sql.Date` through the JVM's time zone, which shifted a wall
+  time that zone skipped ([#639](https://github.com/rponte/penitent/issues/639)): the driver gives an `INDEX BY`'s
+  elements as `null` through its own types, which these are read from. Refused by `validate` and before the call, as a
+  return value, an `OUT`, a RECORD's field and a block's value, as a `ZonedDateTime` already was; declare
+  `java.sql.Timestamp`.
 
 ### Known issues
 

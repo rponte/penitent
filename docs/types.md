@@ -1243,9 +1243,11 @@ customers.cities(List.of(
 - **Collections of collections:** `List<List<T>>`, or `T[][]` as a parameter, at any depth; also as an attribute of
   an OBJECT, a field of a RECORD or a column of a `%ROWTYPE`, where `T[][]` is read too
   ([#612](https://github.com/rponte/penitent/issues/612)).
-- **`INDEX BY` tables** can be read into a `List<T>`, in index order, but the indexes are lost. Sending one is
-  rejected, to a routine as from a [block](anonymous-blocks.md), because the driver numbers the elements from 0. The
-  way out is a `TABLE OF` collection, which a block can copy into the `INDEX BY` from index 1:
+- **`INDEX BY` tables** can be read into a `List<T>`, in index order, but the indexes are lost. One of `DATE` or
+  `TIMESTAMP` is read into a `java.sql.Timestamp`, not a `LocalDateTime`, a `LocalDate`, a `String` or a
+  `java.sql.Date`, which the driver gives as `null` there ([#639](https://github.com/rponte/penitent/issues/639)).
+  Sending one is rejected, to a routine as from a [block](anonymous-blocks.md), because the driver numbers the
+  elements from 0. The way out is a `TABLE OF` collection, which a block can copy into the `INDEX BY` from index 1:
   `declare src number_list_t := :numbers; l pkg.numbers; begin for i in 1 .. src.count loop l(i) := src(i); end loop; ... end;`.
   See the [roadmap](roadmap.md#writing-index-by-and-its-keys).
 
