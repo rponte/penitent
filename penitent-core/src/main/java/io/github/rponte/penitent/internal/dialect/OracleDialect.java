@@ -28,6 +28,13 @@ public sealed interface OracleDialect permits Oracle12 {
 	 */
 	boolean carriesLongInRecord();
 
+	/**
+	 * A LOB an {@code INDEX BY} holds, read when the routine hands it back: 12.2 frees it first, so reading it, a
+	 * {@code CLOB}, an {@code NCLOB}, a {@code BLOB} or an OBJECT's attribute, fails with {@code ORA-22922}, whatever
+	 * the driver, as a list or with its keys; 26ai reads it (#643). Sending one works on both.
+	 */
+	boolean readsLobsOfIndexBy();
+
 	/** The qualified expressions of a RECORD and an {@code INDEX BY}, from 18c on, which a stub writes (#344). */
 	boolean hasQualifiedExpressions();
 

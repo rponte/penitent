@@ -32,6 +32,11 @@ public sealed class Oracle12 implements OracleDialect permits Oracle18 {
 	}
 
 	@Override
+	public boolean readsLobsOfIndexBy() {
+		return false;
+	}
+
+	@Override
 	public boolean hasQualifiedExpressions() {
 		return false;
 	}

@@ -19,6 +19,11 @@ public sealed class Oracle18 extends Oracle12 permits Oracle19 {
 	}
 
 	@Override
+	public boolean readsLobsOfIndexBy() {
+		return true;
+	}
+
+	@Override
 	public boolean hasQualifiedExpressions() {
 		return true;
 	}
