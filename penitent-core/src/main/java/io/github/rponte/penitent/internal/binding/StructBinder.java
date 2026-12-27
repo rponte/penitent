@@ -135,6 +135,12 @@ final class StructBinder {
 				return attribute.nested().toStruct(raw, connection, session, asOutput);
 			};
 		}
+		if (attribute.isCollection() && attribute.collection().indexBy() != null) {
+			// sent null, the driver gave PL/SQL an INDEX BY it holds uninitialized, ORA-06531 on its COUNT, which
+			// PL/SQL itself never makes: an empty one, as a parameter's null is (#227)
+			return (raw, connection, session, asOutput) -> encodeCollectionAttribute(attribute,
+					raw == null ? java.util.Map.of() : raw, connection, session, asOutput);
+		}
 		if (attribute.isCollection()) {
 			return (raw, connection, session, asOutput) -> raw == null ? null
 					: encodeCollectionAttribute(attribute, raw, connection, session, asOutput);
@@ -162,11 +168,9 @@ final class StructBinder {
 	private Object encodeCollectionAttribute(TypeBinding.Attribute attribute, Object raw, Connection connection, Session session,
 			boolean asOutput) throws SQLException {
 
-		CollectionType collection = attribute.collection();
-		if (collection.indexBy() != null) {
-			throw new PlsqlMappingException(attribute.oracleName() + " of " + oracleTypeName
-					+ " is INDEX BY, and the driver would write it starting at index 0, not 1. Declare the field with"
-					+ " a TABLE OF collection");
+		// an INDEX BY at its keys, a Map's, or a List's from 1, which the driver takes from a Map (#227, #643)
+		if (raw instanceof java.util.Map<?, ?> map) {
+			requireIntegerKeys(attribute, map);
 		}
 		// sent, its BOOLEAN elements are checked against the driver, as a parameter's; written as a stub's value, which
 		// is not sent, they are not (#615)
@@ -437,8 +441,33 @@ final class StructBinder {
 		Class<?> received = applied != null ? applied.databaseType()
 				: attribute.collection().collectionElement() != null ? java.sql.Array.class
 						: attribute.javaElementType();
+		if (attribute.collection().indexBy() != null && java.util.Map.class.isAssignableFrom(attribute.javaType())) {
+			// with its keys, which the driver gives, its values in their order, read as a List's are (#227, #643)
+			java.util.SortedMap<Integer, Object> atKeys = OracleArrays.keyed((java.sql.Array) raw, connection);
+			java.util.List<?> values = (java.util.List<?>) attribute.array().read(atKeys.values().toArray(), connection);
+			java.util.Map<Integer, Object> map = java.util.SortedMap.class.isAssignableFrom(attribute.javaType())
+					? new java.util.TreeMap<>()
+					: new java.util.LinkedHashMap<>(values.size() * 2);
+			int i = 0;
+			for (Integer key : atKeys.keySet()) {
+				map.put(key, values.get(i++));
+			}
+			return map;
+		}
 		return attribute.array().read(toArray(attribute, OracleArrays.elements((java.sql.Array) raw, received)),
 				connection);
+	}
+
+	/** Fails unless every key of {@code map}, an {@code INDEX BY PLS_INTEGER} field's, is an {@code Integer}. */
+	private void requireIntegerKeys(TypeBinding.Attribute attribute, java.util.Map<?, ?> map) {
+		for (Object key : map.keySet()) {
+			if (!(key instanceof Integer)) {
+				throw new PlsqlMappingException(attribute.oracleName() + " of " + oracleTypeName + " is INDEX BY"
+						+ " PLS_INTEGER, and the Map has " + (key == null ? "a null key"
+								: "a key of " + key.getClass().getSimpleName())
+						+ ", which it cannot hold: give each value an Integer key");
+			}
+		}
 	}
 
 	private Object read(Object source, TypeBinding.Attribute attribute) {
