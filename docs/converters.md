@@ -389,7 +389,9 @@ The same check, for other pairs:
 ### Scalar values only
 
 A converter does not replace a whole OBJECT, RECORD or cursor row: each attribute or column has its own. A collection
-must have a scalar element, and a converter on the element of a cursor, as in `List<TaxId>`, makes it a cursor of
+must have a scalar element, and not be a collection of collections: a converter of the innermost elements of one, as
+`List<List<TaxId>>`, is refused on every path, naming the way out, its database type in Java, as
+`List<List<String>>`, which your code then converts ([#612](https://github.com/rponte/penitent/issues/612)). A converter on the element of a cursor, as in `List<TaxId>`, makes it a cursor of
 that scalar, read from its only column.
 
 ## See also
