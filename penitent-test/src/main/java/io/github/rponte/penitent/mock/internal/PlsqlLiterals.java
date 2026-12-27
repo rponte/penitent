@@ -99,6 +99,14 @@ public final class PlsqlLiterals {
 		}
 
 		/**
+		 * Below 18c, the nested table of keys an {@code INDEX BY}'s builder takes after its elements (#227), declared in
+		 * the builders' package, as {@code list} is.
+		 */
+		String keys() {
+			return list.substring(0, list.lastIndexOf('.') + 1) + KEYS;
+		}
+
+		/**
 		 * Whether the attribute or the field at {@code index}, from 0, is a BOOLEAN, as the dictionary declares it: an
 		 * OBJECT's {@code BOOLEAN}, a RECORD's {@code PL/SQL BOOLEAN} before 23ai. A package collection's mark holds its
 		 * element's type alone, at {@code 0}.
@@ -301,6 +309,9 @@ public final class PlsqlLiterals {
 	 * literals. Below 18c, a RECORD and an {@code INDEX BY} by their builders instead (see {@link Mark}). {@code marks}
 	 * names each type as PL/SQL writes it, owner included, so it resolves in any schema.
 	 */
+	/** The nested table of keys of each package of builders, below 18c (#227). */
+	public static final String KEYS = "PENITENT_KEYS";
+
 	public static Written constructor(Object encoded, TypeMarks marks, Connection connection)
 			throws SQLException {
 		return new Written(write(encoded, marks, connection));
@@ -323,29 +334,39 @@ public final class PlsqlLiterals {
 			}
 			return arguments(mark, attributes, types, marks, connection);
 		}
+		if (value instanceof io.github.rponte.penitent.internal.driver.IndexByKeys.Keyed keyed) {
+			// an INDEX BY with its keys (#227), its values as any collection's
+			return written((OracleArray) keyed.values(), (List<?>) keyed.keys(), marks, connection);
+		}
 		if (value instanceof OracleArray array) {
-			// java.sql.Array has the element's type, not its own: the driver's does
-			Object[] elements = (Object[]) array.getArray();
-			Mark mark = marks.of(array.getSQLTypeName());
-			if (mark.isBoolean(0)) {
-				// a collection of BOOLEAN, whose elements the core binds as 1 or 0: PL/SQL's TRUE and FALSE (#558), in an
-				// Object[], as the driver's array is of the numbers' class
-				elements = java.util.Arrays.copyOf(elements, elements.length, Object[].class);
-				for (int i = 0; i < elements.length; i++) {
-					if (elements[i] instanceof Number number) {
-						elements[i] = number.intValue() != 0;
-					}
-				}
-			}
-			int[] types = new int[elements.length];
-			java.util.Arrays.fill(types, array.getBaseType());
-			return arguments(mark, elements, types, marks, connection);
+			return written(array, null, marks, connection);
 		}
 		if (value instanceof Timestamp timestamp) {
 			// how the driver hands back a DATE or a TIMESTAMP: as a TIMESTAMP literal, it converts to either one
 			return of(timestamp.toLocalDateTime());
 		}
 		return of(value);
+	}
+
+	/** A collection, an {@code INDEX BY}'s at {@code keys}, or from 1 if {@code null}. */
+	private static String written(OracleArray array, List<?> keys, TypeMarks marks, Connection connection)
+		throws SQLException {
+		// java.sql.Array has the element's type, not its own: the driver's does
+		Object[] elements = (Object[]) array.getArray();
+		Mark mark = marks.of(array.getSQLTypeName());
+		if (mark.isBoolean(0)) {
+			// a collection of BOOLEAN, whose elements the core binds as 1 or 0: PL/SQL's TRUE and FALSE (#558), in an
+			// Object[], as the driver's array is of the numbers' class
+			elements = java.util.Arrays.copyOf(elements, elements.length, Object[].class);
+			for (int i = 0; i < elements.length; i++) {
+				if (elements[i] instanceof Number number) {
+					elements[i] = number.intValue() != 0;
+				}
+			}
+		}
+		int[] types = new int[elements.length];
+		java.util.Arrays.fill(types, array.getBaseType());
+		return arguments(mark, elements, types, keys, marks, connection);
 	}
 
 	/**
@@ -358,14 +379,31 @@ public final class PlsqlLiterals {
 	 */
 	private static String arguments(Mark type, Object[] values, int[] types, TypeMarks marks, Connection connection)
 			throws SQLException {
+		return arguments(type, values, types, null, marks, connection);
+	}
+
+	/**
+	 * As {@link #arguments(Mark, Object[], int[], TypeMarks, Connection)}, an {@code INDEX BY}'s elements at
+	 * {@code keys}, or from 1 if {@code null}; below 18c, its builder takes the keys after the elements (#227).
+	 */
+	private static String arguments(Mark type, Object[] values, int[] types, List<?> keys, TypeMarks marks,
+			Connection connection) throws SQLException {
 		StringJoiner joined = new StringJoiner(", ", (type.list() == null ? type.name() : type.list()) + "(", ")");
 		for (int i = 0; i < values.length; i++) {
 			String national = national(types[i]) ? textOf(values[i]) : null;
-			joined.add((type.indexed() ? (i + 1) + " => " : "") + (national != null
+			joined.add((type.indexed() ? (keys == null ? i + 1 : keys.get(i)) + " => " : "") + (national != null
 					? nationalText(national, types[i] == java.sql.Types.NCLOB)
 					: write(values[i], marks, connection)));
 		}
-		return type.list() == null ? joined.toString() : type.name() + "(" + joined + ")";
+		if (type.list() == null) {
+			return joined.toString();
+		}
+		if (keys == null) {
+			return type.name() + "(" + joined + ")";
+		}
+		StringJoiner keyed = new StringJoiner(", ", type.keys() + "(", ")");
+		keys.forEach(key -> keyed.add(String.valueOf(key)));
+		return type.name() + "(" + joined + ", " + keyed + ")";
 	}
 
 	/** Whether a value of the JDBC type {@code type} is national text. */

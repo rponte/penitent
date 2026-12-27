@@ -46,6 +46,24 @@ final class ValueEncoder {
 			return types.binding(value.getClass(), target.compositeType(schema), connection).toStruct(value, connection,
 					Session.of(connection), true);
 		}
+		if (target.isIndexBy() && value instanceof java.util.Map<?, ?> map) {
+			// an INDEX BY with its keys (#227), which the mocks write at them
+			java.util.List<Object> keys = new java.util.ArrayList<>(map.size());
+			java.util.List<Object> values = new java.util.ArrayList<>(map.size());
+			for (java.util.Map.Entry<?, ?> entry : map.entrySet()) {
+				if (!(entry.getKey() instanceof Integer)) {
+					throw new PlsqlMappingException((target.name() == null ? "the value it returns" : target.name())
+							+ " is INDEX BY PLS_INTEGER, and the Map has " + (entry.getKey() == null ? "a null key"
+									: "a key of " + entry.getKey().getClass().getSimpleName())
+							+ ", which it cannot hold: give each value an Integer key");
+				}
+				keys.add(entry.getKey());
+				values.add(entry.getValue());
+			}
+			return new io.github.rponte.penitent.internal.driver.IndexByKeys.Keyed(encodeCollection(values,
+					types.collectionType(target, schema, connection), literals, connection, Session.of(connection),
+					true), java.util.List.copyOf(keys), value);
+		}
 		if (target.isCollection()) {
 			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection,
 					Session.of(connection), true);
