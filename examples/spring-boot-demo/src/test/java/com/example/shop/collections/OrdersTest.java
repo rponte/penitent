@@ -25,7 +25,7 @@ import io.github.rponte.penitent.PlsqlOut;
  */
 @DemoTest
 @Transactional
-@DisplayName("Collections and cursors: nested tables, a VARRAY, INDEX BY, and cursors, as lists")
+@DisplayName("Collections and cursors: nested tables, a VARRAY, INDEX BY with its keys, and cursors")
 class OrdersTest {
 
 	@Autowired Orders orders;
@@ -145,7 +145,7 @@ class OrdersTest {
 	}
 
 	@Test
-	@DisplayName("an INDEX BY table is read in the order of its keys, which are lost")
+	@DisplayName("an INDEX BY table is read with its keys, the product ids, in their order")
 	void reads_an_index_by_table() {
 		// arrange
 		long customer = customerNamed("Gabriela Lopes");
@@ -154,10 +154,10 @@ class OrdersTest {
 		long order = orders.placeOrder(customer, List.of(OrderItem.of(keyboard, 7), OrderItem.of(mouse, 3)));
 
 		// act
-		List<Integer> quantities = orders.quantitiesOf(order);
+		Map<Integer, Integer> quantities = orders.quantitiesOf(order);
 
-		// assert: by product id, the mouse's first, as it was created first; the ids themselves do not come
-		assertThat(quantities).containsExactly(3, 7);
+		// assert: by product id, the mouse's first, as it was created first
+		assertThat(quantities).containsExactly(Map.entry((int) mouse, 3), Map.entry((int) keyboard, 7));
 	}
 
 	@Test
