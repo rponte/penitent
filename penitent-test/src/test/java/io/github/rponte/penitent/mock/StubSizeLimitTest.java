@@ -158,7 +158,8 @@ class StubSizeLimitTest {
 	@DisplayName("a text beyond 32,767 bytes, returned, set as an OUT or matched, refused as a call refuses it")
 	void text_beyond_the_limit() {
 		Sizes mock = mocks.mock(Sizes.class);
-		String beyond = text(LIMIT + 1);
+		// one byte for each character in any character set, as WE8DEC counts an 'á' one byte, where AL32UTF8 counts two
+		String beyond = "a".repeat(LIMIT + 1);
 
 		assertThatThrownBy(() -> when(mock.textOf(BigDecimal.ONE)).thenReturn(beyond))
 				.isInstanceOf(PlsqlMappingException.class)
