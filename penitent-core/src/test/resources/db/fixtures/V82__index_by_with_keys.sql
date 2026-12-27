@@ -117,3 +117,105 @@ CREATE OR REPLACE PACKAGE BODY FIXTURE_INDEX_BY_KEYS AS
 	END;
 END FIXTURE_INDEX_BY_KEYS;
 /
+
+--
+-- An INDEX BY PLS_INTEGER of composites with its keys (#227): of an OBJECT, of a table's %ROWTYPE, and of a package
+-- RECORD with a TABLE OF field, read and sent.
+--
+
+CREATE TABLE FIXTURE_KEYED_ROW
+(
+	ID    NUMBER,
+	NAME  VARCHAR2(20)
+);
+
+CREATE OR REPLACE PACKAGE FIXTURE_INDEX_BY_COMPOSITES AS
+	TYPE addresses IS TABLE OF ADDRESS_T INDEX BY PLS_INTEGER;
+	TYPE keyed_rows IS TABLE OF FIXTURE_KEYED_ROW%ROWTYPE INDEX BY PLS_INTEGER;
+	TYPE bag IS RECORD (label VARCHAR2(20), names NAME_LIST_T);
+	TYPE bags IS TABLE OF bag INDEX BY PLS_INTEGER;
+
+	FUNCTION addresses_of RETURN addresses;
+	FUNCTION seen_addresses(p_value addresses) RETURN VARCHAR2;
+	FUNCTION echo_addresses(p_value addresses) RETURN addresses;
+	FUNCTION rows_of RETURN keyed_rows;
+	FUNCTION seen_rows(p_value keyed_rows) RETURN VARCHAR2;
+	FUNCTION echo_rows(p_value keyed_rows) RETURN keyed_rows;
+	FUNCTION bags_of RETURN bags;
+	FUNCTION seen_bags(p_value bags) RETURN VARCHAR2;
+	FUNCTION echo_bags(p_value bags) RETURN bags;
+END FIXTURE_INDEX_BY_COMPOSITES;
+/
+
+CREATE OR REPLACE PACKAGE BODY FIXTURE_INDEX_BY_COMPOSITES AS
+	FUNCTION addresses_of RETURN addresses IS
+		l addresses;
+	BEGIN
+		l(20) := ADDRESS_T('B', 2);
+		l(-1) := ADDRESS_T('A', NULL);
+		l(5) := NULL;
+		RETURN l;
+	END;
+
+	FUNCTION seen_addresses(p_value addresses) RETURN VARCHAR2 IS
+		l_seen VARCHAR2(4000);
+		l_i PLS_INTEGER := p_value.FIRST;
+	BEGIN
+		WHILE l_i IS NOT NULL LOOP
+			l_seen := l_seen || l_i || '=' || CASE WHEN p_value(l_i) IS NULL THEN 'NULL'
+				ELSE NVL(p_value(l_i).street, '-') || '/' || NVL(TO_CHAR(p_value(l_i).num), '-') END || ' ';
+			l_i := p_value.NEXT(l_i);
+		END LOOP;
+		RETURN p_value.COUNT || ': ' || l_seen;
+	END;
+
+	FUNCTION echo_addresses(p_value addresses) RETURN addresses IS BEGIN RETURN p_value; END;
+
+	FUNCTION rows_of RETURN keyed_rows IS
+		l keyed_rows;
+	BEGIN
+		l(9).id := 1;
+		l(9).name := 'a';
+		l(-2).id := 2;
+		RETURN l;
+	END;
+
+	FUNCTION seen_rows(p_value keyed_rows) RETURN VARCHAR2 IS
+		l_seen VARCHAR2(4000);
+		l_i PLS_INTEGER := p_value.FIRST;
+	BEGIN
+		WHILE l_i IS NOT NULL LOOP
+			l_seen := l_seen || l_i || '=' || NVL(TO_CHAR(p_value(l_i).id), '-') || '/' || NVL(p_value(l_i).name, '-')
+				|| ' ';
+			l_i := p_value.NEXT(l_i);
+		END LOOP;
+		RETURN p_value.COUNT || ': ' || l_seen;
+	END;
+
+	FUNCTION echo_rows(p_value keyed_rows) RETURN keyed_rows IS BEGIN RETURN p_value; END;
+
+	FUNCTION bags_of RETURN bags IS
+		l bags;
+	BEGIN
+		l(3).label := 'x';
+		l(3).names := NAME_LIST_T('a', 'b');
+		l(1).label := 'y';
+		l(1).names := NAME_LIST_T();
+		RETURN l;
+	END;
+
+	FUNCTION seen_bags(p_value bags) RETURN VARCHAR2 IS
+		l_seen VARCHAR2(4000);
+		l_i PLS_INTEGER := p_value.FIRST;
+	BEGIN
+		WHILE l_i IS NOT NULL LOOP
+			l_seen := l_seen || l_i || '=' || NVL(p_value(l_i).label, '-') || '/'
+				|| CASE WHEN p_value(l_i).names IS NULL THEN 'NULL' ELSE TO_CHAR(p_value(l_i).names.COUNT) END || ' ';
+			l_i := p_value.NEXT(l_i);
+		END LOOP;
+		RETURN p_value.COUNT || ': ' || l_seen;
+	END;
+
+	FUNCTION echo_bags(p_value bags) RETURN bags IS BEGIN RETURN p_value; END;
+END FIXTURE_INDEX_BY_COMPOSITES;
+/
