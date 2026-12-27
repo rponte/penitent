@@ -138,12 +138,10 @@ class BlockIndexByTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("a RECORD with an INDEX BY field is refused, as it was")
-	void in_record_refused() {
+	@DisplayName("a RECORD with an INDEX BY field is sent, the field from index 1, as a routine's is (#227)")
+	void in_record_sent() {
 		SentInRecord sent = PlsqlPackages.create(SentInRecord.class, DATA_SOURCE);
-		assertThatThrownBy(() -> sent.count(new WithNumbers(List.of(BigDecimal.ONE))))
-				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("is INDEX BY, and the driver would write it starting at index 0");
+		assertThat(sent.count(new WithNumbers(List.of(BigDecimal.ONE, BigDecimal.TEN)))).isEqualTo(2);
 	}
 
 	@Test

@@ -608,6 +608,10 @@ public final class TypeBinding {
 							+ " has a converter: " + converted);
 				}
 			}
+			if (attr.description() instanceof CollectionType collection
+					&& java.util.Map.class.isAssignableFrom(property.type())) {
+				elementType = keyedElementOf(attr, collection, oracleType, property);
+			}
 			if (attr.description() instanceof CollectionType && elementType == null) {
 				throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is a collection ("
 						+ attr.typeName() + "), but " + javaType.getSimpleName() + "." + property.name()
@@ -1015,6 +1019,36 @@ public final class TypeBinding {
 			element = RoutineMetadata.elementTypeOf(element);
 		}
 		return element instanceof Class<?> c ? c : null;
+	}
+
+	/**
+	 * The {@code V} of a {@code Map<Integer, V>} that {@code property} declares for {@code attr}, an {@code INDEX BY}
+	 * field read and sent with its keys (#227), as a parameter is: refused for a collection that is not an
+	 * {@code INDEX BY}, keys that are not {@code Integer}, and another {@code Map} than {@code Map}, {@code SortedMap}
+	 * or {@code TreeMap}, which it is read into.
+	 */
+	private static Class<?> keyedElementOf(OracleAttribute attr, CollectionType collection, String oracleType,
+			JavaProperty property) {
+		String what = attr.name() + " of " + oracleType;
+		if (collection.indexBy() == null) {
+			throw new PlsqlMappingException(what + " is " + collection.bindName().replace("\"", "")
+					+ ", a collection that is not an INDEX BY, which has no keys for a Map; declare List<T>");
+		}
+		Class<?> raw = property.type();
+		if (raw != java.util.Map.class && raw != java.util.SortedMap.class && raw != java.util.TreeMap.class) {
+			throw new PlsqlMappingException(what + " is INDEX BY, which is read with its keys into a LinkedHashMap, in"
+					+ " their order, or a TreeMap: declare Map<Integer, V>, or SortedMap<Integer, V>, not "
+					+ raw.getSimpleName());
+		}
+		java.lang.reflect.Type[] arguments = property.genericType() instanceof java.lang.reflect.ParameterizedType p
+				? p.getActualTypeArguments()
+				: new java.lang.reflect.Type[0];
+		if (arguments.length != 2 || arguments[0] != Integer.class) {
+			throw new PlsqlMappingException(what + " is INDEX BY PLS_INTEGER, whose keys are Integer, not "
+					+ (arguments.length == 2 ? RoutineValidation.simpleNameOf(arguments[0]) : "undeclared")
+					+ ": declare Map<Integer, V>");
+		}
+		return arguments[1] instanceof Class<?> value ? value : null;
 	}
 
 	private static final String ROWTYPE = "%ROWTYPE";

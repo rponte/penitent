@@ -26,8 +26,8 @@ import oracle.jdbc.OracleConnection;
 
 /**
  * JDBC reads an {@code INDEX BY PLS_INTEGER} as an array: only the values, in index order. But it
- * writes starting at index 0, so a call sends it through a block, which numbers a {@code List} from 1 (#227); a
- * RECORD's field is still only read.
+ * writes an array starting at index 0, so a call sends it from a {@code Map} at keys from 1, a parameter and a RECORD's
+ * field alike (#227, #643).
  */
 class IndexByTest extends OracleIntegrationTest {
 
@@ -146,7 +146,7 @@ class IndexByTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("an IN and an IN OUT go from index 1 (#227); a RECORD's field is still refused on write")
+	@DisplayName("an IN, an IN OUT and a RECORD's field go from index 1 (#227)")
 	void written() {
 		assertThat(indexBy.weightedSum(List.of(BigDecimal.TEN, BigDecimal.ONE))).isEqualByComparingTo("12");
 		assertThat(indexBy.echoNumbers(List.of(BigDecimal.ONE))).containsExactly(BigDecimal.ONE);
@@ -154,8 +154,8 @@ class IndexByTest extends OracleIntegrationTest {
 		indexBy.changeNumbers(changed);
 		assertThat(changed.get()).containsExactly(BigDecimal.ONE, new BigDecimal("99"));
 
-		assertThatThrownBy(() -> indexBy.echoRecord(new WithNumbers(List.of(BigDecimal.ONE))))
-				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("starting at index 0");
+		// a RECORD's INDEX BY field too, sent from index 1 (#227's phase 2)
+		assertThat(indexBy.echoRecord(new WithNumbers(List.of(BigDecimal.ONE))).v()).containsExactly(BigDecimal.ONE);
 	}
 
 	@Test

@@ -337,13 +337,11 @@ class StubRecordsTest {
 	}
 
 	@Test
-	@DisplayName("a RECORD holding an INDEX BY is refused by the core, as a call would be: the driver writes it from 0")
-	void record_holding_an_index_by_refused() {
-		Records mock = mocks.mock(Records.class);
+	@DisplayName("a stub returns a RECORD holding an INDEX BY, from a List from index 1 (#227)")
+	void record_holding_an_index_by() {
+		when(mocks.mock(Records.class).routeOf("north")).thenReturn(new Route("north", List.of("SP", "RJ")));
 
-		assertThatThrownBy(() -> when(mock.routeOf("north")).thenReturn(new Route("north", List.of("SP", "RJ"))))
-				.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
-				.hasMessageContaining("UFS of PENITENT_IT_MOCKS.FREIGHT_RECORDS.ROUTE_T is INDEX BY");
+		assertThat(records.routeOf("north")).isEqualTo(new Route("north", List.of("SP", "RJ")));
 	}
 
 	@Test
