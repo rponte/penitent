@@ -1,6 +1,7 @@
 package com.example.shop.collections;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import io.github.rponte.penitent.PlsqlOut;
@@ -35,8 +36,11 @@ public interface Orders {
 	/** A collection of the package's RECORD, {@code ORDER_SUMMARY_LIST_T}, each element a record. */
 	List<OrderSummary> summariesOf(long customerId);
 
-	/** An {@code INDEX BY PLS_INTEGER} table, read in the order of its keys, the product ids, which are lost. */
-	List<Integer> quantitiesOf(long orderId);
+	/**
+	 * An {@code INDEX BY PLS_INTEGER} table, read with its keys, the product ids, in their order; as a
+	 * {@code List<Integer>}, the keys would be lost.
+	 */
+	Map<Integer, Integer> quantitiesOf(long orderId);
 
 	/** A {@code SYS_REFCURSOR} returned, each row a record; {@code STATUS} read into the enum by its name. */
 	List<OrderRow> ordersOf(long customerId);
