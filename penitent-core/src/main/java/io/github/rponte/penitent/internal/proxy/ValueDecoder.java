@@ -108,8 +108,12 @@ final class ValueDecoder {
 			JavaTarget target, RoutineMetadata routine, Connection connection, CallListener log, CallPlan.Slot slot)
 			throws SQLException {
 
-		requireList(target, routine.qualifiedName(), "a collection");
-		java.lang.reflect.Type javaElement = elementGenericOf(target);
+		// an INDEX BY read with its keys, a Map, which its carrier hands back after the values (#227)
+		boolean keyed = ((CallPlan.RoutineSlot) slot).carrier() instanceof io.github.rponte.penitent.internal.driver.IndexByKeys;
+		if (!keyed) {
+			requireList(target, routine.qualifiedName(), "a collection");
+		}
+		java.lang.reflect.Type javaElement = keyed ? valueGenericOf(target) : elementGenericOf(target);
 		CollectionType type = types.collectionType(argument, routine.schema(), connection);
 		AppliedConverter applied = target.converter();
 		Class<?> received = applied != null ? applied.databaseType() : classOf(javaElement);
@@ -123,8 +127,35 @@ final class ValueDecoder {
 		}
 		Object[] raw = OracleArrays.elements(array, received);
 		received(log, slot, raw);
-		return readerOf(((CallPlan.RoutineSlot) slot).arrays(), type, javaElement, applied, target.literals())
+		Object read = readerOf(((CallPlan.RoutineSlot) slot).arrays(), type, javaElement, applied, target.literals())
 				.read(raw, connection);
+		return keyed ? keyedBy(statement.getArray(position + 1), (List<?>) read, target) : read;
+	}
+
+	/**
+	 * {@code values}, read in the order of their keys, {@code keys}, as a {@code Map}: a {@code TreeMap} where Java
+	 * declares a {@code SortedMap}, else a {@code LinkedHashMap} in that order (#227).
+	 */
+	private static java.util.Map<Integer, Object> keyedBy(Array keys, List<?> values, JavaTarget target)
+			throws SQLException {
+		Object[] numbers = keys == null ? new Object[0] : (Object[]) keys.getArray();
+		java.util.Map<Integer, Object> map = java.util.SortedMap.class.isAssignableFrom(target.type())
+				? new java.util.TreeMap<>()
+				: new java.util.LinkedHashMap<>(numbers.length * 2);
+		for (int i = 0; i < numbers.length; i++) {
+			map.put(((Number) numbers[i]).intValue(), values.get(i));
+		}
+		return map;
+	}
+
+	/** The {@code V} of a {@code Map<Integer, V>}, which may itself be generic. */
+	static java.lang.reflect.Type valueGenericOf(JavaTarget target) {
+		if (target.generic() instanceof ParameterizedType parameterized
+				&& parameterized.getActualTypeArguments().length == 2) {
+			return parameterized.getActualTypeArguments()[1];
+		}
+		throw new PlsqlMappingException(target.description() + " is a Map without its types; declare"
+				+ " Map<Integer, SomeType>");
 	}
 
 	/**

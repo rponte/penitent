@@ -111,6 +111,11 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			return "TABLE".equals(dataType) || "VARRAY".equals(dataType) || "PL/SQL TABLE".equals(dataType);
 		}
 
+		/** An {@code INDEX BY} table, which the dictionary spells {@code PL/SQL TABLE}. */
+		public boolean isIndexBy() {
+			return "PL/SQL TABLE".equals(dataType);
+		}
+
 		/**
 		 * The dictionary says the routine returns a {@code REF CURSOR}, and nothing more: the
 		 * columns are in the routine's body, not in its signature. See
@@ -792,7 +797,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		requireNotOfNested(converters, parameter.getAnnotation(PlsqlConvert.class), generic,
 				"parameter " + parameter.getName());
 		return ConverterLookup.find(converters, parameter.getAnnotation(PlsqlConvert.class),
-				declaredTypeOf(parameter), elementClassOf(generic), "parameter " + parameter.getName());
+				declaredTypeOf(parameter), elementOrValueClassOf(generic), "parameter " + parameter.getName());
 	}
 
 	/** A converter of the innermost elements of a collection of collections is refused, with the way out (#612). */
@@ -808,7 +813,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		requireNotOfNested(converters, method.getAnnotation(PlsqlConvert.class), ReturnType.genericOf(method),
 				"the return value");
 		return ConverterLookup.find(converters, method.getAnnotation(PlsqlConvert.class),
-				ReturnType.of(method), elementClassOf(ReturnType.genericOf(method)), "the return value");
+				ReturnType.of(method), elementOrValueClassOf(ReturnType.genericOf(method)), "the return value");
 	}
 
 	/** A package or, outside a package, a standalone routine: the object a synonym can point to. */
@@ -1185,10 +1190,11 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 
 		for (int i = 0; i < given.size(); i++) {
 			if (carriers.of(given.get(i)).orElse(null) instanceof BlockCarrier carrier) {
-				declarations.add(variable(i) + " " + carrier.variableType() + ";");
+				declarations.addAll(carrier.declarations(variable(i)));
 				if (given.get(i).isIn()) {
 					before.add(carrier.input(variable(i)));
 					in[i] = ++position;
+					position += carrier.binds() - 1;
 				}
 			}
 		}
@@ -1200,7 +1206,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			java.util.Optional<Carrier> carrier = returnValue().flatMap(carriers::of);
 			if (carrier.orElse(null) instanceof BlockCarrier block) {
 				returned = block;
-				declarations.add("penitent_r " + block.variableType() + ";");
+				declarations.addAll(block.declarations("penitent_r"));
 				assignment = "penitent_r := ";
 			} else {
 				// a carrier that needs no variable converts the return value around the call, as in a direct one (#238)
@@ -1228,11 +1234,13 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		if (returned != null) {
 			after.add(returned.output("penitent_r"));
 			result = ++position;
+			position += returned.binds() - 1;
 		}
 		for (int i = 0; i < given.size(); i++) {
 			if (carriers.of(given.get(i)).orElse(null) instanceof BlockCarrier carrier && given.get(i).isOut()) {
 				after.add(carrier.output(variable(i)));
 				out[i] = ++position;
+				position += carrier.binds() - 1;
 			}
 		}
 		List<StatementLayout.Positions> slots = new java.util.ArrayList<>(given.size());
@@ -1333,6 +1341,20 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		return types.collection(new TypeDescription.TypeName(schema, container, typeName), dictionary).elementTypeName();
 	}
 
+	/**
+	 * The {@code T} of a {@code List<T>} or {@code T[]}, as {@link #elementClassOf}, or the {@code V} of a
+	 * {@code Map<K, V>}, as an {@code INDEX BY}'s values are read with their keys (#227): a converter applies to those.
+	 */
+	public static Class<?> elementOrValueClassOf(java.lang.reflect.Type declared) {
+		if (declared instanceof java.lang.reflect.ParameterizedType parameterized
+				&& parameterized.getRawType() instanceof Class<?> raw && java.util.Map.class.isAssignableFrom(raw)
+				&& parameterized.getActualTypeArguments().length == 2
+				&& parameterized.getActualTypeArguments()[1] instanceof Class<?> value) {
+			return value;
+		}
+		return elementClassOf(declared);
+	}
+
 	public static Class<?> elementClassOf(java.lang.reflect.Type declared) {
 		if (declared instanceof Class<?> type) {
 			return type.getComponentType();
@@ -1404,6 +1426,16 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		return owner != null && name != null && !name.endsWith("%ROWTYPE")
 				&& types.typecode(new TypeDescription.TypeName(typeOwner, null, name), dictionary)
 						.filter("COLLECTION"::equals).isPresent();
+	}
+
+	/** As {@link #elementTypeOf}, or the {@code V} of a {@code Map<K, V>}, an {@code INDEX BY} read with its keys (#227). */
+	public static java.lang.reflect.Type elementOrValueTypeOf(java.lang.reflect.Type declared) {
+		if (declared instanceof java.lang.reflect.ParameterizedType parameterized
+				&& parameterized.getRawType() instanceof Class<?> raw && java.util.Map.class.isAssignableFrom(raw)
+				&& parameterized.getActualTypeArguments().length == 2) {
+			return parameterized.getActualTypeArguments()[1];
+		}
+		return elementTypeOf(declared);
 	}
 
 	/** The {@code T} of a {@code List<T>} or {@code T[]}, which may itself be generic, as in {@code List<List<String>>}. */

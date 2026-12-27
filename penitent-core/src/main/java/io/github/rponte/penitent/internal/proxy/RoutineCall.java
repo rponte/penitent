@@ -450,7 +450,7 @@ final class RoutineCall {
 		}
 		if (argument.isCollection()) {
 			CollectionType collection = types.collectionType(argument, schema, connection);
-			java.lang.reflect.Type element = RoutineMetadata.elementTypeOf(generic);
+			java.lang.reflect.Type element = RoutineMetadata.elementOrValueTypeOf(generic);
 			while (element != null && collection.compositeElement() == null && collection.collectionElement() != null) {
 				collection = collection.collectionElement();
 				element = RoutineMetadata.elementTypeOf(element);
@@ -466,7 +466,9 @@ final class RoutineCall {
 	private void requireReadable(JavaTarget target, Argument argument, RoutineMetadata routine, Connection connection) {
 		if (argument.isCursor()) {
 			ValueDecoder.requireList(target, routine.qualifiedName(), "a cursor");
-		} else if (argument.isCollection()) {
+		} else if (argument.isCollection()
+				&& !(argument.isIndexBy() && java.util.Map.class.isAssignableFrom(target.type()))) {
+			// an INDEX BY read with its keys is a Map, which validation checked (#227)
 			ValueDecoder.requireList(target, routine.qualifiedName(), "a collection");
 		}
 		if (target.converter() == null) {
@@ -663,7 +665,7 @@ final class RoutineCall {
 		Session session = Session.of(connection);
 		DriverProfile profile = session.driver();
 		CallPlan plan = plans.of(method, routine, profile, p -> {
-			Carriers carriers = Carriers.of(p);
+			Carriers carriers = Carriers.of(p).keyed(CallPlan.keyedOf(method, routine));
 			return CallPlan.of(method, routine, routine.statementLayout(args.length, expectsResult, carriers),
 					types.converters(), carriers);
 		});

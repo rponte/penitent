@@ -301,7 +301,12 @@ final class PlanRun {
 
 	private static void registerOut(CallableStatement statement, int position, Argument argument, OracleType type,
 			Carrier carrier, String schema, Connection connection) throws SQLException {
-		if (carrier != null) {
+		if (carrier instanceof io.github.rponte.penitent.internal.driver.IndexByKeys keyed) {
+			// the values as any collection's, by its name on the connection, then the keys (#227)
+			statement.registerOutParameter(position, Jdbc.sqlTypeOf(argument),
+					bindTypeNameOf(argument, schema, connection));
+			keyed.registerKeys(statement, position + 1);
+		} else if (carrier != null) {
 			carrier.registerOut(statement, position);
 		} else if (argument.isStruct() || argument.isCollection()) {
 			statement.registerOutParameter(position, Jdbc.sqlTypeOf(argument),
