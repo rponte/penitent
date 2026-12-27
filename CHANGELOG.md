@@ -360,6 +360,10 @@ All notable changes to this project are listed here. The format follows
   elements as `null` through its own types, which these are read from. Refused by `validate` and before the call, as a
   return value, an `OUT`, a RECORD's field and a block's value, as a `ZonedDateTime` already was; declare
   `java.sql.Timestamp`.
+- Below Oracle 18c, a stub of `penitent-test` of a RECORD or an `INDEX BY` of a package that also declares an
+  `INDEX BY` of a table's `%ROWTYPE` failed: the builders of the package's types, which 18c's qualified expressions
+  stand for, wrote that element's type as one quoted identifier, `PLS-00201`, so none of them compiled
+  ([#227](https://github.com/rponte/penitent/issues/227)). The table alone is quoted now.
 
 ### Known issues
 
