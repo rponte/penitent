@@ -8,8 +8,9 @@ import io.github.rponte.penitent.PlsqlIgnoreAttributes;
  * itself, through {@link DbmsAq}. {@code DELAY}, {@code EXPIRATION} and {@code DELIVERY_MODE} are {@code NOT NULL} in
  * PL/SQL, so they are mapped, as primitives, and filled with the values the record starts with in PL/SQL, which
  * Penitent would refuse to send as {@code NULL}. Its other fields take a {@code NULL}: they are the queue's to fill, as
- * the attempts or the time it was enqueued, or ones Penitent does not send, as {@code RECIPIENT_LIST}, an
- * {@code INDEX BY} (#227). They are ignored, and sent as {@code NULL}.
+ * the attempts or the time it was enqueued, or ones this single-consumer queue takes none of, as
+ * {@code RECIPIENT_LIST}, an {@code INDEX BY} of recipients, which Penitent sends from a {@code Map} or a {@code List}
+ * (#227). They are ignored, and sent as {@code NULL}.
  *
  * @param delay        seconds before a consumer may see it: {@link DbmsAq#NO_DELAY} for none
  * @param expiration   seconds it may wait for a consumer: {@link DbmsAq#NEVER} for forever

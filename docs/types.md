@@ -1249,9 +1249,9 @@ customers.cities(List.of(
   from index 1, as a `TABLE OF` is numbered; `null` as an empty one, since an `INDEX BY` is never `NULL` in PL/SQL. The
   driver carries the keys, read and sent through a `Map` ([#643](https://github.com/rponte/penitent/issues/643)). One of
   `DATE` or `TIMESTAMP` is read into a `java.sql.Timestamp`, not a `LocalDateTime`, a `LocalDate`, a `String` or a
-  `java.sql.Date`, which the driver gives as `null` there ([#639](https://github.com/rponte/penitent/issues/639)). An
-  `INDEX BY` field of a RECORD is only read, into a `List`, and an `INDEX BY VARCHAR2` not at all; a
-  [block](anonymous-blocks.md) reads one into a `List` and sends none. See the
+  `java.sql.Date`, which the driver gives as `null` there ([#639](https://github.com/rponte/penitent/issues/639)). A
+  RECORD's `INDEX BY` field is read and sent the same way, a `null` one as an empty one; an `INDEX BY VARCHAR2` not at
+  all; a [block](anonymous-blocks.md) reads one into a `List` and sends none. See the
   [roadmap](roadmap.md#writing-index-by-and-its-keys).
 
 ### NULL and an empty collection
