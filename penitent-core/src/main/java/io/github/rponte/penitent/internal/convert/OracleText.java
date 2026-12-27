@@ -82,7 +82,7 @@ public final class OracleText extends Family implements OracleType {
 	 */
 	@Override
 	public void bind(java.sql.CallableStatement statement, int position, Object bindable, boolean inOut,
-			Where.Parameter where, java.sql.Connection connection) throws java.sql.SQLException {
+			Where where, java.sql.Connection connection) throws java.sql.SQLException {
 		String type = declared().type();
 		if (bindable instanceof String text && ("NVARCHAR2".equals(type) || "NCHAR".equals(type))) {
 			statement.setNString(position, text);

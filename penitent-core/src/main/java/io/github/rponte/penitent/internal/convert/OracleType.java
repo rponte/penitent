@@ -85,11 +85,12 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 	/**
 	 * {@code bindable}, a parameter's value as encoded and checked, bound at {@code position}: with the type's own
 	 * setter, or as the type, which an {@code IN OUT} is registered with (#204). {@code inOut} when the parameter is
-	 * also an output (#510). {@code where} names the parameter, for a refusal of the driver's (#594). A carrier, a
+	 * also an output (#510). {@code where} names the parameter, a routine's or a block's, for a refusal of the driver's
+	 * (#594, #600). A carrier, a
 	 * composite and a collection are bound by the path, before (#588).
 	 */
 	void bind(java.sql.CallableStatement statement, int position, Object bindable, boolean inOut,
-			Where.Parameter where, java.sql.Connection connection) throws java.sql.SQLException;
+			Where where, java.sql.Connection connection) throws java.sql.SQLException;
 
 	/**
 	 * The JDBC type an {@code IN OUT}'s output is registered with when the driver sends {@code bound} as a LOB, from

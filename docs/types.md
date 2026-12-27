@@ -903,7 +903,8 @@ string `"Nan"` on 23ai, an empty string became `NULL`, and `1e-200` became `0` o
 
 **What still depends on the driver and the database** are the limits of the `JSON` type's binary form, which each of
 them sets by version. Penitent writes no such limit of its own, so a newer driver or database that raises one just
-works:
+works. A `@PlsqlBlock`'s parameter is refused as a routine's is
+([#600](https://github.com/rponte/penitent/issues/600)):
 
 | Case | Driver 23 | Driver 21 | Driver 19, on 23ai | Driver 19, on 21c |
 |---|---|---|---|---|
