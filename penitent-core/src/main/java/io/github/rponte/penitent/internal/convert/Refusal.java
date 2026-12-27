@@ -304,14 +304,16 @@ public sealed interface Refusal {
 		}
 	}
 
-	/** A parameter's value above the 32,767 bytes PL/SQL holds (#215), and the LOB to declare instead. */
+	/** A parameter's or a stub's return value above the 32,767 bytes PL/SQL holds (#215, #605), and the LOB to declare instead. */
 	record PlsqlSize(String type, String counted, long size, String lob) implements Named {
 
 		@Override
 		public String message(Where where) {
 			String article = type.startsWith("N") ? "an " : "a ";
 			return where.shown() + " is " + article + type + ", which PL/SQL holds up to 32,767 bytes" + counted
-					+ ", and the value is " + String.format(Locale.ROOT, "%,d", size) + ": declare the parameter " + lob;
+					+ ", and the value is " + String.format(Locale.ROOT, "%,d", size)
+					+ (where instanceof Where.ReturnValue ? ": declare the function to return " : ": declare the parameter ")
+					+ lob;
 		}
 	}
 

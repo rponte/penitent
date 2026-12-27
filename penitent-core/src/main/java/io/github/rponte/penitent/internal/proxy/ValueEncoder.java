@@ -52,7 +52,7 @@ final class ValueEncoder {
 		}
 		// a stub's value, written as the argument's: its strategy, by its type
 		return type.writable(value, CallPlan.flagOf(target, literals), where,
-				target.name() == null ? "the value it returns" : target.name());
+				target.name() == null ? "the value it returns" : target.name(), Session.of(connection), connection);
 	}
 
 	/**

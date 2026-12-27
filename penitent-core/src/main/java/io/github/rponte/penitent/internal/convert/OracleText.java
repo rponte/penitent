@@ -109,7 +109,7 @@ public final class OracleText extends Family implements OracleType {
 	 * per physical connection (#215). A text of up to 10,922 characters never reaches it, uncounted.
 	 */
 	@Override
-	void requirePlsqlLimit(Object bound, Where.Parameter where,
+	void requirePlsqlLimit(Object bound, Where where,
 			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection) {
 		if (!(bound instanceof String text) || text.length() <= SqlTypes.ALWAYS_WITHIN) {
 			return;

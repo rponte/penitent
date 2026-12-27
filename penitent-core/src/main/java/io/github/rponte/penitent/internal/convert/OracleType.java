@@ -111,10 +111,11 @@ public sealed interface OracleType permits OracleNumber, OracleBinaryFloat, Orac
 
 	/**
 	 * A stub's scalar, as {@code penitent-test} writes it, never sent to the driver (#606): sent to this type, as
-	 * {@code where} names it, then {@link #bindable}'s checks, in its order, without the temporary LOB nor PL/SQL's
-	 * 32,767 (#605); {@code named} names it in a refusal of the checks.
+	 * {@code where} names it, then {@link #bindable}'s checks, in its order, PL/SQL's 32,767 included (#605), without
+	 * the temporary LOB; {@code named} names it in a refusal of the checks.
 	 */
-	Object writable(Object value, BooleanStrategy flag, Where where, String named);
+	Object writable(Object value, BooleanStrategy flag, Where where, String named,
+			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection);
 
 	/**
 	 * The type {@code declared} is, by its family, made anew; a type no rule checks, as {@code XMLTYPE}, is

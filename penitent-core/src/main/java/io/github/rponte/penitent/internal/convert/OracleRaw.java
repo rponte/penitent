@@ -60,7 +60,7 @@ public final class OracleRaw extends Family implements OracleType {
 
 	/** Bytes above 32,767, which PL/SQL does not hold: a {@code BLOB} holds them (#215). */
 	@Override
-	void requirePlsqlLimit(Object bound, Where.Parameter where,
+	void requirePlsqlLimit(Object bound, Where where,
 			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection) {
 		String type = declared().type();
 		if (bound instanceof byte[] bytes && (type.equals("RAW") || type.equals("LONG RAW"))
