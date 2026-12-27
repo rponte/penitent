@@ -38,6 +38,10 @@ class IndexByKeysTest {
 	record Stop(Long id, String uf) {
 	}
 
+	/** FREIGHT_ITEM_T, and FREIGHT_ITEM%ROWTYPE. */
+	record Item(Long id, String uf) {
+	}
+
 	@PlsqlPackage("FREIGHT_INDEX_BY")
 	interface Freights {
 		Map<Integer, BigDecimal> qtyOf(BigDecimal pId);
@@ -57,6 +61,14 @@ class IndexByKeysTest {
 		BigDecimal takesStops(Map<Integer, Stop> pStops);
 
 		void addQty(PlsqlOut<Map<Integer, BigDecimal>> pQty);
+
+		Map<Integer, Item> itemsOf(BigDecimal pId);
+
+		BigDecimal takesItems(Map<Integer, Item> pItems);
+
+		Map<Integer, Item> rowsOf(BigDecimal pId);
+
+		BigDecimal takesRows(Map<Integer, Item> pRows);
 	}
 
 	private static DataSource dataSource;
@@ -158,5 +170,34 @@ class IndexByKeysTest {
 		PlsqlOut<Map<Integer, BigDecimal>> qty = PlsqlOut.of(Map.of(7, BigDecimal.valueOf(3)));
 		freights.addQty(qty);
 		assertThat(qty.get()).containsExactly(Map.entry(7, BigDecimal.valueOf(3)), Map.entry(100, BigDecimal.valueOf(5)));
+	}
+
+	@Test
+	@DisplayName("of an object type, a NULL one included, and of a %ROWTYPE: returned and matched by value")
+	void objects_and_rows() {
+		Freights mock = mocks.mock(Freights.class);
+		Map<Integer, Item> items = new LinkedHashMap<>();
+		items.put(-1, new Item(1L, "SP"));
+		items.put(4, null);
+		items.put(9, new Item(2L, null));
+		Map<Integer, Item> rows = new LinkedHashMap<>();
+		rows.put(2, new Item(3L, "CE"));
+		rows.put(6, new Item(4L, null));
+		when(mock.itemsOf(BigDecimal.ONE)).thenReturn(items);
+		when(mock.rowsOf(BigDecimal.ONE)).thenReturn(rows);
+		when(mock.takesItems(items)).thenReturn(BigDecimal.ONE);
+		when(mock.takesRows(rows)).thenReturn(BigDecimal.TEN);
+
+		assertThat(freights.itemsOf(BigDecimal.ONE)).containsExactlyEntriesOf(items);
+		assertThat(freights.rowsOf(BigDecimal.ONE)).containsExactlyEntriesOf(rows);
+		assertThat(freights.takesItems(items)).isEqualByComparingTo("1");
+		assertThat(freights.takesRows(rows)).isEqualByComparingTo("10");
+		Map<Integer, Item> otherKey = new LinkedHashMap<>(rows);
+		otherKey.remove(6);
+		otherKey.put(7, new Item(4L, null));
+		assertThatThrownBy(() -> freights.takesRows(otherKey)).isInstanceOfSatisfying(
+				PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(20999));
+		verify(mock).takesItems(items);
+		verify(mock).takesRows(rows);
 	}
 }

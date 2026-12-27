@@ -1467,12 +1467,14 @@ CREATE OR REPLACE PACKAGE BODY freight_rec_grids AS
 END freight_rec_grids;
 /
 
--- an INDEX BY PLS_INTEGER with its keys (#227): returned, set as an OUT, taken as an IN and an IN OUT, of numbers and
--- of a package RECORD; the real routines fail
+-- an INDEX BY PLS_INTEGER with its keys (#227): returned, set as an OUT, taken as an IN and an IN OUT, of numbers, of
+-- a package RECORD, of an object type and of a %ROWTYPE; the real routines fail
 CREATE OR REPLACE PACKAGE freight_index_by AS
   TYPE qty_by_id IS TABLE OF NUMBER INDEX BY PLS_INTEGER;
   TYPE stop_t IS RECORD (id NUMBER, uf VARCHAR2(2));
   TYPE stops_by_id IS TABLE OF stop_t INDEX BY PLS_INTEGER;
+  TYPE items_by_id IS TABLE OF freight_item_t INDEX BY PLS_INTEGER;
+  TYPE rows_by_id IS TABLE OF freight_item%ROWTYPE INDEX BY PLS_INTEGER;
 
   FUNCTION qty_of(p_id NUMBER) RETURN qty_by_id;
   PROCEDURE load_qty(p_id NUMBER, p_qty OUT qty_by_id);
@@ -1480,6 +1482,10 @@ CREATE OR REPLACE PACKAGE freight_index_by AS
   FUNCTION takes_qty(p_qty qty_by_id) RETURN NUMBER;
   FUNCTION takes_stops(p_stops stops_by_id) RETURN NUMBER;
   PROCEDURE add_qty(p_qty IN OUT qty_by_id);
+  FUNCTION items_of(p_id NUMBER) RETURN items_by_id;
+  FUNCTION takes_items(p_items items_by_id) RETURN NUMBER;
+  FUNCTION rows_of(p_id NUMBER) RETURN rows_by_id;
+  FUNCTION takes_rows(p_rows rows_by_id) RETURN NUMBER;
 END freight_index_by;
 /
 
@@ -1490,5 +1496,9 @@ CREATE OR REPLACE PACKAGE BODY freight_index_by AS
   FUNCTION takes_qty(p_qty qty_by_id) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
   FUNCTION takes_stops(p_stops stops_by_id) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
   PROCEDURE add_qty(p_qty IN OUT qty_by_id) IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION items_of(p_id NUMBER) RETURN items_by_id IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION takes_items(p_items items_by_id) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION rows_of(p_id NUMBER) RETURN rows_by_id IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION takes_rows(p_rows rows_by_id) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
 END freight_index_by;
 /

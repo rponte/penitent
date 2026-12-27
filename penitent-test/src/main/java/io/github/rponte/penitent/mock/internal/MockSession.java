@@ -1161,7 +1161,13 @@ public final class MockSession implements RowTypes {
 	 * object type or a collection by its name; a scalar by the widest type of its family, which loses nothing of a
 	 * literal of it; {@code null} for one of no family here.
 	 */
+	private static final String ROWTYPE = "%ROWTYPE";
+
 	private static String elementOf(String name, String owner, String pkg) {
+		if (owner != null && pkg == null && name.endsWith(ROWTYPE)) {
+			// a table's row, which the dictionary names TABLE%ROWTYPE: the table quoted, not the attribute (#227)
+			return PlsqlLiterals.quoted(List.of(owner, name.substring(0, name.length() - ROWTYPE.length()))) + ROWTYPE;
+		}
 		if (owner != null) {
 			return PlsqlLiterals.quoted(pkg == null ? List.of(owner, name) : List.of(owner, pkg, name));
 		}
