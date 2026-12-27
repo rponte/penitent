@@ -1243,12 +1243,12 @@ customers.cities(List.of(
 - **Collections of collections:** `List<List<T>>`, or `T[][]` as a parameter, at any depth; also as an attribute of
   an OBJECT, a field of a RECORD or a column of a `%ROWTYPE`, where `T[][]` is read too
   ([#612](https://github.com/rponte/penitent/issues/612)).
-- **`INDEX BY PLS_INTEGER` tables** are read into a `List<T>`, in index order, the indexes lost, or into a
-  `Map<Integer, V>` with them, in their order ([#227](https://github.com/rponte/penitent/issues/227)): a
-  `LinkedHashMap`, or a `TreeMap` for a `SortedMap`. Sent as an `IN` or an `IN OUT`, a `Map` goes at its keys, and a
-  `List<T>` or an array from index 1, as a `TABLE OF` is numbered; `null` as an empty one, since an `INDEX BY` is never
-  `NULL` in PL/SQL. The call goes inside an anonymous block, which carries the keys the driver does not. One of `DATE`
-  or `TIMESTAMP` is read into a `java.sql.Timestamp`, not a `LocalDateTime`, a `LocalDate`, a `String` or a
+- **`INDEX BY PLS_INTEGER` tables** are read into a `List<T>`, in index order, the indexes lost, or into a `Map<Integer,
+  V>` with them, in their order ([#227](https://github.com/rponte/penitent/issues/227)): a `LinkedHashMap`, or a
+  `TreeMap` for a `SortedMap`. Sent as an `IN` or an `IN OUT`, a `Map` goes at its keys, and a `List<T>` or an array
+  from index 1, as a `TABLE OF` is numbered; `null` as an empty one, since an `INDEX BY` is never `NULL` in PL/SQL. The
+  driver carries the keys, read and sent through a `Map` ([#643](https://github.com/rponte/penitent/issues/643)). One of
+  `DATE` or `TIMESTAMP` is read into a `java.sql.Timestamp`, not a `LocalDateTime`, a `LocalDate`, a `String` or a
   `java.sql.Date`, which the driver gives as `null` there ([#639](https://github.com/rponte/penitent/issues/639)). An
   `INDEX BY` field of a RECORD is only read, into a `List`, and an `INDEX BY VARCHAR2` not at all; a
   [block](anonymous-blocks.md) reads one into a `List` and sends none. See the

@@ -164,7 +164,7 @@ Coming next: Oracle's own packages.
   collection.
 - **An `INDEX BY` table comes with its keys as a `Map`.** `quantitiesOf` reads each quantity at its product id, in
   their order; read as a list, the keys would be lost. Sent, a `Map` goes at its keys, and a list from index 1. The
-  call goes inside an anonymous block, which carries the keys the driver does not.
+  driver carries the keys, through a `Map`.
 - **A cursor is read whole during the call, and closed,** into a list of records, of JavaBeans or, for a single column,
   of its values: the list does not depend on the connection. Its columns are matched by name; a column without a
   property is skipped, and a property without a column is refused.

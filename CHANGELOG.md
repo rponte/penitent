@@ -101,8 +101,8 @@ All notable changes to this project are listed here. The format follows
   ([#227](https://github.com/rponte/penitent/issues/227)): a return value and an `OUT` into a `LinkedHashMap` in the
   order of its keys, or a `TreeMap` for a `SortedMap`, and an `IN` and an `IN OUT` from any `Map`, at its keys. A
   `List<T>` or an array is sent too, from index 1, as a `TABLE OF` is numbered; sending one was refused, since the
-  driver numbers from 0. The call goes inside an anonymous block, which carries the keys in a `DBMS_SQL.NUMBER_TABLE`:
-  about 7 µs more a call, read, than the direct call a `List` keeps. A stub of `penitent-test` returns one at its keys,
+  driver numbers from 0. The driver carries the keys itself, read with `OracleArray.getJavaMap()` and sent from a
+  `Map<Integer, ?>` ([#643](https://github.com/rponte/penitent/issues/643)), so the call is direct. A stub of `penitent-test` returns one at its keys,
   sets it as an `OUT`, and matches one sent by its keys and values, where a routine taking an `INDEX BY` could not be
   stubbed.
 
@@ -364,6 +364,10 @@ All notable changes to this project are listed here. The format follows
   `INDEX BY` of a table's `%ROWTYPE` failed: the builders of the package's types, which 18c's qualified expressions
   stand for, wrote that element's type as one quoted identifier, `PLS-00201`, so none of them compiled
   ([#227](https://github.com/rponte/penitent/issues/227)). The table alone is quoted now.
+- On Oracle 12.2, an `INDEX BY` holding a LOB, a `CLOB`, an `NCLOB`, a `BLOB` or an OBJECT's LOB attribute, read as a
+  return value or an `OUT`, failed with the driver's `ORA-22922`, which said nothing of why
+  ([#643](https://github.com/rponte/penitent/issues/643)): 12.2 frees the LOB as it hands the `INDEX BY` back, before any driver
+  reads it. The failure now says so, and points to a `TABLE OF` or the LOB in an `OUT` of its own. 26ai reads it.
 
 ### Known issues
 
