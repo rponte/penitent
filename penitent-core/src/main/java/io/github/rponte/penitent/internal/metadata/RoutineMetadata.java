@@ -1320,7 +1320,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		return types.collection(new TypeDescription.TypeName(schema, container, typeName), dictionary).indexBy();
 	}
 
-	static String elementTypeNameOf(TypeDescriptions types, Dictionary dictionary, Argument collection, String schema) {
+	public static String elementTypeNameOf(TypeDescriptions types, Dictionary dictionary, Argument collection,
+			String schema) {
 		String owner = collection.ownerOr(schema);
 		return collection.typeSubname() != null
 				? elementTypeNameOf(types, dictionary, owner, collection.typeName(), collection.typeSubname())

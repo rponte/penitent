@@ -199,11 +199,32 @@ public final class RoutineValidation {
 		}
 	}
 
-	/** A {@code ZonedDateTime} would read a null element, without an error: the driver does not deliver its type here. */
-	public static String indexByRefusal(Class<?> element) {
-		return element == java.time.ZonedDateTime.class
-				? "in an INDEX BY, the driver does not return the region of a ZonedDateTime; declare OffsetDateTime or Instant"
-				: null;
+	/**
+	 * Why {@code element} cannot be read from an {@code INDEX BY} of {@code elementType}, as the dictionary spells it,
+	 * or {@code null}. The driver does not give its own types for an {@code INDEX BY}'s elements, which some are read
+	 * from: a {@code ZonedDateTime} would read a null element, without an error, its region lost; and of a
+	 * {@code DATE} or a {@code TIMESTAMP}, a {@code LocalDateTime} and a {@code LocalDate} too, and a {@code String} and
+	 * a {@code java.sql.Date} would be read through the JVM's time zone, which shifts a wall time it skipped (#639).
+	 * Measured on 12.2 and 26ai, with drivers 19, 21 and 23.
+	 */
+	public static String indexByRefusal(Class<?> element, String elementType) {
+		if (element == java.time.ZonedDateTime.class) {
+			return "in an INDEX BY, the driver does not return the region of a ZonedDateTime; declare OffsetDateTime or"
+					+ " Instant";
+		}
+		if (elementType != null && isWallTime(elementType) && (element == java.time.LocalDateTime.class
+				|| element == java.time.LocalDate.class || element == String.class || element == java.sql.Date.class)) {
+			return "in an INDEX BY of DATE or TIMESTAMP, the driver gives a LocalDateTime or a LocalDate as null, and a"
+					+ " String or a java.sql.Date only through the JVM's time zone, which shifts a wall time that zone"
+					+ " skipped, so " + element.getSimpleName() + " is not read: declare java.sql.Timestamp, a type of"
+					+ " the JVM's time zone, or have the routine hand back a TABLE OF";
+		}
+		return null;
+	}
+
+	/** A {@code DATE} or a {@code TIMESTAMP} without a time zone, as the dictionary spells it. */
+	private static boolean isWallTime(String type) {
+		return OracleScalar.of(type).isDateTime() && !type.contains("TIME ZONE") && !type.endsWith(" TZ");
 	}
 
 	/**
@@ -531,14 +552,14 @@ public final class RoutineValidation {
 							+ " block copies into the INDEX BY");
 				}
 				requireReadableIndexBy(method, param, param.name(), OutParameters.valueTypeOf(javaParameters[i]),
-						RoutineMetadata.converterOf(method, javaParameters[i], converters));
+						RoutineMetadata.converterOf(method, javaParameters[i], converters), types, dictionary);
 			}
 		}
 		if (ReturnType.of(method) != void.class) {
 			routine.returnValue().filter(value -> "PL/SQL TABLE".equals(value.dataType())).ifPresent(value -> {
 				requireIndexBySupported(types, dictionary, value);
 				requireReadableIndexBy(method, value, "the return value", ReturnType.genericOf(method),
-						RoutineMetadata.converterOfReturn(method, converters));
+						RoutineMetadata.converterOfReturn(method, converters), types, dictionary);
 			});
 		}
 	}
@@ -551,9 +572,10 @@ public final class RoutineValidation {
 	}
 
 	private void requireReadableIndexBy(Method method, Argument argument, String name, java.lang.reflect.Type declared,
-			AppliedConverter applied) {
+			AppliedConverter applied, TypeDescriptions types, Dictionary dictionary) {
 		String refusal = indexByRefusal(applied != null && applied.elementWise() ? applied.databaseType()
-				: RoutineMetadata.elementClassOf(declared));
+				: RoutineMetadata.elementClassOf(declared),
+				RoutineMetadata.elementTypeNameOf(types, dictionary, argument, routine.schema()));
 		if (refusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + ": " + refusal);
 		}

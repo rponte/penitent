@@ -515,8 +515,9 @@ final class BlockCall {
 
 	/**
 	 * An {@code INDEX BY} read as a routine's is (#359): an {@code INDEX BY VARCHAR2} not at all, since JDBC carries
-	 * its values but not its keys, and no {@code ZonedDateTime} element, which the driver reads as {@code null}. Before,
-	 * a block read both without a word.
+	 * its values but not its keys, and no {@code ZonedDateTime} element, which the driver reads as {@code null}, nor a
+	 * {@code DATE}'s or a {@code TIMESTAMP}'s read from the driver's own types (#639). Before, a block read them
+	 * without a word.
 	 */
 	private static void requireIndexByReadable(String what, BlockMetadata.DeclaredType type,
 			java.lang.reflect.Type generic) {
@@ -524,7 +525,8 @@ final class BlockCall {
 			return;
 		}
 		requireKeysCarried(what, type);
-		String refusal = RoutineValidation.indexByRefusal(RoutineMetadata.elementClassOf(generic));
+		String refusal = RoutineValidation.indexByRefusal(RoutineMetadata.elementClassOf(generic),
+				type.collection().elementTypeName());
 		if (refusal != null) {
 			throw new PlsqlMappingException(what + ": " + refusal);
 		}
