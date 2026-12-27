@@ -93,6 +93,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- A collection of collections as an attribute of an OBJECT, a field of a package RECORD or a column of a `%ROWTYPE`
+  ([#612](https://github.com/rponte/penitent/issues/612)), as `CELLS MATRIX_T` in `List<List<String>>` or
+  `String[][]`, written and read as a parameter is, its innermost elements scalars or OBJECTs. It was refused with a
+  clear error. A stub of `penitent-test` returns it, sets it as an `OUT` and matches it by value.
 - [Two databases of different versions](docs/compatibility.md#two-databases-of-different-versions), as a 26ai and a
   12.2 called from one JVM with one driver, proved by tests in the core and in Spring
   ([#440](https://github.com/rponte/penitent/issues/440)): a proxy per database, two `@EnablePlsqlPackages` with

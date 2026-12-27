@@ -1240,7 +1240,9 @@ customers.cities(List.of(
 - **As a parameter:** `List<T>`, `Set<T>`, `T[]` or a primitive array.
 - **As a return value:** `List<T>`, or `Optional<List<T>>`. A `NULL` collection is `null`, an empty one an empty
   list: see [NULL and an empty collection](#null-and-an-empty-collection).
-- **Collections of collections:** `List<List<T>>`, or `T[][]` as a parameter, at any depth.
+- **Collections of collections:** `List<List<T>>`, or `T[][]` as a parameter, at any depth; also as an attribute of
+  an OBJECT, a field of a RECORD or a column of a `%ROWTYPE`, where `T[][]` is read too
+  ([#612](https://github.com/rponte/penitent/issues/612)).
 - **`INDEX BY` tables** can be read into a `List<T>`, in index order, but the indexes are lost. Sending one is
   rejected, to a routine as from a [block](anonymous-blocks.md), because the driver numbers the elements from 0. The
   way out is a `TABLE OF` collection, which a block can copy into the `INDEX BY` from index 1:
