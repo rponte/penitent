@@ -70,7 +70,7 @@ public final class OracleJson extends Family implements OracleType {
 	 * binding goes as it is.
 	 */
 	@Override
-	public void bind(CallableStatement statement, int position, Object bindable, boolean inOut, Where.Parameter where,
+	public void bind(CallableStatement statement, int position, Object bindable, boolean inOut, Where where,
 			java.sql.Connection connection) throws SQLException {
 		try {
 			statement.setObject(position, bindable, SqlTypes.JSON);
@@ -88,8 +88,13 @@ public final class OracleJson extends Family implements OracleType {
 		}
 	}
 
-	private static PlsqlMappingException refused(Where.Parameter where, Exception cause) {
-		return new PlsqlMappingException(where.name() + " is Oracle's JSON type, and the driver refused the text"
+	/** A routine's parameter by its name, as before; a block's as a block names it, {@code parameter DOC} (#600). */
+	private static String named(Where where) {
+		return where instanceof Where.Parameter parameter ? parameter.name() : where.shown();
+	}
+
+	private static PlsqlMappingException refused(Where where, Exception cause) {
+		return new PlsqlMappingException(named(where) + " is Oracle's JSON type, and the driver refused the text"
 				+ " while binding it, at a limit of its own: " + cause.getClass().getSimpleName() + ": "
 				+ cause.getMessage(), cause);
 	}

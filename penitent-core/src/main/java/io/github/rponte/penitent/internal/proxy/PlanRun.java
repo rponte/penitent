@@ -436,8 +436,8 @@ final class PlanRun {
 					slot.carriedGeneric(), literals, connection, session, log);
 			return;
 		}
-		// a JSON and a native BOOLEAN with their type's SQL code, as before (#601): the driver's refusals of a JSON text
-		// are a routine's way in #600
+		// a JSON by its type's bind, which takes the driver's refusals of its text as a routine's (#600); a native BOOLEAN
+		// with its type's SQL code, as before (#601)
 		OracleType type = slot.type();
 		if (type instanceof OracleJson) {
 			SessionTypes.requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it in the"
@@ -447,7 +447,8 @@ final class PlanRun {
 				statement.setNull(position, type.sqlType());
 			} else {
 				// checked when it was made; the driver parses it into OSON, Oracle's binary form, before sending it
-				statement.setObject(position, ((PlsqlJson) value).text(), type.sqlType());
+				type.bind(statement, position, ((PlsqlJson) value).text(), slot.output(), new Where.BlockParameter(name),
+						connection);
 			}
 		} else if (type instanceof OracleBoolean) {
 			log.bound(slot, value);

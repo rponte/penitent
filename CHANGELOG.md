@@ -225,6 +225,12 @@ All notable changes to this project are listed here. The format follows
   then failed when called, with an `ORA-06502` reported as the routine's own error, and such a matcher could never
   match, since a call refuses to send it. It refused the bytes only as a literal too long to write. A return value's
   refusal names the LOB the function should return.
+- A `@PlsqlBlock`'s `JSON` parameter that the driver refuses while binding, at a limit of its binary form, is a
+  `PlsqlMappingException` naming the parameter and the JSON type, as a routine's is
+  ([#600](https://github.com/rponte/penitent/issues/600)): a key above 65,535 bytes with driver 23, above 256 with
+  driver 21, or 10,000 levels of nesting with driver 21. Driver 23's `ORA-26338` and driver 21's `ORA-17001` went up as
+  the call's failure, as if the database had refused the text, and a runtime exception as the generic refusal of a
+  bind.
 - A stub that returns a package RECORD with a `BOOLEAN` field writes the field as `TRUE`, `FALSE` or `NULL`
   ([#557](https://github.com/rponte/penitent/issues/557)). It was written as `1` or `0`, as the value the core binds,
   and the mocked body failed to compile with `PLS-00306`.
