@@ -101,22 +101,16 @@ libraries out of the core's test classpath. The scenarios to measure first:
 
 ### Writing `INDEX BY` and its keys
 
-Currently the library rejects writing an `INDEX BY` and every `INDEX BY VARCHAR2`, and reading an
-`INDEX BY PLS_INTEGER` loses the indexes. The cause is the driver, which only carries a list of values and, when
-writing, numbers from 0. The rejection stays until a real use case shows up, because lifting it later does not break
-existing users of the library.
+An `INDEX BY PLS_INTEGER` at the top of a call, a return value, an `OUT`, an `IN` or an `IN OUT`, is read and sent with
+its keys, as a `Map<Integer, V>`, or from index 1 as a `List<T>`
+([#227](https://github.com/rponte/penitent/issues/227)): the call goes inside an anonymous block, which carries the keys
+the driver does not, in a `DBMS_SQL.NUMBER_TABLE`. The same block can take two more steps, decided after the first:
 
-A path to evaluate, the same one [jOOQ adopted](https://github.com/jOOQ/jOOQ/issues/13957):
-
-- Map to `Map<Integer, V>` and `Map<String, V>`, so that the keys come from the developer. `List<T>` remains
-  read-only.
-- Generate an anonymous block that receives keys and values in parallel arrays and builds the collection with
-  `r(k(i)) := v(i)`. The dictionary already provides the type and the `INDEX_BY` column.
-- When reading, walk the collection with `FIRST`/`NEXT` and return keys and values in separate arrays.
-
-Not measured yet: we only tested the block that fixes the index base, with `NUMBER`. Still to measure: sparse keys,
-`INDEX BY VARCHAR2`, reading with keys, `IN OUT`, `NULL`, empty collections and composite elements, as well as how
-the generated call coexists with `@PlsqlBlock`, converters and error mapping.
+- An `INDEX BY` field of a RECORD sent whole, as `RECIPIENT_LIST` of `DBMS_AQ.MESSAGE_PROPERTIES_T`: the driver writes
+  it from index 0, and the block puts each value back at its key, as measured.
+- An `INDEX BY VARCHAR2` of scalars as a `Map<String, V>`, its keys and values in `DBMS_SQL`'s tables. A session whose
+  comparison is linguistic and case-insensitive makes `a` and `A` one key, which the block must refuse rather than
+  lose a value.
 
 ### Collections in cursor columns
 
