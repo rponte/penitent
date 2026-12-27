@@ -125,7 +125,7 @@ final class ValueDecoder {
 			received(log, slot, null);
 			return null;
 		}
-		{
+		try {
 			if (!keyed) {
 				Object[] raw = OracleArrays.elements(array, received);
 				received(log, slot, raw);
@@ -146,7 +146,35 @@ final class ValueDecoder {
 				map.put(key, values.get(i++));
 			}
 			return map;
+		} catch (SQLException | ScalarCodec.ConversionException e) {
+			throw lobOfIndexByGone(e, argument, connection);
 		}
+	}
+
+	/** {@code ORA-22922}, "LOB value does not exist". */
+	private static final int LOB_GONE = 22922;
+
+	/**
+	 * {@code e}, a failure reading {@code argument}'s elements, said with why, if it is a LOB that Oracle before 18c
+	 * freed as it handed an {@code INDEX BY} back, which no driver reads (#643); as it is otherwise.
+	 */
+	private static RuntimeException lobOfIndexByGone(Exception e, Argument argument, Connection connection)
+			throws SQLException {
+		boolean gone = false;
+		for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+			gone |= cause instanceof SQLException sql && sql.getErrorCode() == LOB_GONE;
+		}
+		if (gone && argument.isIndexBy() && !io.github.rponte.penitent.internal.dialect.Session.of(connection).dialect()
+				.readsLobsOfIndexBy()) {
+			return new ScalarCodec.ConversionException(e.getMessage().strip() + ". Oracle before 18c frees a LOB an"
+					+ " INDEX BY holds, a CLOB, an NCLOB, a BLOB or an OBJECT's attribute, as it hands the INDEX BY back,"
+					+ " before it can be read: have the routine hand back a TABLE OF, or the LOB in an OUT of its own",
+					e);
+		}
+		if (e instanceof SQLException sql) {
+			throw sql;
+		}
+		return (ScalarCodec.ConversionException) e;
 	}
 
 	/** The {@code V} of a {@code Map<Integer, V>}, which may itself be generic. */
