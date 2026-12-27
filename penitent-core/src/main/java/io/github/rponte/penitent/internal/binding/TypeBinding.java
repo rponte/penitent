@@ -600,6 +600,13 @@ public final class TypeBinding {
 					throw new PlsqlMappingException(attr.name() + " of " + oracleType + ": " + nesting);
 				}
 				elementType = levels == null ? null : innermostClassOf(levels);
+				String converted = ConverterLookup.nestedRefusal(converters, property.annotation(PlsqlConvert.class),
+						property.genericType());
+				if (converted != null) {
+					throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is " + collection.bindName()
+							+ ", a collection of collections, and " + javaType.getSimpleName() + "." + property.name()
+							+ " has a converter: " + converted);
+				}
 			}
 			if (attr.description() instanceof CollectionType && elementType == null) {
 				throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is a collection ("
@@ -782,13 +789,6 @@ public final class TypeBinding {
 			Class<?> javaType, JavaProperty property) {
 		if (applied == null) {
 			return;
-		}
-		if (attr.description() instanceof CollectionType collection && collection.collectionElement() != null) {
-			// as a parameter's, which takes a converter of the elements of a collection of scalars only (#612)
-			throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is " + collection.bindName()
-					+ ", a collection of collections, and " + javaType.getSimpleName() + "." + property.name()
-					+ " has a converter, which only applies to a scalar value, or to the scalar elements of a"
-					+ " collection of scalars");
 		}
 		boolean fits = attr.description() instanceof CollectionType collection
 				? applied.elementWise() && collection.compositeElement() == null

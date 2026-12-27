@@ -168,7 +168,8 @@ class CollectionOfCollectionsAttributeTest extends OracleIntegrationTest {
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("CELLS of")
 				.hasMessageContaining("a collection of collections")
-				.hasMessageContaining("has a converter");
+				.hasMessageContaining("has a converter")
+				.hasMessageContaining("declare List<List<String>>, the converter's database type, and convert in Java");
 	}
 
 	@Test

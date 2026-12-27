@@ -181,6 +181,8 @@ final class BlockCall {
 			+ " BigDecimal for a NUMBER or LocalDateTime for a DATE";
 
 	private AppliedConverter converterOf(java.lang.reflect.Parameter parameter) {
+		RoutineMetadata.requireNotOfNested(types.converters(), parameter.getAnnotation(PlsqlConvert.class),
+				carriedTypeOf(parameter), "parameter " + parameter.getName());
 		return ConverterLookup.find(types.converters(), parameter.getAnnotation(PlsqlConvert.class),
 				carriedClassOf(parameter), RoutineMetadata.elementClassOf(carriedTypeOf(parameter)),
 				"parameter " + parameter.getName());
