@@ -200,12 +200,10 @@ class CollectionsTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("INDEX BY PLS_INTEGER associative array as a parameter is rejected")
+	@DisplayName("INDEX BY PLS_INTEGER associative array as a parameter, from a List: sent from index 1 (#227)")
 	void assoc_by_integer() {
-		// see IndexByTest for reading
-		assertThatThrownBy(() -> shapes.echoAssocByInteger(List.of("a", "b")))
-				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("starting at index 0");
+		// see IndexByKeysSendTest for its keys, and IndexByTest for reading
+		assertThat(shapes.echoAssocByInteger(List.of("a", "b"))).containsExactly("a", "b");
 	}
 
 	@Test

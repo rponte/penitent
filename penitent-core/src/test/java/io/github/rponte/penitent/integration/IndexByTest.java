@@ -26,7 +26,8 @@ import oracle.jdbc.OracleConnection;
 
 /**
  * JDBC reads an {@code INDEX BY PLS_INTEGER} as an array: only the values, in index order. But it
- * writes starting at index 0, so the library only accepts it for reading.
+ * writes starting at index 0, so a call sends it through a block, which numbers a {@code List} from 1 (#227); a
+ * RECORD's field is still only read.
  */
 class IndexByTest extends OracleIntegrationTest {
 
@@ -83,13 +84,13 @@ class IndexByTest extends OracleIntegrationTest {
 
 		List<BigDecimal> echoNumbers(List<BigDecimal> value);
 
+		BigDecimal weightedSum(List<BigDecimal> value);
+
 		void changeNumbers(PlsqlOut<List<BigDecimal>> value);
 
 		@PlsqlRoutine("ECHO_RECORD")
 		WithNumbers echoRecord(WithNumbers value);
 
-		@PlsqlRoutine("ECHO_NUMBERS")
-		int nullAlsoRefused(List<BigDecimal> value);
 
 		@PlsqlRoutine("READ_TIME_ZONES")
 		List<ZonedDateTime> withRegion();
@@ -145,21 +146,16 @@ class IndexByTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("IN or IN OUT parameter and RECORD field are rejected on write, null included")
-	void write_rejected() {
-		String message = "starting at index 0";
+	@DisplayName("an IN and an IN OUT go from index 1 (#227); a RECORD's field is still refused on write")
+	void written() {
+		assertThat(indexBy.weightedSum(List.of(BigDecimal.TEN, BigDecimal.ONE))).isEqualByComparingTo("12");
+		assertThat(indexBy.echoNumbers(List.of(BigDecimal.ONE))).containsExactly(BigDecimal.ONE);
+		PlsqlOut<List<BigDecimal>> changed = PlsqlOut.of(List.of(BigDecimal.ONE));
+		indexBy.changeNumbers(changed);
+		assertThat(changed.get()).containsExactly(BigDecimal.ONE, new BigDecimal("99"));
 
-		assertThatThrownBy(() -> indexBy.echoNumbers(List.of(BigDecimal.ONE)))
-				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining(message)
-				// a block alone would send it from index 0 as well (#359): the way out copies a TABLE OF into it
-				.hasMessageEndingWith("Declare the routine with a TABLE OF collection, or call it via @PlsqlBlock, sending"
-						+ " a TABLE OF that the block copies into the INDEX BY");
-		assertThatThrownBy(() -> indexBy.nullAlsoRefused(null))
-				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining(message);
-		assertThatThrownBy(() -> indexBy.changeNumbers(PlsqlOut.of(List.of(BigDecimal.ONE))))
-				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining(message);
 		assertThatThrownBy(() -> indexBy.echoRecord(new WithNumbers(List.of(BigDecimal.ONE))))
-				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining(message);
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("starting at index 0");
 	}
 
 	@Test
