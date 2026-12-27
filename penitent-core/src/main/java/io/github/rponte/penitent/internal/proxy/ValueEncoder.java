@@ -48,21 +48,7 @@ final class ValueEncoder {
 		}
 		if (target.isIndexBy() && value instanceof java.util.Map<?, ?> map) {
 			// an INDEX BY with its keys (#227), which the mocks write at them
-			java.util.List<Object> keys = new java.util.ArrayList<>(map.size());
-			java.util.List<Object> values = new java.util.ArrayList<>(map.size());
-			for (java.util.Map.Entry<?, ?> entry : map.entrySet()) {
-				if (!(entry.getKey() instanceof Integer)) {
-					throw new PlsqlMappingException((target.name() == null ? "the value it returns" : target.name())
-							+ " is INDEX BY PLS_INTEGER, and the Map has " + (entry.getKey() == null ? "a null key"
-									: "a key of " + entry.getKey().getClass().getSimpleName())
-							+ ", which it cannot hold: give each value an Integer key");
-				}
-				keys.add(entry.getKey());
-				values.add(entry.getValue());
-			}
-			return new io.github.rponte.penitent.internal.driver.IndexByKeys.Keyed(encodeCollection(values,
-					types.collectionType(target, schema, connection), literals, connection, Session.of(connection),
-					true), java.util.List.copyOf(keys), value);
+			requireIntegerKeys(map, target.name() == null ? "the value it returns" : target.name());
 		}
 		if (target.isCollection()) {
 			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection,
@@ -211,6 +197,20 @@ final class ValueEncoder {
 		};
 	}
 
+
+	/**
+	 * Fails unless every key of {@code map}, an {@code INDEX BY PLS_INTEGER}'s, is an {@code Integer}: a {@code null}
+	 * one, which it cannot hold, or one of another type, which the driver refuses, {@code ORA-17068} (#227, #643).
+	 */
+	static void requireIntegerKeys(java.util.Map<?, ?> map, String what) {
+		for (Object key : map.keySet()) {
+			if (!(key instanceof Integer)) {
+				throw new PlsqlMappingException(what + " is INDEX BY PLS_INTEGER, and the Map has "
+						+ (key == null ? "a null key" : "a key of " + key.getClass().getSimpleName())
+						+ ", which it cannot hold: give each value an Integer key");
+			}
+		}
+	}
 
 	static Object[] toArray(Object value) {
 		Object[] elements = ArrayBinder.elementsOf(value);

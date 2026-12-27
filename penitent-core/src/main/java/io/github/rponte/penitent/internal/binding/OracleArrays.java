@@ -26,10 +26,15 @@ public final class OracleArrays {
 	private OracleArrays() {
 	}
 
+	/**
+	 * A collection of {@code typeName} holding {@code values}: an array's elements, from index 0 for an
+	 * {@code INDEX BY}, or a {@code Map<Integer, ?>}'s at its keys, which the driver keeps (#643), each element as the
+	 * driver takes it.
+	 */
 	public static Array create(Connection connection, String typeName, Object values) throws SQLException {
 		try {
 			return connection.unwrap(OracleConnection.class).createOracleArray(typeName,
-					values instanceof Object[] elements ? ScalarCodec.forComposite(elements) : values);
+					values instanceof Object[] elements ? ScalarCodec.forComposite(elements) : forDriver(values));
 		} catch (IllegalArgumentException | ClassCastException | DriverFailure e) {
 			// the driver converts the elements right here: this is bad data, not a database failure. Behind the
 			// boundary, any runtime exception of the driver comes marked (#147)
@@ -37,6 +42,39 @@ public final class OracleArrays {
 			throw new PlsqlMappingException("an element does not fit in " + typeName + ": " + driver.getMessage(),
 					driver);
 		}
+	}
+
+	/**
+	 * An {@code INDEX BY}'s elements by their keys, in their order, as the driver gives them with
+	 * {@code OracleArray.getJavaMap()} (#643): the same values as {@code getArray()}, which gives no keys.
+	 */
+	public static java.util.SortedMap<Integer, Object> keyed(Array array, Connection connection) throws SQLException {
+		java.util.Map<?, ?> map = DriverBoundary.guarded("OracleArray.getJavaMap", connection,
+				() -> ((oracle.jdbc.OracleArray) DriverBoundary.real(array)).getJavaMap());
+		java.util.SortedMap<Integer, Object> keyed = new java.util.TreeMap<>();
+		if (map != null) {
+			map.forEach((key, value) -> keyed.put(((Number) key).intValue(), value));
+		}
+		return keyed;
+	}
+
+	/**
+	 * A {@code Map}'s values as the driver takes them, at the same keys, in the same order; anything else as it is. A
+	 * composite, a collection or a temporary LOB the library made goes as the driver's own object, not the boundary's
+	 * proxy of it, which the driver takes in an array but not in a {@code Map}, {@code ORA-17059} (#643).
+	 */
+	private static Object forDriver(Object values) throws SQLException {
+		if (!(values instanceof java.util.Map<?, ?> map)) {
+			return values;
+		}
+		Object[] converted = ScalarCodec.forComposite(map.values().toArray());
+		java.util.Map<Object, Object> keyed = new java.util.LinkedHashMap<>(map.size() * 2);
+		int i = 0;
+		for (Object key : map.keySet()) {
+			Object value = converted[i++];
+			keyed.put(key, DriverBoundary.real(value));
+		}
+		return keyed;
 	}
 
 	/**

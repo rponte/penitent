@@ -665,7 +665,7 @@ final class RoutineCall {
 		Session session = Session.of(connection);
 		DriverProfile profile = session.driver();
 		CallPlan plan = plans.of(method, routine, profile, p -> {
-			Carriers carriers = Carriers.of(p).keyed(CallPlan.keyedOf(method, routine));
+			Carriers carriers = Carriers.of(p);
 			return CallPlan.of(method, routine, routine.statementLayout(args.length, expectsResult, carriers),
 					types.converters(), carriers);
 		});

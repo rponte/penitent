@@ -3,7 +3,9 @@ package io.github.rponte.penitent.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
+import java.sql.Connection;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -11,12 +13,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
+import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlRoutine;
 import io.github.rponte.penitent.convert.PlsqlConvert;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
@@ -160,5 +166,41 @@ class IndexByKeysSendTest extends OracleIntegrationTest {
 				.hasMessageContaining("VARCHAR2(10");
 		assertThatThrownBy(() -> keys.seenLongKeys(Map.of(1L, BigDecimal.ONE))).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("whose keys are Integer, not Long");
+	}
+
+	@Test
+	@DisplayName("called directly, the keys carried by the driver, a Map's both ways (#643): no block around the call")
+	void called_directly() {
+		List<String> sql = new CopyOnWriteArrayList<>();
+		Keys recorded = PlsqlPackages.create(Keys.class, recording(DATA_SOURCE, sql));
+
+		assertThat(recorded.echo(sparse())).hasSize(4);
+		recorded.addHundred(PlsqlOut.of(Map.of(7, BigDecimal.ONE)));
+		// besides the dictionary's lookups, as the first call of a method makes
+		assertThat(sql).contains("{? = call PENITENT_IT_CORE.FIXTURE_INDEX_BY_KEYS.ECHO(P_VALUE => ?)}",
+				"{call PENITENT_IT_CORE.FIXTURE_INDEX_BY_KEYS.ADD_HUNDRED(P_VALUE => ?)}")
+				.noneMatch(text -> text.contains("DBMS_SQL") || text.contains("ECHO") && text.startsWith("DECLARE"));
+	}
+
+	/** {@code dataSource}, whose connections record the SQL of each call they prepare. */
+	private static DataSource recording(DataSource dataSource, List<String> sql) {
+		return (DataSource) Proxy.newProxyInstance(IndexByKeysSendTest.class.getClassLoader(),
+				new Class<?>[] { DataSource.class }, (p, m, a) -> {
+					Object result = m.invoke(dataSource, a);
+					if (!(result instanceof Connection connection)) {
+						return result;
+					}
+					return Proxy.newProxyInstance(IndexByKeysSendTest.class.getClassLoader(),
+							new Class<?>[] { Connection.class }, (cp, cm, ca) -> {
+								if (cm.getName().equals("prepareCall")) {
+									sql.add((String) ca[0]);
+								}
+								try {
+									return cm.invoke(connection, ca);
+								} catch (java.lang.reflect.InvocationTargetException e) {
+									throw e.getCause();
+								}
+							});
+				});
 	}
 }

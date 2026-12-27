@@ -108,9 +108,8 @@ final class ValueDecoder {
 			JavaTarget target, RoutineMetadata routine, Connection connection, CallListener log, CallPlan.Slot slot)
 			throws SQLException {
 
-		// an INDEX BY read with its keys, a Map, which its carrier hands back after the values (#227)
-		boolean keyed = ((CallPlan.RoutineSlot) slot).carrier() instanceof io.github.rponte.penitent.internal.driver.IndexByKeys
-				&& java.util.Map.class.isAssignableFrom(target.type());
+		// an INDEX BY read with its keys, a Map, which the driver gives (#227, #643)
+		boolean keyed = argument.isIndexBy() && java.util.Map.class.isAssignableFrom(target.type());
 		if (!keyed) {
 			requireList(target, routine.qualifiedName(), "a collection");
 		}
@@ -126,27 +125,28 @@ final class ValueDecoder {
 			received(log, slot, null);
 			return null;
 		}
-		Object[] raw = OracleArrays.elements(array, received);
-		received(log, slot, raw);
-		Object read = readerOf(((CallPlan.RoutineSlot) slot).arrays(), type, javaElement, applied, target.literals())
-				.read(raw, connection);
-		return keyed ? keyedBy(statement.getArray(position + 1), (List<?>) read, target) : read;
-	}
-
-	/**
-	 * {@code values}, read in the order of their keys, {@code keys}, as a {@code Map}: a {@code TreeMap} where Java
-	 * declares a {@code SortedMap}, else a {@code LinkedHashMap} in that order (#227).
-	 */
-	private static java.util.Map<Integer, Object> keyedBy(Array keys, List<?> values, JavaTarget target)
-			throws SQLException {
-		Object[] numbers = keys == null ? new Object[0] : (Object[]) keys.getArray();
-		java.util.Map<Integer, Object> map = java.util.SortedMap.class.isAssignableFrom(target.type())
-				? new java.util.TreeMap<>()
-				: new java.util.LinkedHashMap<>(numbers.length * 2);
-		for (int i = 0; i < numbers.length; i++) {
-			map.put(((Number) numbers[i]).intValue(), values.get(i));
+		{
+			if (!keyed) {
+				Object[] raw = OracleArrays.elements(array, received);
+				received(log, slot, raw);
+				return readerOf(((CallPlan.RoutineSlot) slot).arrays(), type, javaElement, applied, target.literals())
+						.read(raw, connection);
+			}
+			// its values in the order of its keys, as getArray() gives them, read as a List's are
+			java.util.SortedMap<Integer, Object> atKeys = OracleArrays.keyed(array, connection);
+			Object[] raw = atKeys.values().toArray();
+			received(log, slot, raw);
+			List<?> values = (List<?>) readerOf(((CallPlan.RoutineSlot) slot).arrays(), type, javaElement, applied,
+					target.literals()).read(raw, connection);
+			java.util.Map<Integer, Object> map = java.util.SortedMap.class.isAssignableFrom(target.type())
+					? new java.util.TreeMap<>()
+					: new java.util.LinkedHashMap<>(raw.length * 2);
+			int i = 0;
+			for (Integer key : atKeys.keySet()) {
+				map.put(key, values.get(i++));
+			}
+			return map;
 		}
-		return map;
 	}
 
 	/** The {@code V} of a {@code Map<Integer, V>}, which may itself be generic. */
