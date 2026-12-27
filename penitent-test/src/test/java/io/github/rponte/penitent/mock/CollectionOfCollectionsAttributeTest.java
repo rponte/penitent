@@ -28,7 +28,8 @@ import io.github.rponte.penitent.exception.PlsqlRoutineRaisedException;
 /**
  * A collection of collections as an attribute (#612), which a stub returns and sets as an {@code OUT}, and which a
  * stub matches and verify counts by value, level by level: of an object type, of a package RECORD, and one whose
- * innermost elements are object types. The real routines fail, so a test passes only through the mock.
+ * innermost elements are object types; and one whose innermost elements are a package RECORD or a {@code %ROWTYPE},
+ * returned, matched and held by a RECORD. The real routines fail, so a test passes only through the mock.
  */
 class CollectionOfCollectionsAttributeTest {
 
@@ -61,6 +62,27 @@ class CollectionOfCollectionsAttributeTest {
 		BigDecimal takesGrid(Grid pGrid);
 
 		BigDecimal takesReport(Report pReport);
+	}
+
+	/** FREIGHT_REC_GRIDS.REC_T, and FREIGHT_ITEM%ROWTYPE. */
+	record Rec(Long id, String uf) {
+	}
+
+	/** FREIGHT_REC_GRIDS.HOLDER_T. */
+	record Holder(String title, List<List<Rec>> recs, List<List<Rec>> itemRows) {
+	}
+
+	@PlsqlPackage("FREIGHT_REC_GRIDS")
+	interface RecGrids {
+		List<List<Rec>> recGridOf(BigDecimal pId);
+
+		List<List<Rec>> rowGridOf(BigDecimal pId);
+
+		Holder holderOf(BigDecimal pId);
+
+		BigDecimal takesRecGrid(List<List<Rec>> pGrid);
+
+		BigDecimal takesRowGrid(List<List<Rec>> pGrid);
 	}
 
 	private static final Grid GRID = new Grid(1L, Arrays.asList(List.of("a", "b"), List.of(), null,
@@ -138,5 +160,34 @@ class CollectionOfCollectionsAttributeTest {
 				.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(20999));
 		verify(mock).takesGrid(GRID);
 		verify(mock).takesReport(report);
+	}
+
+	@Test
+	@DisplayName("of a package RECORD and of a %ROWTYPE: returned, held by a RECORD, and matched by value")
+	void of_records_and_rows() {
+		RecGrids mock = mocks.mock(RecGrids.class);
+		List<List<Rec>> grid = List.of(List.of(new Rec(1L, "SP")), List.of(new Rec(2L, null), new Rec(null, "CE")),
+				List.of());
+		Holder holder = new Holder("h", grid, List.of(List.of(new Rec(3L, "RJ"))));
+		when(mock.recGridOf(BigDecimal.ONE)).thenReturn(grid);
+		when(mock.rowGridOf(BigDecimal.ONE)).thenReturn(grid);
+		when(mock.holderOf(BigDecimal.ONE)).thenReturn(holder);
+		when(mock.takesRecGrid(grid)).thenReturn(BigDecimal.ONE);
+		when(mock.takesRowGrid(grid)).thenReturn(BigDecimal.TEN);
+
+		RecGrids grids = PlsqlPackages.create(RecGrids.class, dataSource);
+		assertThat(grids.recGridOf(BigDecimal.ONE)).isEqualTo(grid);
+		assertThat(grids.rowGridOf(BigDecimal.ONE)).isEqualTo(grid);
+		assertThat(grids.holderOf(BigDecimal.ONE)).isEqualTo(holder);
+		assertThat(grids.takesRecGrid(grid)).isEqualByComparingTo("1");
+		assertThat(grids.takesRowGrid(grid)).isEqualByComparingTo("10");
+		List<List<Rec>> other = List.of(List.of(new Rec(1L, "SP")), List.of(new Rec(null, "CE"), new Rec(2L, null)),
+				List.of());
+		assertThatThrownBy(() -> grids.takesRecGrid(other)).isInstanceOfSatisfying(PlsqlRoutineRaisedException.class,
+				e -> assertThat(e.getCode()).isEqualTo(20999));
+		assertThatThrownBy(() -> grids.takesRowGrid(other)).isInstanceOfSatisfying(PlsqlRoutineRaisedException.class,
+				e -> assertThat(e.getCode()).isEqualTo(20999));
+		verify(mock).takesRecGrid(grid);
+		verify(mock).takesRowGrid(grid);
 	}
 }

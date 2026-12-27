@@ -1439,3 +1439,30 @@ CREATE OR REPLACE PACKAGE BODY freight_grids AS
   FUNCTION takes_report(p_report report_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20612, 'real'); END;
 END freight_grids;
 /
+
+-- a collection of collections whose innermost elements are a package RECORD and a %ROWTYPE (#612), returned, matched
+-- and held by a RECORD; the real routines fail
+CREATE OR REPLACE PACKAGE freight_rec_grids AS
+  TYPE rec_t IS RECORD (id NUMBER, uf VARCHAR2(2));
+  TYPE recs_t IS TABLE OF rec_t;
+  TYPE rec_grid_t IS TABLE OF recs_t;
+  TYPE rows_t IS TABLE OF freight_item%ROWTYPE;
+  TYPE row_grid_t IS TABLE OF rows_t;
+  TYPE holder_t IS RECORD (title VARCHAR2(20), recs rec_grid_t, item_rows row_grid_t);
+
+  FUNCTION rec_grid_of(p_id NUMBER) RETURN rec_grid_t;
+  FUNCTION row_grid_of(p_id NUMBER) RETURN row_grid_t;
+  FUNCTION holder_of(p_id NUMBER) RETURN holder_t;
+  FUNCTION takes_rec_grid(p_grid rec_grid_t) RETURN NUMBER;
+  FUNCTION takes_row_grid(p_grid row_grid_t) RETURN NUMBER;
+END freight_rec_grids;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_rec_grids AS
+  FUNCTION rec_grid_of(p_id NUMBER) RETURN rec_grid_t IS BEGIN RAISE_APPLICATION_ERROR(-20612, 'real'); END;
+  FUNCTION row_grid_of(p_id NUMBER) RETURN row_grid_t IS BEGIN RAISE_APPLICATION_ERROR(-20612, 'real'); END;
+  FUNCTION holder_of(p_id NUMBER) RETURN holder_t IS BEGIN RAISE_APPLICATION_ERROR(-20612, 'real'); END;
+  FUNCTION takes_rec_grid(p_grid rec_grid_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20612, 'real'); END;
+  FUNCTION takes_row_grid(p_grid row_grid_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20612, 'real'); END;
+END freight_rec_grids;
+/
