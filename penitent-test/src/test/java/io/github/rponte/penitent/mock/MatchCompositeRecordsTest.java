@@ -209,17 +209,15 @@ class MatchCompositeRecordsTest {
 	}
 
 	@Test
-	@DisplayName("a routine taking an INDEX BY cannot be stubbed through a Java interface so far, even with any(), as"
-			+ " the core refuses to send one")
-	void index_by_not_sent() {
+	@DisplayName("a routine taking an INDEX BY, sent from a List from 1 (#227), is stubbed with any() and by value")
+	void index_by_sent() {
 		Args mock = mocks.mock(Args.class);
+		when(mock.takesUfs(any())).thenReturn(BigDecimal.ONE);
+		when(mock.takesQuotesByIndex(List.of(new Quote(BigDecimal.TEN, "SP")))).thenReturn(BigDecimal.TEN);
 
-		assertThatThrownBy(() -> when(mock.takesUfs(any())).thenReturn(BigDecimal.ONE))
-				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("P_UFS of PENITENT_IT_MOCKS.FREIGHT_RECORD_ARGS.TAKES_UFS is INDEX BY");
-		assertThatThrownBy(() -> when(mock.takesQuotesByIndex(any())).thenReturn(BigDecimal.ONE))
-				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("is INDEX BY");
+		assertThat(args.takesUfs(List.of("SP", "CE"))).isEqualByComparingTo("1");
+		assertThat(args.takesQuotesByIndex(List.of(new Quote(BigDecimal.TEN, "SP")))).isEqualByComparingTo("10");
+		verify(mock).takesUfs(List.of("SP", "CE"));
 	}
 
 	@Test
