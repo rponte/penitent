@@ -97,6 +97,15 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- An `INDEX BY PLS_INTEGER` read and sent with its keys, as a `Map<Integer, V>`
+  ([#227](https://github.com/rponte/penitent/issues/227)): a return value and an `OUT` into a `LinkedHashMap` in the
+  order of its keys, or a `TreeMap` for a `SortedMap`, and an `IN` and an `IN OUT` from any `Map`, at its keys. A
+  `List<T>` or an array is sent too, from index 1, as a `TABLE OF` is numbered; sending one was refused, since the
+  driver numbers from 0. The call goes inside an anonymous block, which carries the keys in a `DBMS_SQL.NUMBER_TABLE`:
+  about 7 µs more a call, read, than the direct call a `List` keeps. A stub of `penitent-test` returns one at its keys,
+  sets it as an `OUT`, and matches one sent by its keys and values, where a routine taking an `INDEX BY` could not be
+  stubbed.
+
 - A collection of collections as an attribute of an OBJECT, a field of a package RECORD or a column of a `%ROWTYPE`
   ([#612](https://github.com/rponte/penitent/issues/612)), as `CELLS MATRIX_T` in `List<List<String>>` or
   `String[][]`, written and read as a parameter is. It was refused with a clear error. Its innermost elements may be
