@@ -1406,3 +1406,36 @@ CREATE OR REPLACE PACKAGE BODY freight_not_null AS
   FUNCTION takes_opts(p_opts opts_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20450, 'real'); END;
 END freight_not_null;
 /
+
+-- a collection of collections as an attribute (#612): of an object type, of a package RECORD, and one whose innermost
+-- elements are object types; the real routines fail
+CREATE OR REPLACE TYPE freight_grid_t AS OBJECT (id NUMBER, cells freight_matrix_t)
+/
+
+CREATE OR REPLACE TYPE freight_item_grid_t AS TABLE OF freight_item_list_t
+/
+
+CREATE OR REPLACE TYPE freight_lot_t AS OBJECT (id NUMBER, items freight_item_grid_t)
+/
+
+CREATE OR REPLACE PACKAGE freight_grids AS
+  TYPE report_t IS RECORD (title VARCHAR2(20), cells freight_matrix_t);
+
+  FUNCTION grid_of(p_id NUMBER) RETURN freight_grid_t;
+  PROCEDURE load_grid(p_id NUMBER, p_grid OUT freight_grid_t);
+  FUNCTION report_of(p_id NUMBER) RETURN report_t;
+  FUNCTION lot_of(p_id NUMBER) RETURN freight_lot_t;
+  FUNCTION takes_grid(p_grid freight_grid_t) RETURN NUMBER;
+  FUNCTION takes_report(p_report report_t) RETURN NUMBER;
+END freight_grids;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_grids AS
+  FUNCTION grid_of(p_id NUMBER) RETURN freight_grid_t IS BEGIN RAISE_APPLICATION_ERROR(-20612, 'real'); END;
+  PROCEDURE load_grid(p_id NUMBER, p_grid OUT freight_grid_t) IS BEGIN RAISE_APPLICATION_ERROR(-20612, 'real'); END;
+  FUNCTION report_of(p_id NUMBER) RETURN report_t IS BEGIN RAISE_APPLICATION_ERROR(-20612, 'real'); END;
+  FUNCTION lot_of(p_id NUMBER) RETURN freight_lot_t IS BEGIN RAISE_APPLICATION_ERROR(-20612, 'real'); END;
+  FUNCTION takes_grid(p_grid freight_grid_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20612, 'real'); END;
+  FUNCTION takes_report(p_report report_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20612, 'real'); END;
+END freight_grids;
+/
