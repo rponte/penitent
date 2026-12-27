@@ -8,6 +8,7 @@ import java.util.List;
 /**
  * An {@code INDEX BY PLS_INTEGER} with its keys (#227), which the driver does not carry: it reads only the values, in
  * the order of the keys, and writes them from index 0. The routine takes a local variable of the collection's type.
+ * An {@code IN OUT} is the input, then the output.
  * Read, the block hands back the variable as it is, the values the driver reads, and its keys, walked with
  * {@code FIRST} and {@code NEXT}, in a {@code DBMS_SQL.NUMBER_TABLE}, Oracle's documented table of numbers: two binds,
  * the values first. Measured on 12.2 and 26ai with drivers 19, 21 and 23: sparse and negative keys, a {@code NULL}
@@ -21,7 +22,11 @@ import java.util.List;
  * penitent_ri := penitent_r.NEXT(penitent_ri); END LOOP; ? := penitent_r; ? := penitent_rk; END;
  * }</pre>
  *
- * The plan registers the values by the collection's name on the connection, as any collection's, and the keys here.
+ * Sent, the values go in the collection's type, which the driver writes from index 0, and the keys, a
+ * {@code List}'s from 1, in a {@code DBMS_SQL.NUMBER_TABLE}: the block walks both with {@code FIRST} and {@code NEXT},
+ * whatever index the driver starts from, and puts each value at its key, in the variable the routine takes.
+ *
+ * <p>The plan registers the values by the collection's name on the connection, as any collection's, and the keys here.
  */
 public final class IndexByKeys implements BlockCarrier {
 
@@ -40,10 +45,20 @@ public final class IndexByKeys implements BlockCarrier {
 		return type;
 	}
 
+	/** The values and the keys of an {@code INDEX BY} sent, bound in a row, the values first. */
+	public record Keyed(Object values, Object keys, Object sent) {
+
+		/** What Java sent, as the call log shows it. */
+		@Override
+		public String toString() {
+			return String.valueOf(sent);
+		}
+	}
+
 	@Override
 	public List<String> declarations(String variable) {
-		return List.of(variable + " " + type + ";", variable + "k DBMS_SQL.NUMBER_TABLE;", variable + "i PLS_INTEGER;",
-				variable + "j PLS_INTEGER;");
+		return List.of(variable + " " + type + ";", variable + "v " + type + ";",
+				variable + "k DBMS_SQL.NUMBER_TABLE;", variable + "i PLS_INTEGER;", variable + "j PLS_INTEGER;");
 	}
 
 	@Override
@@ -53,12 +68,15 @@ public final class IndexByKeys implements BlockCarrier {
 
 	@Override
 	public String input(String variable) {
-		throw new UnsupportedOperationException("an INDEX BY with its keys is only read so far");
+		return variable + "v := ?; " + variable + "k := ?; " + variable + "i := " + variable + "k.FIRST; " + variable
+				+ "j := " + variable + "v.FIRST; WHILE " + variable + "i IS NOT NULL LOOP " + variable + "(" + variable
+				+ "k(" + variable + "i)) := " + variable + "v(" + variable + "j); " + variable + "i := " + variable
+				+ "k.NEXT(" + variable + "i); " + variable + "j := " + variable + "v.NEXT(" + variable + "j); END LOOP;";
 	}
 
 	@Override
 	public String output(String variable) {
-		return variable + "j := 0; " + variable + "i := " + variable + ".FIRST; WHILE " + variable
+		return variable + "k.DELETE; " + variable + "j := 0; " + variable + "i := " + variable + ".FIRST; WHILE " + variable
 				+ "i IS NOT NULL LOOP " + variable + "j := " + variable + "j + 1; " + variable + "k(" + variable + "j) := "
 				+ variable + "i; " + variable + "i := " + variable + ".NEXT(" + variable + "i); END LOOP; ? := "
 				+ variable + "; ? := " + variable + "k;";
@@ -69,14 +87,18 @@ public final class IndexByKeys implements BlockCarrier {
 		statement.registerOutParameter(position, Types.ARRAY, KEYS);
 	}
 
+	/** Binds {@code value}, a {@link Keyed}: the values at {@code position}, the keys at the next one. */
 	@Override
-	public void bind(CallableStatement statement, int position, Object value) {
-		throw new UnsupportedOperationException("an INDEX BY with its keys is only read so far");
+	public void bind(CallableStatement statement, int position, Object value) throws SQLException {
+		Keyed keyed = (Keyed) value;
+		statement.setObject(position, keyed.values());
+		statement.setObject(position + 1, keyed.keys());
 	}
 
+	/** Not used: an {@code INDEX BY} is never {@code NULL} in PL/SQL, and the plan sends an empty one for it. */
 	@Override
 	public void bindNull(CallableStatement statement, int position) {
-		throw new UnsupportedOperationException("an INDEX BY with its keys is only read so far");
+		throw new UnsupportedOperationException("the plan sends an empty INDEX BY for null");
 	}
 
 	/** Not used: the plan registers the values by the collection's name on the connection, then the keys. */

@@ -109,7 +109,8 @@ final class ValueDecoder {
 			throws SQLException {
 
 		// an INDEX BY read with its keys, a Map, which its carrier hands back after the values (#227)
-		boolean keyed = ((CallPlan.RoutineSlot) slot).carrier() instanceof io.github.rponte.penitent.internal.driver.IndexByKeys;
+		boolean keyed = ((CallPlan.RoutineSlot) slot).carrier() instanceof io.github.rponte.penitent.internal.driver.IndexByKeys
+				&& java.util.Map.class.isAssignableFrom(target.type());
 		if (!keyed) {
 			requireList(target, routine.qualifiedName(), "a collection");
 		}

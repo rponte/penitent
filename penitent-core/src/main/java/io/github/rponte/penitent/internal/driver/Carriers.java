@@ -25,7 +25,8 @@ public final class Carriers {
 
 	/**
 	 * These carriers, and an {@code INDEX BY} at one of {@code positions} read with its keys, which Java declares a
-	 * {@code Map}: the method's, which the plan is compiled for.
+	 * {@code Map}: the method's, which the plan is compiled for. An {@code INDEX BY} sent, an {@code IN} or an
+	 * {@code IN OUT}, takes the carrier whatever Java declares, since the driver writes it from index 0 (#227).
 	 */
 	public Carriers keyed(java.util.Set<Integer> positions) {
 		return new Carriers(profile, java.util.Set.copyOf(positions));
@@ -33,7 +34,7 @@ public final class Carriers {
 
 	/** The carrier of the argument, or empty when the driver knows its type. */
 	public Optional<Carrier> of(Argument argument) {
-		if (argument.isIndexBy() && keyed.contains(argument.position())) {
+		if (argument.isIndexBy() && (argument.isIn() || keyed.contains(argument.position()))) {
 			return Optional.of(new IndexByKeys(argument.collectionBindName()));
 		}
 		if (argument.isJson() && !profile.knowsJson()) {

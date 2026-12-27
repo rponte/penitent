@@ -545,12 +545,7 @@ public final class RoutineValidation {
 			Argument param = params.get(i);
 			if ("PL/SQL TABLE".equals(param.dataType())) {
 				requireIndexBySupported(types, dictionary, param);
-				if (param.isIn()) {
-					throw new PlsqlMappingException(nameOf(param)
-							+ " is INDEX BY, and the driver would write it starting at index 0, not 1. Declare the"
-							+ " routine with a TABLE OF collection, or call it via @PlsqlBlock, sending a TABLE OF that the"
-							+ " block copies into the INDEX BY");
-				}
+				// sent through a block, which puts each value at its key, or a List's from 1 (#227)
 				requireReadableIndexBy(method, param, param.name(), OutParameters.valueTypeOf(javaParameters[i]),
 						RoutineMetadata.converterOf(method, javaParameters[i], converters), types, dictionary);
 			}
