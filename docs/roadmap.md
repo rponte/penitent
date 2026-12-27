@@ -118,14 +118,12 @@ Not measured yet: we only tested the block that fixes the index base, with `NUMB
 `INDEX BY VARCHAR2`, reading with keys, `IN OUT`, `NULL`, empty collections and composite elements, as well as how
 the generated call coexists with `@PlsqlBlock`, converters and error mapping.
 
-### Nested collections in attributes and cursor columns
+### Collections in cursor columns
 
-A collection of collections works as a parameter and a return value, and a cursor column can be an OBJECT. Two
-neighboring cases are refused with a clear error, because they go through other code paths that were not extended:
+A collection of collections works as a parameter, a return value and an attribute, and a cursor column can be an
+OBJECT. A neighboring case is refused with a clear error, because it goes through another code path that was not
+extended:
 
-- A collection of collections as an attribute of an OBJECT or RECORD, such as `CELLS MATRIX_T` in `REPORT_T`. The
-  attributes go through `TypeBinding`, and only the parameter path recurses into nested collections. No driver limit
-  was found; it was not measured.
 - A collection as a cursor column, such as `CAST(MULTISET(...) AS NAME_LIST_T)` read into a `List<String>`. The value
   carries the type name, as an OBJECT column does, so it looks feasible. Today the error suggests `TABLE()` or wrapping
   the collection in an OBJECT column.
