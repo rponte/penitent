@@ -1475,6 +1475,7 @@ CREATE OR REPLACE PACKAGE freight_index_by AS
   TYPE stops_by_id IS TABLE OF stop_t INDEX BY PLS_INTEGER;
   TYPE items_by_id IS TABLE OF freight_item_t INDEX BY PLS_INTEGER;
   TYPE rows_by_id IS TABLE OF freight_item%ROWTYPE INDEX BY PLS_INTEGER;
+  TYPE trip_t IS RECORD (name VARCHAR2(10), qty qty_by_id);
 
   FUNCTION qty_of(p_id NUMBER) RETURN qty_by_id;
   PROCEDURE load_qty(p_id NUMBER, p_qty OUT qty_by_id);
@@ -1486,6 +1487,8 @@ CREATE OR REPLACE PACKAGE freight_index_by AS
   FUNCTION takes_items(p_items items_by_id) RETURN NUMBER;
   FUNCTION rows_of(p_id NUMBER) RETURN rows_by_id;
   FUNCTION takes_rows(p_rows rows_by_id) RETURN NUMBER;
+  FUNCTION trip_of(p_id NUMBER) RETURN trip_t;
+  FUNCTION takes_trip(p_trip trip_t) RETURN NUMBER;
 END freight_index_by;
 /
 
@@ -1500,5 +1503,7 @@ CREATE OR REPLACE PACKAGE BODY freight_index_by AS
   FUNCTION takes_items(p_items items_by_id) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
   FUNCTION rows_of(p_id NUMBER) RETURN rows_by_id IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
   FUNCTION takes_rows(p_rows rows_by_id) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION trip_of(p_id NUMBER) RETURN trip_t IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION takes_trip(p_trip trip_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
 END freight_index_by;
 /
