@@ -622,7 +622,8 @@ public final class TypeBinding {
 				requireNotObject(attr, type, javaType, property);
 			}
 			if (attr.description() instanceof CollectionType collection && collection.indexBy() != null) {
-				String indexByRefusal = RoutineValidation.indexByRefusal(sent != null ? sent : elementType);
+				String indexByRefusal = RoutineValidation.indexByRefusal(sent != null ? sent : elementType,
+						collection.elementTypeName());
 				if (indexByRefusal != null) {
 					throw new PlsqlMappingException(attr.name() + " of " + oracleType + ": " + indexByRefusal);
 				}
