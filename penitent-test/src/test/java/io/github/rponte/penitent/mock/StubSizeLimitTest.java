@@ -6,6 +6,7 @@ import static io.github.rponte.penitent.mock.PlsqlMocks.out;
 import static io.github.rponte.penitent.mock.PlsqlMocks.verify;
 import static io.github.rponte.penitent.mock.PlsqlMocks.when;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 
@@ -21,11 +22,13 @@ import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlRoutine;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * A stub at the size PL/SQL holds (#215): a text of 32,767 bytes returned, set as an {@code OUT} and an {@code IN OUT},
  * matched as an argument and verified; an {@code NVARCHAR2} of 16,383 characters of three bytes in the database's
- * character set, both ways; bytes of 16,383, the most a stub writes. The real routines fail.
+ * character set, both ways; bytes of 16,383, the most a stub writes. The real routines fail. A byte beyond, refused as
+ * a call refuses it (#605): a value the routine could not return or set, nor a call send.
  */
 class StubSizeLimitTest {
 
@@ -149,5 +152,54 @@ class StubSizeLimitTest {
 		assertThat(sizes.ntextOf(BigDecimal.ONE)).isEqualTo(wide);
 		assertThat(sizes.nlengthOf(wide)).isEqualByComparingTo("10");
 		verify(mock).nlengthOf(wide);
+	}
+
+	@Test
+	@DisplayName("a text beyond 32,767 bytes, returned, set as an OUT or matched, refused as a call refuses it")
+	void text_beyond_the_limit() {
+		Sizes mock = mocks.mock(Sizes.class);
+		String beyond = text(LIMIT + 1);
+
+		assertThatThrownBy(() -> when(mock.textOf(BigDecimal.ONE)).thenReturn(beyond))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("the return value of ").hasMessageContaining("SSL_PKG.TEXT_OF is a VARCHAR2, which"
+						+ " PL/SQL holds up to 32,767 bytes in the database's character set, and the value is 32,768:"
+						+ " declare the function to return a CLOB");
+		assertThatThrownBy(() -> doNothing().when(mock).textOut(eq(BigDecimal.ONE), out(beyond)))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("P_TEXT of ").hasMessageContaining("SSL_PKG.TEXT_OUT is a VARCHAR2, which PL/SQL"
+						+ " holds up to 32,767 bytes in the database's character set, and the value is 32,768: declare the"
+						+ " parameter a CLOB");
+		assertThatThrownBy(() -> when(mock.lengthOf(beyond)).thenReturn(BigDecimal.ONE))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("P_TEXT of ").hasMessageContaining("SSL_PKG.LENGTH_OF is a VARCHAR2")
+				.hasMessageContaining("and the value is 32,768: declare the parameter a CLOB");
+	}
+
+	@Test
+	@DisplayName("an NVARCHAR2 beyond 32,767 bytes in the national character set, refused as a call refuses it")
+	void national_text_beyond_the_limit() {
+		Sizes mock = mocks.mock(Sizes.class);
+		String beyond = "中".repeat(16_384);
+
+		assertThatThrownBy(() -> when(mock.ntextOf(BigDecimal.ONE)).thenReturn(beyond))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("SSL_PKG.NTEXT_OF is an NVARCHAR2, which PL/SQL holds up to 32,767 bytes in the"
+						+ " national character set, and the value is 32,768: declare the function to return an NCLOB");
+		assertThatThrownBy(() -> when(mock.nlengthOf(beyond)).thenReturn(BigDecimal.TEN))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("P_TEXT of ").hasMessageContaining("SSL_PKG.NLENGTH_OF is an NVARCHAR2")
+				.hasMessageContaining("declare the parameter an NCLOB");
+	}
+
+	@Test
+	@DisplayName("bytes beyond 32,767 set as a RAW's OUT, refused as a call refuses them, not as a literal too long")
+	void bytes_beyond_the_limit() {
+		Sizes mock = mocks.mock(Sizes.class);
+
+		assertThatThrownBy(() -> doNothing().when(mock).rawInOut(out(new byte[LIMIT + 1])))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("P_BYTES of ").hasMessageContaining("SSL_PKG.RAW_INOUT is a RAW, which PL/SQL"
+						+ " holds up to 32,767 bytes, and the value is 32,768: declare the parameter a BLOB");
 	}
 }
