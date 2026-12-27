@@ -562,6 +562,15 @@ public final class RoutineValidation {
 						RoutineMetadata.converterOfReturn(method, converters), types, dictionary);
 			});
 		}
+		// after an INDEX BY VARCHAR2's refusal, which says why a Map of its keys is not read either
+		for (int i = 0; i < javaParameters.length; i++) {
+			requireMapToFit(params.get(i), OutParameters.isDeclaredBy(javaParameters[i])
+					? OutParameters.valueTypeOf(javaParameters[i])
+					: javaParameters[i].getParameterizedType(), OutParameters.isDeclaredBy(javaParameters[i]));
+		}
+		if (ReturnType.of(method) != void.class) {
+			routine.returnValue().ifPresent(value -> requireMapToFit(value, ReturnType.genericOf(method), true));
+		}
 	}
 
 	private void requireIndexBySupported(TypeDescriptions types, Dictionary dictionary, Argument argument) {
@@ -571,10 +580,40 @@ public final class RoutineValidation {
 				argument.typeName(), argument.typeSubname());
 	}
 
+	/**
+	 * A collection Java declares a {@code Map}, read or sent with its keys (#227): only an {@code INDEX BY}, whose keys,
+	 * a {@code PLS_INTEGER}'s, are an {@code Integer}; read into a {@code Map}, a {@code LinkedHashMap} in the order of
+	 * its keys, or a {@code SortedMap}, a {@code TreeMap}. Anything else Java declares a {@code Map}, as a JSON
+	 * document, is not a collection, and not looked at here.
+	 */
+	private void requireMapToFit(Argument argument, java.lang.reflect.Type declared, boolean read) {
+		Class<?> raw = declared instanceof java.lang.reflect.ParameterizedType parameterized
+				? (Class<?>) parameterized.getRawType()
+				: declared instanceof Class<?> c ? c : null;
+		if (raw == null || !java.util.Map.class.isAssignableFrom(raw) || !argument.isCollection()) {
+			return;
+		}
+		if (!argument.isIndexBy()) {
+			throw new PlsqlMappingException(nameOf(argument) + " is " + argument.collectionBindName().replace("\"", "")
+					+ ", a collection that is not an INDEX BY, which has no keys for a Map; declare List<T>");
+		}
+		if (read && raw != java.util.Map.class && raw != java.util.SortedMap.class && raw != java.util.TreeMap.class) {
+			throw new PlsqlMappingException(nameOf(argument) + " is INDEX BY, which is read with its keys into a"
+					+ " LinkedHashMap, in their order, or a TreeMap: declare Map<Integer, V>, or SortedMap<Integer, V>,"
+					+ " not " + raw.getSimpleName());
+		}
+		java.lang.reflect.Type key = declared instanceof java.lang.reflect.ParameterizedType parameterized
+				&& parameterized.getActualTypeArguments().length == 2 ? parameterized.getActualTypeArguments()[0] : null;
+		if (key != Integer.class) {
+			throw new PlsqlMappingException(nameOf(argument) + " is INDEX BY PLS_INTEGER, whose keys are Integer, not "
+					+ (key == null ? "undeclared" : RoutineValidation.simpleNameOf(key)) + ": declare Map<Integer, V>");
+		}
+	}
+
 	private void requireReadableIndexBy(Method method, Argument argument, String name, java.lang.reflect.Type declared,
 			AppliedConverter applied, TypeDescriptions types, Dictionary dictionary) {
 		String refusal = indexByRefusal(applied != null && applied.elementWise() ? applied.databaseType()
-				: RoutineMetadata.elementClassOf(declared),
+				: RoutineMetadata.elementOrValueClassOf(declared),
 				RoutineMetadata.elementTypeNameOf(types, dictionary, argument, routine.schema()));
 		if (refusal != null) {
 			throw new PlsqlMappingException(nameOf(argument) + ": " + refusal);

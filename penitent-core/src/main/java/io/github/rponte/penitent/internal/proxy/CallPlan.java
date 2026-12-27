@@ -228,6 +228,29 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 				new ArrayBinder.Held());
 	}
 
+	/**
+	 * The positions, in the dictionary, of {@code method}'s {@code INDEX BY} arguments that Java declares a
+	 * {@code Map}, read with their keys (#227): a parameter, the value of a {@code PlsqlOut}, and the return value, 0.
+	 */
+	static java.util.Set<Integer> keyedOf(Method method, RoutineMetadata routine) {
+		java.util.Set<Integer> keyed = new java.util.HashSet<>();
+		Parameter[] parameters = method.getParameters();
+		for (int i = 0; i < parameters.length && i < routine.parameters().size(); i++) {
+			Argument argument = routine.parameters().get(i);
+			Class<?> declared = io.github.rponte.penitent.internal.metadata.OutParameters.isDeclaredBy(parameters[i])
+					? io.github.rponte.penitent.internal.metadata.OutParameters.valueClassOf(parameters[i])
+					: parameters[i].getType();
+			if (argument.isIndexBy() && declared != null && java.util.Map.class.isAssignableFrom(declared)) {
+				keyed.add(argument.position());
+			}
+		}
+		routine.returnValue().filter(Argument::isIndexBy)
+				.filter(returned -> java.util.Map.class.isAssignableFrom(
+						io.github.rponte.penitent.internal.metadata.ReturnType.of(method)))
+				.ifPresent(returned -> keyed.add(returned.position()));
+		return keyed;
+	}
+
 	/** The type of a slot's description, resolved once, with the plan: a call asks the slot's (#582). */
 	private static OracleType typeOf(OracleScalar scalar) {
 		return scalar == null ? null : OracleType.of(scalar);
