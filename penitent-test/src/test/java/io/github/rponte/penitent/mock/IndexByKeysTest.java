@@ -42,6 +42,10 @@ class IndexByKeysTest {
 	record Item(Long id, String uf) {
 	}
 
+	/** FREIGHT_INDEX_BY.TRIP_T: a RECORD with an INDEX BY field. */
+	record Trip(String name, Map<Integer, BigDecimal> qty) {
+	}
+
 	@PlsqlPackage("FREIGHT_INDEX_BY")
 	interface Freights {
 		Map<Integer, BigDecimal> qtyOf(BigDecimal pId);
@@ -69,6 +73,10 @@ class IndexByKeysTest {
 		Map<Integer, Item> rowsOf(BigDecimal pId);
 
 		BigDecimal takesRows(Map<Integer, Item> pRows);
+
+		Trip tripOf(BigDecimal pId);
+
+		BigDecimal takesTrip(Trip pTrip);
 	}
 
 	private static DataSource dataSource;
@@ -199,5 +207,20 @@ class IndexByKeysTest {
 				PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(20999));
 		verify(mock).takesItems(items);
 		verify(mock).takesRows(rows);
+	}
+
+	@Test
+	@DisplayName("a RECORD with an INDEX BY field: returned at its keys, matched by them, counted by verify (#227)")
+	void record_field() {
+		Freights mock = mocks.mock(Freights.class);
+		Trip trip = new Trip("t", sparse());
+		when(mock.tripOf(BigDecimal.ONE)).thenReturn(trip);
+		when(mock.takesTrip(trip)).thenReturn(BigDecimal.TEN);
+
+		assertThat(freights.tripOf(BigDecimal.ONE)).isEqualTo(trip);
+		assertThat(freights.takesTrip(trip)).isEqualByComparingTo("10");
+		assertThatThrownBy(() -> freights.takesTrip(new Trip("t", Map.of(1, BigDecimal.ONE))))
+				.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(20999));
+		verify(mock).takesTrip(trip);
 	}
 }
