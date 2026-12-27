@@ -1190,11 +1190,10 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 
 		for (int i = 0; i < given.size(); i++) {
 			if (carriers.of(given.get(i)).orElse(null) instanceof BlockCarrier carrier) {
-				declarations.addAll(carrier.declarations(variable(i)));
+				declarations.add(variable(i) + " " + carrier.variableType() + ";");
 				if (given.get(i).isIn()) {
 					before.add(carrier.input(variable(i)));
 					in[i] = ++position;
-					position += carrier.binds() - 1;
 				}
 			}
 		}
@@ -1206,7 +1205,7 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			java.util.Optional<Carrier> carrier = returnValue().flatMap(carriers::of);
 			if (carrier.orElse(null) instanceof BlockCarrier block) {
 				returned = block;
-				declarations.addAll(block.declarations("penitent_r"));
+				declarations.add("penitent_r " + block.variableType() + ";");
 				assignment = "penitent_r := ";
 			} else {
 				// a carrier that needs no variable converts the return value around the call, as in a direct one (#238)
@@ -1234,13 +1233,11 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		if (returned != null) {
 			after.add(returned.output("penitent_r"));
 			result = ++position;
-			position += returned.binds() - 1;
 		}
 		for (int i = 0; i < given.size(); i++) {
 			if (carriers.of(given.get(i)).orElse(null) instanceof BlockCarrier carrier && given.get(i).isOut()) {
 				after.add(carrier.output(variable(i)));
 				out[i] = ++position;
-				position += carrier.binds() - 1;
 			}
 		}
 		List<StatementLayout.Positions> slots = new java.util.ArrayList<>(given.size());

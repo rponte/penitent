@@ -334,12 +334,8 @@ public final class PlsqlLiterals {
 			}
 			return arguments(mark, attributes, types, marks, connection);
 		}
-		if (value instanceof io.github.rponte.penitent.internal.driver.IndexByKeys.Keyed keyed) {
-			// an INDEX BY with its keys (#227), its values as any collection's
-			return written((OracleArray) keyed.values(), (List<?>) keyed.keys(), marks, connection);
-		}
 		if (value instanceof OracleArray array) {
-			return written(array, null, marks, connection);
+			return written(array, marks, connection);
 		}
 		if (value instanceof Timestamp timestamp) {
 			// how the driver hands back a DATE or a TIMESTAMP: as a TIMESTAMP literal, it converts to either one
@@ -348,11 +344,25 @@ public final class PlsqlLiterals {
 		return of(value);
 	}
 
-	/** A collection, an {@code INDEX BY}'s at {@code keys}, or from 1 if {@code null}. */
-	private static String written(OracleArray array, List<?> keys, TypeMarks marks, Connection connection)
-		throws SQLException {
+	/**
+	 * A collection, an {@code INDEX BY} at its keys, which the core's array holds (#227, #643): the driver gives them
+	 * with {@code getJavaMap()}, {@code null} for another collection.
+	 */
+	private static String written(OracleArray array, TypeMarks marks, Connection connection) throws SQLException {
 		// java.sql.Array has the element's type, not its own: the driver's does
-		Object[] elements = (Object[]) array.getArray();
+		java.util.Map<?, ?> associative = array.getJavaMap();
+		java.util.TreeMap<Integer, Object> atKeys = new java.util.TreeMap<>();
+		if (associative != null) {
+			associative.forEach((key, element) -> atKeys.put(((Number) key).intValue(), element));
+		}
+		// keys from 1, a List's, written as they were before the core sent any: the builder numbers them so
+		boolean fromOne = true;
+		int expected = 1;
+		for (Integer key : atKeys.keySet()) {
+			fromOne &= key == expected++;
+		}
+		List<?> keys = associative == null || fromOne ? null : new ArrayList<>(atKeys.keySet());
+		Object[] elements = associative == null ? (Object[]) array.getArray() : atKeys.values().toArray();
 		Mark mark = marks.of(array.getSQLTypeName());
 		if (mark.isBoolean(0)) {
 			// a collection of BOOLEAN, whose elements the core binds as 1 or 0: PL/SQL's TRUE and FALSE (#558), in an

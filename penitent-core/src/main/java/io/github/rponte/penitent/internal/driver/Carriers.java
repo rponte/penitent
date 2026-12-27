@@ -11,32 +11,17 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 public final class Carriers {
 
 	private final DriverProfile profile;
-	/** The positions, in the dictionary, of the arguments read with their keys, a return value's 0 (#227). */
-	private final java.util.Set<Integer> keyed;
 
-	private Carriers(DriverProfile profile, java.util.Set<Integer> keyed) {
+	private Carriers(DriverProfile profile) {
 		this.profile = profile;
-		this.keyed = keyed;
 	}
 
 	public static Carriers of(DriverProfile profile) {
-		return new Carriers(profile, java.util.Set.of());
-	}
-
-	/**
-	 * These carriers, and an {@code INDEX BY} at one of {@code positions} read with its keys, which Java declares a
-	 * {@code Map}: the method's, which the plan is compiled for. An {@code INDEX BY} sent, an {@code IN} or an
-	 * {@code IN OUT}, takes the carrier whatever Java declares, since the driver writes it from index 0 (#227).
-	 */
-	public Carriers keyed(java.util.Set<Integer> positions) {
-		return new Carriers(profile, java.util.Set.copyOf(positions));
+		return new Carriers(profile);
 	}
 
 	/** The carrier of the argument, or empty when the driver knows its type. */
 	public Optional<Carrier> of(Argument argument) {
-		if (argument.isIndexBy() && (argument.isIn() || keyed.contains(argument.position()))) {
-			return Optional.of(new IndexByKeys(argument.collectionBindName()));
-		}
 		if (argument.isJson() && !profile.knowsJson()) {
 			return Optional.of(argument.isOut() && !argument.isReturnValue() ? JsonVariable.INSTANCE : JsonAsText.INSTANCE);
 		}

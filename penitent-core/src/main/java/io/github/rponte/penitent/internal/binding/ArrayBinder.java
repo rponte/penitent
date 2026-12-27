@@ -118,7 +118,8 @@ public final class ArrayBinder {
 		if (!asOutput && booleans) {
 			session.driver().requireBooleanElementsSent(null, bindName);
 		}
-		Object[] elements = elementsOf(value);
+		java.util.Map<?, ?> keyed = type.indexBy() != null && value instanceof java.util.Map<?, ?> map ? map : null;
+		Object[] elements = keyed != null ? keyed.values().toArray() : elementsOf(value);
 		if (elements == null) {
 			throw notACollection.apply(value);
 		}
@@ -127,7 +128,18 @@ public final class ArrayBinder {
 		for (int i = 0; i < elements.length; i++) {
 			encoded[i] = element.write(elements[i], i, where, literals, encoding, session, connection, asOutput);
 		}
-		return OracleArrays.create(connection, TypeNameIntegration.collectionNameOf(connection, bindName), encoded);
+		String name = TypeNameIntegration.collectionNameOf(connection, bindName);
+		if (type.indexBy() == null) {
+			return OracleArrays.create(connection, name, encoded);
+		}
+		// an INDEX BY at its keys, which the driver takes from a Map, an Integer's, or else numbers from 0: a Map's
+		// keys, which the caller checked, or a List's and an array's from 1, as a TABLE OF is numbered (#227, #643)
+		java.util.Map<Integer, Object> atKeys = new java.util.LinkedHashMap<>(elements.length * 2);
+		java.util.Iterator<?> keys = keyed == null ? null : keyed.keySet().iterator();
+		for (int i = 0; i < encoded.length; i++) {
+			atKeys.put(keys == null ? i + 1 : (Integer) keys.next(), encoded[i]);
+		}
+		return OracleArrays.create(connection, name, atKeys);
 	}
 
 	/**

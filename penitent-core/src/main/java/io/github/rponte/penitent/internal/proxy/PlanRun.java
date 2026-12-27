@@ -307,12 +307,7 @@ final class PlanRun {
 
 	private static void registerOut(CallableStatement statement, int position, Argument argument, OracleType type,
 			Carrier carrier, String schema, Connection connection) throws SQLException {
-		if (carrier instanceof io.github.rponte.penitent.internal.driver.IndexByKeys keyed) {
-			// the values as any collection's, by its name on the connection, then the keys (#227)
-			statement.registerOutParameter(position, Jdbc.sqlTypeOf(argument),
-					bindTypeNameOf(argument, schema, connection));
-			keyed.registerKeys(statement, position + 1);
-		} else if (carrier != null) {
+		if (carrier != null) {
 			carrier.registerOut(statement, position);
 		} else if (argument.isStruct() || argument.isCollection()) {
 			statement.registerOutParameter(position, Jdbc.sqlTypeOf(argument),
@@ -338,12 +333,13 @@ final class PlanRun {
 			throws SQLException {
 		Argument parameter = argument.argument();
 		String schema = routine.schema();
-		if (argument.carrier() instanceof io.github.rponte.penitent.internal.driver.IndexByKeys keyed) {
-			io.github.rponte.penitent.internal.driver.IndexByKeys.Keyed sent = keyedOf(value, argument, literals,
-					routine, connection, session);
-			log.bound(argument, sent);
-			keyed.bind(statement, position, sent);
-			return sent;
+		if (parameter.isIndexBy()) {
+			// sent at its keys, a Map's, or a List's from 1, which the driver takes from a Map (#227, #643); null as an
+			// empty one, which is what NULL is for an INDEX BY in PL/SQL
+			value = value == null ? java.util.Map.of() : value;
+			if (value instanceof java.util.Map<?, ?> map) {
+				ValueEncoder.requireIntegerKeys(map, parameter.name() + " of " + routine.qualifiedName());
+			}
 		}
 		// a scalar's value checked and encoded by its type (#592); NULL, a composite and a collection by the encoder
 		Object bindable = value == null || parameter.isStruct() || parameter.isCollection()
@@ -364,43 +360,6 @@ final class PlanRun {
 					connection);
 		}
 		return bindable;
-	}
-
-	/**
-	 * An {@code INDEX BY} sent (#227) as its values, in the collection's type, and its keys, which the block puts each
-	 * value at: a {@code Map}'s, whatever its order, or a {@code List}'s and an array's, from 1, as a {@code TABLE OF}
-	 * is numbered. {@code null} is an empty one, which is what {@code NULL} is for an {@code INDEX BY}; a null key, which
-	 * an {@code INDEX BY} cannot hold, is refused.
-	 */
-	private io.github.rponte.penitent.internal.driver.IndexByKeys.Keyed keyedOf(Object value,
-			CallPlan.RoutineSlot argument, PlsqlBoolean literals, RoutineMetadata routine, Connection connection,
-			Session session) throws SQLException {
-		Argument parameter = argument.argument();
-		java.util.List<Object> keys = new java.util.ArrayList<>();
-		java.util.List<Object> values = new java.util.ArrayList<>();
-		if (value instanceof java.util.Map<?, ?> map) {
-			for (java.util.Map.Entry<?, ?> entry : map.entrySet()) {
-				if (!(entry.getKey() instanceof Integer key)) {
-					throw new PlsqlMappingException(parameter.name() + " of " + routine.qualifiedName() + " is INDEX BY"
-							+ " PLS_INTEGER, and the Map has " + (entry.getKey() == null ? "a null key"
-									: "a key of " + entry.getKey().getClass().getSimpleName())
-							+ ", which it cannot hold: give each value an Integer key");
-				}
-				keys.add(java.math.BigDecimal.valueOf(key));
-				values.add(entry.getValue());
-			}
-		} else if (value != null) {
-			Object[] elements = ValueEncoder.toArray(value);
-			for (int i = 0; i < elements.length; i++) {
-				keys.add(java.math.BigDecimal.valueOf(i + 1L));
-				values.add(elements[i]);
-			}
-		}
-		Object encoded = encoder.encode(values, parameter, literals, routine.schema(), connection, session);
-		return new io.github.rponte.penitent.internal.driver.IndexByKeys.Keyed(encoded,
-				io.github.rponte.penitent.internal.binding.OracleArrays.create(connection,
-						io.github.rponte.penitent.internal.driver.IndexByKeys.KEYS, keys.toArray()),
-				value);
 	}
 
 	/**

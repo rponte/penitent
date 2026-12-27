@@ -11,19 +11,6 @@ public interface BlockCarrier extends Carrier {
 	/** The variable's PL/SQL type, as {@code BOOLEAN}. */
 	String variableType();
 
-	/**
-	 * The block's declarations for {@code variable}, each with its own {@code ;}: the variable, and any other its input
-	 * and its output use.
-	 */
-	default java.util.List<String> declarations(String variable) {
-		return java.util.List.of(variable + " " + variableType() + ";");
-	}
-
-	/** How many binds its input takes, and its output, each in a row from the first: one, or more for a few values. */
-	default int binds() {
-		return 1;
-	}
-
 	/** The statement that sets {@code variable} from its bind, a {@code ?}, before the call. */
 	String input(String variable);
 
