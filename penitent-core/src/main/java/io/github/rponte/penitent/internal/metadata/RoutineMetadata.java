@@ -789,11 +789,24 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 	public static AppliedConverter converterOf(Method method, Parameter parameter, PlsqlConverters converters) {
 		boolean holder = OutParameters.isDeclaredBy(parameter);
 		java.lang.reflect.Type generic = holder ? OutParameters.valueTypeOf(parameter) : parameter.getParameterizedType();
+		requireNotOfNested(converters, parameter.getAnnotation(PlsqlConvert.class), generic,
+				"parameter " + parameter.getName());
 		return ConverterLookup.find(converters, parameter.getAnnotation(PlsqlConvert.class),
 				declaredTypeOf(parameter), elementClassOf(generic), "parameter " + parameter.getName());
 	}
 
+	/** A converter of the innermost elements of a collection of collections is refused, with the way out (#612). */
+	public static void requireNotOfNested(PlsqlConverters converters, PlsqlConvert annotation,
+			java.lang.reflect.Type declared, String where) {
+		String refusal = ConverterLookup.nestedRefusal(converters, annotation, declared);
+		if (refusal != null) {
+			throw new PlsqlMappingException(where + ": " + refusal);
+		}
+	}
+
 	public static AppliedConverter converterOfReturn(Method method, PlsqlConverters converters) {
+		requireNotOfNested(converters, method.getAnnotation(PlsqlConvert.class), ReturnType.genericOf(method),
+				"the return value");
 		return ConverterLookup.find(converters, method.getAnnotation(PlsqlConvert.class),
 				ReturnType.of(method), elementClassOf(ReturnType.genericOf(method)), "the return value");
 	}
