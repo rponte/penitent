@@ -67,23 +67,24 @@ public final class TypeBinding {
 	 *
 	 * <p>{@code javaElementType} only applies to a collection: it is the {@code T} of a
 	 * {@code List<T>} or {@code T[]} declared in Java, because the dictionary gives the element's
-	 * Oracle type but not the Java class it should land in.
+	 * Oracle type but not the Java class it should land in; of a collection of collections, the innermost one's, as
+	 * {@code type} is (#612), and {@code genericType}, what Java declares, says each level's {@code List} or array.
 	 */
 	record Attribute(int attrNo, String oracleName, String oracleType, String javaName, Class<?> javaType,
 			Class<?> javaElementType, Method reader, Method writer, BooleanStrategy conversion, OracleTypeDescription description,
 			AppliedConverter converter, TypeBinding nested, OracleScalar scalar, Where.Attribute where, OracleType type,
-			ArrayBinder array) {
+			ArrayBinder array, java.lang.reflect.Type genericType) {
 
 		/** The same attribute, with the binding of its composite, or of its collection's element. */
 		Attribute with(TypeBinding binding) {
 			return new Attribute(attrNo, oracleName, oracleType, javaName, javaType, javaElementType, reader, writer,
-					conversion, description, converter, binding, scalar, where, type, array);
+					conversion, description, converter, binding, scalar, where, type, array, genericType);
 		}
 
 		/** The same attribute, a collection, with the binder that writes its elements (#614). */
 		Attribute with(ArrayBinder binder) {
 			return new Attribute(attrNo, oracleName, oracleType, javaName, javaType, javaElementType, reader, writer,
-					conversion, description, converter, nested, scalar, where, type, binder);
+					conversion, description, converter, nested, scalar, where, type, binder, genericType);
 		}
 
 		boolean isComposite() {
@@ -590,35 +591,38 @@ public final class TypeBinding {
 				mismatched.add(attr.name() + " " + attr.typeName());
 				continue;
 			}
-			if (attr.description() instanceof CollectionType collection && collection.collectionElement() != null
-					&& property.elementType() == null) {
-				throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is " + collection.bindName()
-						+ ", a collection of collections, which is supported as a parameter or return value, not as an"
-						+ " attribute");
+			// a collection of collections, level by level, as a parameter is (#612): its element is the innermost one's
+			Class<?> elementType = property.elementType();
+			if (attr.description() instanceof CollectionType collection && collection.collectionElement() != null) {
+				java.lang.reflect.Type levels = RoutineMetadata.elementTypeOf(property.genericType());
+				String nesting = levels == null ? null : RoutineValidation.nestingRefusal(collection, levels);
+				if (nesting != null) {
+					throw new PlsqlMappingException(attr.name() + " of " + oracleType + ": " + nesting);
+				}
+				elementType = levels == null ? null : innermostClassOf(levels);
 			}
-			if (attr.description() instanceof CollectionType && property.elementType() == null) {
+			if (attr.description() instanceof CollectionType && elementType == null) {
 				throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is a collection ("
 						+ attr.typeName() + "), but " + javaType.getSimpleName() + "." + property.name()
 						+ " is " + property.type().getSimpleName()
 						+ "; declare List<T> or T[] to state the element type");
 			}
 			AppliedConverter applied = ConverterLookup.find(converters, property.annotation(PlsqlConvert.class),
-					property.type(), property.elementType(), javaType.getSimpleName() + "." + property.name());
+					property.type(), elementType, javaType.getSimpleName() + "." + property.name());
 			requireConverterToFit(applied, attr, oracleType, javaType, property);
 			Class<?> sent = applied == null ? null : applied.databaseType();
 			if (applied == null) {
 				requireNotObject(attr, type, javaType, property);
 			}
 			if (attr.description() instanceof CollectionType collection && collection.indexBy() != null) {
-				String indexByRefusal = RoutineValidation.indexByRefusal(sent != null ? sent : property.elementType());
+				String indexByRefusal = RoutineValidation.indexByRefusal(sent != null ? sent : elementType);
 				if (indexByRefusal != null) {
 					throw new PlsqlMappingException(attr.name() + " of " + oracleType + ": " + indexByRefusal);
 				}
 			}
 			String refusal = attr.description() instanceof CollectionType collection
-					? property.elementType() == null ? null
-							: OracleType.of(OracleScalar.of(collection.elementTypeName()))
-									.timeZoneRefusal(sent != null ? sent : property.elementType())
+					? elementType == null ? null
+							: OracleType.of(elementScalar(collection)).timeZoneRefusal(sent != null ? sent : elementType)
 					: OracleType.of(OracleScalar.of(attr.typeName()))
 							.timeZoneRefusal(sent != null ? sent : property.type());
 			if (refusal != null) {
@@ -628,13 +632,13 @@ public final class TypeBinding {
 			// a type Penitent does not carry, which was written as its toString() (#206); a date or a time for a
 			// text (#199): refused as the binding is made, since it writes and reads the attribute
 			boolean ofCollection = attr.description() instanceof CollectionType;
-			boolean scalarElements = ofCollection && ((CollectionType) attr.description()).holdsScalars();
+			boolean scalarElements = ofCollection && ((CollectionType) attr.description()).innermost().holdsScalars();
 			String unknown = attr.description() instanceof OracleScalar
 					? TextConversions.unknownRefusal(new OracleScalar(attr.typeName(), null, null, null),
 							sent != null ? sent : property.type(), ConverterLookup.javaTypes(converters))
-					: scalarElements && property.elementType() != null
+					: scalarElements && elementType != null
 							? TextConversions.unknownRefusal(elementScalar((CollectionType) attr.description()),
-									sent != null ? sent : property.elementType(), ConverterLookup.javaTypes(converters))
+									sent != null ? sent : elementType, ConverterLookup.javaTypes(converters))
 							: null;
 			if (unknown != null) {
 				throw new PlsqlMappingException(attr.name() + " of " + type.qualifiedBindName().replace("\"", "")
@@ -650,7 +654,7 @@ public final class TypeBinding {
 			}
 			String textRefusal = ofCollection
 					? OracleType.of(elementScalar((CollectionType) attr.description()))
-							.refusal(sent != null ? sent : property.elementType(), Direction.BOTH_WAYS)
+							.refusal(sent != null ? sent : elementType, Direction.BOTH_WAYS)
 					: OracleType.of(new OracleScalar(attr.typeName(), null, null, null))
 							.refusal(sent != null ? sent : property.type(), Direction.BOTH_WAYS);
 			if (textRefusal != null) {
@@ -670,12 +674,12 @@ public final class TypeBinding {
 						+ " driver; declare the field a VARCHAR2(32767) or a CLOB");
 			}
 			bound.add(new Attribute(attr.attrNo(), attr.name(), attr.typeName(), property.name(), property.type(),
-					property.elementType(), property.reader(), property.writer(),
+					elementType, property.reader(), property.writer(),
 					conversionOf(attr, property.annotation(PlsqlBoolean.class), type.qualifiedBindName().replace("\"", "")),
 					attr.description(), applied, null, attr.scalar(),
 					new Where.Attribute(attr.name(), type.qualifiedBindName().replace("\"", "")),
 					attr.description() instanceof CollectionType collection ? OracleType.of(elementScalar(collection))
-							: attr.scalar() == null ? null : OracleType.of(attr.scalar()), null));
+							: attr.scalar() == null ? null : OracleType.of(attr.scalar()), null, property.genericType()));
 		}
 
 		if (!mismatched.isEmpty()) {
@@ -736,10 +740,10 @@ public final class TypeBinding {
 		if (attribute.description() instanceof CompositeType composite) {
 			return of(types, dictionary, attribute.javaType(), composite, converters, depth + 1);
 		}
-		if (attribute.collection() != null && attribute.collection().compositeElement() != null
+		if (attribute.collection() != null && attribute.collection().innermost().compositeElement() != null
 				&& attribute.javaElementType() != null) {
-			return of(types, dictionary, attribute.javaElementType(), attribute.collection().compositeElement(),
-					converters, depth + 1);
+			return of(types, dictionary, attribute.javaElementType(),
+					attribute.collection().innermost().compositeElement(), converters, depth + 1);
 		}
 		return null;
 	}
@@ -778,6 +782,13 @@ public final class TypeBinding {
 			Class<?> javaType, JavaProperty property) {
 		if (applied == null) {
 			return;
+		}
+		if (attr.description() instanceof CollectionType collection && collection.collectionElement() != null) {
+			// as a parameter's, which takes a converter of the elements of a collection of scalars only (#612)
+			throw new PlsqlMappingException(attr.name() + " of " + oracleType + " is " + collection.bindName()
+					+ ", a collection of collections, and " + javaType.getSimpleName() + "." + property.name()
+					+ " has a converter, which only applies to a scalar value, or to the scalar elements of a"
+					+ " collection of scalars");
 		}
 		boolean fits = attr.description() instanceof CollectionType collection
 				? applied.elementWise() && collection.compositeElement() == null
@@ -988,10 +999,21 @@ public final class TypeBinding {
 
 	/**
 	 * A collection's element as a scalar, which a binding checks it by: the scalar it holds, or, holding a composite or
-	 * a collection, the name the dictionary lists it by, which no scalar's rule takes.
+	 * a collection, the name the dictionary lists it by, which no scalar's rule takes. Of a collection of collections,
+	 * the innermost one's (#612).
 	 */
 	private static OracleScalar elementScalar(CollectionType collection) {
-		return collection.scalar() != null ? collection.scalar() : OracleScalar.of(collection.elementTypeName());
+		CollectionType innermost = collection.innermost();
+		return innermost.scalar() != null ? innermost.scalar() : OracleScalar.of(innermost.elementTypeName());
+	}
+
+	/** The class of the innermost element of {@code levels}, a Java element that may be a {@code List} or an array. */
+	private static Class<?> innermostClassOf(java.lang.reflect.Type levels) {
+		java.lang.reflect.Type element = levels;
+		while (RoutineMetadata.elementTypeOf(element) != null) {
+			element = RoutineMetadata.elementTypeOf(element);
+		}
+		return element instanceof Class<?> c ? c : null;
 	}
 
 	private static final String ROWTYPE = "%ROWTYPE";

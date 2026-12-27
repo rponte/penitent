@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.dialect.Session;
+import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 import io.github.rponte.penitent.internal.driver.DriverBoundary;
 import io.github.rponte.penitent.internal.driver.DriverFailure;
 import io.github.rponte.penitent.internal.convert.OracleType;
@@ -162,7 +163,6 @@ final class StructBinder {
 			boolean asOutput) throws SQLException {
 
 		CollectionType collection = attribute.collection();
-		requireNotOfCollections(attribute, collection);
 		if (collection.indexBy() != null) {
 			throw new PlsqlMappingException(attribute.oracleName() + " of " + oracleTypeName
 					+ " is INDEX BY, and the driver would write it starting at index 0, not 1. Declare the field with"
@@ -179,10 +179,12 @@ final class StructBinder {
 	 * of {@code NULL} fields, as a RECORD field is (#368); a composite one by the attribute's binding; any other by its
 	 * type, in the attribute's conversion, this path's form of a boolean: that is how a {@code List<Enum>} becomes a
 	 * {@code VARCHAR2_LIST}. A LOB element goes in a temporary LOB, as a LOB attribute (#509), by its type (#586, #608);
-	 * a refusal of the value alone framed with the attribute.
+	 * a refusal of the value alone framed with the attribute. Of a collection of collections (#612), that is the
+	 * innermost collection's binder, which each level outward holds, as a parameter's: a {@code List} or an array at
+	 * each level, as Java declares it.
 	 */
 	private ArrayBinder arrayOf(TypeBinding.Attribute attribute) {
-		CollectionType collection = attribute.collection();
+		CollectionType collection = attribute.collection().innermost();
 		OracleType elementType = attribute.type();
 		ArrayBinder.Framing framing = (e, index) -> new ScalarCodec.ConversionException("attribute "
 				+ attribute.oracleName() + " of " + oracleTypeName + ": " + e.getMessage() + temporaryLobGone(e), e);
@@ -203,9 +205,49 @@ final class StructBinder {
 			element = ArrayBinder.scalar(elementType, framing);
 		}
 		java.util.function.UnaryOperator<Object> encoding = sent -> ScalarCodec.encode(sent, attribute.conversion());
-		return new ArrayBinder(collection, new Where.Elements(attribute.where()), element,
-				elementType.declared().isBoolean(), literals -> encoding, raw -> notACollection(attribute, raw))
-				.reading(readerOf(attribute), attribute.javaType().isArray() ? attribute.javaElementType() : null);
+		// the collection's levels, outermost first, and what Java declares at each, a List or an array, with the
+		// innermost elements' after them: one more
+		List<CollectionType> collections = new ArrayList<>();
+		for (CollectionType level = attribute.collection(); level != null; level = level.collectionElement()) {
+			collections.add(level);
+		}
+		List<java.lang.reflect.Type> declared = new ArrayList<>();
+		for (java.lang.reflect.Type level = attribute.genericType(); level != null;
+				level = RoutineMetadata.elementTypeOf(level)) {
+			declared.add(level);
+		}
+		int innermost = collections.size() - 1;
+		// an inner element by its own collection, as a parameter's (#612), and the attribute it is in
+		Where.Elements where = new Where.Elements(innermost == 0 ? attribute.where()
+				: new Where.Named(collection.bindName().replace("\"", "") + " in " + attribute.where().shown()));
+		ArrayBinder binder = new ArrayBinder(collection, where, element, elementType.declared().isBoolean(),
+				literals -> encoding, raw -> notACollection(attribute, raw))
+				.reading(readerOf(attribute), componentOf(declared.get(innermost)));
+		// a collection of collections, as a parameter's (#612): each level outward writes and reads the one inside
+		for (int i = innermost - 1; i >= 0; i--) {
+			CollectionType level = collections.get(i);
+			ArrayBinder inner = binder;
+			Class<?> innerElements = classOf(declared.get(i + 2));
+			binder = new ArrayBinder(level, new Where.Elements(attribute.where()),
+					ArrayBinder.collection(inner, level.bindName()), false, literals -> encoding,
+					raw -> notACollection(attribute, raw))
+					.reading((value, connection) -> value == null ? null
+							: inner.read(OracleArrays.elements((java.sql.Array) value, innerElements), connection),
+							componentOf(declared.get(i)));
+		}
+		return binder;
+	}
+
+	/** The component of {@code declared}, an array, or {@code null} for a {@code List}. */
+	private static Class<?> componentOf(java.lang.reflect.Type declared) {
+		return declared instanceof Class<?> c && c.isArray() ? c.getComponentType() : null;
+	}
+
+	private static Class<?> classOf(java.lang.reflect.Type type) {
+		if (type instanceof java.lang.reflect.ParameterizedType parameterized) {
+			return (Class<?>) parameterized.getRawType();
+		}
+		return type instanceof Class<?> c ? c : Object.class;
 	}
 
 	/**
@@ -223,25 +265,13 @@ final class StructBinder {
 					? ScalarCodec.decode(element, received, attribute.conversion(), connection)
 					: elementType.received(element, received, attribute.conversion(), connection)));
 		}
-		if (attribute.collection().compositeElement() != null) {
+		if (attribute.collection().innermost().compositeElement() != null) {
 			return (element, connection) -> element == null ? null
 					: attribute.nested().fromStruct((Struct) element, connection);
 		}
 		// a NULL element too, as the conversion reads it: a flag's nullAs, as a parameter's element (#623)
 		return (element, connection) -> withContext(attribute, () -> elementType.received(element,
 				attribute.javaElementType(), attribute.conversion(), connection));
-	}
-
-	/**
-	 * Only when there is a value: a null attribute crosses without looking inside, as it did before a
-	 * collection of collections was recognized.
-	 */
-	private void requireNotOfCollections(TypeBinding.Attribute attribute, CollectionType collection) {
-		if (collection.collectionElement() != null) {
-			throw new PlsqlMappingException(attribute.oracleName() + " of " + oracleTypeName + " is "
-					+ collection.bindName() + ", a collection of collections, which is supported as a parameter or"
-					+ " return value, not as an attribute");
-		}
 	}
 
 	private Object[] toArray(TypeBinding.Attribute attribute, Object raw) {
@@ -402,9 +432,11 @@ final class StructBinder {
 	/** The target is what Java declares: {@code List<T>} or {@code T[]}, read by the attribute's binder (#624). */
 	private Object decodeCollectionAttribute(TypeBinding.Attribute attribute, Object raw, Connection connection)
 			throws SQLException {
-		requireNotOfCollections(attribute, attribute.collection());
 		AppliedConverter applied = attribute.converter();
-		Class<?> received = applied != null ? applied.databaseType() : attribute.javaElementType();
+		// of a collection of collections, its elements are the inner collections, which the binder reads (#612)
+		Class<?> received = applied != null ? applied.databaseType()
+				: attribute.collection().collectionElement() != null ? java.sql.Array.class
+						: attribute.javaElementType();
 		return attribute.array().read(toArray(attribute, OracleArrays.elements((java.sql.Array) raw, received)),
 				connection);
 	}
