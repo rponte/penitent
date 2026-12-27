@@ -195,15 +195,16 @@ class NoStubMatchesTest {
 	}
 
 	@Test
-	@DisplayName("a stub with a long value, a CLOB above SQL's 4,000 bytes, is cut, within 2,048 bytes")
+	@DisplayName("a stub with a long value, a text above SQL's 4,000 bytes and within PL/SQL's 32,767, is cut, within"
+			+ " 2,048 bytes")
 	void a_long_stub() {
 		Args mock = mocks.mock(Args.class);
-		when(mock.takesItemAndUf(any(), eq("ç".repeat(40_000)))).thenReturn(BigDecimal.ONE);
+		when(mock.takesItemAndUf(any(), eq("ç".repeat(16_000)))).thenReturn(BigDecimal.ONE);
 		Args args = PlsqlPackages.create(Args.class, dataSource);
 
 		String reason = reason(() -> args.takesItemAndUf(new Item(1L, "CE"), "XX"));
 		assertThat(reason).contains("the arguments [{\"ID\":1,\"UF\":\"CE\"},\"XX\"]; the stubs, the last first:"
-				+ " [any(),\"ççç").contains("... (40002 characters)]");
+				+ " [any(),\"ççç").contains("... (16002 characters)]");
 		assertThat(reason.getBytes(StandardCharsets.UTF_8).length).isLessThanOrEqualTo(2_048);
 	}
 

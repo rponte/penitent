@@ -120,10 +120,12 @@ abstract class Family {
 	/**
 	 * A stub's scalar, which {@code penitent-test} writes as PL/SQL and never sends (#606): checked as
 	 * {@link #bindable} checks a value, in its order and with its messages, {@code named} naming it, as
-	 * "the value it returns" for a return value. Without the temporary LOB a call binds a text or bytes through, and
-	 * without PL/SQL's 32,767, which a stub does not check (#605). A {@code Boolean} is {@code flag}'s literal.
+	 * "the value it returns" for a return value. Without the temporary LOB a call binds a text or bytes through; with
+	 * PL/SQL's 32,767, which the routine could not return nor set, nor a call send (#605). A {@code Boolean} is
+	 * {@code flag}'s literal.
 	 */
-	public final Object writable(Object given, BooleanStrategy flag, Where where, String named) {
+	public final Object writable(Object given, BooleanStrategy flag, Where where, String named,
+			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection) {
 		// sent first, as the stub sent it before it checked it (#608)
 		Object value = sent(given, where);
 		if (value == null) {
@@ -134,7 +136,9 @@ abstract class Family {
 		}
 		requireFiniteBound(value, named);
 		requireWithinNumberBound(value, named);
-		return encodedBound(value, named);
+		Object encoded = encodedBound(value, named);
+		requirePlsqlLimit(encoded, where, session, connection);
+		return encoded;
 	}
 
 	/**
@@ -182,8 +186,11 @@ abstract class Family {
 		return encoded;
 	}
 
-	/** What PL/SQL cannot hold of a parameter, 32,767 bytes: nothing, but for a text's and bytes' family (#215). */
-	void requirePlsqlLimit(Object bound, Where.Parameter where,
+	/**
+	 * What PL/SQL cannot hold of a parameter or a stub's return value, 32,767 bytes: nothing, but for a text's and bytes'
+	 * family (#215, #605).
+	 */
+	void requirePlsqlLimit(Object bound, Where where,
 			io.github.rponte.penitent.internal.dialect.Session session, java.sql.Connection connection) {
 	}
 

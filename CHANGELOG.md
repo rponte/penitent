@@ -219,6 +219,12 @@ All notable changes to this project are listed here. The format follows
   elements is kept as the cause of the `PlsqlMappingException` that names the attribute
   ([#628](https://github.com/rponte/penitent/issues/628)), with its error code and its trace. Only its message was
   kept.
+- A stub of `penitent-test` refuses a text or bytes beyond the 32,767 bytes PL/SQL holds, as a call does
+  ([#605](https://github.com/rponte/penitent/issues/605)): a `VARCHAR2` or an `NVARCHAR2` returned, set as an `OUT` or
+  matched, and a `RAW` set as an `OUT`, naming the parameter or the return value. It took the text: the mocked routine
+  then failed when called, with an `ORA-06502` reported as the routine's own error, and such a matcher could never
+  match, since a call refuses to send it. It refused the bytes only as a literal too long to write. A return value's
+  refusal names the LOB the function should return.
 - A stub that returns a package RECORD with a `BOOLEAN` field writes the field as `TRUE`, `FALSE` or `NULL`
   ([#557](https://github.com/rponte/penitent/issues/557)). It was written as `1` or `0`, as the value the core binds,
   and the mocked body failed to compile with `PLS-00306`.
