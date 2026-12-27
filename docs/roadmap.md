@@ -102,15 +102,14 @@ libraries out of the core's test classpath. The scenarios to measure first:
 ### Writing `INDEX BY` and its keys
 
 An `INDEX BY PLS_INTEGER` at the top of a call, a return value, an `OUT`, an `IN` or an `IN OUT`, is read and sent with
-its keys, as a `Map<Integer, V>`, or from index 1 as a `List<T>`
-([#227](https://github.com/rponte/penitent/issues/227)): the call goes inside an anonymous block, which carries the keys
-the driver does not, in a `DBMS_SQL.NUMBER_TABLE`. The same block can take two more steps, decided after the first:
+its keys, as a `Map<Integer, V>`, or from index 1 as a `List<T>` ([#227](https://github.com/rponte/penitent/issues/227)): the driver
+carries the keys itself, through a `Map` ([#643](https://github.com/rponte/penitent/issues/643)). Two more steps, decided after the first:
 
-- An `INDEX BY` field of a RECORD sent whole, as `RECIPIENT_LIST` of `DBMS_AQ.MESSAGE_PROPERTIES_T`: the driver writes
-  it from index 0, and the block puts each value back at its key, as measured.
-- An `INDEX BY VARCHAR2` of scalars as a `Map<String, V>`, its keys and values in `DBMS_SQL`'s tables. A session whose
-  comparison is linguistic and case-insensitive makes `a` and `A` one key, which the block must refuse rather than
-  lose a value.
+- An `INDEX BY` field of a RECORD sent whole, as `RECIPIENT_LIST` of `DBMS_AQ.MESSAGE_PROPERTIES_T`, whose attribute
+  can be the same `Map`'s array: measured, PL/SQL gets it at its keys, with no block.
+- An `INDEX BY VARCHAR2` of scalars as a `Map<String, V>`, which the driver neither reads nor writes, so its keys and
+  values go in `DBMS_SQL`'s tables, through an anonymous block. A session whose comparison is linguistic and
+  case-insensitive makes `a` and `A` one key, which the block must refuse rather than lose a value.
 
 ### Collections in cursor columns
 
