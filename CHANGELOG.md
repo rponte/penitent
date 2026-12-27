@@ -102,7 +102,9 @@ All notable changes to this project are listed here. The format follows
   order of its keys, or a `TreeMap` for a `SortedMap`, and an `IN` and an `IN OUT` from any `Map`, at its keys. A
   `List<T>` or an array is sent too, from index 1, as a `TABLE OF` is numbered; sending one was refused, since the
   driver numbers from 0. The driver carries the keys itself, read with `OracleArray.getJavaMap()` and sent from a
-  `Map<Integer, ?>` ([#643](https://github.com/rponte/penitent/issues/643)), so the call is direct. A stub of `penitent-test` returns one at its keys,
+  `Map<Integer, ?>` ([#643](https://github.com/rponte/penitent/issues/643)), so the call is direct. A RECORD's
+  `INDEX BY` field is read and sent the same way, where writing one was refused, nested and as a collection's element
+  too. A stub of `penitent-test` returns one at its keys,
   sets it as an `OUT`, and matches one sent by its keys and values, where a routine taking an `INDEX BY` could not be
   stubbed.
 
@@ -368,6 +370,9 @@ All notable changes to this project are listed here. The format follows
   return value or an `OUT`, failed with the driver's `ORA-22922`, which said nothing of why
   ([#643](https://github.com/rponte/penitent/issues/643)): 12.2 frees the LOB as it hands the `INDEX BY` back, before any driver
   reads it. The failure now says so, and points to a `TABLE OF` or the LOB in an `OUT` of its own. 26ai reads it.
+- A RECORD's `INDEX BY` field sent `null` went as one the driver held uninitialized, which failed in PL/SQL with
+  `ORA-06531` on its `COUNT`, where PL/SQL itself never makes one ([#227](https://github.com/rponte/penitent/issues/227)). It goes as an empty one now, as a
+  parameter's `null` does.
 
 ### Known issues
 
