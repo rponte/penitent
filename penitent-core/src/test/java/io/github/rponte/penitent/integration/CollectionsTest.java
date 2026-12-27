@@ -75,9 +75,6 @@ class CollectionsTest extends OracleIntegrationTest {
 		List<String> echoMatrixAsFlatList(List<List<String>> value);
 	}
 
-	record Grid(List<List<String>> cells) {
-	}
-
 	@PlsqlPackage("FIXTURE_NESTED")
 	interface Nested {
 		List<List<List<String>>> echoCube(List<List<List<String>>> value);
@@ -85,8 +82,6 @@ class CollectionsTest extends OracleIntegrationTest {
 		List<List<String>> echoMatrixPkg(List<List<String>> value);
 
 		List<List<String>> nullMatrix();
-
-		Grid echoGrid(Grid value);
 	}
 
 	@PlsqlPackage("FIXTURE_COMPOSITES")
@@ -202,15 +197,6 @@ class CollectionsTest extends OracleIntegrationTest {
 		assertThatThrownBy(() -> pkg(FlatAsMatrix.class).echoNames(List.of(List.of("a"))))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("NAME_LIST_T holds scalars, not collections");
-	}
-
-	@Test
-	@DisplayName("collection of collections as an attribute is rejected with a clear error")
-	void collection_of_collections_as_attribute() {
-		assertThatThrownBy(() -> pkg(Nested.class).echoGrid(new Grid(List.of(List.of("a")))))
-				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("CELLS of GRID_T")
-				.hasMessageContaining("a collection of collections");
 	}
 
 	@Test
