@@ -132,3 +132,81 @@ CREATE OR REPLACE PACKAGE BODY FIXTURE_NESTED_ATTRS AS
 
 END FIXTURE_NESTED_ATTRS;
 /
+
+--
+-- A collection of collections whose innermost elements are composites: an OBJECT, a package RECORD and a %ROWTYPE, as
+-- a parameter, a return value and a RECORD's field; and a RECORD with a NOT NULL field.
+--
+
+CREATE TABLE FIXTURE_GRID_ROW
+(
+	ID    NUMBER,
+	NAME  VARCHAR2(20)
+);
+
+CREATE OR REPLACE PACKAGE FIXTURE_NESTED_RECS AS
+
+	TYPE rec IS RECORD (id NUMBER, name VARCHAR2(20));
+	TYPE recs IS TABLE OF rec;
+	TYPE rec_grid IS TABLE OF recs;
+
+	TYPE row_list IS TABLE OF FIXTURE_GRID_ROW%ROWTYPE;
+	TYPE row_grid IS TABLE OF row_list;
+
+	TYPE holder IS RECORD
+	(
+		title      VARCHAR2(20),
+		recs       rec_grid,
+		grid_rows  row_grid,
+		addresses  ADDRESS_GRID_T
+	);
+
+	TYPE strict IS RECORD (id NUMBER, name VARCHAR2(20) NOT NULL := 'x');
+	TYPE stricts IS TABLE OF strict;
+	TYPE strict_grid IS TABLE OF stricts;
+
+	FUNCTION echo_recs(p_value recs) RETURN recs;
+	FUNCTION echo_rec_grid(p_value rec_grid) RETURN rec_grid;
+	FUNCTION rec_grid_seen(p_value rec_grid) RETURN VARCHAR2;
+	FUNCTION echo_row_grid(p_value row_grid) RETURN row_grid;
+	FUNCTION echo_address_grid(p_value ADDRESS_GRID_T) RETURN ADDRESS_GRID_T;
+	FUNCTION echo_holder(p_value holder) RETURN holder;
+	FUNCTION count_stricts(p_value strict_grid) RETURN NUMBER;
+
+END FIXTURE_NESTED_RECS;
+/
+
+CREATE OR REPLACE PACKAGE BODY FIXTURE_NESTED_RECS AS
+
+	FUNCTION echo_recs(p_value recs) RETURN recs IS BEGIN RETURN p_value; END;
+
+	FUNCTION echo_rec_grid(p_value rec_grid) RETURN rec_grid IS BEGIN RETURN p_value; END;
+
+	-- each inner collection as id:name pairs, NULL as -
+	FUNCTION rec_grid_seen(p_value rec_grid) RETURN VARCHAR2 IS
+		l_seen VARCHAR2(4000);
+	BEGIN
+		FOR i IN 1 .. p_value.COUNT LOOP
+			IF p_value(i) IS NULL THEN
+				l_seen := l_seen || '[-]';
+			ELSE
+				l_seen := l_seen || '[';
+				FOR j IN 1 .. p_value(i).COUNT LOOP
+					l_seen := l_seen || NVL(TO_CHAR(p_value(i)(j).id), '-') || ':' || NVL(p_value(i)(j).name, '-') || ',';
+				END LOOP;
+				l_seen := l_seen || ']';
+			END IF;
+		END LOOP;
+		RETURN l_seen;
+	END;
+
+	FUNCTION echo_row_grid(p_value row_grid) RETURN row_grid IS BEGIN RETURN p_value; END;
+
+	FUNCTION echo_address_grid(p_value ADDRESS_GRID_T) RETURN ADDRESS_GRID_T IS BEGIN RETURN p_value; END;
+
+	FUNCTION echo_holder(p_value holder) RETURN holder IS BEGIN RETURN p_value; END;
+
+	FUNCTION count_stricts(p_value strict_grid) RETURN NUMBER IS BEGIN RETURN p_value.COUNT; END;
+
+END FIXTURE_NESTED_RECS;
+/
