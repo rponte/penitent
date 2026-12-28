@@ -17,6 +17,7 @@ import io.github.rponte.penitent.exception.PlsqlFailure;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.json.PlsqlJson;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
+import io.github.rponte.penitent.internal.binding.PackageCollections;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
@@ -160,6 +161,9 @@ final class PlanRun {
 						returned.carrier(), routine.schema(), connection);
 			} catch (DriverFailure e) {
 				throw bindingFailure(e, "the return value of " + routine.qualifiedName(), sql);
+			} catch (SQLException e) {
+				// a package collection of a type evolved after the call's types were checked (#653)
+				throw PackageCollections.explained(e, "the return value of " + routine.qualifiedName());
 			}
 		} else {
 			CallPlan.BlockSlot returned = (CallPlan.BlockSlot) plan.result();
@@ -167,6 +171,8 @@ final class PlanRun {
 				registerBlockResult(statement, returned, plan.method(), sessionTypes);
 			} catch (DriverFailure e) {
 				throw bindingFailure(e, returned, plan, sql);
+			} catch (SQLException e) {
+				throw PackageCollections.explained(e, ":" + returned.name());
 			}
 		}
 	}
@@ -202,6 +208,9 @@ final class PlanRun {
 			}
 		} catch (DriverFailure e) {
 			throw bindingFailure(e, parameter.name() + " of " + routine.qualifiedName(), sql);
+		} catch (SQLException e) {
+			// a package collection of a type evolved after the call's types were checked (#653)
+			throw PackageCollections.explained(e, parameter.name() + " of " + routine.qualifiedName());
 		}
 	}
 
@@ -216,6 +225,8 @@ final class PlanRun {
 			}
 		} catch (DriverFailure e) {
 			throw bindingFailure(e, slot, plan, plan.source().sql());
+		} catch (SQLException e) {
+			throw PackageCollections.explained(e, ":" + slot.name());
 		}
 	}
 

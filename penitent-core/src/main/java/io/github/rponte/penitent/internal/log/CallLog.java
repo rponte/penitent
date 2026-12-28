@@ -74,9 +74,9 @@ public final class CallLog {
 	}
 
 	/**
-	 * Whether the driver describes {@code type}, a package RECORD with a field of an integer type of PL/SQL (#478),
-	 * asked since {@code startNanos}: {@code yes}, {@code no, ORA-17060}, or {@code not known} with the failure that
-	 * says neither. The driver asks the database for the type's shape, unless it already knows it; no value is sent.
+	 * Whether the driver describes {@code type}, a package RECORD with a field of an integer type of PL/SQL (#478) or a
+	 * package collection of a schema's type (#653), asked since {@code startNanos}: {@code yes}, {@code no, ORA-17060}
+	 * or {@code no, ORA-01427}, or {@code not known} with the failure that says neither. The driver asks the database for the type's shape, unless it already knows it; no value is sent.
 	 */
 	public static void driverDescribes(String type, String answer, long startNanos) {
 		if (CALLS.isDebugEnabled()) {

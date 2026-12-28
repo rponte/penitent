@@ -77,7 +77,12 @@ DEBUG <- completed        : # ms
   describe the type, which it cannot when such a field is of a subtype with a `RANGE`, such as `NATURAL`, and Penitent
   then refuses the RECORD ([#478](https://github.com/rponte/penitent/issues/478)). Penitent asks the driver to build
   one of nulls, so no value is sent; the driver asks the database for the type's shape with `SYS.DBMS_PICKLER`, in a
-  round trip, unless the connection already knows it. `not known`, with the failure, says neither, and the call goes on:
+  round trip, unless the connection already knows it. It shows up too for each collection declared in a package of an
+  OBJECT type or of a schema collection, which the driver cannot describe when the type was evolved by `ALTER TYPE`,
+  `no, ORA-01427`, and Penitent then refuses the collection
+  ([#653](https://github.com/rponte/penitent/issues/653)); Penitent asks the driver to build an empty one, in three
+  round trips, unless the connection already knows it. `not known`, with the failure, says neither, and the call goes
+  on:
 
   <!-- snippet: untested -->
   ```text

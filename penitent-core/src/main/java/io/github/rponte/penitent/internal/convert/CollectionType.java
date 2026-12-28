@@ -21,13 +21,37 @@ import io.github.rponte.penitent.PlsqlBoolean;
  *        {@code VARRAY}
  * @param scalarType a scalar element's type, resolved once, with the description: a call asks it (#582); {@code null}
  *        for a collection of composites or of collections
+ * @param inPackage whether it is declared in a package, which the driver describes through the database's
+ *        {@code DBMS_PICKLER}, and cannot when the element is a type evolved by {@code ALTER TYPE} (#653)
  */
 public record CollectionType(String bindName, OracleTypeDescription element, String elementTypeName, String indexBy,
-		OracleType scalarType) implements OracleTypeDescription {
+		OracleType scalarType, boolean inPackage) implements OracleTypeDescription {
 
 	public CollectionType(String bindName, OracleTypeDescription element, String elementTypeName, String indexBy) {
+		this(bindName, element, elementTypeName, indexBy, false);
+	}
+
+	/** A collection of {@code element}, declared in a package if {@code inPackage}. */
+	public CollectionType(String bindName, OracleTypeDescription element, String elementTypeName, String indexBy,
+			boolean inPackage) {
 		this(bindName, element, elementTypeName, indexBy,
-				element instanceof OracleScalar scalar ? OracleType.of(scalar) : null);
+				element instanceof OracleScalar scalar ? OracleType.of(scalar) : null, inPackage);
+	}
+
+	/**
+	 * Whether it is declared in a package and holds a type of a schema, an OBJECT or a collection, which may have been
+	 * evolved by {@code ALTER TYPE}, as a collection is when its element is, by {@code CASCADE}: the driver cannot
+	 * describe such a collection (#653).
+	 */
+	public boolean holdsSchemaTypeInPackage() {
+		if (!inPackage) {
+			return false;
+		}
+		CompositeType composite = compositeElement();
+		if (composite != null) {
+			return composite.kind() == CompositeType.Kind.OBJECT;
+		}
+		return collectionElement() != null && !collectionElement().inPackage();
 	}
 
 	/** A {@code TABLE OF} the scalar {@code element}, the name the dictionary lists it by its own. */

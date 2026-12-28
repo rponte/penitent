@@ -28,7 +28,7 @@ class OracleTypeDescriptionTest {
 	void a_collection_holds_one_element() {
 		assertThat(Arrays.stream(CollectionType.class.getRecordComponents()).map(RecordComponent::getName))
 				.containsExactly("bindName", "element", "elementTypeName", "indexBy",
-						"scalarType");
+						"scalarType", "inPackage");
 		assertThat(CollectionType.class.getRecordComponents()[1].getType()).isEqualTo(OracleTypeDescription.class);
 	}
 

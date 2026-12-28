@@ -94,6 +94,15 @@ All notable changes to this project are listed here. The format follows
     `java.sql.Date` is refused before the call ([#639](https://github.com/rponte/penitent/issues/639)). The first two
     came back with `null` elements, and the other two through the JVM's time zone. Declare `java.sql.Timestamp`, or
     have the routine hand back a `TABLE OF`.
+15. A collection declared in a package whose element is an OBJECT type evolved by `ALTER TYPE`, or a schema collection
+    evolved with it by `CASCADE`, is refused by `validate` and before the call, with a `PlsqlMappingException` that
+    names it, its element and the ways out ([#653](https://github.com/rponte/penitent/issues/653)): a parameter, an
+    `OUT`, an `IN OUT`, a return value and a RECORD's field, empty too. The driver cannot describe such a collection,
+    and the call failed before as a `PlsqlExecutionException` with `ORA-01427`; a RECORD read back with the field
+    filled failed with `ORA-01403`, and one with it empty came back. Take a schema collection of the same element in a
+    routine of the application and fill the package's from it in PL/SQL, or leave a field the call does not need out
+    with `@PlsqlIgnoreAttributes`, as `DBMS_AQ.MESSAGE_PROPERTIES_T`'s `RECIPIENT_LIST`, of `SYS.AQ$_AGENT`, which
+    Oracle evolved.
 
 ### Added
 
@@ -184,6 +193,17 @@ All notable changes to this project are listed here. The format follows
   ([#478](https://github.com/rponte/penitent/issues/478)). The dictionary names `NATURAL` and `PLS_INTEGER` alike, so
   Penitent asks the driver to describe a RECORD with such a field, once per type while the proxy lives, and logs the
   answer at debug as `Driver describes`; a RECORD without one is asked nothing.
+- A collection declared in a package, of an OBJECT type evolved by `ALTER TYPE` or of a schema collection evolved
+  with it, is refused before the call, sent or read, on every version
+  ([#653](https://github.com/rponte/penitent/issues/653)). The driver describes a package's type through the
+  database's `SYS.DBMS_PICKLER`, whose query finds a row for each of the element's versions and fails with
+  `ORA-01427`; the dictionary does not list `SYS`'s types' versions to every user, so Penitent asks the driver to
+  describe each package collection of a schema's type a method sends or reads, once per collection while the proxy
+  lives, and logs the answer at debug as `Driver describes`. It is the description the call would ask for, which the
+  connection then keeps: on the connection of the first call it costs no round trip more. A collection of scalars,
+  of a RECORD or of a `%ROWTYPE`, a schema collection and a field left out with `@PlsqlIgnoreAttributes` are asked
+  nothing. A type evolved after a method's first call fails with the same explanation, from the driver's
+  `ORA-01427`.
 - No Oracle type is bound as text by default any more ([#490](https://github.com/rponte/penitent/issues/490)). Each
   type Penitent sends has its own JDBC type, the texts, a `ROWID` and a `UROWID` named as `VARCHAR`; a type it does
   not carry, `BFILE`, `REF`, `VECTOR` and those of Oracle's own packages, is refused before the call; and one left
