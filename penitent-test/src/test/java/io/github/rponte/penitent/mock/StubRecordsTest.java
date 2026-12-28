@@ -254,13 +254,15 @@ class StubRecordsTest {
 	}
 
 	@Test
-	@DisplayName("an INDEX BY VARCHAR2 is refused by the core, as a call would be: JDBC does not carry its keys")
+	@DisplayName("an INDEX BY VARCHAR2 as a List is refused by the core, as a call would be: its keys are its data;"
+			+ " see IndexByTextTest for one as a Map (#227)")
 	void index_by_varchar2_refused() {
 		Records mock = mocks.mock(Records.class);
 
 		assertThatThrownBy(() -> when(mock.ufsByKey()).thenReturn(List.of("SP")))
 				.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
-				.hasMessageContaining("UFS_BY_KEY_T is INDEX BY VARCHAR2");
+				.hasMessageContaining("UFS_BY_KEY_T, INDEX BY VARCHAR2(2)")
+				.hasMessageContaining("declare Map<String, V>");
 	}
 
 	@Test

@@ -1507,3 +1507,54 @@ CREATE OR REPLACE PACKAGE BODY freight_index_by AS
   FUNCTION takes_trip(p_trip trip_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
 END freight_index_by;
 /
+
+-- An INDEX BY VARCHAR2 of each kind of scalar (#227, phase 3a), which a stub returns, sets and matches with its keys.
+-- The real routines fail, so a test passes only through the mock.
+CREATE OR REPLACE PACKAGE freight_index_by_text AS
+  TYPE qty_by_uf IS TABLE OF NUMBER INDEX BY VARCHAR2(10);
+  TYPE names_by_uf IS TABLE OF VARCHAR2(40) INDEX BY VARCHAR2(10);
+  TYPE national_by_uf IS TABLE OF NVARCHAR2(20) INDEX BY VARCHAR2(10);
+  TYPE raws_by_uf IS TABLE OF RAW(10) INDEX BY VARCHAR2(10);
+  TYPE dates_by_uf IS TABLE OF DATE INDEX BY VARCHAR2(10);
+  TYPE stamps_by_uf IS TABLE OF TIMESTAMP(9) INDEX BY VARCHAR2(10);
+  TYPE flags_by_uf IS TABLE OF BOOLEAN INDEX BY VARCHAR2(10);
+  TYPE notes_by_uf IS TABLE OF CLOB INDEX BY VARCHAR2(10);
+  TYPE stop_t IS RECORD (id NUMBER, uf VARCHAR2(2));
+  TYPE stops_by_uf IS TABLE OF stop_t INDEX BY VARCHAR2(10);
+
+  FUNCTION qty_of(p_id NUMBER) RETURN qty_by_uf;
+  PROCEDURE load_qty(p_id NUMBER, p_qty OUT qty_by_uf);
+  FUNCTION takes_qty(p_qty qty_by_uf) RETURN NUMBER;
+  PROCEDURE add_qty(p_qty IN OUT qty_by_uf);
+  FUNCTION names_of(p_id NUMBER) RETURN names_by_uf;
+  FUNCTION takes_names(p_names names_by_uf) RETURN NUMBER;
+  FUNCTION national_of(p_id NUMBER) RETURN national_by_uf;
+  FUNCTION raws_of(p_id NUMBER) RETURN raws_by_uf;
+  FUNCTION dates_of(p_id NUMBER) RETURN dates_by_uf;
+  FUNCTION stamps_of(p_id NUMBER) RETURN stamps_by_uf;
+  FUNCTION takes_stamps(p_stamps stamps_by_uf) RETURN NUMBER;
+  FUNCTION flags_of(p_id NUMBER) RETURN flags_by_uf;
+  FUNCTION takes_flags(p_flags flags_by_uf) RETURN NUMBER;
+  FUNCTION notes_of(p_id NUMBER) RETURN notes_by_uf;
+  FUNCTION stops_of(p_id NUMBER) RETURN stops_by_uf;
+END freight_index_by_text;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_index_by_text AS
+  FUNCTION qty_of(p_id NUMBER) RETURN qty_by_uf IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  PROCEDURE load_qty(p_id NUMBER, p_qty OUT qty_by_uf) IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION takes_qty(p_qty qty_by_uf) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  PROCEDURE add_qty(p_qty IN OUT qty_by_uf) IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION names_of(p_id NUMBER) RETURN names_by_uf IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION takes_names(p_names names_by_uf) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION national_of(p_id NUMBER) RETURN national_by_uf IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION raws_of(p_id NUMBER) RETURN raws_by_uf IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION dates_of(p_id NUMBER) RETURN dates_by_uf IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION stamps_of(p_id NUMBER) RETURN stamps_by_uf IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION takes_stamps(p_stamps stamps_by_uf) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION flags_of(p_id NUMBER) RETURN flags_by_uf IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION takes_flags(p_flags flags_by_uf) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION notes_of(p_id NUMBER) RETURN notes_by_uf IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+  FUNCTION stops_of(p_id NUMBER) RETURN stops_by_uf IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
+END freight_index_by_text;
+/
