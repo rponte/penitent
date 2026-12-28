@@ -95,7 +95,15 @@ public final class PlsqlLiterals {
 
 		/** Below 18c: an {@code INDEX BY} by its builder, {@code name}, given its elements as the nested table {@code list}. */
 		public static Mark built(String name, String list) {
-			return new Mark(name, false, List.of(), list);
+			return built(name, list, null);
+		}
+
+		/**
+		 * As {@link #built(String, String)}, with its element's type as the dictionary declares it, so that a
+		 * {@code BOOLEAN}'s value, which the core binds as a number, is written as {@code TRUE} or {@code FALSE} (#649).
+		 */
+		public static Mark built(String name, String list, String elementType) {
+			return new Mark(name, false, java.util.Collections.singletonList(elementType), list);
 		}
 
 		/**

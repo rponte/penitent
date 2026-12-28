@@ -1558,3 +1558,24 @@ CREATE OR REPLACE PACKAGE BODY freight_index_by_text AS
   FUNCTION stops_of(p_id NUMBER) RETURN stops_by_uf IS BEGIN RAISE_APPLICATION_ERROR(-20227, 'real'); END;
 END freight_index_by_text;
 /
+
+-- A RECORD with a BOOLEAN field and collections of BOOLEAN, which a stub matches by value on every version (#649):
+-- before 23ai, the dictionary names their BOOLEAN PL/SQL BOOLEAN. The real routines fail, so a test passes only through
+-- the mock.
+CREATE OR REPLACE PACKAGE freight_boolean_fields AS
+  TYPE flag_t IS RECORD (id NUMBER, active BOOLEAN);
+  TYPE flag_list_t IS TABLE OF BOOLEAN;
+  TYPE flags_by_id_t IS TABLE OF BOOLEAN INDEX BY PLS_INTEGER;
+
+  FUNCTION takes_flag(p_flag flag_t) RETURN NUMBER;
+  FUNCTION takes_list(p_flags flag_list_t) RETURN NUMBER;
+  FUNCTION takes_by_id(p_flags flags_by_id_t) RETURN NUMBER;
+END freight_boolean_fields;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_boolean_fields AS
+  FUNCTION takes_flag(p_flag flag_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20649, 'real'); END;
+  FUNCTION takes_list(p_flags flag_list_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20649, 'real'); END;
+  FUNCTION takes_by_id(p_flags flags_by_id_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20649, 'real'); END;
+END freight_boolean_fields;
+/

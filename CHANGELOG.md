@@ -231,6 +231,13 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A stub of `penitent-test` matches by value, before Oracle 23ai, a package RECORD with a `BOOLEAN` field and a package
+  collection of `BOOLEAN`, a `TABLE OF`, an `INDEX BY PLS_INTEGER` and an `INDEX BY VARCHAR2`, `TRUE`, `FALSE` and
+  `NULL` each apart ([#649](https://github.com/rponte/penitent/issues/649)). Before, the dictionary names their type
+  `PL/SQL BOOLEAN`, which the mocks did not write as JSON, so such an argument could be matched only with `any()`;
+  and below 18c an `INDEX BY` of `BOOLEAN` matched by value wrote its elements as `1` and `0`, which the mocked body
+  did not compile. Measured on 12.2, 19c and 21c.
+
 - **`NaN` and the infinities, to a `NUMBER` attribute or element, or to a text type** ([#570](https://github.com/rponte/penitent/issues/570)).
   - An attribute of an object type and an element of a collection of `NUMBER` are refused as a `NUMBER` parameter is, naming the value. Before, they reached the driver, which failed with `Invalid Input Number`.
   - To a `VARCHAR2` or another text type, the refusal says the number is not finite. Before, it said the value had a fraction.
