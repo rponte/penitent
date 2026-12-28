@@ -580,7 +580,7 @@ public final class MockSession implements RowTypes {
 								? java.util.Collections.singletonList(rows.getString(2)) : fieldTypes(connection, parts));
 					}
 					// below 18c, a RECORD and an INDEX BY have no qualified expression: their builders stand for it
-					return built(connection, parts.get(0), parts.get(1), parts.get(2));
+					return built(connection, parts.get(0), parts.get(1), parts.get(2), collection ? rows.getString(2) : null);
 				}
 			}
 		}
@@ -1031,6 +1031,12 @@ public final class MockSession implements RowTypes {
 
 	/** The {@link PlsqlLiterals.Mark} of {@code owner.pkg.type}, a RECORD or an {@code INDEX BY}, by its builder. */
 	private PlsqlLiterals.Mark built(Connection connection, String owner, String pkg, String type) throws SQLException {
+		return built(connection, owner, pkg, type, null);
+	}
+
+	/** As above, an {@code INDEX BY}'s with its element's type, as the dictionary declares it (#649). */
+	private PlsqlLiterals.Mark built(Connection connection, String owner, String pkg, String type, String elementType)
+			throws SQLException {
 		Builders built = buildersOf(connection, owner, pkg);
 		String builder = built.name() + "." + PlsqlLiterals.quoted(List.of(type));
 		if (built.records().contains(type)) {
@@ -1043,7 +1049,7 @@ public final class MockSession implements RowTypes {
 					: " is an INDEX BY whose elements are of a type") + ", which a stub cannot write below Oracle 18c so"
 					+ " far, as it has no qualified expressions: match it with any(), or run on Oracle 18c or later");
 		}
-		return PlsqlLiterals.Mark.built(builder, built.name() + "." + list);
+		return PlsqlLiterals.Mark.built(builder, built.name() + "." + list, elementType);
 	}
 
 	/**
@@ -1859,7 +1865,8 @@ public final class MockSession implements RowTypes {
 
 	/**
 	 * A scalar type as {@link #written} names it: a column's type has its precisions, {@code TIMESTAMP(6) WITH TIME
-	 * ZONE}, which an attribute's does not, {@code TIMESTAMP WITH TZ}.
+	 * ZONE}, which an attribute's does not, {@code TIMESTAMP WITH TZ}; and the dictionary names a {@code BOOLEAN}
+	 * {@code PL/SQL BOOLEAN} before 23ai, in a RECORD's field and a package collection's element.
 	 */
 	private static String scalar(String type) {
 		String bare = type.replaceAll("\\(\\d+\\)", "");
@@ -1868,6 +1875,8 @@ public final class MockSession implements RowTypes {
 			case "TIMESTAMP WITH LOCAL TIME ZONE" -> "TIMESTAMP WITH LOCAL TZ";
 			case "PLS_INTEGER", "BINARY_INTEGER", "SIMPLE_INTEGER", "NATURAL", "NATURALN", "POSITIVE", "POSITIVEN",
 					"SIGNTYPE" -> "INTEGER";
+			// a RECORD's field and a package collection's element before 23ai (#649)
+			case "PL/SQL BOOLEAN" -> "BOOLEAN";
 			default -> bare;
 		};
 	}

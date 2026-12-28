@@ -204,8 +204,8 @@ class IndexByTextTest {
 	}
 
 	@Test
-	@DisplayName("a stub matches by a TIMESTAMP's nanoseconds, and from 23ai by a BOOLEAN's value: before, the"
-			+ " dictionary names it PL/SQL BOOLEAN, which the mocks match with any() only, as any package collection's")
+	@DisplayName("a stub matches by a TIMESTAMP's nanoseconds and by a BOOLEAN's value, which the dictionary names"
+			+ " PL/SQL BOOLEAN before 23ai (#649)")
 	void matched_scalars() {
 		Freights mock = mocks.mock(Freights.class);
 		Timestamp stamp = Timestamp.valueOf("2026-12-27 10:30:15.123456789");
@@ -214,9 +214,6 @@ class IndexByTextTest {
 		assertThat(freights.takesStamps(Map.of("SP", stamp))).isEqualByComparingTo("1");
 		assertThatThrownBy(() -> freights.takesStamps(Map.of("SP", Timestamp.valueOf("2026-12-27 10:30:15.123456788"))))
 				.isInstanceOfSatisfying(PlsqlRoutineRaisedException.class, e -> assertThat(e.getCode()).isEqualTo(20999));
-		if (major() < 23) {
-			return;
-		}
 		when(mock.takesFlags(Map.of("SP", false))).thenReturn(BigDecimal.TEN);
 		assertThat(freights.takesFlags(Map.of("SP", false))).isEqualByComparingTo("10");
 		assertThatThrownBy(() -> freights.takesFlags(Map.of("SP", true)))
