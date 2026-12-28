@@ -35,14 +35,6 @@ public sealed interface OracleDialect permits Oracle12 {
 	 */
 	boolean readsLobsOfIndexBy();
 
-	/**
-	 * A {@code JSON} bound as an output, an {@code OUT}, an {@code IN OUT} or a return value, in a block that branches
-	 * before the call, as an {@code INDEX BY VARCHAR2}'s does: 21c fails with {@code ORA-00600 [kollAdjustDuration -
-	 * compile time VBL, run time RBL]}, with drivers 21 and 23 (#315, #227), and the call takes it as text instead, as
-	 * with driver 19; 26ai runs it. A database without {@code JSON} has none to bind.
-	 */
-	boolean bindsJsonOutputAfterBranch();
-
 	/** The qualified expressions of a RECORD and an {@code INDEX BY}, from 18c on, which a stub writes (#344). */
 	boolean hasQualifiedExpressions();
 
