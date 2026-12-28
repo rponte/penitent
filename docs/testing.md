@@ -604,8 +604,9 @@ For an `IN OUT`, in a stub and in `verify`:
   expression: a `RECORD` as `"SHOP"."FREIGHTS"."QUOTE_T"('CE', 24.9)`, in the order of its fields, whatever the
   order of the Java ones; an `INDEX BY` with named indexes from 1, `"SHOP"."FREIGHTS"."IDS_T"(1 => 10, 2 =>
   20)`, which Java reads back as the same `List`; and a `%ROWTYPE` as a `RECORD` of the table's columns, which the
-  mocks declare in the test's edition and Oracle assigns to the `%ROWTYPE`. An `INDEX BY VARCHAR2` is refused, as a
-  call would refuse it. The [compatibility page](compatibility.md#not-measured) lists what the tests of this do not
+  mocks declare in the test's edition and Oracle assigns to the `%ROWTYPE`. An `INDEX BY VARCHAR2` of a scalar is
+  written with its keys, `"SHOP"."FREIGHTS"."QTY_BY_UF_T"('AC' => 3, 'SP' => 9)`, and matched by its keys and values;
+  one of a RECORD, an OBJECT or a `%ROWTYPE` is refused, as a call would refuse it. The [compatibility page](compatibility.md#not-measured) lists what the tests of this do not
   cover yet.
 - **A `NULL` in a RECORD's `NOT NULL` field** is refused in a stub as in a call
   ([#436](https://github.com/rponte/penitent/issues/436)). With
