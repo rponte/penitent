@@ -1407,13 +1407,13 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 		if (isCollection(types, dictionary, schema, elementOwner, elementContainer, elementName)) {
 			return new CollectionType(bindName, collectionTypeOf(types, dictionary,
 					elementOwner != null ? elementOwner : schema, elementContainer, elementName),
-					described.elementTypeName(), described.indexBy());
+					described.elementTypeName(), described.indexBy(), container != null);
 		}
 		CompositeType composite = elementOf(schema, elementOwner, elementContainer, elementName);
 		return new CollectionType(bindName, composite != null ? composite
 				: new OracleScalar(elementName, null, element.get().precision(), element.get().scale(),
 						element.get().length(), element.get().charUsed()),
-				described.elementTypeName(), described.indexBy());
+				described.elementTypeName(), described.indexBy(), container != null);
 	}
 
 	private static boolean isCollection(TypeDescriptions types, Dictionary dictionary, String schema, String owner, String container,

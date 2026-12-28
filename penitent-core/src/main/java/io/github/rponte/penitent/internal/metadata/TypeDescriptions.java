@@ -46,6 +46,8 @@ public final class TypeDescriptions {
 	private final ConcurrentMap<CompositeType, Set<String>> notNull = new ConcurrentHashMap<>();
 	/** Whether the database describes each package RECORD with an integer field of PL/SQL to the driver (#478). */
 	private final ConcurrentMap<CompositeType, Boolean> describable = new ConcurrentHashMap<>();
+	/** Whether the driver describes each package collection of a schema's type, by its name (#653). */
+	private final ConcurrentMap<String, Boolean> describableCollections = new ConcurrentHashMap<>();
 
 	/** {@code CHECK_NOT_NULL_RECORD_FIELDS}: off, no field is a candidate, so none is asked about or refused (#483). */
 	private final boolean checkNotNull;
@@ -93,6 +95,7 @@ public final class TypeDescriptions {
 		synonyms.clear();
 		notNull.clear();
 		describable.clear();
+		describableCollections.clear();
 	}
 
 	/** How the dictionary names a RECORD's field of {@code PLS_INTEGER}, {@code BINARY_INTEGER} or a subtype of theirs. */
@@ -125,6 +128,24 @@ public final class TypeDescriptions {
 			return true;
 		}
 		describable.putIfAbsent(type, answer);
+		return answer;
+	}
+
+	/**
+	 * Whether the driver describes the package collection {@code collection}, by its name: asked with {@code ask} the
+	 * first time, then kept while the proxy lives (#653). An answer of {@code null}, for a failure that says neither,
+	 * is not kept.
+	 */
+	public boolean describable(String collection, java.util.function.Supplier<Boolean> ask) {
+		Boolean known = describableCollections.get(collection);
+		if (known != null) {
+			return known;
+		}
+		Boolean answer = ask.get();
+		if (answer == null) {
+			return true;
+		}
+		describableCollections.putIfAbsent(collection, answer);
 		return answer;
 	}
 

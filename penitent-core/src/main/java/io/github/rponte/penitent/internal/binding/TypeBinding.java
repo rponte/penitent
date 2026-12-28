@@ -404,7 +404,8 @@ public final class TypeBinding {
 	 *
 	 * <p>The dictionary names every integer subtype alike, so only a type with such a field is asked about, by the
 	 * driver itself, once per type while the proxy lives: before any call, so that a routine that returns the record
-	 * never runs to have its result refused, and by {@code validate}.
+	 * never runs to have its result refused, and by {@code validate}. So is each field that is a package collection of
+	 * a schema's type, which the driver cannot describe when the type was evolved (#653).
 	 */
 	public void requireDescribable(Connection connection) {
 		if (described) {
@@ -422,6 +423,10 @@ public final class TypeBinding {
 			throw new PlsqlMappingException(undescribableRefusal(type, plsqlIntegerFields));
 		}
 		for (Attribute attribute : attributes) {
+			if (attribute.collection() != null) {
+				// a package collection of an evolved type (#653), a converter's field too, which the call still builds
+				PackageCollections.requireDescribable(attribute.collection(), where(attribute), true, connection, types);
+			}
 			if (attribute.nested() != null) {
 				attribute.nested().requireDescribable(connection, seen);
 			}

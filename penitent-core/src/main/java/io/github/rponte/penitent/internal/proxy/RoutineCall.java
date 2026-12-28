@@ -19,6 +19,7 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.Caches;
+import io.github.rponte.penitent.internal.binding.PackageCollections;
 import io.github.rponte.penitent.internal.binding.TypeBinding;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.OracleScalar;
@@ -236,8 +237,13 @@ final class RoutineCall {
 		OracleType type = OracleType.of(scalarOf(target));
 		Where.ReturnValue where = new Where.ReturnValue(routine.qualifiedName());
 		boolean scalar = !target.isStruct() && !target.isCollection();
-		Object encoded = encoder.encodeForWriting(converted, target, type, where,
-				method.getAnnotation(PlsqlBoolean.class), routine.schema(), connection);
+		Object encoded;
+		try {
+			encoded = encoder.encodeForWriting(converted, target, type, where,
+					method.getAnnotation(PlsqlBoolean.class), routine.schema(), connection);
+		} catch (SQLException e) {
+			throw PackageCollections.explained(e, "the return value of " + routine.qualifiedName());
+		}
 		if (scalar && !(type instanceof OracleJson)) {
 			// a value the routine could not return, as a call could not send it (#460)
 			DatabaseCharset.requireHeld(encoded, type.declared(), where, connection);
@@ -256,8 +262,13 @@ final class RoutineCall {
 		CallPlan.RoutineSlot argument = CallPlan.slot(index, method, method.getParameters()[index], target,
 				new StatementLayout.Positions(StatementLayout.Positions.NONE, StatementLayout.Positions.NONE),
 				types.converters(), null, routine);
-		Object encoded = encoder.encodeForWriting(PlanRun.toDatabase(value, argument, routine), target,
-				argument.type(), argument.where(), argument.literals(), routine.schema(), connection);
+		Object encoded;
+		try {
+			encoded = encoder.encodeForWriting(PlanRun.toDatabase(value, argument, routine), target,
+					argument.type(), argument.where(), argument.literals(), routine.schema(), connection);
+		} catch (SQLException e) {
+			throw PackageCollections.explained(e, target.name() + " of " + routine.qualifiedName());
+		}
 		if (!(argument.type() instanceof OracleJson) && !target.isStruct() && !target.isCollection()) {
 			// a value a call could not send (#460)
 			DatabaseCharset.requireHeld(encoded, scalarOf(target), argument.where(), connection);
@@ -375,6 +386,11 @@ final class RoutineCall {
 		List<Argument> parameters = routine.parameters();
 		for (int i = 0; i < javaParameters.length; i++) {
 			Argument parameter = parameters.get(i);
+			if (parameter.isCollection()) {
+				// a package collection of an evolved type, which the driver cannot describe, sent nor read (#653)
+				PackageCollections.requireDescribable(types.collectionType(parameter, routine.schema(), connection),
+						parameter.name() + " of " + routine.qualifiedName(), false, connection, types.descriptions());
+			}
 			if (parameter.isIn() && parameter.isCollection()) {
 				requireBooleanElementsSent(types.collectionType(parameter, routine.schema(), connection),
 						parameter.name() + " of " + routine.qualifiedName(), connection);
@@ -392,8 +408,12 @@ final class RoutineCall {
 			}
 		}
 		if (routine.returnValue().isPresent()) {
-			requireReadable(JavaTarget.ofReturn(method, types.converters()), routine.returnValue().get(), routine,
-					connection);
+			Argument value = routine.returnValue().get();
+			if (value.isCollection()) {
+				PackageCollections.requireDescribable(types.collectionType(value, routine.schema(), connection),
+						"the return value of " + routine.qualifiedName(), false, connection, types.descriptions());
+			}
+			requireReadable(JavaTarget.ofReturn(method, types.converters()), value, routine, connection);
 		}
 		types.markChecked(method);
 	}
