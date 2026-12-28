@@ -37,10 +37,9 @@ public final class Carriers {
 		if (text != null && argument.isIndexBy()) {
 			return Optional.of(text);
 		}
-		// beside an INDEX BY VARCHAR2, whose block branches before the call, JSON goes as text on 21c, where a JSON output
-		// bound after a branch fails with ORA-00600 (#315, #227)
-		if (argument.isJson() && (!profile.knowsJson()
-				|| !byText.isEmpty() && !profile.dialect().bindsJsonOutputAfterBranch())) {
+		// beside an INDEX BY VARCHAR2, whose block branches before the call, JSON goes as text: a JSON output bound after
+		// a branch fails with ORA-00600 on 21c and 23ai, 23.9, with drivers 21 and 23; 26ai runs it (#315, #227)
+		if (argument.isJson() && (!profile.knowsJson() || !byText.isEmpty())) {
 			return Optional.of(argument.isOut() && !argument.isReturnValue() ? JsonVariable.INSTANCE : JsonAsText.INSTANCE);
 		}
 		if (argument.isBoolean() && argument.isOut() && profile.misreadsNullBooleanOutputs()) {

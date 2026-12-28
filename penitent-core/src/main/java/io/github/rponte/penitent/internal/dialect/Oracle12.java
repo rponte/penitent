@@ -42,11 +42,6 @@ public sealed class Oracle12 implements OracleDialect permits Oracle18 {
 	}
 
 	@Override
-	public boolean bindsJsonOutputAfterBranch() {
-		return true;
-	}
-
-	@Override
 	public boolean readsJsonClobWhole() {
 		return false;
 	}

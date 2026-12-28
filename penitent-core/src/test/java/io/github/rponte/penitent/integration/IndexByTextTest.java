@@ -448,7 +448,7 @@ class IndexByTextTest extends OracleIntegrationTest {
 
 	@Test
 	@DisplayName("sent beside a JSON OUT, IN OUT and return value, from 21c on: the block's check of the keys before the"
-			+ " call is a branch, which on 21c failed with ORA-00600 before a call with a JSON OUT bind (#315)")
+			+ " call is a branch, after which 21c and 23ai failed a JSON output bind with ORA-00600 (#315)")
 	void beside_json_outputs() {
 		if (DATABASE_MAJOR_VERSION < 21) {
 			return;
