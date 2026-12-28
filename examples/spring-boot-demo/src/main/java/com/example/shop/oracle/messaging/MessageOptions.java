@@ -9,8 +9,9 @@ import io.github.rponte.penitent.PlsqlIgnoreAttributes;
  * PL/SQL, so they are mapped, as primitives, and filled with the values the record starts with in PL/SQL, which
  * Penitent would refuse to send as {@code NULL}. Its other fields take a {@code NULL}: they are the queue's to fill, as
  * the attempts or the time it was enqueued, or ones this single-consumer queue takes none of, as
- * {@code RECIPIENT_LIST}, an {@code INDEX BY} of recipients, which Penitent sends from a {@code Map} or a {@code List}
- * (#227). They are ignored, and sent as {@code NULL}.
+ * {@code RECIPIENT_LIST}, an {@code INDEX BY} of recipients, which the driver cannot send: Oracle evolved its element,
+ * {@code SYS.AQ$_AGENT}, with {@code ALTER TYPE} (#653). They are ignored, and sent as {@code NULL}. A queue with
+ * several consumers gets its recipients through a package, see {@link com.example.shop.messaging.OrderNotices}.
  *
  * @param delay        seconds before a consumer may see it: {@link DbmsAq#NO_DELAY} for none
  * @param expiration   seconds it may wait for a consumer: {@link DbmsAq#NEVER} for forever
