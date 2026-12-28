@@ -194,6 +194,12 @@ class IndexByTextTest extends OracleIntegrationTest {
 	@PlsqlPackage("FIXTURE_INDEX_BY_TEXT_JSON")
 	interface Json {
 		Map<String, String> docsOf();
+
+		void docOf(Map<String, BigDecimal> value, PlsqlOut<String> doc);
+
+		void wrap(Map<String, BigDecimal> value, PlsqlOut<String> doc);
+
+		String counted(Map<String, BigDecimal> value);
 	}
 
 	private final Texts texts = pkg(Texts.class);
@@ -438,6 +444,27 @@ class IndexByTextTest extends OracleIntegrationTest {
 					.hasMessageContaining("FIXTURE_INDEX_BY_TEXT_JSON.DOCS")
 					.hasMessageContaining("which no DBMS_SQL table carries without a loss");
 		}
+	}
+
+	@Test
+	@DisplayName("sent beside a JSON OUT, IN OUT and return value, from 21c on: the block's check of the keys before the"
+			+ " call is a branch, which on 21c failed with ORA-00600 before a call with a JSON OUT bind (#315)")
+	void beside_json_outputs() {
+		if (DATABASE_MAJOR_VERSION < 21) {
+			return;
+		}
+		Json json = pkg(Json.class);
+		PlsqlOut<String> doc = new PlsqlOut<>();
+		json.docOf(keyed("b", BigDecimal.ONE, "A", null), doc);
+		assertThat(doc.get().replace(" ", "")).isEqualTo("{\"count\":2,\"first\":\"A\"}");
+		PlsqlOut<String> wrapped = PlsqlOut.of("{\"in\":1}");
+		json.wrap(keyed("b", BigDecimal.ONE, "A", null), wrapped);
+		assertThat(wrapped.get().replace(" ", "")).isEqualTo("{\"count\":2,\"was\":{\"in\":1}}");
+		assertThat(json.counted(keyed("b", BigDecimal.ONE, "A", null)).replace(" ", "")).isEqualTo("{\"count\":2}");
+		// and the block's refusal, the branch taken, before the routine runs
+		assertThatThrownBy(() -> json.docOf(Map.of("01234567890", BigDecimal.ONE), new PlsqlOut<>()))
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("INDEX BY VARCHAR2(10)")
+				.hasMessageContaining("01234567890");
 	}
 
 	/** The database's character set holds every character: AL32UTF8 or UTF8. */

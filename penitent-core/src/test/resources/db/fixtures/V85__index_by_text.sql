@@ -469,13 +469,18 @@ END FIXTURE_INDEX_BY_TEXT;
 /
 
 -- Oracle's JSON type, from 21c on, which phase 3a leaves out: on an older database it is not created, and its test
--- skips itself
+-- skips itself. And an INDEX BY VARCHAR2 sent beside a JSON OUT and IN OUT: its block checks the keys before the call,
+-- a branch, which on 21c failed with ORA-00600 before a call with a JSON OUT bind (#315)
 BEGIN
 	IF DBMS_DB_VERSION.VERSION >= 21 THEN
 		EXECUTE IMMEDIATE q'[
 			CREATE PACKAGE FIXTURE_INDEX_BY_TEXT_JSON AS
 				TYPE docs IS TABLE OF JSON INDEX BY VARCHAR2(10);
+				TYPE numbers IS TABLE OF NUMBER INDEX BY VARCHAR2(10);
 				FUNCTION docs_of RETURN docs;
+				PROCEDURE doc_of(p_value numbers, p_doc OUT JSON);
+				PROCEDURE wrap(p_value numbers, p_doc IN OUT JSON);
+				FUNCTION counted(p_value numbers) RETURN JSON;
 			END FIXTURE_INDEX_BY_TEXT_JSON;]';
 		EXECUTE IMMEDIATE q'[
 			CREATE PACKAGE BODY FIXTURE_INDEX_BY_TEXT_JSON AS
@@ -483,6 +488,21 @@ BEGIN
 					l docs;
 				BEGIN
 					RETURN l;
+				END;
+
+				PROCEDURE doc_of(p_value numbers, p_doc OUT JSON) IS
+				BEGIN
+					p_doc := JSON('{"count":' || p_value.COUNT || ',"first":"' || p_value.FIRST || '"}');
+				END;
+
+				PROCEDURE wrap(p_value numbers, p_doc IN OUT JSON) IS
+				BEGIN
+					p_doc := JSON('{"count":' || p_value.COUNT || ',"was":' || JSON_SERIALIZE(p_doc) || '}');
+				END;
+
+				FUNCTION counted(p_value numbers) RETURN JSON IS
+				BEGIN
+					RETURN JSON('{"count":' || p_value.COUNT || '}');
 				END;
 			END FIXTURE_INDEX_BY_TEXT_JSON;]';
 	END IF;
