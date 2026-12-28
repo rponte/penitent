@@ -38,8 +38,12 @@ class ReadmeGrantsTest {
 		Set<String> granted = new HashSet<>();
 		granted.addAll(jdbc.queryForList("SELECT privilege FROM user_sys_privs", String.class));
 		granted.addAll(jdbc.queryForList("SELECT granted_role FROM user_role_privs", String.class));
+		// less what Oracle grants the owner of a queue table of several consumers, as it creates it, which the README
+		// names apart: the view of its buffered messages is numbered by the database
 		granted.addAll(jdbc.queryForList(
-				"SELECT privilege || ' ON ' || owner || '.' || table_name FROM user_tab_privs WHERE grantee = USER",
+				"SELECT privilege || ' ON ' || owner || '.' || table_name FROM user_tab_privs WHERE grantee = USER"
+						+ " AND NOT (owner = 'SYS' AND (table_name IN ('DBMS_AQ_BQVIEW', 'AQ$_UNFLUSHED_DEQUEUES')"
+						+ " OR REGEXP_LIKE(table_name, '^QT[0-9]+_BUFFER$')))",
 				String.class));
 		granted.addAll(jdbc.queryForList(
 				"SELECT 'QUOTA ' || CASE max_bytes WHEN -1 THEN 'UNLIMITED' ELSE TO_CHAR(max_bytes) END"
