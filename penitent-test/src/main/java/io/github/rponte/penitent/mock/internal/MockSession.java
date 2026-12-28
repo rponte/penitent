@@ -1067,7 +1067,8 @@ public final class MockSession implements RowTypes {
 			long start = System.nanoTime();
 			String name = "PENITENT_BUILD_" + edition.substring(PREFIX.length()) + "_" + (builders.size() + 1);
 			StringBuilder spec = new StringBuilder("CREATE OR REPLACE PACKAGE \"" + schema + "\"." + name + " AS\n  TYPE "
-					+ PlsqlLiterals.KEYS + " IS TABLE OF PLS_INTEGER;\n");
+					+ PlsqlLiterals.KEYS + " IS TABLE OF PLS_INTEGER;\n  TYPE " + PlsqlLiterals.TEXT_KEYS
+					+ " IS TABLE OF VARCHAR2(32767);\n");
 			StringBuilder body = new StringBuilder("CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + name + " AS\n");
 			java.util.Set<String> records = new java.util.HashSet<>();
 			Map<String, String> lists = new HashMap<>();
@@ -1119,16 +1120,19 @@ public final class MockSession implements RowTypes {
 					continue;
 				}
 				String element = elementOf(collection[2], collection[3], collection[4]);
-				if (element == null || !"PLS_INTEGER".equals(collection[1]) && !"BINARY_INTEGER".equals(collection[1])) {
+				boolean byText = collection[1].contains("CHAR");
+				if (element == null || !byText && !"PLS_INTEGER".equals(collection[1])
+						&& !"BINARY_INTEGER".equals(collection[1])) {
 					// no builder: a stub of it is refused, with the reason
 					lists.put(typeName, "");
 					continue;
 				}
 				String list = "PENITENT_LIST_" + ++number;
 				lists.put(typeName, list);
-				// the keys, of a Map (#227), after the elements; without them, from 1
+				// the keys, of a Map (#227), after the elements; without them, from 1; an INDEX BY VARCHAR2's, texts,
+				// always given
 				String signature = "  FUNCTION " + builder + "(p_elements " + list + ", p_keys "
-						+ PlsqlLiterals.KEYS + " DEFAULT NULL) RETURN " + plsql;
+						+ (byText ? PlsqlLiterals.TEXT_KEYS : PlsqlLiterals.KEYS) + " DEFAULT NULL) RETURN " + plsql;
 				spec.append("  TYPE ").append(list).append(" IS TABLE OF ").append(element).append(";\n")
 						.append(signature).append(";\n");
 				body.append(signature).append(" IS\n    l_value ").append(plsql).append(";\n  BEGIN\n")
@@ -1739,9 +1743,8 @@ public final class MockSession implements RowTypes {
 			String[] row = collection.get(0);
 			Member element = new Member(null, row[0], TypeRef.of(row[1], row[2], row[0]));
 			if (row[4] != null) {
-				// an INDEX BY PLS_INTEGER with its keys (#227); one by VARCHAR2, which the core neither sends nor reads,
-				// is left out
-				return row[4].contains("CHAR") ? null : keyed(connection, element);
+				// an INDEX BY with its keys (#227), a PLS_INTEGER's or a VARCHAR2's
+				return keyed(connection, element, row[4].contains("CHAR"));
 			}
 			return elements(connection, element);
 		}
@@ -1823,16 +1826,18 @@ public final class MockSession implements RowTypes {
 	 * "7":3}}, an empty one {@code {}}. It is never {@code NULL} in PL/SQL. A {@code List} sent is at keys from 1, and
 	 * written so.
 	 */
-	private Generated keyed(Connection connection, Member element) throws SQLException {
+	private Generated keyed(Connection connection, Member element, boolean byText) throws SQLException {
 		JsonText.Writer writer = new JsonText.Writer();
 		String value = writing(connection, element, "p_value(l_index)", writer);
-		if (value == null) {
+		// a text's key as a JSON string, escaped, as a VARCHAR2's value is (#227, phase 3a)
+		String key = byText ? written("VARCHAR2", "l_index", writer) : "'\"' || l_index || '\"'";
+		if (value == null || key == null) {
 			return null;
 		}
-		String code = "    l_json  CLOB;\n    l_index PLS_INTEGER;\n  BEGIN\n"
+		String code = "    l_json  CLOB;\n    l_index " + (byText ? "VARCHAR2(32767)" : "PLS_INTEGER") + ";\n  BEGIN\n"
 				+ "    DBMS_LOB.CREATETEMPORARY(l_json, TRUE);\n    DBMS_LOB.APPEND(l_json, '{');\n"
 				+ "    l_index := p_value.FIRST;\n    WHILE l_index IS NOT NULL LOOP\n"
-				+ "      DBMS_LOB.APPEND(l_json, CASE WHEN l_index <> p_value.FIRST THEN ',' END || '\"' || l_index || '\":' || "
+				+ "      DBMS_LOB.APPEND(l_json, CASE WHEN l_index <> p_value.FIRST THEN ',' END || " + key + " || ':' || "
 				+ value + ");\n"
 				+ "      l_index := p_value.NEXT(l_index);\n    END LOOP;\n"
 				+ "    DBMS_LOB.APPEND(l_json, '}');\n    RETURN l_json;\n";

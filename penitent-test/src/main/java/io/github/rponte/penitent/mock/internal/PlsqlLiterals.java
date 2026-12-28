@@ -106,6 +106,11 @@ public final class PlsqlLiterals {
 			return list.substring(0, list.lastIndexOf('.') + 1) + KEYS;
 		}
 
+		/** As {@link #keys()}, for an {@code INDEX BY VARCHAR2}'s keys (#227, phase 3a). */
+		String textKeys() {
+			return list.substring(0, list.lastIndexOf('.') + 1) + TEXT_KEYS;
+		}
+
 		/**
 		 * Whether the attribute or the field at {@code index}, from 0, is a BOOLEAN, as the dictionary declares it: an
 		 * OBJECT's {@code BOOLEAN}, a RECORD's {@code PL/SQL BOOLEAN} before 23ai. A package collection's mark holds its
@@ -312,6 +317,9 @@ public final class PlsqlLiterals {
 	/** The nested table of keys of each package of builders, below 18c (#227). */
 	public static final String KEYS = "PENITENT_KEYS";
 
+	/** The nested table of an {@code INDEX BY VARCHAR2}'s keys, below 18c (#227, phase 3a). */
+	public static final String TEXT_KEYS = "PENITENT_TEXT_KEYS";
+
 	public static Written constructor(Object encoded, TypeMarks marks, Connection connection)
 			throws SQLException {
 		return new Written(write(encoded, marks, connection));
@@ -336,6 +344,9 @@ public final class PlsqlLiterals {
 		}
 		if (value instanceof OracleArray array) {
 			return written(array, marks, connection);
+		}
+		if (value instanceof io.github.rponte.penitent.internal.driver.IndexByText.Sent sent) {
+			return written(sent, marks, connection);
 		}
 		if (value instanceof Timestamp timestamp) {
 			// how the driver hands back a DATE or a TIMESTAMP: as a TIMESTAMP literal, it converts to either one
@@ -380,6 +391,31 @@ public final class PlsqlLiterals {
 	}
 
 	/**
+	 * An {@code INDEX BY VARCHAR2} the core encoded (#227, phase 3a): its keys and its values in two {@code DBMS_SQL}
+	 * tables, numbered from 1 in the Map's order, each value back to the element's own, a national text's written as a
+	 * national literal.
+	 */
+	private static String written(io.github.rponte.penitent.internal.driver.IndexByText.Sent sent, TypeMarks marks,
+			Connection connection) throws SQLException {
+		java.util.Map<?, ?> keys = ((OracleArray) sent.keys()).getJavaMap();
+		java.util.Map<?, ?> held = ((OracleArray) sent.values()).getJavaMap();
+		java.util.TreeMap<Integer, Object> ordered = new java.util.TreeMap<>();
+		if (keys != null) {
+			keys.forEach((at, key) -> ordered.put(((Number) at).intValue(), key));
+		}
+		List<Object> keyList = new ArrayList<>(ordered.values());
+		Object[] elements = new Object[keyList.size()];
+		int i = 0;
+		for (Integer at : ordered.keySet()) {
+			elements[i++] = sent.held().fromTable(held == null ? null : held.get(at));
+		}
+		int[] types = new int[elements.length];
+		java.util.Arrays.fill(types, sent.held() == io.github.rponte.penitent.internal.driver.IndexByText.Values
+				.NATIONAL_TEXTS ? java.sql.Types.NVARCHAR : java.sql.Types.OTHER);
+		return arguments(marks.of(sent.type()), elements, types, keyList, marks, connection);
+	}
+
+	/**
 	 * The constructor or qualified expression of {@code type} with {@code values}, each of the JDBC type in
 	 * {@code types} that the driver describes it as: national text, of an {@code NVARCHAR2}, an {@code NCHAR} or an
 	 * {@code NCLOB}, as a national literal (#397). As a plain literal, it went through the database's character set
@@ -401,19 +437,26 @@ public final class PlsqlLiterals {
 		StringJoiner joined = new StringJoiner(", ", (type.list() == null ? type.name() : type.list()) + "(", ")");
 		for (int i = 0; i < values.length; i++) {
 			String national = national(types[i]) ? textOf(values[i]) : null;
-			joined.add((type.indexed() ? (keys == null ? i + 1 : keys.get(i)) + " => " : "") + (national != null
+			joined.add((type.indexed() ? keyOf(keys == null ? i + 1 : keys.get(i)) + " => " : "") + (national != null
 					? nationalText(national, types[i] == java.sql.Types.NCLOB)
 					: write(values[i], marks, connection)));
 		}
 		if (type.list() == null) {
 			return joined.toString();
 		}
-		if (keys == null) {
+		if (keys == null || keys.isEmpty()) {
+			// an empty one has no keys: its builder takes none, whatever their type
 			return type.name() + "(" + joined + ")";
 		}
-		StringJoiner keyed = new StringJoiner(", ", type.keys() + "(", ")");
-		keys.forEach(key -> keyed.add(String.valueOf(key)));
+		boolean text = !keys.isEmpty() && keys.get(0) instanceof String;
+		StringJoiner keyed = new StringJoiner(", ", (text ? type.textKeys() : type.keys()) + "(", ")");
+		keys.forEach(key -> keyed.add(keyOf(key)));
 		return type.name() + "(" + joined + ", " + keyed + ")";
+	}
+
+	/** An {@code INDEX BY}'s key as PL/SQL writes it: a number, or a text's literal (#227). */
+	private static String keyOf(Object key) {
+		return key instanceof String text ? of(text) : String.valueOf(key);
 	}
 
 	/** Whether a value of the JDBC type {@code type} is national text. */

@@ -47,8 +47,12 @@ final class ValueEncoder {
 					Session.of(connection), true);
 		}
 		if (target.isIndexBy() && value instanceof java.util.Map<?, ?> map) {
-			// an INDEX BY with its keys (#227), which the mocks write at them
-			requireIntegerKeys(map, target.name() == null ? "the value it returns" : target.name());
+			// an INDEX BY with its keys (#227), which the mocks write at them; an INDEX BY VARCHAR2's, Strings, are
+			// checked as they are written
+			String indexBy = types.collectionType(target, schema, connection).indexBy();
+			if (indexBy == null || !indexBy.contains("CHAR")) {
+				requireIntegerKeys(map, target.name() == null ? "the value it returns" : target.name());
+			}
 		}
 		if (target.isCollection()) {
 			return encodeCollection(value, types.collectionType(target, schema, connection), literals, connection,
