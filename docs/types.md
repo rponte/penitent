@@ -1250,9 +1250,17 @@ customers.cities(List.of(
   driver carries the keys, read and sent through a `Map` ([#643](https://github.com/rponte/penitent/issues/643)). One of
   `DATE` or `TIMESTAMP` is read into a `java.sql.Timestamp`, not a `LocalDateTime`, a `LocalDate`, a `String` or a
   `java.sql.Date`, which the driver gives as `null` there ([#639](https://github.com/rponte/penitent/issues/639)). A
-  RECORD's `INDEX BY` field is read and sent the same way, a `null` one as an empty one; an `INDEX BY VARCHAR2` not at
-  all; a [block](anonymous-blocks.md) reads one into a `List` and sends none. See the
+  RECORD's `INDEX BY` field is read and sent the same way, a `null` one as an empty one; a
+  [block](anonymous-blocks.md) reads one into a `List` and sends none. See the
   [roadmap](roadmap.md#writing-index-by-and-its-keys).
+- **`INDEX BY VARCHAR2` tables** of a scalar are read and sent as a `Map<String, V>`
+  ([#227](https://github.com/rponte/penitent/issues/227)), in Oracle's order of the keys, or sorted for a
+  `SortedMap`, as a return value, an `OUT`, an `IN` and an `IN OUT`, never as a `List`, which would drop the keys. No
+  driver binds one, so Penitent calls the routine from an anonymous block that fills it from two `DBMS_SQL` tables, one
+  of the keys and one of the values. A key is refused before the routine runs if it is `null`, longer than the
+  `INDEX BY` declares, or beyond the database's character set, and so are keys the session's `NLS_COMP` and
+  `NLS_SORT` make one. One of a RECORD, an OBJECT, a `%ROWTYPE` or a collection is refused so far, as is a RECORD's
+  `INDEX BY VARCHAR2` field and one in a block.
 
 ### NULL and an empty collection
 

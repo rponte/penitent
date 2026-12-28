@@ -107,6 +107,17 @@ All notable changes to this project are listed here. The format follows
   too. A stub of `penitent-test` returns one at its keys,
   sets it as an `OUT`, and matches one sent by its keys and values, where a routine taking an `INDEX BY` could not be
   stubbed.
+- An `INDEX BY VARCHAR2` of a scalar read and sent with its keys, as a `Map<String, V>`
+  ([#227](https://github.com/rponte/penitent/issues/227), phase 3a), where it was refused: a return value and an `OUT`
+  into a `LinkedHashMap` in Oracle's order of its keys, or a `TreeMap` for a `SortedMap`, and an `IN` and an `IN OUT`
+  from any `Map`. No driver binds one, so the call goes in an anonymous block, which fills the routine's type from two
+  lists the driver binds, the keys in a `DBMS_SQL.VARCHAR2A` and the values in the `DBMS_SQL` table of their family,
+  and walks it back into them. Every scalar family, `BOOLEAN` with every driver, measured on 12.2 and 26ai, in
+  `AL32UTF8` and `WE8DEC`. Refused before the routine runs: a `null` key, one the database's character set cannot
+  hold, one longer than the `INDEX BY` declares, and keys the session's `NLS_COMP` and `NLS_SORT` make one, as a
+  linguistic, case-insensitive session does to `a` and `A`, which Oracle would keep one of; a `List`, which would
+  drop the keys; and one of a RECORD, an OBJECT, a `%ROWTYPE`, a collection, an `NCLOB` or a `JSON`. A stub of
+  `penitent-test` returns one, sets it as an `OUT`, and matches one sent by its keys and values.
 
 - A collection of collections as an attribute of an OBJECT, a field of a package RECORD or a column of a `%ROWTYPE`
   ([#612](https://github.com/rponte/penitent/issues/612)), as `CELLS MATRIX_T` in `List<List<String>>` or

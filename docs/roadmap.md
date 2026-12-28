@@ -105,12 +105,13 @@ An `INDEX BY PLS_INTEGER` at the top of a call, a return value, an `OUT`, an `IN
 its keys, as a `Map<Integer, V>`, or from index 1 as a `List<T>`
 ([#227](https://github.com/rponte/penitent/issues/227)): the driver carries the keys itself, through a `Map`
 ([#643](https://github.com/rponte/penitent/issues/643)). A RECORD's `INDEX BY` field too, sent whole, as
-`RECIPIENT_LIST` of `DBMS_AQ.MESSAGE_PROPERTIES_T`. One more step, to decide:
+`RECIPIENT_LIST` of `DBMS_AQ.MESSAGE_PROPERTIES_T`. An `INDEX BY VARCHAR2` of a scalar too, as a `Map<String, V>`,
+through an anonymous block that fills it from two `DBMS_SQL` tables, its keys and its values. One more step, to
+decide:
 
-- An `INDEX BY VARCHAR2` of scalars as a `Map<String, V>`, which the driver neither reads nor writes, so its keys and
-  values go in `DBMS_SQL`'s tables, through an anonymous block, and its composites by a table for each scalar field,
-  as jOOQ documents doing. A session whose comparison is linguistic and case-insensitive makes `a` and `A` one key,
-  which the block must refuse rather than lose a value.
+- An `INDEX BY VARCHAR2` of composites, a RECORD, an OBJECT or a `%ROWTYPE`: its values by a collection of that
+  element the application declares, by a `DBMS_SQL` table for each scalar field, as jOOQ documents doing, or by a
+  list of JSON documents, still to be measured against each other.
 
 ### Collections in cursor columns
 
