@@ -33,16 +33,39 @@ final class RefusedAtTheCall {
 	private RefusedAtTheCall() {
 	}
 
-	/** {@code failure}, saying what Penitent knows when it is such an error; as it is otherwise. */
-	static SqlFailure explained(SqlFailure failure, RoutineMetadata routine, Object[] args) {
+	/**
+	 * {@code failure}, saying what Penitent knows when it is such an error; a refusal of the block around the call, of
+	 * a key of an {@code INDEX BY VARCHAR2} (#227), as the refusal of its argument; as it is otherwise.
+	 */
+	static RuntimeException explained(SqlFailure failure, RoutineMetadata routine, Object[] args) {
 		SQLException cause = failure.failure().cause();
 		String message = String.valueOf(cause.getMessage());
+		String refused = refusedByTheBlock(cause.getErrorCode(), message);
+		if (refused != null) {
+			return new io.github.rponte.penitent.exception.PlsqlMappingException(refused, cause);
+		}
 		if (cause.getErrorCode() != VALUE_ERROR || STORED_LINE.matcher(message).find()
 				|| !message.contains("ORA-06512: at line")) {
 			return failure;
 		}
 		return new SqlFailure(failure.failure().sql(), new SQLException(message.stripTrailing() + "\n"
 				+ why(routine, args), cause.getSQLState(), cause.getErrorCode(), cause), failure.failure().phase());
+	}
+
+	/**
+	 * What the block around the call said refusing a key, the first line of its error after {@code Penitent: }; or
+	 * {@code null} if the error is not its: the routine's own, or one a stored unit raised, though of the same code.
+	 */
+	private static String refusedByTheBlock(int code, String message) {
+		String mark = "ORA-" + io.github.rponte.penitent.internal.driver.IndexByText.REFUSED + ": "
+				+ io.github.rponte.penitent.internal.driver.IndexByText.MARK;
+		if (code != io.github.rponte.penitent.internal.driver.IndexByText.REFUSED || !message.startsWith(mark)
+				|| STORED_LINE.matcher(message).find()) {
+			return null;
+		}
+		String said = message.substring(mark.length());
+		int end = said.indexOf('\n');
+		return (end < 0 ? said : said.substring(0, end)).strip();
 	}
 
 	private static String why(RoutineMetadata routine, Object[] args) {

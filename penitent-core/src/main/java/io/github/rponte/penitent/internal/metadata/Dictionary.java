@@ -1706,23 +1706,32 @@ public final class Dictionary {
 					// the hints name blocks of the view as 12.2 numbers them in this query, see COLL_TYPES_BY_PACKAGE
 					? """
 							select :hint type_name, elem_type_owner, elem_type_package, elem_type_name, elem_type_mod,
-							       index_by, precision, scale, length, char_used
+							       index_by, upper_bound, precision, scale, length, char_used
 							  from all_plsql_coll_types
 							 where owner = ? and package_name = ? and type_name in (:names)
 							""".replace(":hint", queries().hinted(COLL_TYPES_BY_PACKAGE))
 					: """
 							select type_name, elem_type_owner, null as elem_type_package, elem_type_name, elem_type_mod,
-							       null as index_by, precision, scale, length, char_used
+							       null as index_by, null as upper_bound, precision, scale, length, char_used
 							  from all_coll_types
 							 where owner = ? and type_name in (:names)
 							""").replace(":names", marks(chunk.size())), (rs, n) -> found.put(rs.getString("type_name"),
 					new CollectionOf(new Element(rs.getString("elem_type_owner"), rs.getString("elem_type_package"),
 							rs.getString("elem_type_name"), rs.getString("elem_type_mod"), integerOrNull(rs, "precision"),
 							integerOrNull(rs, "scale"), integerOrNull(rs, "length"), rs.getString("char_used")),
-							rs.getString("index_by"))),
+							indexByOf(rs.getString("index_by"), integerOrNull(rs, "upper_bound")))),
 					binds.toArray());
 		}
 		return found;
+	}
+
+	/**
+	 * An {@code INDEX BY}'s type as a message names it: {@code PLS_INTEGER}, or a text's with the length it declares,
+	 * {@code VARCHAR2(10)}, which {@code UPPER_BOUND} gives, the same for {@code VARCHAR2(10)} and
+	 * {@code VARCHAR2(10 CHAR)}, measured on 12.2 and 26ai (#227).
+	 */
+	private static String indexByOf(String indexBy, Integer length) {
+		return indexBy != null && indexBy.contains("CHAR") && length != null ? indexBy + "(" + length + ")" : indexBy;
 	}
 
 	private static List<List<String>> chunks(Collection<String> names) {

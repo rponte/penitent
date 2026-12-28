@@ -544,7 +544,9 @@ public final class RoutineValidation {
 		for (int i = 0; i < javaParameters.length; i++) {
 			Argument param = params.get(i);
 			if ("PL/SQL TABLE".equals(param.dataType())) {
-				requireIndexBySupported(types, dictionary, param);
+				requireIndexBySupported(types, dictionary, param, OutParameters.isDeclaredBy(javaParameters[i])
+						? OutParameters.valueTypeOf(javaParameters[i])
+						: javaParameters[i].getParameterizedType());
 				// sent through a block, which puts each value at its key, or a List's from 1 (#227)
 				requireReadableIndexBy(method, param, param.name(), OutParameters.valueTypeOf(javaParameters[i]),
 						RoutineMetadata.converterOf(method, javaParameters[i], converters), types, dictionary);
@@ -552,27 +554,90 @@ public final class RoutineValidation {
 		}
 		if (ReturnType.of(method) != void.class) {
 			routine.returnValue().filter(value -> "PL/SQL TABLE".equals(value.dataType())).ifPresent(value -> {
-				requireIndexBySupported(types, dictionary, value);
+				requireIndexBySupported(types, dictionary, value, ReturnType.genericOf(method));
 				requireReadableIndexBy(method, value, "the return value", ReturnType.genericOf(method),
 						RoutineMetadata.converterOfReturn(method, converters), types, dictionary);
 			});
 		}
 		// after an INDEX BY VARCHAR2's refusal, which says why a Map of its keys is not read either
 		for (int i = 0; i < javaParameters.length; i++) {
+			if (isIndexedByText(types, dictionary, params.get(i))) {
+				continue;
+			}
 			requireMapToFit(params.get(i), OutParameters.isDeclaredBy(javaParameters[i])
 					? OutParameters.valueTypeOf(javaParameters[i])
 					: javaParameters[i].getParameterizedType(), OutParameters.isDeclaredBy(javaParameters[i]));
 		}
 		if (ReturnType.of(method) != void.class) {
-			routine.returnValue().ifPresent(value -> requireMapToFit(value, ReturnType.genericOf(method), true));
+			routine.returnValue().filter(value -> !isIndexedByText(types, dictionary, value))
+					.ifPresent(value -> requireMapToFit(value, ReturnType.genericOf(method), true));
 		}
 	}
 
-	private void requireIndexBySupported(TypeDescriptions types, Dictionary dictionary, Argument argument) {
-		String owner = argument.ownerOr(routine.schema());
-		requireNotIndexedByText(
-				RoutineMetadata.indexByOf(types, dictionary, owner, argument.typeName(), argument.typeSubname()),
+	/** Whether {@code argument} is an {@code INDEX BY VARCHAR2}, whose keys are text. */
+	private boolean isIndexedByText(TypeDescriptions types, Dictionary dictionary, Argument argument) {
+		if (!argument.isIndexBy()) {
+			return false;
+		}
+		String indexBy = RoutineMetadata.indexByOf(types, dictionary, argument.ownerOr(routine.schema()),
 				argument.typeName(), argument.typeSubname());
+		return indexBy != null && indexBy.contains("CHAR");
+	}
+
+	/**
+	 * An {@code INDEX BY VARCHAR2} crosses through a block (#227, phase 3a) of a scalar a {@code DBMS_SQL} table carries,
+	 * as a {@code Map<String, V>}, read into a {@code LinkedHashMap} in Oracle's order of its keys, or a
+	 * {@code TreeMap}: its keys are its data, so a {@code List} is refused, and a {@code Map} of other keys. One of a
+	 * RECORD, an OBJECT, a {@code %ROWTYPE} or a collection, phase 3b's, is refused, and of a scalar no table carries.
+	 */
+	private void requireIndexBySupported(TypeDescriptions types, Dictionary dictionary, Argument argument,
+			java.lang.reflect.Type declared) {
+		if (!isIndexedByText(types, dictionary, argument)) {
+			return;
+		}
+		io.github.rponte.penitent.internal.convert.CollectionType collection = RoutineMetadata.collectionTypeOf(types,
+				dictionary, argument, routine.schema());
+		String what = nameOf(argument) + " is " + argument.typeName() + "." + argument.typeSubname() + ", INDEX BY "
+				+ collection.indexBy() + " of " + collection.elementTypeName();
+		String wayOut = ": expose a routine with a TABLE OF collection or a cursor, or call the routine via @PlsqlBlock"
+				+ " with scalars";
+		if (collection.scalar() == null) {
+			throw new PlsqlMappingException(what + ", and an INDEX BY VARCHAR2 crosses only of a scalar, as a"
+					+ " Map<String, V>, not yet of a RECORD, an OBJECT, a %ROWTYPE or a collection" + wayOut);
+		}
+		if (io.github.rponte.penitent.internal.driver.IndexByText.Values.of(collection.scalar()) == null) {
+			io.github.rponte.penitent.internal.convert.OracleScalar element = collection.scalar();
+			String why = element.isRaw() && !element.isLongRaw()
+					? ", a RAW longer than " + io.github.rponte.penitent.internal.driver.IndexByText.LONGEST_RAW
+							+ " bytes, whose hexadecimal does not fit DBMS_SQL.VARCHAR2A"
+					: element.isNationalText()
+							? ", a national text longer than "
+									+ io.github.rponte.penitent.internal.driver.IndexByText.LONGEST_NATIONAL
+									+ " characters, whose UTF-8 in hexadecimal does not fit DBMS_SQL.VARCHAR2A"
+							: ", which no DBMS_SQL table carries without a loss";
+			throw new PlsqlMappingException(what + why + ", and an INDEX BY VARCHAR2 crosses only of a scalar one"
+					+ " does" + wayOut);
+		}
+		Class<?> raw = declared instanceof java.lang.reflect.ParameterizedType parameterized
+				? (Class<?>) parameterized.getRawType()
+				: declared instanceof Class<?> c ? c : null;
+		if (raw == null || !java.util.Map.class.isAssignableFrom(raw)) {
+			throw new PlsqlMappingException(what + ", whose keys are its data, which a "
+					+ (raw == null ? String.valueOf(declared) : raw.getSimpleName())
+					+ " would drop: declare Map<String, V>");
+		}
+		boolean read = argument.isOut() || argument.isReturnValue();
+		if (read && raw != java.util.Map.class && raw != java.util.SortedMap.class && raw != java.util.TreeMap.class) {
+			throw new PlsqlMappingException(what + ", which is read with its keys into a LinkedHashMap, in Oracle's"
+					+ " order, or a TreeMap: declare Map<String, V>, or SortedMap<String, V>, not "
+					+ raw.getSimpleName());
+		}
+		java.lang.reflect.Type key = declared instanceof java.lang.reflect.ParameterizedType parameterized
+				&& parameterized.getActualTypeArguments().length == 2 ? parameterized.getActualTypeArguments()[0] : null;
+		if (key != String.class) {
+			throw new PlsqlMappingException(what + ", whose keys are String, not "
+					+ (key == null ? "undeclared" : RoutineValidation.simpleNameOf(key)) + ": declare Map<String, V>");
+		}
 	}
 
 	/**

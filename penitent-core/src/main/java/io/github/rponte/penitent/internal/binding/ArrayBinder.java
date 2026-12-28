@@ -11,6 +11,7 @@ import java.util.function.UnaryOperator;
 import io.github.rponte.penitent.PlsqlBoolean;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.convert.CollectionType;
+import io.github.rponte.penitent.internal.convert.DatabaseCharset;
 import io.github.rponte.penitent.internal.convert.OracleType;
 import io.github.rponte.penitent.internal.convert.ScalarCodec;
 import io.github.rponte.penitent.internal.convert.Where;
@@ -115,6 +116,9 @@ public final class ArrayBinder {
 		if (element == null) {
 			throw new IllegalStateException("a binder made to read " + bindName + " does not write it");
 		}
+		if (type.indexBy() != null && type.indexBy().contains("CHAR")) {
+			return byText(value, literals, session, connection, asOutput);
+		}
 		if (!asOutput && booleans) {
 			session.driver().requireBooleanElementsSent(null, bindName);
 		}
@@ -140,6 +144,51 @@ public final class ArrayBinder {
 			atKeys.put(keys == null ? i + 1 : (Integer) keys.next(), encoded[i]);
 		}
 		return OracleArrays.create(connection, name, atKeys);
+	}
+
+	/**
+	 * {@code value}, a {@code Map<String, V>}, as an {@code INDEX BY VARCHAR2} crosses (#227, phase 3a): its keys and
+	 * its values, each written by the element's writer, in two {@code DBMS_SQL} tables, numbered from 1 in the Map's
+	 * order, which the block puts back at their keys. A {@code BOOLEAN} goes as a number, so no driver's refusal of a
+	 * {@code TABLE OF BOOLEAN} sent applies. A key that is not a {@code String}, {@code null} included, is refused, and
+	 * one the database's character set cannot hold, which would reach the routine as another key (#460).
+	 */
+	private Object byText(Object value, PlsqlBoolean literals, Session session, Connection connection,
+			boolean asOutput) throws SQLException {
+		String what = "it is " + type.bindName() + ", INDEX BY " + type.indexBy();
+		if (!(value instanceof java.util.Map<?, ?> map)) {
+			throw new ScalarCodec.ConversionException(what + ", whose keys are its data, and"
+					+ " is sent as a " + (value == null ? "null" : value.getClass().getSimpleName())
+					+ ": declare Map<String, V>");
+		}
+		io.github.rponte.penitent.internal.driver.IndexByText.Values values =
+				io.github.rponte.penitent.internal.driver.IndexByText.Values.of(type.scalar());
+		java.util.Map<Integer, Object> keys = new java.util.LinkedHashMap<>(map.size() * 2);
+		java.util.Map<Integer, Object> held = new java.util.LinkedHashMap<>(map.size() * 2);
+		UnaryOperator<Object> encoding = encodingOf.apply(literals);
+		int i = 0;
+		for (java.util.Map.Entry<?, ?> entry : map.entrySet()) {
+			if (!(entry.getKey() instanceof String key)) {
+				throw new ScalarCodec.ConversionException(what + ", and the Map has "
+						+ (entry.getKey() == null ? "a null key"
+								: "a key of " + entry.getKey().getClass().getSimpleName())
+						+ ", which it cannot hold: give each value a String key");
+			}
+			try {
+				DatabaseCharset.requireHeld(key, null, new Where.Named("the key '" + key + "'"), session);
+			} catch (PlsqlMappingException e) {
+				// framed with the argument, by the path that sends it
+				throw new ScalarCodec.ConversionException(e.getMessage(), e);
+			}
+			Object encoded = element.write(entry.getValue(), i, where, literals, encoding, session, connection,
+					asOutput);
+			keys.put(i + 1, key);
+			held.put(i + 1, values.toTable(encoded));
+			i++;
+		}
+		return new io.github.rponte.penitent.internal.driver.IndexByText.Sent(
+				OracleArrays.create(connection, io.github.rponte.penitent.internal.driver.IndexByText.KEYS, keys),
+				OracleArrays.create(connection, values.table(), held), value, type.bindName(), values);
 	}
 
 	/**

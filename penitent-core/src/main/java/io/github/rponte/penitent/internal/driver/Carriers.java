@@ -11,17 +11,32 @@ import io.github.rponte.penitent.internal.metadata.RoutineMetadata.Argument;
 public final class Carriers {
 
 	private final DriverProfile profile;
+	/** The carriers of the {@code INDEX BY VARCHAR2} arguments, by their position in the dictionary (#227). */
+	private final java.util.Map<Integer, IndexByText> byText;
 
-	private Carriers(DriverProfile profile) {
+	private Carriers(DriverProfile profile, java.util.Map<Integer, IndexByText> byText) {
 		this.profile = profile;
+		this.byText = byText;
 	}
 
 	public static Carriers of(DriverProfile profile) {
-		return new Carriers(profile);
+		return new Carriers(profile, java.util.Map.of());
+	}
+
+	/**
+	 * These carriers, and the {@code INDEX BY VARCHAR2} arguments' at their positions in the dictionary, a return
+	 * value's 0, which the plan resolves from each collection's description (#227).
+	 */
+	public Carriers byText(java.util.Map<Integer, IndexByText> carriers) {
+		return new Carriers(profile, java.util.Map.copyOf(carriers));
 	}
 
 	/** The carrier of the argument, or empty when the driver knows its type. */
 	public Optional<Carrier> of(Argument argument) {
+		IndexByText text = byText.get(argument.position());
+		if (text != null && argument.isIndexBy()) {
+			return Optional.of(text);
+		}
 		if (argument.isJson() && !profile.knowsJson()) {
 			return Optional.of(argument.isOut() && !argument.isReturnValue() ? JsonVariable.INSTANCE : JsonAsText.INSTANCE);
 		}

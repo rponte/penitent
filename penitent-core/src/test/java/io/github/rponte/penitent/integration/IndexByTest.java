@@ -170,12 +170,12 @@ class IndexByTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("INDEX BY VARCHAR2 is rejected: as parameter, return and RECORD field")
+	@DisplayName("INDEX BY VARCHAR2 is rejected as a List, whose keys are its data, and as a RECORD's field (#227)")
 	void by_varchar2_rejected() {
 		assertThatThrownBy(indexBy::textKeys)
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("FIXTURE_INDEX_BY.BY_TEXT")
-				.hasMessageContaining("does not carry the keys");
+				.hasMessageContaining("declare Map<String, V>");
 		assertThatThrownBy(() -> indexBy.echoTextRecord(new WithText(List.of("a"))))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("does not carry the keys");

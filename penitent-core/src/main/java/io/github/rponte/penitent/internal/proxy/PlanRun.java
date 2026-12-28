@@ -337,15 +337,27 @@ final class PlanRun {
 			// sent at its keys, a Map's, or a List's from 1, which the driver takes from a Map (#227, #643); null as an
 			// empty one, which is what NULL is for an INDEX BY in PL/SQL
 			value = value == null ? java.util.Map.of() : value;
-			if (value instanceof java.util.Map<?, ?> map) {
+			// an INDEX BY VARCHAR2's keys, Strings, are checked as they are written (#227)
+			if (value instanceof java.util.Map<?, ?> map
+					&& !(argument.carrier() instanceof io.github.rponte.penitent.internal.driver.IndexByText)) {
 				ValueEncoder.requireIntegerKeys(map, parameter.name() + " of " + routine.qualifiedName());
 			}
 		}
 		// a scalar's value checked and encoded by its type (#592); NULL, a composite and a collection by the encoder
-		Object bindable = value == null || parameter.isStruct() || parameter.isCollection()
+		Object bindable;
+		try {
+			bindable = value == null || parameter.isStruct() || parameter.isCollection()
 				? encoder.encode(value, parameter, literals, schema, connection, session)
 				: argument.type().bindable(value, argument.flag(), (Where.Parameter) argument.where(), session,
 						connection);
+		} catch (ScalarCodec.ConversionException e) {
+			// an INDEX BY VARCHAR2's key or value, said with the argument it is (#227)
+			if (argument.carrier() instanceof io.github.rponte.penitent.internal.driver.IndexByText) {
+				throw new PlsqlMappingException(parameter.name() + " of " + routine.qualifiedName() + ": "
+						+ e.getMessage(), e);
+			}
+			throw e;
+		}
 		log.bound(argument, bindable);
 		Carrier carrier = argument.carrier();
 		if (bindable == null) {
