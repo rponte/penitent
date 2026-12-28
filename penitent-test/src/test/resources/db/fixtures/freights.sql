@@ -1579,3 +1579,31 @@ CREATE OR REPLACE PACKAGE BODY freight_boolean_fields AS
   FUNCTION takes_by_id(p_flags flags_by_id_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20649, 'real'); END;
 END freight_boolean_fields;
 /
+
+-- A collection declared in a package of an OBJECT type evolved by ALTER TYPE, which the driver cannot describe (#653):
+-- a stub of a routine that takes or returns one is refused, as a call is. Created once: a second ALTER TYPE would add
+-- the attribute again. The real routines fail, so a test passes only through the mock.
+BEGIN
+  EXECUTE IMMEDIATE 'CREATE TYPE freight_evolved_agent_t AS OBJECT (name VARCHAR2(30))';
+  EXECUTE IMMEDIATE 'ALTER TYPE freight_evolved_agent_t ADD ATTRIBUTE (address VARCHAR2(100)) CASCADE';
+EXCEPTION
+  WHEN OTHERS THEN
+    IF SQLCODE != -955 THEN
+      RAISE;
+    END IF;
+END;
+/
+
+CREATE OR REPLACE PACKAGE freight_evolved AS
+  TYPE agents_t IS TABLE OF freight_evolved_agent_t INDEX BY PLS_INTEGER;
+
+  FUNCTION agents_of(p_id NUMBER) RETURN agents_t;
+  FUNCTION takes_agents(p_agents agents_t) RETURN NUMBER;
+END freight_evolved;
+/
+
+CREATE OR REPLACE PACKAGE BODY freight_evolved AS
+  FUNCTION agents_of(p_id NUMBER) RETURN agents_t IS BEGIN RAISE_APPLICATION_ERROR(-20653, 'real'); END;
+  FUNCTION takes_agents(p_agents agents_t) RETURN NUMBER IS BEGIN RAISE_APPLICATION_ERROR(-20653, 'real'); END;
+END freight_evolved;
+/
