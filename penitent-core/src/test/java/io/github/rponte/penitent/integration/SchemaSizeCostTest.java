@@ -181,31 +181,40 @@ class SchemaSizeCostTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a package and stand-alone routines are described by their objects' numbers, on every database")
 	void reads_by_object_number() throws SQLException {
-		assumeTrue(canReadTheSharedPool(), "needs an administrator who reads V$SQL");
+		assumeTrue(canReadTheSharedPool(), "needs an administrator who reads V$SQL and V$SESSION");
 		PlsqlPackages.validate(PlsqlPackages.create(Sized.class, singleConnection()));
+		String packageDescribe = lastOfTheMeasuredSession();
 		PlsqlPackages.validate(PlsqlPackages.create(Standalone.class, singleConnection()));
+		String standaloneDescribe = lastOfTheMeasuredSession();
 
-		// the describes' queries, of the measured owner: each by the objects' numbers, which NAME_RESOLVE gave, and
-		// not by the owner and the names, which read every object of the owner (#378). The two describes may share one
-		// cursor, as their text can be the same
+		// each describe, the measured session's last query, by the objects' numbers, which NAME_RESOLVE gave, and not
+		// by the owner and the names, which read every object of the owner (#378). Found by the session, not by the
+		// schema that parsed the cursor: the describe's text is the same for every schema, so Oracle shares one cursor
+		// under the schema that parsed it first, which on the CI's long-lived Autonomous Database was another test's
+		// (#647)
+		for (String describe : java.util.List.of(packageDescribe, standaloneDescribe)) {
+			assertThat(describe).as(() -> "the measured session's describe; the shared pool: " + sharedPoolDiagnosis())
+					.startsWith("with versions")
+					.contains("a.object_id in (");
+		}
+	}
+
+	/** The text of the last query the measured session ran, whichever schema parsed its cursor. */
+	private static String lastOfTheMeasuredSession() throws SQLException {
 		try (PreparedStatement statement = admin.prepareStatement("""
-				select count(*), count(case when dbms_lob.instr(sql_fulltext, 'a.object_id in (') > 0 then 1 end)
-				  from v$sql
-				 where parsing_schema_name = ? and sql_text like 'with versions%'""")) {
-			statement.setString(1, OWNER);
+				select q.sql_fulltext
+				  from v$session s join v$sql q on q.sql_id = s.prev_sql_id and q.child_number = s.prev_child_number
+				 where s.sid = ?""")) {
+			statement.setLong(1, sid);
 			try (ResultSet rs = statement.executeQuery()) {
-				rs.next();
-				int found = rs.getInt(1);
-				assertThat(found).as(() -> "the describes' queries in V$SQL"
-						+ (found == 0 ? "; what the shared pool holds: " + sharedPoolDiagnosis() : "")).isPositive();
-				assertThat(rs.getInt(2)).as("of them, by the objects' numbers").isEqualTo(rs.getInt(1));
+				return rs.next() ? rs.getString(1) : "(none in V$SQL)";
 			}
 		}
 	}
 
 	/**
-	 * Where the describes' queries went, when none is found of the measured owner: who parsed the queries of that text,
-	 * what the measured session ran last, and how much of the shared pool is free.
+	 * Where the describes' queries went, when the measured session's last one is not the describe: who parsed the
+	 * queries of that text, what the measured session ran last, and how much of the shared pool is free.
 	 */
 	private static String sharedPoolDiagnosis() {
 		StringBuilder diagnosis = new StringBuilder();
