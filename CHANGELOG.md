@@ -116,8 +116,10 @@ All notable changes to this project are listed here. The format follows
   `AL32UTF8` and `WE8DEC`. Refused before the routine runs: a `null` key, one the database's character set cannot
   hold, one longer than the `INDEX BY` declares, and keys the session's `NLS_COMP` and `NLS_SORT` make one, as a
   linguistic, case-insensitive session does to `a` and `A`, which Oracle would keep one of; a `List`, which would
-  drop the keys; and one of a RECORD, an OBJECT, a `%ROWTYPE`, a collection, an `NCLOB` or a `JSON`. A stub of
-  `penitent-test` returns one, sets it as an `OUT`, and matches one sent by its keys and values.
+  drop the keys; and one of a RECORD, an OBJECT, a `%ROWTYPE`, a collection, an `NCLOB` or a `JSON`. On 21c, a `JSON`
+  output of the same call goes as text, since 21c fails a `JSON` output bound after the block's check of the keys
+  with `ORA-00600`, as #315 found. A stub of `penitent-test` returns one, sets it as an `OUT`, and matches one sent
+  by its keys and values.
 
 - A collection of collections as an attribute of an OBJECT, a field of a package RECORD or a column of a `%ROWTYPE`
   ([#612](https://github.com/rponte/penitent/issues/612)), as `CELLS MATRIX_T` in `List<List<String>>` or

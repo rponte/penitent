@@ -17,4 +17,9 @@ public final class Oracle23 extends Oracle21 {
 	public boolean hasSqlBoolean() {
 		return true;
 	}
+
+	@Override
+	public boolean bindsJsonOutputAfterBranch() {
+		return true;
+	}
 }

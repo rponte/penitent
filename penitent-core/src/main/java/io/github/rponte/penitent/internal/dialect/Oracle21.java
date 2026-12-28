@@ -17,4 +17,9 @@ public sealed class Oracle21 extends Oracle19 permits Oracle23 {
 	public boolean hasJsonType() {
 		return true;
 	}
+
+	@Override
+	public boolean bindsJsonOutputAfterBranch() {
+		return false;
+	}
 }

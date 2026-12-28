@@ -55,6 +55,9 @@ class SessionTest {
 		assertThat(OracleDialect.of(12).hasQualifiedExpressions()).isFalse();
 		assertThat(OracleDialect.of(12).readsJsonClobWhole()).isFalse();
 		assertThat(OracleDialect.of(12).keepsPackageStateAcrossEditions()).isFalse();
+		// 21c alone fails a JSON output bound after a branch, ORA-00600 (#315, #227)
+		assertThat(OracleDialect.of(21).bindsJsonOutputAfterBranch()).isFalse();
+		assertThat(OracleDialect.of(23).bindsJsonOutputAfterBranch()).isTrue();
 	}
 
 	@Test
