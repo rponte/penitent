@@ -108,6 +108,10 @@ final class ValueDecoder {
 			JavaTarget target, RoutineMetadata routine, Connection connection, CallListener log, CallPlan.Slot slot)
 			throws SQLException {
 
+		if (slot instanceof CallPlan.RoutineSlot carried
+				&& carried.carrier() instanceof io.github.rponte.penitent.internal.driver.IndexByText byText) {
+			return decodeByText(statement, position, argument, target, routine, connection, log, carried, byText);
+		}
 		// an INDEX BY read with its keys, a Map, which the driver gives (#227, #643)
 		boolean keyed = argument.isIndexBy() && java.util.Map.class.isAssignableFrom(target.type());
 		if (!keyed) {
@@ -144,6 +148,43 @@ final class ValueDecoder {
 			int i = 0;
 			for (Integer key : atKeys.keySet()) {
 				map.put(key, values.get(i++));
+			}
+			return map;
+		} catch (SQLException | ScalarCodec.ConversionException e) {
+			throw lobOfIndexByGone(e, argument, connection);
+		}
+	}
+
+	/**
+	 * An {@code INDEX BY VARCHAR2} read with its keys (#227, phase 3a): the block hands back its keys, in Oracle's
+	 * order, at {@code position}, and its values at the next one, each read as a {@code List}'s element is, into a
+	 * {@code LinkedHashMap} in that order, or a {@code TreeMap}.
+	 */
+	private Object decodeByText(CallableStatement statement, int position, Argument argument, JavaTarget target,
+			RoutineMetadata routine, Connection connection, CallListener log, CallPlan.RoutineSlot slot,
+			io.github.rponte.penitent.internal.driver.IndexByText byText) throws SQLException {
+		java.lang.reflect.Type javaElement = valueGenericOf(target);
+		CollectionType type = types.collectionType(argument, routine.schema(), connection);
+		AppliedConverter applied = target.converter();
+		java.util.SortedMap<Integer, Object> keys = OracleArrays.keyed((Array) statement.getObject(position),
+				connection);
+		java.util.SortedMap<Integer, Object> held = OracleArrays.keyed((Array) statement.getObject(position + 1),
+				connection);
+		Object[] raw = new Object[keys.size()];
+		int i = 0;
+		for (Integer at : keys.keySet()) {
+			raw[i++] = byText.values().fromTable(held.get(at));
+		}
+		received(log, slot, raw);
+		try {
+			List<?> values = (List<?>) readerOf(slot.arrays(), type, javaElement, applied, target.literals())
+					.read(raw, connection);
+			java.util.Map<String, Object> map = java.util.SortedMap.class.isAssignableFrom(target.type())
+					? new java.util.TreeMap<>()
+					: new java.util.LinkedHashMap<>(raw.length * 2);
+			i = 0;
+			for (Object key : keys.values()) {
+				map.put((String) key, values.get(i++));
 			}
 			return map;
 		} catch (SQLException | ScalarCodec.ConversionException e) {

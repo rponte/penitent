@@ -518,7 +518,9 @@ final class RoutineCall {
 	 */
 	private static void requireBooleanElementsSent(CollectionType collection, String parameter,
 			Connection connection) {
-		if (collection.holdsBooleans()) {
+		// an INDEX BY VARCHAR2's go through a block, as numbers, whatever the driver (#227)
+		boolean byText = collection.indexBy() != null && collection.indexBy().contains("CHAR");
+		if (collection.holdsBooleans() && !byText) {
 			Session.of(connection).driver().requireBooleanElementsSent(parameter, collection.innermost().bindName());
 		}
 	}
@@ -665,11 +667,46 @@ final class RoutineCall {
 		Session session = Session.of(connection);
 		DriverProfile profile = session.driver();
 		CallPlan plan = plans.of(method, routine, profile, p -> {
-			Carriers carriers = Carriers.of(p);
+			Carriers carriers = Carriers.of(p).byText(byTextOf(routine, args.length, expectsResult, connection));
 			return CallPlan.of(method, routine, routine.statementLayout(args.length, expectsResult, carriers),
 					types.converters(), carriers);
 		});
 		return run.run(plan, args, connection, session);
+	}
+
+	/**
+	 * The carriers of {@code routine}'s {@code INDEX BY VARCHAR2} arguments, at their positions in the dictionary, a
+	 * return value's 0, from each collection's description (#227): the routine was validated, so each holds a scalar
+	 * that crosses.
+	 */
+	private java.util.Map<Integer, io.github.rponte.penitent.internal.driver.IndexByText> byTextOf(
+			RoutineMetadata routine, int given, boolean expectsResult, Connection connection) {
+		java.util.Map<Integer, io.github.rponte.penitent.internal.driver.IndexByText> carriers = new java.util.HashMap<>();
+		List<Argument> arguments = new java.util.ArrayList<>(routine.parameters().subList(0, given));
+		if (expectsResult) {
+			routine.returnValue().ifPresent(arguments::add);
+		}
+		for (Argument argument : arguments) {
+			if (!argument.isIndexBy()) {
+				continue;
+			}
+			io.github.rponte.penitent.internal.convert.CollectionType collection = types.collectionType(argument,
+					routine.schema(), connection);
+			if (collection.indexBy() == null || !collection.indexBy().contains("CHAR")) {
+				continue;
+			}
+			io.github.rponte.penitent.internal.driver.IndexByText.Values values = collection.scalar() == null ? null
+					: io.github.rponte.penitent.internal.driver.IndexByText.Values.of(collection.scalar());
+			if (values == null) {
+				throw new IllegalStateException("an INDEX BY VARCHAR2 of " + collection.elementTypeName()
+						+ " passed validation: " + collection.bindName());
+			}
+			String what = (argument.isReturnValue() ? "the return value" : argument.name()) + " of "
+					+ routine.qualifiedName() + " is INDEX BY " + collection.indexBy();
+			carriers.put(argument.position(), new io.github.rponte.penitent.internal.driver.IndexByText(
+					argument.collectionBindName(), values, what));
+		}
+		return carriers;
 	}
 
 	/** The Oracle type of {@code argument}, as {@link TextConversions} decides by. */

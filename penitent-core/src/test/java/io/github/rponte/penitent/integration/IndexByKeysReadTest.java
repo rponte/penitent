@@ -165,7 +165,7 @@ class IndexByKeysReadTest extends OracleIntegrationTest {
 		assertThatThrownBy(keys::sparseLongKeys).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("INDEX BY PLS_INTEGER, whose keys are Integer, not Long");
 		assertThatThrownBy(() -> pkg(Others.class).textKeys()).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("does not carry the keys");
+				.hasMessageContaining("whose keys are String, not Integer: declare Map<String, V>");
 		assertThatThrownBy(() -> pkg(NotIndexBy.class).echoNames(List.of("a")))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("a collection that is not an INDEX BY")

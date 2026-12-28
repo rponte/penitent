@@ -207,14 +207,13 @@ class CollectionsTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("INDEX BY VARCHAR2 associative array is rejected: JDBC does not carry the keys")
+	@DisplayName("INDEX BY VARCHAR2 associative array: as a List rejected, its keys being its data; as a Map (#227)")
 	void assoc_by_varchar2() {
+		// see IndexByTextTest for it as a Map<String, V>
 		assertThatThrownBy(() -> shapes.echoAssocByText(List.of("a")))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("INDEX BY VARCHAR2")
-				.hasMessageContaining("does not carry the keys");
-		assertThatThrownBy(() -> shapes.echoAssocAsMap(Map.of("k", "v")))
-				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("INDEX BY VARCHAR2");
+				.hasMessageContaining("declare Map<String, V>");
+		assertThat(shapes.echoAssocAsMap(Map.of("k", "v"))).containsExactlyEntriesOf(Map.of("k", "v"));
 	}
 }

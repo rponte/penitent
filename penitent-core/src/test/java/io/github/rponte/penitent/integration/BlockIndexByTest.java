@@ -156,21 +156,21 @@ class BlockIndexByTest extends OracleIntegrationTest {
 	@DisplayName("an INDEX BY VARCHAR2 read into :result is refused, as a routine's is: JDBC does not carry its keys")
 	void text_keys_result_refused() {
 		assertThat(refusedAlike(TextKeysResult.class, TextKeysResult::keys))
-				.contains("BY_TEXT is INDEX BY VARCHAR2, and JDBC does not carry the keys");
+				.contains("BY_TEXT is INDEX BY VARCHAR2(10), and JDBC does not carry the keys");
 	}
 
 	@Test
 	@DisplayName("an INDEX BY VARCHAR2 read into a PlsqlOut is refused the same way")
 	void text_keys_out_refused() {
 		assertThat(refusedAlike(TextKeysOut.class, t -> t.keys(new PlsqlOut<>())))
-				.contains("BY_TEXT is INDEX BY VARCHAR2, and JDBC does not carry the keys");
+				.contains("BY_TEXT is INDEX BY VARCHAR2(10), and JDBC does not carry the keys");
 	}
 
 	@Test
 	@DisplayName("an INDEX BY VARCHAR2 sent is refused for its keys, before its index")
 	void text_keys_sent_refused() {
 		assertThat(refusedAlike(TextKeysSent.class, t -> t.count(List.of("v"))))
-				.contains("BY_TEXT is INDEX BY VARCHAR2, and JDBC does not carry the keys");
+				.contains("BY_TEXT is INDEX BY VARCHAR2(10), and JDBC does not carry the keys");
 	}
 
 	@Test
