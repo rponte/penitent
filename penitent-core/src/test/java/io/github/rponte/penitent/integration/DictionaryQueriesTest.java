@@ -92,6 +92,16 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 		return DATABASE_MAJOR_VERSION < 18 ? before18c : otherwise;
 	}
 
+	/**
+	 * {@code on11} on Oracle 11.2, else {@link #before18c}'s (#685). Two things cost 11.2 other queries, both as Oracle
+	 * documents: a routine without arguments has a row in {@code ALL_ARGUMENTS} before 12.1.0.2, so its versions need no
+	 * other query; and a package's types are read from {@code ALL_ARGUMENTS}, as 11.2 has no {@code ALL_PLSQL_TYPES},
+	 * new in 12.1 (#451).
+	 */
+	private static int byVersion(int on11, int before18c, int otherwise) {
+		return DATABASE_MAJOR_VERSION < 12 ? on11 : before18c(before18c, otherwise);
+	}
+
 	private static <T> Object run(T proxy, Function<T, Object> action) {
 		try {
 			return action.apply(proxy);
@@ -244,14 +254,14 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("validating an interface of 24 scalar methods")
 	void validate_scalars() {
-		assertCost(ScalarsTest.Scalars.class, DictionaryQueriesTest::validate, 4, 4);
+		assertCost(ScalarsTest.Scalars.class, DictionaryQueriesTest::validate, byVersion(2, 4, 4), byVersion(2, 4, 4));
 	}
 
 	@Test
 	@DisplayName("validating an interface of 33 methods with OUT parameters and composites")
 	void validate_outputs() {
-		assertCost(OutParametersTest.Outputs.class, DictionaryQueriesTest::validate, before18c(11, 9),
-				before18c(13, 10));
+		assertCost(OutParametersTest.Outputs.class, DictionaryQueriesTest::validate, byVersion(13, 11, 9),
+				byVersion(15, 13, 10));
 	}
 
 	@Test
@@ -372,6 +382,8 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 			"another package's cursor, binary", "another package's cursor, linguistic" })
 	@DisplayName("a package's types are read in few buffer gets, as the indexes of their package reach them")
 	void package_types_in_few_buffer_gets(String kind) throws SQLException {
+		assumeTrue(DATABASE_MAJOR_VERSION >= 12, "Oracle 11.2 has none of these views, new in 12.1: it reads a package's"
+				+ " types from ALL_ARGUMENTS (#451)");
 		Runnable firstCall = kind.startsWith("record")
 				? () -> PlsqlPackages.create(RecordAndRowtypeTest.Composites.class, profiler.dataSource())
 						.echoRichRecord(new RecordAndRowtypeTest.RichRecord(1L,
@@ -410,6 +422,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	@ValueSource(strings = { "binary", "linguistic" })
 	@DisplayName("the packages a spec depends on are listed by its object id, in few buffer gets")
 	void depended_packages_by_object_id(String comparison) throws SQLException {
+		assumeTrue(DATABASE_MAJOR_VERSION >= 12, "Oracle 11.2 lists no package's cursors, and reads none (#685)");
 		Runnable firstCall = () -> PlsqlPackages.create(RowtypeOfAnotherPackageTest.Others.class, profiler.dataSource())
 				.labelOf(new RowtypeOfAnotherPackageTest.OwnerRow(1L, "one", BigDecimal.ONE));
 		try {
