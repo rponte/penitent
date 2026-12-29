@@ -24,7 +24,8 @@ public final class DictionaryQueries {
 	/**
 	 * The hint that reads the CDB views serially (#354). On Oracle 12.2, a container database reads
 	 * {@code ALL_ARGUMENTS} and {@code ALL_PROCEDURES} in parallel, through PX servers, whose waits {@code V$SQL} does
-	 * not count. A hint the database does not know is ignored, never an error.
+	 * not count; 19.19 on premises reads {@code ALL_PROCEDURES} so too (#674). A hint the database does not know is
+	 * ignored, never an error.
 	 */
 	private static final String SERIAL_CDB_VIEWS = "OPT_PARAM('_px_cdb_view_enabled' 'false')";
 
@@ -46,9 +47,13 @@ public final class DictionaryQueries {
 		return before18 ? "/*+ " + SERIAL_CDB_VIEWS + " */" : "";
 	}
 
-	/** The hint of the query of the routines' signatures: {@code NO_EXPAND}, and serially on 12.2. */
+	/**
+	 * The hint of the query of the routines' signatures: {@code NO_EXPAND}, and serially on every version. Its count
+	 * of versions reads {@code ALL_PROCEDURES} through 12 PX servers on 19c on premises too, 19.19 EE in a container
+	 * database, not on the 19c Autonomous Database, 23ai and 26ai, whose plans are serial anyway (#674).
+	 */
 	public String signaturesHint() {
-		return before18 ? "/*+ NO_EXPAND " + SERIAL_CDB_VIEWS + " */" : "/*+ NO_EXPAND */";
+		return "/*+ NO_EXPAND " + SERIAL_CDB_VIEWS + " */";
 	}
 
 	/**
