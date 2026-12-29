@@ -7,13 +7,22 @@ CREATE TABLE FIXTURE_PARCEL
 (
 	ID            NUMBER PRIMARY KEY,
 	WEIGHT        NUMBER,
-	DOUBLE_WEIGHT NUMBER GENERATED ALWAYS AS (WEIGHT * 2) VIRTUAL,
-	SECRET        VARCHAR2(5) INVISIBLE
+	DOUBLE_WEIGHT NUMBER GENERATED ALWAYS AS (WEIGHT * 2) VIRTUAL
 );
 
--- the invisible column filled in one row: only a statement that names it sees it
 INSERT INTO FIXTURE_PARCEL (ID, WEIGHT) VALUES (1, 10);
-INSERT INTO FIXTURE_PARCEL (ID, WEIGHT, SECRET) VALUES (2, 20, 'shh');
+
+-- the invisible column, last, filled in one row: only a statement that names it sees it. Invisible columns came with
+-- 12.1: on Oracle 11.2, the table has none, and the %ROWTYPE the same fields (#684)
+BEGIN
+	IF DBMS_DB_VERSION.VERSION >= 12 THEN
+		EXECUTE IMMEDIATE 'ALTER TABLE FIXTURE_PARCEL ADD (SECRET VARCHAR2(5) INVISIBLE)';
+		EXECUTE IMMEDIATE 'INSERT INTO FIXTURE_PARCEL (ID, WEIGHT, SECRET) VALUES (2, 20, ''shh'')';
+	ELSE
+		INSERT INTO FIXTURE_PARCEL (ID, WEIGHT) VALUES (2, 20);
+	END IF;
+END;
+/
 
 CREATE TABLE FIXTURE_BUNDLE
 (
