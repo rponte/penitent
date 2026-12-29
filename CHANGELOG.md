@@ -17,6 +17,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- `ORA-00600 [kope2_readstr232]`, which some release updates raise for a value sent in an older shape of its object
+  type, adds that a type of the routine probably changed since the proxy described it, as a deploy does, and that the
+  next call says what changed ([#416](https://github.com/rponte/penitent/issues/416)). It keeps Oracle's code and
+  message. Measured on 19c on premises (19.19), as on 12.2 and 21c: the error closes the connection, so the call
+  could not read the dictionary again, and said nothing of the change. The 19c Autonomous Database, 23ai and 26ai
+  answer `ORA-03101` instead, on a connection that stays open, and the call says what changed at once.
 - A number beyond a declared `NUMBER(p,s)` is refused before the call, naming the point and its declaration
   ([#659](https://github.com/rponte/penitent/issues/659)), as a text longer than its attribute is (#431). Measured on
   26ai, `1.555` and `123456789.5` reached a composite's `NUMBER(10,2)` whole, and a block's `NUMBER(10,2)` variable

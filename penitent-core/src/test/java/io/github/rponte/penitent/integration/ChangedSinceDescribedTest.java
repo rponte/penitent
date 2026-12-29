@@ -194,8 +194,8 @@ class ChangedSinceDescribedTest extends OracleIntegrationTest {
 	private static final Triple TRIPLE = new Triple(BigDecimal.ONE, BigDecimal.TEN, BigDecimal.ZERO);
 
 	@Test
-	@DisplayName("an object type gains an attribute the Java record lacks: said as a new proxy would; on 12.2 and 21c,"
-			+ " whose ORA-00600 closes the connection, at the next call")
+	@DisplayName("an object type gains an attribute the Java record lacks: said as a new proxy would; on a release update"
+			+ " whose ORA-00600 closes the connection, explained, and said at the next call")
 	void attribute_added() {
 		pairType();
 		try (HikariDataSource pool = newPool()) {
@@ -204,10 +204,13 @@ class ChangedSinceDescribedTest extends OracleIntegrationTest {
 			ddl("ALTER TYPE chg_pair_t ADD ATTRIBUTE (c NUMBER) CASCADE");
 
 			Throwable first = org.assertj.core.api.Assertions.catchThrowable(() -> pairs.echo(PAIR));
-			if (DATABASE_MAJOR_VERSION == 12 || DATABASE_MAJOR_VERSION == 21) {
-				// a bug of the database, as ORA-00600 [kope2_readstr232] on 12.2
-				assertThat(first).isInstanceOfSatisfying(PlsqlExecutionException.class,
-						e -> assertThat(e.getCode()).isEqualTo(600));
+			if (first instanceof PlsqlExecutionException failed && failed.getCode() == 600) {
+				// a bug of some release updates, not of a major version: 12.2, 21c and 19.19 on premises have it, the
+				// 19c Autonomous Database, 23ai and 26ai do not (#416, #537)
+				assertThat(failed).hasMessageContaining("ORA-00600: internal error code, arguments: [kope2_readstr232]")
+						.hasMessageContaining("a type of PENITENT_IT_CORE.CHG_OBJ.ECHO probably changed in the database"
+								+ " since this proxy described it, as a deploy does, and the error closed the connection."
+								+ " The proxy describes its types again on the next call, which says what changed");
 			} else {
 				assertThat(first).isInstanceOf(PlsqlMappingException.class)
 						.hasMessageContaining("a type of PENITENT_IT_CORE.CHG_OBJ.ECHO changed since this proxy described it")

@@ -17,12 +17,36 @@ final class StaleTypes {
 
 	/**
 	 * What the database answers to a value sent in an older shape of its type: {@code ORA-03101: invalid input data} on
-	 * 19c and 23ai, and {@code ORA-00600 [kope2_readstr232]}, an internal error, on 21c. Neither says the type changed:
+	 * the 19c Autonomous Database, 23ai and 26ai, and {@code ORA-00600 [kope2_readstr232]}, an internal error, on the
+	 * release updates that have the bug, 12.2, 21c, 19.19 on premises and 11.2 EE among them (#416, #537). Neither says the type changed:
 	 * the library claims it only when the dictionary shows that the method no longer fits the type.
 	 */
 	static final java.util.Set<Integer> OLDER_SHAPE = java.util.Set.of(3101, 600);
 
+	/** The internal error some release updates raise reading a value in an older shape of its object type. */
+	static final String OLDER_SHAPE_BUG = "kope2_readstr";
+
 	private StaleTypes() {
+	}
+
+	/**
+	 * {@code failure}, an {@code ORA-00600 [kope2_readstr232]} after which the dictionary could not be read, explained:
+	 * measured on 12.2, 21c and 19.19 on premises, not on the 19c Autonomous Database nor 23ai and 26ai, it closes the
+	 * connection, so that only the next call can say what changed (#416, #537). Oracle's code, SQLState and message are
+	 * kept, the original as the cause. Any other failure is returned as it is.
+	 */
+	static SqlFailure explainedLostConnection(SqlFailure failure, String routine) {
+		SQLException cause = failure.failure().cause();
+		if (cause.getErrorCode() != 600 || !String.valueOf(cause.getMessage()).contains(OLDER_SHAPE_BUG)) {
+			return failure;
+		}
+		SQLException explained = new SQLException(cause.getMessage() + "\nOracle raises this internal error, in some"
+				+ " of its release updates, for a value sent in an older shape of its object type: a type of " + routine
+				+ " probably changed in the database since this proxy described it, as a deploy does, and the error"
+				+ " closed the connection. The proxy describes its types again on the next call, which says what"
+				+ " changed; see \"Changing PL/SQL while the application runs\" in the documentation", cause.getSQLState(),
+				cause.getErrorCode(), cause);
+		return new SqlFailure(failure.failure().sql(), explained, failure.failure().phase());
 	}
 
 	/** {@code failure}, its {@code ORA-17049} explained, keeping the code, the SQLState and the original as the cause. */
