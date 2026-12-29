@@ -1,5 +1,5 @@
 -- Example 2, composites: OBJECT types, one inside another, a RECORD holding an OBJECT and a collection, a RECORD
--- holding a customers%ROWTYPE, and a customers%ROWTYPE, in both directions. Mapped by
+-- holding a customers%ROWTYPE, a RECORD with a NOT NULL field, and a customers%ROWTYPE, in both directions. Mapped by
 -- com.example.shop.composites.Customers.
 
 CREATE OR REPLACE PACKAGE customers_pkg AS
@@ -16,6 +16,12 @@ CREATE OR REPLACE PACKAGE customers_pkg AS
         customer  customers%ROWTYPE,
         tag_count NUMBER
     );
+    -- a field PL/SQL declares NOT NULL, which takes a default: PL/SQL refuses a NULL there at compile time, but one
+    -- bound from outside would reach the routine, which may read it as if it were not NULL
+    TYPE contact_rec IS RECORD (
+        customer_id NUMBER NOT NULL := 0,
+        email       VARCHAR2(100)
+    );
 
     FUNCTION  add_customer(p_card customer_card_t) RETURN NUMBER;          -- the new customer's id
     FUNCTION  card_of(p_id NUMBER) RETURN customer_card_t;                 -- a NULL address if it has none
@@ -24,6 +30,7 @@ CREATE OR REPLACE PACKAGE customers_pkg AS
     FUNCTION  find_customer(p_id NUMBER) RETURN customers%ROWTYPE;
     FUNCTION  profile_of(p_id NUMBER) RETURN customer_profile_rec;         -- the row, and how many tags it has
     PROCEDURE update_customer(p_row customers%ROWTYPE);                    -- every column, notes included
+    PROCEDURE update_contact(p_contact contact_rec);                       -- the customer's e-mail
 END customers_pkg;
 /
 
@@ -94,6 +101,11 @@ CREATE OR REPLACE PACKAGE BODY customers_pkg AS
     PROCEDURE update_customer(p_row customers%ROWTYPE) IS
     BEGIN
         UPDATE customers SET ROW = p_row WHERE id = p_row.id;
+    END;
+
+    PROCEDURE update_contact(p_contact contact_rec) IS
+    BEGIN
+        UPDATE customers SET email = p_contact.email WHERE id = p_contact.customer_id;
     END;
 
 END customers_pkg;

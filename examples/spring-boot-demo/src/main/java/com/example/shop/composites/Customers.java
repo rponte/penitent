@@ -17,7 +17,10 @@ public interface Customers {
 	/** The same, returned; a customer without an address has a {@code null} one. */
 	CustomerCard cardOf(long id);
 
-	/** An OBJECT in and out: {@code null} goes as NULL, and the NULL returned is {@code null}. */
+	/**
+	 * An OBJECT in and out: {@code null} goes as NULL, and the NULL returned is {@code null}. A text longer than an
+	 * attribute declares, as a street past {@code VARCHAR2(100)}, is refused before the call, naming the attribute.
+	 */
 	Address normalize(Address address);
 
 	/** A RECORD with an OBJECT and a collection; for an unknown id, a record whose fields are {@code null}. */
@@ -43,4 +46,10 @@ public interface Customers {
 	/** The same routine, with a record that sends NULL in the notes, as it declares: they are emptied. */
 	@PlsqlRoutine("UPDATE_CUSTOMER")
 	void updateCustomerWithoutNotes(CustomerWithoutNotesToSend customer);
+
+	/**
+	 * A RECORD with a field PL/SQL declares {@code NOT NULL}, {@code CUSTOMER_ID}: a {@code null} there is refused before
+	 * the call, naming the field. Sent, it would reach the routine, which would update no customer, without a word.
+	 */
+	void updateContact(CustomerContact contact);
 }
