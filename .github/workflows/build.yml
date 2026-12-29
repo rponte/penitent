@@ -3,13 +3,14 @@ name: Build
 # One build of the library against one Oracle, run for each entry of the matrix its caller gives: CI, on each pull
 # request and push to main (ci.yml), and CI-legacy, on demand (ci-legacy.yml), with Oracle 12.2 crossed with every
 # driver and Java (#445). An entry gives the database's name, as the job shows it, its image (none for the tests'
-# default), Java, the driver's artifact and, if not the Spring Boot BOM's, its version.
+# default), Java, the driver's artifact and, if not the Spring Boot BOM's, its version; and, for an image built for one
+# platform only, the runner it runs on, as 19c on premises on arm64 (#677), ubuntu-latest without it.
 
 on:
   workflow_call:
     inputs:
       builds:
-        description: "the matrix, as JSON: {include: [{database, image, java, artifact, version}]}"
+        description: "the matrix, as JSON: {include: [{database, image, java, artifact, version, runner}]}"
         required: true
         type: string
 
@@ -59,7 +60,7 @@ jobs:
       matrix: ${{ fromJSON(inputs.builds) }}
     name: >-
       Oracle ${{ matrix.database }}, Java ${{ matrix.java }}, ${{ matrix.artifact }} ${{ matrix.version || needs.driver.outputs.version }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
     # the tests start their own Oracle through Testcontainers; most of the time is pulling its image, and 21c's and
     # 19c's are larger
     timeout-minutes: 30
