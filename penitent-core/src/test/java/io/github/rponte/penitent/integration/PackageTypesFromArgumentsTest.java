@@ -99,6 +99,34 @@ class PackageTypesFromArgumentsTest extends OracleIntegrationTest {
 		assertThat(differences).as("differences").isEmpty();
 	}
 
+	@Test
+	@DisplayName("before 18c, a package type of another schema that the routines take only through a synonym of its"
+			+ " package, public or private, is described the same from ALL_ARGUMENTS")
+	void through_a_synonym_only() throws SQLException {
+		assumeTrue(DATABASE_MAJOR_VERSION < 18, "from 18c on, ALL_ARGUMENTS lists a composite argument in one row,"
+				+ " without its fields");
+		List<String> differences = new ArrayList<>();
+		List<String> gaps = new ArrayList<>();
+		try (Connection connection = DATA_SOURCE.getConnection()) {
+			Dictionary dictionary = new Dictionary(connection);
+			String owner = "PENITENT_IT_CORE_OWNER";
+			String packageName = "SYN_TYPES_PKG";
+			assertThat(dictionary.typecodesFromArguments(owner, packageName, List.of("ENTRY_T", "ENTRY_LIST_T")))
+					.isEqualTo(dictionary.typecodesOf(owner, packageName, List.of("ENTRY_T", "ENTRY_LIST_T")));
+			compareFields(packageName + ".ENTRY_T",
+					dictionary.attributesOf(CompositeType.Kind.PLSQL_RECORD, owner, packageName, List.of("ENTRY_T"))
+							.get("ENTRY_T"),
+					dictionary.recordFieldsFromArguments(owner, packageName, List.of("ENTRY_T")).get("ENTRY_T"),
+					differences, gaps);
+			compareCollections(packageName + ".ENTRY_LIST_T",
+					dictionary.collectionsOf(owner, packageName, List.of("ENTRY_LIST_T")).get("ENTRY_LIST_T"),
+					dictionary.collectionsFromArguments(owner, packageName, List.of("ENTRY_LIST_T")).get("ENTRY_LIST_T"),
+					differences, gaps);
+		}
+		assertThat(differences).as("differences").isEmpty();
+		assertThat(gaps).isEmpty();
+	}
+
 	/**
 	 * Whether a {@code %ROWTYPE} the views name is one the arguments do not name: a cursor's, which they leave without a
 	 * name, or a table's they name as another table of its shape, which binds the same (#351, #393).
