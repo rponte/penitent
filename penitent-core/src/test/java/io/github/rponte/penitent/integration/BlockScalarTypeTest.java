@@ -98,6 +98,16 @@ class BlockScalarTypeTest extends OracleIntegrationTest {
 		String undeclared(io.github.rponte.penitent.json.PlsqlJson doc);
 	}
 
+	private static String databaseCharset() throws java.sql.SQLException {
+		try (java.sql.Connection connection = DATA_SOURCE.getConnection();
+				java.sql.Statement statement = connection.createStatement();
+				java.sql.ResultSet rows = statement.executeQuery("SELECT value FROM nls_database_parameters"
+						+ " WHERE parameter = 'NLS_CHARACTERSET'")) {
+			rows.next();
+			return rows.getString(1);
+		}
+	}
+
 	/** What a call gives: its value, or its exception's class and message, which a declared and an undeclared share. */
 	private static String outcome(java.util.function.Supplier<Object> call) {
 		try {
@@ -172,10 +182,17 @@ class BlockScalarTypeTest extends OracleIntegrationTest {
 
 	@Test
 	@DisplayName("CHAR semantics count characters, BYTE semantics the database's bytes, NVARCHAR2 UTF-16's")
-	void length_semantics() {
+	void length_semantics() throws java.sql.SQLException {
 		assertThat(blocks.charsOf("ççç")).isEqualTo(3);
-		assertThatThrownBy(() -> blocks.bytesOf("ççç")).isInstanceOf(PlsqlMappingException.class)
+		assertThatThrownBy(() -> blocks.bytesOf("abcd")).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining(":t" + BLOCK + "bytesOf");
+		// a ç is two bytes in AL32UTF8, and one in a single-byte set, as WE8DEC
+		if (databaseCharset().equals("AL32UTF8")) {
+			assertThatThrownBy(() -> blocks.bytesOf("ççç")).isInstanceOf(PlsqlMappingException.class)
+					.hasMessageContaining(":t" + BLOCK + "bytesOf is a VARCHAR2(3 BYTE), and the value has 6 bytes");
+		} else {
+			assertThat(blocks.bytesOf("ççç")).isEqualTo(3);
+		}
 		assertThat(blocks.nationalOf("ab")).isEqualTo(2);
 		assertThatThrownBy(() -> blocks.nationalOf("😀a")).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining(":t" + BLOCK + "nationalOf");
