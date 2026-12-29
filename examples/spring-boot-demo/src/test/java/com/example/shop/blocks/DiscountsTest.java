@@ -191,6 +191,38 @@ class DiscountsTest {
 				.hasMessageContaining("or mark it @PlsqlTransient if the block is meant to leave it out");
 	}
 
+	@Test
+	@DisplayName("a scalar declared VARCHAR2(20) with @PlsqlType is checked by it: a longer SKU refused before the call")
+	void a_scalar_with_its_declared_type() {
+		// arrange
+		productWith("MOUSE-21", "50.00");
+		Discount tenPercent = new Discount(new BigDecimal("10"), null);
+
+		// act
+		BigDecimal applied = discounts.applyToSku(tenPercent, "MOUSE-21");
+
+		// assert
+		assertThat(applied).isEqualByComparingTo("45.00");
+		assertThatThrownBy(() -> discounts.applyToSku(tenPercent, "MOUSE-21-WIRELESS-BLACK"))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessage("applyToSku(Discount, String): :sku of the block of Discounts.applyToSku is a VARCHAR2(20 BYTE),"
+						+ " and the value has 23 bytes in the database's character set, more than it holds: shorten it in"
+						+ " Java, as the block expects, or declare it longer");
+	}
+
+	@Test
+	@DisplayName("a :result declared a CLOB with resultType comes back whole, past a VARCHAR2's 32,767 bytes")
+	void a_result_with_its_declared_type() {
+		// arrange
+		productWith("KEYB-21", "129.00");
+
+		// act
+		String tags = discounts.priceTags("KEYB-21", 3_000);
+
+		// assert: "KEYB-21 129.00\n", 15 characters a copy
+		assertThat(tags).hasSize(45_000).startsWith("KEYB-21 129.00\nKEYB-21 129.00\n");
+	}
+
 	/** A product at a price, its name its SKU; its id. */
 	private long productWith(String sku, String price) {
 		jdbc.update("INSERT INTO products (sku, name, price) VALUES (?, ?, ?)", sku, sku, new BigDecimal(price));

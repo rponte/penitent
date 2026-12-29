@@ -17,7 +17,8 @@ import io.github.rponte.penitent.PlsqlType;
  *
  * <p>Each {@code :name} is the Java parameter of that name, and {@code :result} the return value. A block has no
  * signature in the dictionary, so what it would say, the annotations say: {@code @PlsqlType} on a composite's class,
- * for one sent or returned, or on a collection's parameter, and {@code resultType} for a collection returned.
+ * for one sent or returned, or on a collection's parameter, and {@code resultType} for a collection returned. A scalar
+ * needs nothing, but may declare its Oracle type the same way, to have it checked and read by it.
  *
  * <p>More than one value comes back through {@code PlsqlOut} parameters, each written by the block at its own
  * placeholder: an empty one is an {@code OUT}, one made with {@code PlsqlOut.of(value)} an {@code IN OUT}, and a
@@ -136,4 +137,40 @@ public interface Discounts {
 			end;
 			""")
 	BigDecimal applyIn(Discount discount, BigDecimal price, @PlsqlTransient Currency currency);
+
+	/**
+	 * A scalar that declares its Oracle type, {@code @PlsqlType("VARCHAR2(20)")}, the type of the variable the block
+	 * holds it in, {@code PRODUCTS.SKU}'s: a longer SKU is refused before the block runs, where PL/SQL would fail with
+	 * {@code ORA-06502}. Without it, the {@code String} goes as text, and the block alone decides where it fits.
+	 */
+	@PlsqlBlock("""
+			declare
+			  l_discount discount_t := :discount;
+			  l_sku      products.sku%type := :sku;
+			  l_price    products.price%type;
+			begin
+			  select price into l_price from products where sku = l_sku;
+			  :result := l_discount.applied_to(l_price);
+			end;
+			""")
+	BigDecimal applyToSku(Discount discount, @PlsqlType("VARCHAR2(20)") String sku);
+
+	/**
+	 * A {@code :result} that declares its Oracle type, {@code resultType = "CLOB"}: registered and read as a
+	 * {@code CLOB}, it comes back whole past the 32,767 bytes of a {@code VARCHAR2}, which a {@code String} is
+	 * registered as otherwise. A price tag per copy, a line each.
+	 */
+	@PlsqlBlock(value = """
+			declare
+			  l_tag  varchar2(100);
+			  l_tags clob;
+			begin
+			  select sku || ' ' || to_char(price, 'FM99990.00') || chr(10) into l_tag from products where sku = :sku;
+			  for i in 1 .. :copies loop
+			    l_tags := l_tags || l_tag;
+			  end loop;
+			  :result := l_tags;
+			end;
+			""", resultType = "CLOB")
+	String priceTags(String sku, int copies);
 }
