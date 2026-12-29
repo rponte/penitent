@@ -197,6 +197,11 @@ Penitent then treats it as a routine's parameter of that type:
   So is
   a name that is neither a scalar type nor one the dictionary has, as a misspelled `VARCHAR3(10)`. A `VECTOR` or a
   `BFILE` is refused as a routine's is: Penitent does not carry them.
+- **With what else says how a value crosses.** An empty `PlsqlOut` is registered and read by the declared type. A
+  `PlsqlJson` declared a `CLOB` or a `VARCHAR2` goes as its text, as to a routine's. `@PlsqlBoolean`'s literals go
+  into the declared text. A converter, on the parameter or in the settings, is checked on its database side. A record
+  or a collection declared as a scalar type, and a class whose own `@PlsqlType` names a scalar's, are refused: a
+  class's `@PlsqlType` names the composite it is.
 - **Only on a block.** A routine's parameter takes its type from the dictionary, and a scalar's `@PlsqlType` on it is
   refused, as it was.
 
