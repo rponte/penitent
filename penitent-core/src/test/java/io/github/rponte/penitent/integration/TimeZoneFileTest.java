@@ -20,7 +20,8 @@ import io.github.rponte.penitent.PlsqlPackage;
 
 /**
  * A region whose rules changed after the database's time zone file (#500). Brazil abolished daylight saving time in
- * 2019. Oracle 12.2's file, version 26, and 11.2's, version 14, still have it; 21c's, 35, and later ones do not.
+ * 2019. Oracle 12.2's file, version 26, 11.2's, version 14, and that of 19c on premises in Penitent's image, version
+ * 32, still have it (#677); 21c's, 35, and later ones do not.
  * PL/SQL works out a region's wall time with the database's file, and Java with the JVM's, so where they differ the
  * instant is kept and the wall time PL/SQL sees is not. An offset is not affected, and neither is a date when both
  * files agree.
@@ -29,8 +30,8 @@ class TimeZoneFileTest extends OracleIntegrationTest {
 
 	private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
 
-	/** The last version measured with Brazil's daylight saving time after 2019, 12.2's file. */
-	private static final int LAST_WITH_OLD_RULES = 26;
+	/** The last version measured with Brazil's daylight saving time after 2019, the file of 19c on premises (#677). */
+	private static final int LAST_WITH_OLD_RULES = 32;
 
 	/** The first version measured without it, 21c's file. */
 	private static final int FIRST_WITH_NEW_RULES = 35;
