@@ -42,6 +42,30 @@ public interface Orders {
 	 */
 	Map<Integer, Integer> quantitiesOf(long orderId);
 
+	/**
+	 * The same {@code INDEX BY PLS_INTEGER}, sent: each key a product's id, sparse as the ids are, reaches PL/SQL as it
+	 * is, not renumbered from 1.
+	 */
+	int addItems(long orderId, Map<Integer, Integer> quantities);
+
+	/**
+	 * An {@code INDEX BY VARCHAR2(20)}, {@code QUANTITY_BY_SKU_T}, read with its keys, the SKUs, in the order Oracle keeps
+	 * them.
+	 */
+	Map<String, Integer> quantitiesBySku(long orderId);
+
+	/** The same, sent: an order placed by SKU. A {@code null} key is refused before the call, as PL/SQL has none. */
+	long placeOrderBySku(long customerId, Map<String, Integer> quantities);
+
+	/**
+	 * An OBJECT with an attribute that is a collection of collections, {@code SHIPMENT_PLAN_T}: the order's SKUs, at most
+	 * {@code perBox} to a box, each box a list.
+	 */
+	ShipmentPlan shipmentPlanOf(long orderId, int perBox);
+
+	/** The same OBJECT, sent: the box, from 1, that holds the SKU, or 0. */
+	int boxHolding(ShipmentPlan plan, String sku);
+
 	/** A {@code SYS_REFCURSOR} returned, each row a record; {@code STATUS} read into the enum by its name. */
 	List<OrderRow> ordersOf(long customerId);
 
