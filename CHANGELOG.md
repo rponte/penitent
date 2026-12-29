@@ -36,6 +36,11 @@ All notable changes to this project are listed here. The format follows
   ([#659](https://github.com/rponte/penitent/issues/659)), as a text longer than its attribute is (#431). Measured on
   26ai, `1.555` and `123456789.5` reached a composite's `NUMBER(10,2)` whole, and a block's `NUMBER(10,2)` variable
   rounded `1.555` to `1.56`, silently.
+- On Oracle before 18c, `penitent-test` refuses a stub that returns an `INDEX BY` holding a LOB, or sets one as an
+  `OUT`, as it is stubbed, before anything reaches the database
+  ([#678](https://github.com/rponte/penitent/issues/678)). Oracle 12.2 frees the LOB the stub makes as it hands the
+  `INDEX BY` back, so the call failed reading it, and now and then the database killed the session freeing it, with
+  `ORA-00600 [kghufree_06]`. A `null` LOB goes, and 18c and later return it whole, as before.
 
 ### Fixed
 
@@ -44,6 +49,10 @@ All notable changes to this project are listed here. The format follows
   above 32,767 characters failed with `ORA-06502`, registered as a `VARCHAR2`; a `Blob` `:result` failed with
   `PLS-00382`; and a `Clob` or a `Blob` parameter failed with `ORA-17004`, of any size. A `String` or a `byte[]`
   `:result` above 32,767 bytes declares `resultType = "CLOB"` or `"BLOB"`, as it can since 0.38.0.
+- `penitent-test` tries dropping the test's edition again on `ORA-38805`, the edition in use, as on a deadlock
+  ([#678](https://github.com/rponte/penitent/issues/678)). A session the database killed in a test held the edition
+  for under half a second on Oracle 12.2, and every later test of the run failed with it. A connection the test left
+  open still fails `end()`, after 3 attempts.
 
 ## [0.38.0]
 
