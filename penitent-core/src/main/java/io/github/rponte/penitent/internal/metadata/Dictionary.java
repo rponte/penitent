@@ -1725,6 +1725,226 @@ public final class Dictionary {
 		return found;
 	}
 
+	// ── A package's types from its routines' arguments (#451) ─────────────────────────────────────────
+
+	/**
+	 * What {@link CollectionOf#indexBy} holds for an {@code INDEX BY} read from {@code ALL_ARGUMENTS}, which lists an
+	 * {@code INDEX BY PLS_INTEGER} and an {@code INDEX BY VARCHAR2} alike, as {@code PL/SQL TABLE}, without its key.
+	 */
+	public static final String UNKNOWN_KEY = "?";
+
+	/**
+	 * A package type as a routine's arguments list it, before 18c: the row of the argument, or of a field or an element
+	 * at any depth, whose type it is, and its fields, or its element, as the rows one level down that follow it
+	 * (#451). Oracle's Database Reference, 12.2: "If the function return or argument is a composite type, this view
+	 * will have one row for each attribute of the composite type. Attributes are recursively expanded if they are
+	 * composite", the rows in a preorder walk; from 18c on, "this view displays only one row for an argument that is a
+	 * composite type". Oracle 11.2 lists them as 12.2 does, measured by #453.
+	 */
+	record ArgumentNode(String name, String dataType, String plsType, String typeOwner, String typeName,
+			String typeSubname, Integer dataLength, Integer precision, Integer scale, Integer charLength,
+			String charUsed, List<ArgumentNode> children) {
+
+		/** Its type as a field of a {@code %ROWTYPE} or a column compares, as {@link FieldType} does. */
+		Field asField() {
+			return new Field(name, FieldType.ofArgument(dataType, dataLength, precision, scale, charLength, charUsed,
+					typeOwner, typeName));
+		}
+	}
+
+	/**
+	 * Each of {@code types}, of {@code packageName}, as the first routine's argument that takes it lists it: a routine
+	 * that takes none does not describe it, and it is left out (#451). Two queries, and one more for each routine:
+	 * the rows that name the types, wherever they are, and each routine's rows, by its object id.
+	 */
+	private Map<String, ArgumentNode> packageTypesFromArguments(String owner, String packageName,
+			Collection<String> types) {
+		Map<String, List<Object>> anchors = new LinkedHashMap<>();
+		for (List<String> chunk : chunks(types)) {
+			List<Object> binds = new ArrayList<>(List.of(owner, packageName));
+			binds.addAll(chunk);
+			// the package's own name, not a synonym's: the views of a package's types answer for a package alone
+			query("""
+					select a.type_subname, a.object_id, a.subprogram_id, a.overload, a.sequence
+					  from all_arguments a
+					 where a.type_owner = ? and a.type_name = ? and a.type_subname in (:names)
+					   and exists (select 1 from all_objects o
+					                where o.owner = a.type_owner and o.object_name = a.type_name
+					                  and o.object_type = 'PACKAGE')
+					 order by a.object_id, a.subprogram_id, a.overload nulls first, a.sequence
+					""".replace(":names", marks(chunk.size())), (rs, n) -> anchors.putIfAbsent(rs.getString(1),
+					java.util.Arrays.asList(rs.getLong(2), rs.getInt(3), rs.getString(4), rs.getInt(5))),
+					binds.toArray());
+		}
+		Map<List<Object>, Map<Integer, ArgumentNode>> routines = new HashMap<>();
+		Map<String, ArgumentNode> found = new LinkedHashMap<>();
+		anchors.forEach((type, anchor) -> {
+			Map<Integer, ArgumentNode> nodes = routines.computeIfAbsent(anchor.subList(0, 3),
+					routine -> argumentNodes((Long) routine.get(0), (Integer) routine.get(1), (String) routine.get(2)));
+			ArgumentNode node = nodes.get((Integer) anchor.get(3));
+			if (node != null) {
+				found.put(type, node);
+			}
+		});
+		return found;
+	}
+
+	/**
+	 * The argument rows of one version of a routine, as the nodes of their trees, by their {@code SEQUENCE}: a row's
+	 * parent is the last row one level up before it.
+	 */
+	private Map<Integer, ArgumentNode> argumentNodes(long objectId, int subprogramId, String overload) {
+		List<ArgumentRow> rows = new ArrayList<>();
+		query("""
+				select :hint sequence, data_level, argument_name, data_type, pls_type, type_owner, type_name,
+				       type_subname, data_length, data_precision, data_scale, char_length, char_used
+				  from all_arguments
+				 where object_id = ? and subprogram_id = ? and nvl(overload, '0') = nvl(?, '0')
+				 order by sequence
+				""".replace(":hint", queries().serialHint()), (rs, n) -> {
+					int level = rs.getInt("data_level");
+					ArgumentNode node = new ArgumentNode(rs.getString("argument_name"), rs.getString("data_type"),
+							rs.getString("pls_type"), rs.getString("type_owner"), rs.getString("type_name"),
+							rs.getString("type_subname"), integerOrNull(rs, "data_length"),
+							integerOrNull(rs, "data_precision"), integerOrNull(rs, "data_scale"),
+							integerOrNull(rs, "char_length"), rs.getString("char_used"), new ArrayList<>());
+					rows.add(new ArgumentRow(rs.getInt("sequence"), level, node));
+					return null;
+				}, objectId, subprogramId, overload);
+		return treeOf(rows);
+	}
+
+	/** A row of {@code ALL_ARGUMENTS}: its {@code SEQUENCE}, its {@code DATA_LEVEL}, and its node. */
+	record ArgumentRow(int sequence, int level, ArgumentNode node) {
+	}
+
+	/**
+	 * {@code rows}, one version of a routine's, in their {@code SEQUENCE}, linked as the trees they walk in preorder: a
+	 * row's parent is the last row one level up before it, and a row of level 0 starts an argument's tree. Each node
+	 * by its {@code SEQUENCE}.
+	 */
+	static Map<Integer, ArgumentNode> treeOf(List<ArgumentRow> rows) {
+		Map<Integer, ArgumentNode> nodes = new LinkedHashMap<>();
+		Map<Integer, ArgumentNode> open = new HashMap<>();
+		for (ArgumentRow row : rows) {
+			open.keySet().removeIf(openLevel -> openLevel >= row.level());
+			ArgumentNode parent = open.get(row.level() - 1);
+			if (parent != null) {
+				parent.children().add(row.node());
+			}
+			open.put(row.level(), row.node());
+			nodes.put(row.sequence(), row.node());
+		}
+		return nodes;
+	}
+
+	/** The typecodes {@link #typecodesOf} reads, of a package's types, from its routines' arguments (#451). */
+	public Map<String, String> typecodesFromArguments(String owner, String packageName, Collection<String> types) {
+		Map<String, String> typecodes = new HashMap<>();
+		packageTypesFromArguments(owner, packageName, types).forEach((type, node) -> typecodes.put(type,
+				"PL/SQL RECORD".equals(node.dataType()) ? "PL/SQL RECORD" : "COLLECTION"));
+		return typecodes;
+	}
+
+	/**
+	 * The fields {@link #attributesOf} reads of a package's RECORDs, from its routines' arguments, spelled as
+	 * {@code ALL_PLSQL_TYPE_ATTRS} spells them (#451). A field of a table's {@code %ROWTYPE}, which the arguments do not
+	 * name, is named by its table as an argument is (#351): the one the package depends on whose columns are its
+	 * fields; without one, its type is {@code null}.
+	 */
+	public Map<String, List<Attribute>> recordFieldsFromArguments(String owner, String packageName,
+			Collection<String> records) {
+		Map<String, List<Attribute>> attributes = new HashMap<>();
+		Map<ObjectName, List<Field>> tables = new LinkedHashMap<>();
+		boolean[] tablesRead = { false };
+		packageTypesFromArguments(owner, packageName, records).forEach((type, node) -> {
+			if (!"PL/SQL RECORD".equals(node.dataType())) {
+				return;
+			}
+			List<Attribute> fields = new ArrayList<>();
+			for (ArgumentNode field : node.children()) {
+				Spelled spelled = spelled(field, owner, packageName, tables, tablesRead);
+				fields.add(new Attribute(fields.size() + 1, field.name(), spelled.name(), spelled.owner(),
+						spelled.packageName(), spelled.modifier(), spelled.precision(), spelled.scale(),
+						spelled.length(), spelled.charUsed()));
+			}
+			attributes.put(type, fields);
+		});
+		return attributes;
+	}
+
+	/**
+	 * What {@link #collectionsOf} reads of a package's collections, from its routines' arguments, spelled as
+	 * {@code ALL_PLSQL_COLL_TYPES} spells it (#451): an {@code INDEX BY}'s key is {@link #UNKNOWN_KEY}, which they do
+	 * not give, nor a {@code VARRAY}'s limit. An element of a table's {@code %ROWTYPE} is named as a field is.
+	 */
+	public Map<String, CollectionOf> collectionsFromArguments(String owner, String packageName,
+			Collection<String> collections) {
+		Map<String, CollectionOf> found = new HashMap<>();
+		Map<ObjectName, List<Field>> tables = new LinkedHashMap<>();
+		boolean[] tablesRead = { false };
+		packageTypesFromArguments(owner, packageName, collections).forEach((type, node) -> {
+			if ("PL/SQL RECORD".equals(node.dataType()) || node.children().isEmpty()) {
+				return;
+			}
+			Spelled element = spelled(node.children().get(0), owner, packageName, tables, tablesRead);
+			found.put(type, new CollectionOf(new Element(element.owner(), element.packageName(), element.name(),
+					element.modifier(), element.precision(), element.scale(), element.length(), element.charUsed()),
+					"PL/SQL TABLE".equals(node.dataType()) ? UNKNOWN_KEY : null));
+		});
+		return found;
+	}
+
+	/** A field's or an element's type as the views of a package's types spell it. */
+	private record Spelled(String name, String owner, String packageName, String modifier, Integer precision,
+			Integer scale, Integer length, String charUsed) {
+	}
+
+	/**
+	 * {@code node}'s type as {@code ALL_PLSQL_TYPE_ATTRS} and {@code ALL_PLSQL_COLL_TYPES} spell it, measured on 12.2
+	 * against them (#451): a named type by its owner, its package and its name; {@code BINARY_INTEGER} as
+	 * {@code PL/SQL BINARY INTEGER}, or {@code PL/SQL PLS INTEGER} for a {@code PLS_INTEGER}; a timestamp with a time
+	 * zone as {@code TIMESTAMP WITH TZ} or {@code TIMESTAMP WITH LOCAL TZ}, its fraction as the scale, where the
+	 * arguments give it as the precision; a {@code NUMBER}'s scale 0, which they leave empty; a text's length in its
+	 * own semantics, and a {@code CLOB}'s 0.
+	 */
+	private Spelled spelled(ArgumentNode node, String owner, String packageName, Map<ObjectName, List<Field>> tables,
+			boolean[] tablesRead) {
+		String dataType = node.dataType();
+		if (node.typeName() != null) {
+			boolean ref = "REF".equals(dataType);
+			return node.typeSubname() != null
+					? new Spelled(node.typeSubname(), node.typeOwner(), node.typeName(), null, null, null, null, null)
+					: new Spelled(node.typeName(), node.typeOwner(), null, ref ? "REF" : null, null, null, null, null);
+		}
+		if ("PL/SQL RECORD".equals(dataType)) {
+			// a table's %ROWTYPE, which the arguments do not name: by the table of its shape the package depends on
+			if (!tablesRead[0]) {
+				tables.putAll(dependedTables(owner, Set.of(packageName)));
+				tablesRead[0] = true;
+			}
+			ObjectName table = chosen(node.children().stream().map(ArgumentNode::asField).toList(), tables,
+					Dictionary::shapeMatch);
+			return table == null ? new Spelled(null, null, null, null, null, null, null, null)
+					: new Spelled(table.name() + ROWTYPE_SUFFIX, table.owner(), null, null, null, null, null, null);
+		}
+		return switch (dataType) {
+			case "BINARY_INTEGER" -> new Spelled("PLS_INTEGER".equals(node.plsType()) ? "PL/SQL PLS INTEGER"
+					: "PL/SQL BINARY INTEGER", null, null, null, null, null, null, null);
+			// a timestamp's fraction in DATA_PRECISION, empty for 0, as FieldType reads it
+			case "TIMESTAMP", "TIMESTAMP WITH TIME ZONE", "TIMESTAMP WITH LOCAL TIME ZONE" -> new Spelled(
+					dataType.replace("TIME ZONE", "TZ"), null, null, null, null,
+					node.precision() == null ? Integer.valueOf(0) : node.precision(), null, null);
+			case "NUMBER" -> new Spelled(dataType, null, null, null, node.precision(),
+					node.precision() != null && node.scale() == null ? Integer.valueOf(0) : node.scale(), null, null);
+			case "VARCHAR2", "VARCHAR", "CHAR", "NVARCHAR2", "NCHAR" -> new Spelled(dataType, null, null, null, null,
+					null, node.charLength(), node.charUsed());
+			case "RAW" -> new Spelled(dataType, null, null, null, null, null, node.dataLength(), null);
+			case "CLOB", "NCLOB" -> new Spelled(dataType, null, null, null, null, null, 0, null);
+			default -> new Spelled(dataType, null, null, null, node.precision(), node.scale(), null, null);
+		};
+	}
+
 	/**
 	 * An {@code INDEX BY}'s type as a message names it: {@code PLS_INTEGER}, or a text's with the length it declares,
 	 * {@code VARCHAR2(10)}, which {@code UPPER_BOUND} gives, the same for {@code VARCHAR2(10)} and
