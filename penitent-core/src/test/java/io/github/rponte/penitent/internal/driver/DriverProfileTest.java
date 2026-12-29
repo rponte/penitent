@@ -16,8 +16,8 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
 /**
  * A driver older than 19, the library's minimum, refused (#400): measured with driver 12.2 on Oracle 12.2, it failed
  * on every cursor, every JSON value and the mocks' {@code verify}, and read an {@code INDEX BY} back as nulls without
- * an error. A database older than 12.1 refused too (#450): Oracle 11.2 has none of the views a package's types are
- * read from. Over fake connections here; {@code OldDriverRefusalTest} and {@code OldDatabaseRefusalTest} run them
+ * an error. A database older than 11.2 refused too (#450, #684): 11.2 is the oldest measured, and 11.1 never was.
+ * Over fake connections here; {@code OldDriverRefusalTest} and {@code OldDatabaseRefusalTest} run them
  * against the database.
  */
 class DriverProfileTest {
@@ -84,21 +84,20 @@ class DriverProfileTest {
 	}
 
 	@Test
-	@DisplayName("a database older than 12.1 refused, naming its version and what is measured")
-	void database_older_than_12_refused() {
-		assertThatThrownBy(() -> DriverProfile.requireSupported(database(11, 2)))
+	@DisplayName("a database older than 11.2 refused, naming its version and the oldest measured")
+	void database_older_than_11_2_refused() {
+		assertThatThrownBy(() -> DriverProfile.requireSupported(database(11, 1)))
 				.isInstanceOf(PlsqlMappingException.class)
-				.hasMessage("Penitent needs Oracle Database 12.1 or later, and the connection's is 11.2: it has no"
-						+ " ALL_PLSQL_TYPES, ALL_PLSQL_TYPE_ATTRS nor ALL_PLSQL_COLL_TYPES, which a package's types are"
-						+ " read from. Oracle 12.2 and later are measured; Oracle Database 11.2 is not supported yet");
+				.hasMessage("Penitent needs Oracle Database 11.2 or later, and the connection's is 11.1: Oracle 11.2 is the"
+						+ " oldest the library is measured on, and Oracle Database 11.1 is not supported");
 		assertThatThrownBy(() -> DriverProfile.requireSupported(database(10, 2)))
 				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("the connection's is 10.2:");
 	}
 
 	@Test
-	@DisplayName("databases 12.1, not measured, and 12.2, 19, 21 and 23 taken")
-	void database_from_12_taken() {
-		for (int[] version : new int[][] { { 12, 1 }, { 12, 2 }, { 19, 0 }, { 21, 0 }, { 23, 0 } }) {
+	@DisplayName("databases 11.2, 12.1, not measured, and 12.2, 19, 21 and 23 taken")
+	void database_from_11_2_taken() {
+		for (int[] version : new int[][] { { 11, 2 }, { 12, 1 }, { 12, 2 }, { 19, 0 }, { 21, 0 }, { 23, 0 } }) {
 			assertThatCode(() -> DriverProfile.requireSupported(database(version[0], version[1])))
 					.doesNotThrowAnyException();
 		}
@@ -107,7 +106,7 @@ class DriverProfileTest {
 	@Test
 	@DisplayName("an older driver is named first, on an older database too")
 	void driver_first() {
-		assertThatThrownBy(() -> DriverProfile.requireSupported(connection(12, "12.2.0.1.0", 11, 2)))
+		assertThatThrownBy(() -> DriverProfile.requireSupported(connection(12, "12.2.0.1.0", 11, 1)))
 				.hasMessageStartingWith("Penitent needs the Oracle JDBC driver 19 or later");
 	}
 }
