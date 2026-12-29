@@ -274,8 +274,9 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 
 	/**
 	 * Oracle 12.2 reads its CDB views, as {@code ALL_ARGUMENTS}, through parallel servers, whose waits {@code V$SQL}
-	 * does not count, and which made a first call slow (#354). Later versions read them serially already; where the
-	 * session's statistics cannot be read, as on the 19c image, there is nothing to check.
+	 * does not count, and which made a first call slow (#354); 19.19 on premises reads {@code ALL_PROCEDURES} so too,
+	 * the count of versions through 12 PX servers, measured with {@code dvtoever/oracle:19.3.0-ee-slim-faststart}
+	 * (#674). Where the session's statistics cannot be read, as on the 19c image, there is nothing to check.
 	 */
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = { "package", "standalone" })
