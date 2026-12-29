@@ -346,9 +346,16 @@ CREATE OR REPLACE VIEW freight_item_v AS SELECT id, uf FROM freight_item
 CREATE TABLE freight_parcel (
   id NUMBER PRIMARY KEY,
   weight NUMBER,
-  double_weight NUMBER GENERATED ALWAYS AS (weight * 2) VIRTUAL,
-  secret VARCHAR2(5) INVISIBLE
+  double_weight NUMBER GENERATED ALWAYS AS (weight * 2) VIRTUAL
 )
+/
+
+-- the invisible column, last; invisible columns came with 12.1, and on Oracle 11.2 the table has none (#684)
+BEGIN
+  IF DBMS_DB_VERSION.VERSION >= 12 THEN
+    EXECUTE IMMEDIATE 'ALTER TABLE freight_parcel ADD (secret VARCHAR2(5) INVISIBLE)';
+  END IF;
+END;
 /
 
 CREATE TABLE freight_bundle (id NUMBER PRIMARY KEY, item freight_item_t, codes freight_codes_v)

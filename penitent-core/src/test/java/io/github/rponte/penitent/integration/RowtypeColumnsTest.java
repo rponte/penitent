@@ -1,6 +1,7 @@
 package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -15,6 +16,7 @@ import io.github.rponte.penitent.PlsqlType;
 /**
  * A {@code %ROWTYPE} of a table whose columns are not all plain and visible. PL/SQL leaves an invisible column out of
  * a {@code %ROWTYPE}, and keeps a virtual one; a column of an object type or a collection is one in the record too.
+ * Oracle 11.2 has no invisible column, and its table only the virtual one.
  */
 class RowtypeColumnsTest extends OracleIntegrationTest {
 
@@ -81,6 +83,7 @@ class RowtypeColumnsTest extends OracleIntegrationTest {
 		assertThat(pkg(Blocks.class).allParcels()).containsExactly(
 				new Parcel(BigDecimal.ONE, BigDecimal.TEN, new BigDecimal("20")),
 				new Parcel(new BigDecimal("2"), new BigDecimal("20"), new BigDecimal("40")));
+		assumeTrue(DATABASE_MAJOR_VERSION >= 12, "invisible columns came with 12.1: on 11.2, the table has none (#684)");
 		assertThat(pkg(Blocks.class).secrets()).containsExactly(new ParcelSecret(BigDecimal.ONE, null),
 				new ParcelSecret(new BigDecimal("2"), "shh"));
 	}
