@@ -2,6 +2,7 @@ package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -313,6 +314,7 @@ class NestedCursorRefusalTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("the child rows aggregated as JSON text")
 		void json() {
+			assumeTrue(DATABASE_MAJOR_VERSION >= 12, "Oracle 11.2 has no JSON in SQL or PL/SQL, which came with 12c (#685)");
 			assertThat(PlsqlPackages.create(BlockWaysOut.class, DATA_SOURCE).orders()).containsExactly(
 					new OrderAsText(ONE, "[{\"n\":1},{\"n\":2}]"),
 					new OrderAsText(TWO, "[{\"n\":1},{\"n\":2}]"));
