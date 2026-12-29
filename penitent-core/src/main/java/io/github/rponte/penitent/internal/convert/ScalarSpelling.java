@@ -21,6 +21,17 @@ public final class ScalarSpelling {
 	/** Texts and {@code RAW}, which take a length: {@code VARCHAR2(10)}, {@code CHAR(3 CHAR)}, {@code RAW(16)}. */
 	private static final Set<String> SIZED = Set.of("VARCHAR2", "VARCHAR", "NVARCHAR2", "CHAR", "NCHAR", "RAW");
 
+	/**
+	 * The other names PL/SQL's {@code STANDARD} declares for a type above, the same on 12.2, 19c, 21c and 23ai: read
+	 * as the type they are, as the dictionary would name it.
+	 */
+	private static final java.util.Map<String, String> SYNONYMS = java.util.Map.of("STRING", "VARCHAR2",
+			"CHARACTER VARYING", "VARCHAR2", "CHAR VARYING", "VARCHAR2", "CHARACTER", "CHAR", "SIMPLE_FLOAT",
+			"BINARY_FLOAT", "SIMPLE_DOUBLE", "BINARY_DOUBLE");
+
+	/** A text's or a {@code RAW}'s length, in PL/SQL: from 1 to 32,767. */
+	static final int LONGEST = 32_767;
+
 	/** Numbers, which take a precision and a scale: {@code NUMBER(10,2)}, {@code FLOAT(63)}. */
 	private static final Set<String> NUMBERS = Set.of("NUMBER", "FLOAT", "DECIMAL", "DEC", "NUMERIC");
 
@@ -34,7 +45,8 @@ public final class ScalarSpelling {
 
 	private static final Pattern SIZE = Pattern.compile("\\(\\s*(\\d+)\\s*(BYTE|CHAR)?\\s*\\)");
 
-	private static final Pattern PRECISION_SCALE = Pattern.compile("\\(\\s*(\\d+|\\*)\\s*(?:,\\s*(-?\\d+)\\s*)?\\)");
+	/** Digits only: SQL's NUMBER(*,s) is no PL/SQL type, PLS-00201, measured on 26ai. */
+	private static final Pattern PRECISION_SCALE = Pattern.compile("\\(\\s*(\\d+)\\s*(?:,\\s*(-?\\d+)\\s*)?\\)");
 
 	private static final Pattern TIMESTAMP = Pattern.compile(
 			"TIMESTAMP\\s*(?:\\(\\s*(\\d)\\s*\\))?(\\s+WITH\\s+(LOCAL\\s+)?TIME\\s+ZONE)?");
@@ -54,6 +66,12 @@ public final class ScalarSpelling {
 		String text = spelling.strip().toUpperCase(Locale.ROOT).replaceAll("\\s+", " ");
 		int open = text.indexOf('(');
 		String name = (open < 0 ? text : text.substring(0, open)).strip();
+		if (SYNONYMS.containsKey(name)) {
+			String type = SYNONYMS.get(name);
+			text = type + (open < 0 ? "" : text.substring(open));
+			open = open < 0 ? -1 : type.length();
+			name = type;
+		}
 		if (PLAIN.contains(text)) {
 			return OracleScalar.of(text);
 		}
@@ -70,7 +88,8 @@ public final class ScalarSpelling {
 				throw malformed(spelling, name + "(n), " + name + "(n BYTE) or " + name + "(n CHAR)");
 			}
 			String semantics = size.group(2) == null ? null : size.group(2).substring(0, 1);
-			return new OracleScalar(name, null, null, null, Integer.valueOf(size.group(1)), semantics);
+			int length = within(spelling, size.group(1), 1, LONGEST, "a length");
+			return new OracleScalar(name, null, null, null, length, semantics);
 		}
 		if (NUMBERS.contains(name)) {
 			if (open < 0) {
@@ -80,7 +99,16 @@ public final class ScalarSpelling {
 			if (!precision.matches()) {
 				throw malformed(spelling, name + "(p) or " + name + "(p,s)");
 			}
-			Integer p = "*".equals(precision.group(1)) ? null : Integer.valueOf(precision.group(1));
+			// a NUMBER's precision goes from 1 to 38, a FLOAT's binary precision from 1 to 126, a scale from -84 to
+			// 127: Oracle's SQL Language Reference, Data Types
+			boolean binary = "FLOAT".equals(name);
+			Integer p = within(spelling, precision.group(1), 1, binary ? 126 : 38, "a precision");
+			if (binary && precision.group(2) != null) {
+				throw malformed(spelling, "FLOAT(p), whose precision is binary, without a scale");
+			}
+			if (precision.group(2) != null) {
+				within(spelling, precision.group(2), -84, 127, "a scale");
+			}
 			// NUMBER(p) is NUMBER(p,0), an integer; NUMBER alone has no scale
 			Integer s = precision.group(2) != null ? Integer.valueOf(precision.group(2))
 					: "NUMBER".equals(name) || "DECIMAL".equals(name) || "DEC".equals(name) || "NUMERIC".equals(name)
@@ -116,6 +144,21 @@ public final class ScalarSpelling {
 			throw malformed(spelling, name + ", which takes nothing in parentheses");
 		}
 		return null;
+	}
+
+	/** {@code digits}, a part of {@code spelling}, if it goes from {@code low} to {@code high}; a refusal otherwise. */
+	private static int within(String spelling, String digits, int low, int high, String what) {
+		long value;
+		try {
+			value = Long.parseLong(digits);
+		} catch (NumberFormatException e) {
+			value = Long.MAX_VALUE;
+		}
+		if (value < low || value > high) {
+			throw new IllegalArgumentException(spelling + " is not an Oracle type as PL/SQL declares it: " + what
+					+ " goes from " + low + " to " + String.format(Locale.ROOT, "%,d", high) + ", not " + digits);
+		}
+		return (int) value;
 	}
 
 	private static IllegalArgumentException malformed(String spelling, String expected) {

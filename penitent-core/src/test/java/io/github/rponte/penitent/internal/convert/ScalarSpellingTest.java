@@ -32,7 +32,6 @@ class ScalarSpellingTest {
 		assertThat(ScalarSpelling.of("NUMBER(10)").isInteger()).isTrue();
 		assertThat(ScalarSpelling.of("NUMBER(10,2)").isInteger()).isFalse();
 		assertThat(ScalarSpelling.of("NUMBER").isInteger()).isFalse();
-		assertThat(ScalarSpelling.of("NUMBER(*,0)")).isEqualTo(new OracleScalar("NUMBER", null, null, 0));
 		assertThat(ScalarSpelling.of("PLS_INTEGER").isInteger()).isTrue();
 		assertThat(ScalarSpelling.of("binary_double")).isEqualTo(OracleScalar.of("BINARY_DOUBLE"));
 	}
@@ -51,6 +50,44 @@ class ScalarSpellingTest {
 	}
 
 	@Test
+	@DisplayName("STANDARD's other names for a type: STRING, CHARACTER VARYING, CHARACTER, SIMPLE_FLOAT, SIMPLE_DOUBLE")
+	void synonyms() {
+		assertThat(ScalarSpelling.of("STRING(10)")).isEqualTo(new OracleScalar("VARCHAR2", null, null, null, 10, null));
+		assertThat(ScalarSpelling.of("character varying(5 char)"))
+				.isEqualTo(new OracleScalar("VARCHAR2", null, null, null, 5, "C"));
+		assertThat(ScalarSpelling.of("CHAR VARYING(3)")).isEqualTo(new OracleScalar("VARCHAR2", null, null, null, 3, null));
+		assertThat(ScalarSpelling.of("CHARACTER(2)")).isEqualTo(new OracleScalar("CHAR", null, null, null, 2, null));
+		assertThat(ScalarSpelling.of("SIMPLE_FLOAT")).isEqualTo(OracleScalar.of("BINARY_FLOAT"));
+		assertThat(ScalarSpelling.of("SIMPLE_DOUBLE")).isEqualTo(OracleScalar.of("BINARY_DOUBLE"));
+	}
+
+	@Test
+	@DisplayName("each part within Oracle's range: a length 1 to 32,767, a precision 1 to 38 or 126, a scale -84 to 127")
+	void ranges() {
+		assertThat(ScalarSpelling.of("VARCHAR2(32767)").length()).isEqualTo(32_767);
+		assertThat(ScalarSpelling.of("NUMBER(38,127)")).isEqualTo(new OracleScalar("NUMBER", null, 38, 127));
+		assertThat(ScalarSpelling.of("NUMBER(1,-84)")).isEqualTo(new OracleScalar("NUMBER", null, 1, -84));
+		assertThat(ScalarSpelling.of("FLOAT(126)")).isEqualTo(new OracleScalar("FLOAT", null, 126, null));
+		assertThatThrownBy(() -> ScalarSpelling.of("VARCHAR2(32768)")).isInstanceOf(IllegalArgumentException.class)
+				.hasMessage("VARCHAR2(32768) is not an Oracle type as PL/SQL declares it: a length goes from 1 to 32,767,"
+						+ " not 32768");
+		assertThatThrownBy(() -> ScalarSpelling.of("RAW(0)")).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("a length goes from 1");
+		assertThatThrownBy(() -> ScalarSpelling.of("NUMBER(39)")).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("a precision goes from 1 to 38, not 39");
+		assertThatThrownBy(() -> ScalarSpelling.of("NUMBER(10,128)")).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("a scale goes from -84 to 127, not 128");
+		assertThatThrownBy(() -> ScalarSpelling.of("NUMBER(10,-85)")).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("a scale goes from -84 to 127, not -85");
+		assertThatThrownBy(() -> ScalarSpelling.of("FLOAT(127)")).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("a precision goes from 1 to 126, not 127");
+		assertThatThrownBy(() -> ScalarSpelling.of("FLOAT(10,2)")).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("without a scale");
+		assertThatThrownBy(() -> ScalarSpelling.of("VARCHAR2(99999999999)")).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("not 99999999999");
+	}
+
+	@Test
 	@DisplayName("a composite's or a collection's name is no scalar")
 	void composites() {
 		assertThat(ScalarSpelling.of("ADDRESS_T")).isNull();
@@ -65,6 +102,9 @@ class ScalarSpellingTest {
 				.hasMessageContaining("VARCHAR2(abc) is not an Oracle type as PL/SQL spells it")
 				.hasMessageContaining("VARCHAR2(n CHAR)");
 		assertThatThrownBy(() -> ScalarSpelling.of("NUMBER(10,2,1)")).isInstanceOf(IllegalArgumentException.class);
+		// SQL's, not PL/SQL's: PLS-00201
+		assertThatThrownBy(() -> ScalarSpelling.of("NUMBER(*,2)")).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("NUMBER(p,s)");
 		assertThatThrownBy(() -> ScalarSpelling.of("CLOB(10)")).isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("takes nothing in parentheses");
 		assertThatThrownBy(() -> ScalarSpelling.of("TIMESTAMP(12)")).isInstanceOf(IllegalArgumentException.class);
