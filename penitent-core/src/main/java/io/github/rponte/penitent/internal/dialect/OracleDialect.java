@@ -4,11 +4,11 @@ package io.github.rponte.penitent.internal.dialect;
  * What varies between Oracle Database's versions, answered as named facts and small strategies rather than by
  * comparing a version where each is needed (architecture decision 0002, step 5; #562). One singleton class per major
  * version, each inheriting the one before and overriding what changed, so that a version's differences are read in
- * one class; Oracle 11g becomes a class of its own. The driver is not part of it: its facts are
+ * one class; Oracle 11g is a class of its own, the first. The driver is not part of it: its facts are
  * {@link io.github.rponte.penitent.internal.driver.DriverProfile}'s, an axis of their own, beside the dialect, in a
  * {@link Session}.
  */
-public sealed interface OracleDialect permits Oracle12 {
+public sealed interface OracleDialect permits Oracle11 {
 
 	/** The database's major version, as the driver gives it without a round trip. */
 	int major();
@@ -50,12 +50,19 @@ public sealed interface OracleDialect permits Oracle12 {
 	 */
 	boolean keepsPackageStateAcrossEditions();
 
+	/**
+	 * {@code ALL_PLSQL_TYPES}, {@code ALL_PLSQL_TYPE_ATTRS} and {@code ALL_PLSQL_COLL_TYPES}, which describe a package's
+	 * types, from 12.1 on. Oracle 11.2 has none of them: a package's types are read there from the rows of
+	 * {@code ALL_ARGUMENTS} below a routine's argument, which Oracle lists up to 12.2 and no longer from 18c on (#451).
+	 */
+	boolean hasPlsqlTypeViews();
+
 	/** The SQL of the data dictionary's queries that varies by version (#354, #360, #393). */
 	DictionaryQueries dictionary();
 
 	/**
 	 * The dialect of a database of {@code major} version: the latest whose version is not above it, as 22 is 21's. A
-	 * version before 12 is refused before a dialect is chosen (#450), and is 12's here.
+	 * version before 12 is refused before a dialect is chosen (#450), and is 11's here.
 	 */
 	static OracleDialect of(int major) {
 		if (major >= 23) {
@@ -67,6 +74,9 @@ public sealed interface OracleDialect permits Oracle12 {
 		if (major >= 19) {
 			return Oracle19.INSTANCE;
 		}
-		return major >= 18 ? Oracle18.INSTANCE : Oracle12.INSTANCE;
+		if (major >= 18) {
+			return Oracle18.INSTANCE;
+		}
+		return major >= 12 ? Oracle12.INSTANCE : Oracle11.INSTANCE;
 	}
 }

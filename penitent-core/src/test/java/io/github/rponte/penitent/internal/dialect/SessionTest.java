@@ -22,7 +22,8 @@ class SessionTest {
 	@DisplayName("a dialect per major version, each the one before's with what it changed; a version between two is the"
 			+ " lower's")
 	void dialect_by_version() {
-		assertThat(OracleDialect.of(12)).isExactlyInstanceOf(Oracle12.class);
+		assertThat(OracleDialect.of(11)).isExactlyInstanceOf(Oracle11.class);
+		assertThat(OracleDialect.of(12)).isExactlyInstanceOf(Oracle12.class).isInstanceOf(Oracle11.class);
 		assertThat(OracleDialect.of(18)).isExactlyInstanceOf(Oracle18.class).isInstanceOf(Oracle12.class);
 		assertThat(OracleDialect.of(19)).isExactlyInstanceOf(Oracle19.class).isInstanceOf(Oracle18.class);
 		assertThat(OracleDialect.of(20)).isExactlyInstanceOf(Oracle19.class);
@@ -55,6 +56,16 @@ class SessionTest {
 		assertThat(OracleDialect.of(12).hasQualifiedExpressions()).isFalse();
 		assertThat(OracleDialect.of(12).readsJsonClobWhole()).isFalse();
 		assertThat(OracleDialect.of(12).keepsPackageStateAcrossEditions()).isFalse();
+	}
+
+	@Test
+	@DisplayName("the views of a package's types from 12.1 on: 11.2 reads its types from ALL_ARGUMENTS (#451)")
+	void package_type_views_by_version() {
+		assertThat(OracleDialect.of(11).hasPlsqlTypeViews()).isFalse();
+		for (int major : new int[] { 12, 18, 19, 21, 23 }) {
+			assertThat(OracleDialect.of(major).hasPlsqlTypeViews()).isTrue();
+		}
+		assertThat(OracleDialect.of(11).major()).isEqualTo(11);
 	}
 
 	@Test
