@@ -113,8 +113,10 @@ All notable changes to this project are listed here. The format follows
   `BINARY_DOUBLE`, and a national text by its own count. Its declared length is checked too, a text's or a `RAW`'s, as
   an attribute's is. The output is registered and read by it, so a `CLOB` `:result` comes back past 32,767 bytes. The
   Java type is checked against it, and a spelling PL/SQL does not take is refused, by `validate` and before the call.
-  Before, such a declaration was refused as if it named a composite. Without one, a block's scalar goes by its Java
-  type, as before. A `Double` beyond `NUMBER`'s range sent to a block, refused as before, now points to
+  Before, such a declaration was refused as if it named a composite. A name that is neither a scalar type nor one the
+  dictionary has, as `VARCHAR3(10)`, is refused saying so, and a `VECTOR` or a `BFILE` as a routine's is. A declared
+  `BOOLEAN` and `JSON` go as an undeclared `Boolean` and `PlsqlJson` do, on each version. Without a declaration, a
+  block's scalar goes by its Java type, as before. A `Double` beyond `NUMBER`'s range sent to a block, refused as before, now points to
   `@PlsqlType("BINARY_DOUBLE")`. A `NUMBER(p,s)`'s precision and scale are not checked, on any path: that is
   [#659](https://github.com/rponte/penitent/issues/659).
 

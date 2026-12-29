@@ -68,6 +68,87 @@ class BlockScalarTypeTest extends OracleIntegrationTest {
 		Long lengthOf(@PlsqlType("VARCHAR2(abc)") String t);
 	}
 
+	interface Unknown {
+		@PlsqlBlock("BEGIN :result := LENGTH(:t); END;")
+		Long typo(@PlsqlType("VARCHAR3(10)") String t);
+
+		@PlsqlBlock("BEGIN :result := LENGTH(:t); END;")
+		Long noSuchName(@PlsqlType("VARCHAR3") String t);
+
+		@PlsqlBlock(value = "BEGIN :result := 'a'; END;", resultType = "VARCHAR3")
+		String noSuchResult();
+
+		@PlsqlBlock("BEGIN :result := LENGTH(:v); END;")
+		Long vector(@PlsqlType("VECTOR") String v);
+	}
+
+	interface Booleans {
+		@PlsqlBlock("BEGIN :result := CASE WHEN :b THEN 'T' WHEN NOT :b THEN 'F' ELSE 'N' END; END;")
+		String declared(@PlsqlType("BOOLEAN") Boolean b);
+
+		@PlsqlBlock("BEGIN :result := CASE WHEN :b THEN 'T' WHEN NOT :b THEN 'F' ELSE 'N' END; END;")
+		String undeclared(Boolean b);
+	}
+
+	interface Documents {
+		@PlsqlBlock("BEGIN :result := JSON_VALUE(:doc, '$.sku'); END;")
+		String declared(@PlsqlType("JSON") io.github.rponte.penitent.json.PlsqlJson doc);
+
+		@PlsqlBlock("BEGIN :result := JSON_VALUE(:doc, '$.sku'); END;")
+		String undeclared(io.github.rponte.penitent.json.PlsqlJson doc);
+	}
+
+	/** What a call gives: its value, or its exception's class and message, which a declared and an undeclared share. */
+	private static String outcome(java.util.function.Supplier<Object> call) {
+		try {
+			return "value " + call.get();
+		} catch (RuntimeException e) {
+			return e.getClass().getSimpleName();
+		}
+	}
+
+	@Test
+	@DisplayName("a name that is no scalar type nor one the dictionary has, said so, and a type Penitent does not carry")
+	void unknown_names() {
+		assertThatThrownBy(() -> PlsqlPackages.create(Unknown.class, DATA_SOURCE).typo("a"))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":t of the block of Unknown.typo")
+				.hasMessageContaining("VARCHAR3(10) is no Oracle type");
+		assertThatThrownBy(() -> PlsqlPackages.create(Unknown.class, DATA_SOURCE).noSuchName("a"))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("VARCHAR3")
+				.hasMessageContaining("no scalar type as PL/SQL spells it");
+		assertThatThrownBy(() -> PlsqlPackages.create(Unknown.class, DATA_SOURCE).noSuchResult())
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("VARCHAR3")
+				.hasMessageContaining("no scalar type as PL/SQL spells it");
+		assertThatThrownBy(() -> PlsqlPackages.create(Unknown.class, DATA_SOURCE).vector("[1]"))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":v of the block of Unknown.vector is declared as VECTOR, which Penitent does not"
+						+ " carry");
+	}
+
+	@Test
+	@DisplayName("a declared BOOLEAN goes as an undeclared Boolean does, on each version and driver")
+	void declared_boolean() {
+		Booleans booleans = PlsqlPackages.create(Booleans.class, DATA_SOURCE);
+		for (Boolean b : new Boolean[] { true, false, null }) {
+			assertThat(outcome(() -> booleans.declared(b))).as("BOOLEAN %s", b)
+					.isEqualTo(outcome(() -> booleans.undeclared(b)));
+		}
+	}
+
+	@Test
+	@DisplayName("a declared JSON goes as an undeclared PlsqlJson does: from 21c, with driver 21; refused before the call before")
+	void declared_json() {
+		Documents documents = PlsqlPackages.create(Documents.class, DATA_SOURCE);
+		io.github.rponte.penitent.json.PlsqlJson doc = io.github.rponte.penitent.json.PlsqlJson.of("{\"sku\":\"MOUSE-81\"}");
+		String undeclared = outcome(() -> documents.undeclared(doc));
+		assertThat(outcome(() -> documents.declared(doc))).isEqualTo(undeclared);
+		boolean json = DATABASE_MAJOR_VERSION >= 21 && new oracle.jdbc.OracleDriver().getMajorVersion() >= 21;
+		assertThat(undeclared).isEqualTo(json ? "value MOUSE-81" : "PlsqlMappingException");
+	}
+
 	interface Doubles {
 		@PlsqlBlock("DECLARE d BINARY_DOUBLE := :d; BEGIN :result := TO_CHAR(d); END;")
 		String undeclared(Double d);

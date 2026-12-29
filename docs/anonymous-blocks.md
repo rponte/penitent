@@ -189,7 +189,11 @@ Penitent then treats it as a routine's parameter of that type:
 - **Registered and read by it.** A `CLOB` `:result` comes back whole, past 32,767 bytes, and an `NVARCHAR2` is read as
   a national text.
 - **The Java type is checked against it** by [`validate`](validation.md) and before the first call, as for a routine.
-  So is the spelling: a name PL/SQL does not spell, as `VARCHAR2(abc)`, is refused with the forms it takes.
+  So is the spelling: a name PL/SQL does not spell, as `VARCHAR2(abc)`, is refused with the forms it takes, and so is
+  a name that is neither a scalar type nor one the dictionary has, as a misspelled `VARCHAR3(10)`. A `VECTOR` or a
+  `BFILE` is refused as a routine's is: Penitent does not carry them.
+- **Only on a block.** A routine's parameter takes its type from the dictionary, and a scalar's `@PlsqlType` on it is
+  refused, as it was.
 
 <!-- snippet: blocks/scalar-type -->
 ```java
