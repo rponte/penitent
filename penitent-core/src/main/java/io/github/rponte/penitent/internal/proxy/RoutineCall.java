@@ -215,6 +215,7 @@ final class RoutineCall {
 						+ " changed since this proxy described it: " + e.getMessage(), cause);
 			} catch (SqlFailure unreadable) {
 				types.clear();
+				return StaleTypes.explainedLostConnection(failure, routine.qualifiedName());
 			}
 		}
 		return failure;
