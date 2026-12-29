@@ -112,7 +112,7 @@ public final class MockSession implements RowTypes {
 		long start = System.nanoTime();
 		try (Connection connection = connection()) {
 			// a driver older than the library's minimum, whose verify fails and whose INDEX BY comes back as nulls (#400),
-			// or a database older than 12.1, without the views a package's types are read from (#450)
+			// or a database older than 11.2, the oldest measured (#450, #684)
 			io.github.rponte.penitent.internal.driver.DriverProfile.requireSupported(connection);
 			Prerequisites.require(connection, SCHEMA_VERSION);
 			schema = single(connection, "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL");

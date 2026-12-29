@@ -1,8 +1,8 @@
 package io.github.rponte.penitent.internal.dialect;
 
 /**
- * Oracle Database 12c, the oldest the library runs on (#450): 12.2 measured, 12.1 going through without being
- * measured. Oracle11's, with the views of a package's types, which came with 12.1.
+ * Oracle Database 12c: 12.2 measured, 12.1 going through without being measured. Oracle11's, with the views of a
+ * package's types, which came with 12.1.
  */
 public sealed class Oracle12 extends Oracle11 permits Oracle18 {
 
