@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # and the branch of Oracle 11g's support (#257, #684), whose pull requests merge there before it merges into main
+    branches: [main, oracle-11g-257]
   pull_request:
   # the whole matrix on any branch, before its pull request is merged: `gh workflow run CI --ref <branch>`
   workflow_dispatch:
@@ -51,7 +52,11 @@ jobs:
     # A change of the documentation alone, on a pull request or a push to main, runs one job instead: the whole suite on
     # Oracle 26ai, Java 21 and ojdbc17, without the demo. The pages are tested as code, their Java blocks run and their
     # output compared with the library's, so they are not skipped; but the library did not change, and every other
-    # database and driver already passed it. A run on demand always runs the whole matrix
+    # database and driver already passed it. A run on demand always runs the whole matrix.
+    # Oracle 11.2 (#257), on the branch of its support, oracle-11g-257: a push there runs what a pull request runs, not
+    # the whole matrix, and both run an experimental job on 11.2.0.4 EE, through Penitent's own image
+    # (docker/oracle-11.2, #464), with Java 21 and ojdbc17, for the core and the mocks alone (#684). Its failures are
+    # listed in the job's summary and do not fail the run, until each of their causes is fixed and it becomes required
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -89,6 +94,7 @@ jobs:
       - id: builds
         env:
           EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           DOCS_ONLY: ${{ steps.changes.outputs.docs-only }}
           IMAGES: >-
             {"19c Autonomous": "ghcr.io/oracle/adb-free:26.11.3.1",
@@ -123,18 +129,23 @@ jobs:
               "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261213"},
              {"database": "12.2 EE WE8DEC", "java": "21", "artifact": "ojdbc17",
               "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261213"}]
+          ORACLE_11G: >-
+            [{"database": "11.2 EE", "java": "21", "artifact": "ojdbc17", "experimental": true,
+              "modules": "penitent-core,penitent-test",
+              "image": "ghcr.io/rponte/penitent-oracle:11.2.0.4-ee-al32utf8-slim-20261213"}]
         run: |
           builds=$(jq -nc --arg event "$EVENT" --argjson images "$IMAGES" --argjson drivers "$DRIVERS" \
             --argjson pull_request "$PULL_REQUEST" --argjson latest_java "$LATEST_JAVA" --argjson autonomous "$AUTONOMOUS" --argjson oracle19c "$ORACLE_19C_ON_PREMISES" --argjson oracle12c "$ORACLE_12C" \
-            --arg docs_only "$DOCS_ONLY" '
+            --argjson oracle11g "$ORACLE_11G" --arg ref "$REF" --arg docs_only "$DOCS_ONLY" '
               if $docs_only == "true" then {include: [{database: "26ai Free", image: "", java: "21", artifact: "ojdbc17"}]}
               else
-              if $event == "pull_request" then $pull_request
+              if $event == "pull_request" or ($event == "push" and $ref == "refs/heads/oracle-11g-257") then $pull_request
               else [$images | keys_unsorted[] as $database | $drivers[] | {database: $database} + .] end
               | . + $latest_java
               | map(. + {image: $images[.database]})
               | map(select(.database == "19c Autonomous")) + $autonomous + $oracle19c + map(select(.database != "19c Autonomous"))
               | . + $oracle12c
+              | . + $oracle11g
               | {include: .}
               end')
           echo "$builds" | jq .
