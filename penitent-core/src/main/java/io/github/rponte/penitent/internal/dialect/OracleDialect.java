@@ -62,7 +62,7 @@ public sealed interface OracleDialect permits Oracle11 {
 
 	/**
 	 * The dialect of a database of {@code major} version: the latest whose version is not above it, as 22 is 21's. A
-	 * version before 12 is refused before a dialect is chosen (#450), and is 11's here.
+	 * version before 11.2 is refused before a dialect is chosen (#450, #684), and is 11's here.
 	 */
 	static OracleDialect of(int major) {
 		if (major >= 23) {

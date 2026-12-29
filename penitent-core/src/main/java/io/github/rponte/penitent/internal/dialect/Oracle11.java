@@ -1,9 +1,8 @@
 package io.github.rponte.penitent.internal.dialect;
 
 /**
- * Oracle Database 11g, 11.2, which the library still refuses (#450): what it lacks that 12c has, as the views of a
- * package's types (#451), so that the way it is read is ready, and proved on 12.2, before 11.2 runs. What later
- * versions add, each overrides.
+ * Oracle Database 11g, 11.2, the oldest the library runs on (#684); 11.1 and older are refused (#450): what it lacks
+ * that 12c has, as the views of a package's types (#451). What later versions add, each overrides.
  */
 public sealed class Oracle11 implements OracleDialect permits Oracle12 {
 

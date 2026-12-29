@@ -24,20 +24,21 @@ public record DriverProfile(int driver, int database) {
 	public static final int MINIMUM_DRIVER = 19;
 
 	/**
-	 * The oldest database the library runs on, by major version (#450): 12, as 12.1 has the {@code ALL_PLSQL_TYPES},
-	 * {@code ALL_PLSQL_TYPE_ATTRS} and {@code ALL_PLSQL_COLL_TYPES} a package's types are read from, new in 12.1.0.1.
-	 * 12.2 is the oldest measured; 12.1 goes through, not measured. Oracle 11.2 has editions, of types too, but
-	 * enables them for every editionable type at once, without the {@code FOR} of 12.1 the mocks write: that is #454.
+	 * The oldest database the library runs on, by major version (#450), with {@link #MINIMUM_DATABASE_MINOR}: 11.2,
+	 * the oldest measured (#684). 11.1 never was. 12.1 goes through, not measured. Oracle 11.2 has none of the views a
+	 * package's types are read from, which came with 12.1: its dialect reads them from {@code ALL_ARGUMENTS} (#451).
 	 */
-	public static final int MINIMUM_DATABASE = 12;
+	public static final int MINIMUM_DATABASE = 11;
+
+	/** The oldest minor version of {@link #MINIMUM_DATABASE} the library runs on: 11.2 (#684). */
+	public static final int MINIMUM_DATABASE_MINOR = 2;
 
 	/**
 	 * Refuses the connection's driver if it is older than {@link #MINIMUM_DRIVER} (#400), and its database if older
-	 * than {@link #MINIMUM_DATABASE} (#450), before anything runs on the connection. Measured with driver 12.2 on Oracle
+	 * than 11.2 (#450, #684), before anything runs on the connection. Measured with driver 12.2 on Oracle
 	 * 12.2, such a driver failed on every cursor, which it cannot register as {@code Types.REF_CURSOR}, on every JSON
 	 * value, without {@code oracle.sql.json}, and on the mocks' {@code verify}, and read an {@code INDEX BY} and a
-	 * {@code CHAR} output back as nulls, without an error. Oracle 11.2 has none of the views a package's types are read
-	 * from, as Oracle documents. Read from the connection's metadata, without
+	 * {@code CHAR} output back as nulls, without an error. Read from the connection's metadata, without
 	 * a round trip, as the pool may have loaded another driver than the classpath the library sees;
 	 * {@link DriverBoundary} asks it on the connection's first use, and the mocks as they begin.
 	 */
@@ -59,17 +60,16 @@ public record DriverProfile(int driver, int database) {
 	}
 
 	/**
-	 * Why a database of version {@code major}.{@code minor} is refused, or {@code null} from
-	 * {@link #MINIMUM_DATABASE} on.
+	 * Why a database of version {@code major}.{@code minor} is refused, or {@code null} from 11.2 on.
 	 */
 	public static String databaseRefusal(int major, int minor) {
-		if (major >= MINIMUM_DATABASE) {
+		if (major > MINIMUM_DATABASE || major == MINIMUM_DATABASE && minor >= MINIMUM_DATABASE_MINOR) {
 			return null;
 		}
-		return "Penitent needs Oracle Database 12.1 or later, and the connection's is " + major + "." + minor
-				+ ": it has no ALL_PLSQL_TYPES, ALL_PLSQL_TYPE_ATTRS nor ALL_PLSQL_COLL_TYPES, which a package's types"
-				+ " are read from. Oracle 12.2 and later are measured; Oracle Database " + major + "." + minor
-				+ " is not supported yet";
+		return "Penitent needs Oracle Database " + MINIMUM_DATABASE + "." + MINIMUM_DATABASE_MINOR
+				+ " or later, and the connection's is " + major + "." + minor + ": Oracle " + MINIMUM_DATABASE + "."
+				+ MINIMUM_DATABASE_MINOR + " is the oldest the library is measured on, and Oracle Database " + major
+				+ "." + minor + " is not supported";
 	}
 
 	/** Whether the classpath's driver was found supported, so that each proxy created after it does not ask again. */

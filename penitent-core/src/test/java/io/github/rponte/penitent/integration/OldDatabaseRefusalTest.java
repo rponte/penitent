@@ -17,34 +17,33 @@ import io.github.rponte.penitent.PlsqlSchema;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
- * A connection to a database older than 12.1 refused before anything runs on it (#450), by a call, by
- * {@code validate} and through {@code PlsqlPackages.using}, as an older driver is (#400). Oracle 11.2 has none of the
- * views a package's types are read from, {@code ALL_PLSQL_TYPES}, {@code ALL_PLSQL_TYPE_ATTRS} and
- * {@code ALL_PLSQL_COLL_TYPES}, new in 12.1.0.1, as Oracle documents. The connections here are the database's, with a
- * database's version of 11.2 in their metadata; 12.1, not measured, goes through.
+ * A connection to a database older than 11.2 refused before anything runs on it (#450, #684), by a call, by
+ * {@code validate} and through {@code PlsqlPackages.using}, as an older driver is (#400): 11.2 is the oldest the
+ * library is measured on, and 11.1 never was. The connections here are the database's, with a database's version of
+ * 11.1 in their metadata; 12.1, not measured, goes through.
  */
 class OldDatabaseRefusalTest extends OracleIntegrationTest {
 
-	private static final String REFUSAL = "Penitent needs Oracle Database 12.1 or later, and the connection's is 11.2:";
+	private static final String REFUSAL = "Penitent needs Oracle Database 11.2 or later, and the connection's is 11.1:";
 
-	private static final Map<String, Object> DATABASE_11_2 = Map.of("getDatabaseMajorVersion", 11,
-			"getDatabaseMinorVersion", 2);
+	private static final Map<String, Object> DATABASE_11_1 = Map.of("getDatabaseMajorVersion", 11,
+			"getDatabaseMinorVersion", 1);
 
 	@PlsqlSchema
 	interface Standalone {
 		int fixtureStandaloneFunction(int value);
 	}
 
-	private static final DataSource OLDER_DATABASE = OtherVersions.reporting(DATA_SOURCE, DATABASE_11_2);
+	private static final DataSource OLDER_DATABASE = OtherVersions.reporting(DATA_SOURCE, DATABASE_11_1);
 
 	@Test
-	@DisplayName("a call refused before it runs, naming the method, the database's version and what is measured")
+	@DisplayName("a call refused before it runs, naming the method, the database's version and the oldest measured")
 	void call() {
 		Standalone standalone = PlsqlPackages.create(Standalone.class, OLDER_DATABASE);
 
 		assertThatThrownBy(() -> standalone.fixtureStandaloneFunction(1)).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageStartingWith("fixtureStandaloneFunction(int): " + REFUSAL)
-				.hasMessageContaining("Oracle Database 11.2 is not supported yet");
+				.hasMessageContaining("Oracle Database 11.1 is not supported");
 	}
 
 	@Test
@@ -60,7 +59,7 @@ class OldDatabaseRefusalTest extends OracleIntegrationTest {
 	@DisplayName("a proxy bound to the application's connection, through using, refused the same")
 	void using() throws SQLException {
 		Standalone standalone = PlsqlPackages.create(Standalone.class, DATA_SOURCE);
-		try (Connection connection = OtherVersions.reporting(DATA_SOURCE.getConnection(), DATABASE_11_2)) {
+		try (Connection connection = OtherVersions.reporting(DATA_SOURCE.getConnection(), DATABASE_11_1)) {
 			Standalone bound = PlsqlPackages.using(standalone, connection);
 
 			assertThatThrownBy(() -> bound.fixtureStandaloneFunction(1)).isInstanceOf(PlsqlMappingException.class)
