@@ -22,8 +22,8 @@ import io.github.rponte.penitent.spring.SpringPlsqlPackages;
 
 /**
  * Example 2, composites: {@link Customers} calls {@code CUSTOMERS_PKG} with OBJECT types, one inside another, a RECORD
- * with an OBJECT and a collection, and a {@code customers%ROWTYPE}, as records and a JavaBean. Each test creates the
- * customers it needs, and its transaction is rolled back at its end.
+ * with an OBJECT and a collection, a RECORD with a {@code NOT NULL} field, and a {@code customers%ROWTYPE}, as records
+ * and a JavaBean. Each test creates the customers it needs, and its transaction is rolled back at its end.
  */
 @DemoTest
 @Transactional
@@ -75,6 +75,40 @@ class CustomersTest {
 
 		// assert
 		assertThat(normalized).isEqualTo(new Address("Rua Das Flores, 10", "FORTALEZA", "60000000"));
+	}
+
+	@Test
+	@DisplayName("a text longer than an OBJECT's attribute declares is refused before the call, naming the attribute")
+	void refuses_a_text_longer_than_its_attribute() {
+		// arrange: STREET is a VARCHAR2(100)
+		Address tooLong = new Address("Rua " + "a".repeat(97), "Fortaleza", "60000-000");
+
+		// act, assert
+		assertThatThrownBy(() -> customers.normalize(tooLong))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessage("normalize(Address): STREET of SHOP.ADDRESS_T is a VARCHAR2(100 BYTE), and the value has 101"
+						+ " bytes in the database's character set, more than it holds: shorten it in Java, as the routine"
+						+ " expects, or declare it longer");
+	}
+
+	@Test
+	@DisplayName("a null into a RECORD's NOT NULL field is refused before the call, naming the field and the switch")
+	void refuses_a_null_into_a_not_null_field() {
+		// arrange
+		long id = customerWith("Jaqueline Rocha", "Rua E, 5", "Recife", "50000-000");
+
+		// act
+		customers.updateContact(new CustomerContact(id, "jaque@example.com"));
+
+		// assert
+		assertThat(jdbc.queryForObject("SELECT email FROM customers WHERE id = ?", String.class, id))
+				.isEqualTo("jaque@example.com");
+		assertThatThrownBy(() -> customers.updateContact(new CustomerContact(null, "nobody@example.com")))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageStartingWith("updateContact(CustomerContact): CUSTOMER_ID of SHOP.CUSTOMERS_PKG.CONTACT_REC is"
+						+ " NOT NULL in PL/SQL, and CustomerContact.customerId is null: Penitent would send NULL there.")
+				.hasMessageEndingWith("Give it a value, the initial value the type declares if the routine expects no"
+						+ " other; or turn PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS off, to send the NULL at that risk");
 	}
 
 	@Test
