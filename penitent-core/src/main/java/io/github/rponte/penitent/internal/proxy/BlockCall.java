@@ -479,8 +479,17 @@ final class BlockCall {
 			OracleScalar scalar = resultScalarOf(metadata, result);
 			if (scalar != null) {
 				AppliedConverter applied = RoutineMetadata.converterOfReturn(method, types.converters());
-				requireScalarToFit(result, scalar, applied == null || applied.elementWise() ? ReturnType.of(method)
-						: applied.databaseType(), false, true, connection);
+				Class<?> received = applied == null || applied.elementWise() ? ReturnType.of(method)
+						: applied.databaseType();
+				boolean many = Collection.class.isAssignableFrom(received)
+						|| (received.isArray() && received != byte[].class);
+				if (many || JavaProperties.isComposite(received)) {
+					// a scalar's type, declared for a collection or a composite, which it is not (#602)
+					throw new PlsqlMappingException(result.shown() + " is declared as " + metadata.resultType()
+							+ ", a scalar type, but is " + articled(received) + ": name its composite or collection type"
+							+ " in resultType, or return a scalar");
+				}
+				requireScalarToFit(result, scalar, received, false, true, connection);
 			} else if (!metadata.resultType().isBlank()) {
 				requireNameOfAType(result, metadata.resultType(), ReturnType.of(method), connection);
 				BlockMetadata.DeclaredType declared = sessionTypes.of(metadata.resultType());

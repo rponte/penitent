@@ -80,6 +80,17 @@ class BlockScalarTypeCombinationsTest extends OracleIntegrationTest {
 		Long compositeAsScalar(@PlsqlType("VARCHAR2(10)") Address address);
 	}
 
+	interface Collections {
+		@PlsqlBlock("BEGIN :result := :names.COUNT; END;")
+		Long listAsScalar(@PlsqlType("VARCHAR2(10)") java.util.List<String> names);
+
+		@PlsqlBlock("BEGIN :result := :names.COUNT; END;")
+		Long arrayAsScalar(@PlsqlType("VARCHAR2(10)") String[] names);
+
+		@PlsqlBlock(value = "BEGIN :result := NAME_LIST_T('a'); END;", resultType = "VARCHAR2")
+		java.util.List<String> listResultAsScalar();
+	}
+
 	interface ClassNamesScalar {
 		@PlsqlBlock("BEGIN :result := LENGTH(:code); END;")
 		Long take(Code code);
@@ -138,6 +149,25 @@ class BlockScalarTypeCombinationsTest extends OracleIntegrationTest {
 		assertThatThrownBy(() -> wrong.compositeAsScalar(new Address("a", "b", "c")))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining(":address of the block of Wrong.compositeAsScalar");
+	}
+
+	@Test
+	@DisplayName("a List, an array and a List :result declared as a scalar type: the collection's type is what to name")
+	void collection_as_scalar() {
+		Collections collections = PlsqlPackages.create(Collections.class, DATA_SOURCE);
+		assertThatThrownBy(() -> collections.listAsScalar(java.util.List.of("a")))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":names of the block of Collections.listAsScalar is declared as VARCHAR2(10), a"
+						+ " scalar type, but is a List: name its composite or collection type in @PlsqlType");
+		assertThatThrownBy(() -> collections.arrayAsScalar(new String[] { "a" }))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":names of the block of Collections.arrayAsScalar is declared as VARCHAR2(10), a"
+						+ " scalar type, but is a String[]");
+		assertThatThrownBy(collections::listResultAsScalar).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":result of the block of Collections.listResultAsScalar is declared as VARCHAR2, a"
+						+ " scalar type, but is a List: name its composite or collection type in resultType");
+		assertThatThrownBy(() -> PlsqlPackages.validate(collections)).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("3 methods");
 	}
 
 	@Test

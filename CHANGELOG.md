@@ -119,8 +119,9 @@ All notable changes to this project are listed here. The format follows
   Before, such a declaration was refused as if it named a composite. A name that is neither a scalar type nor one the
   dictionary has, as `VARCHAR3(10)`, is refused saying so, and a `VECTOR` or a `BFILE` as a routine's is. A declared
   `BOOLEAN` and `JSON` go as an undeclared `Boolean` and `PlsqlJson` do, on each version. An empty `PlsqlOut` is read
-  by the declared type, `@PlsqlBoolean`'s literals and a converter's database side are checked by it, and a record
-  declared as a scalar type, or whose class's `@PlsqlType` names one, is refused saying so. Without a declaration, a
+  by the declared type, `@PlsqlBoolean`'s literals and a converter's database side are checked by it, and a record,
+  a `List` or an array declared as a scalar type, as a parameter or as `:result`, or a record whose class's
+  `@PlsqlType` names one, is refused saying so. Without a declaration, a
   block's scalar goes by its Java type, as before. A `Double` beyond `NUMBER`'s range sent to a block, refused as before, now points to
   `@PlsqlType("BINARY_DOUBLE")`. A `NUMBER(p,s)`'s precision and scale are not checked, on any path: that is
   [#659](https://github.com/rponte/penitent/issues/659).
