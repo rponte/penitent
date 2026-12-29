@@ -1478,6 +1478,9 @@ public final class Dictionary {
 	 * {@code TYPES_BY_PACKAGE}.
 	 */
 	public Map<String, String> typecodesOf(String owner, String packageName, Collection<String> types) {
+		if (packageName != null && !dialect().hasPlsqlTypeViews()) {
+			return typecodesFromArguments(owner, packageName, types);
+		}
 		Map<String, String> typecodes = new HashMap<>();
 		for (List<String> chunk : chunks(types)) {
 			List<Object> binds = new ArrayList<>(List.of(owner));
@@ -1516,6 +1519,9 @@ public final class Dictionary {
 	 */
 	public Map<String, List<Attribute>> attributesOf(CompositeType.Kind kind, String owner, String packageName,
 			Collection<String> types) {
+		if (kind == CompositeType.Kind.PLSQL_RECORD && !dialect().hasPlsqlTypeViews()) {
+			return requireRowtypesNamed(recordFieldsFromArguments(owner, packageName, types), owner, packageName);
+		}
 		Map<String, List<Attribute>> attributes = new HashMap<>();
 		for (List<String> chunk : chunks(types)) {
 			List<Object> binds = new ArrayList<>(List.of(owner));
@@ -1694,6 +1700,9 @@ public final class Dictionary {
 	 * gives an attribute's; {@code CHAR_USED} {@code C} for an {@code NVARCHAR2}, {@code B} for a {@code RAW}.
 	 */
 	public Map<String, CollectionOf> collectionsOf(String owner, String packageName, Collection<String> collections) {
+		if (packageName != null && !dialect().hasPlsqlTypeViews()) {
+			return requireKeysKnown(collectionsFromArguments(owner, packageName, collections), owner, packageName);
+		}
 		Map<String, CollectionOf> found = new HashMap<>();
 		for (List<String> chunk : chunks(collections)) {
 			List<Object> binds = new ArrayList<>(List.of(owner));
@@ -1893,6 +1902,47 @@ public final class Dictionary {
 					"PL/SQL TABLE".equals(node.dataType()) ? UNKNOWN_KEY : null));
 		});
 		return found;
+	}
+
+	/**
+	 * {@code fields}, read from the arguments, where each field of a table's {@code %ROWTYPE} is named by its table;
+	 * one that is not, a cursor's or one no table the package depends on has the columns of, is refused: Oracle 11.2's
+	 * dictionary names neither, and has no list of a package's cursors (#451).
+	 */
+	static Map<String, List<Attribute>> requireRowtypesNamed(Map<String, List<Attribute>> fields, String owner,
+			String packageName) {
+		fields.forEach((type, attributes) -> attributes.stream().filter(field -> field.typeName() == null).findFirst()
+				.ifPresent(field -> {
+					throw new PlsqlMappingException(field.name() + " of " + owner + "." + packageName + "." + type
+							+ " is a %ROWTYPE whose table or cursor Oracle 11.2's dictionary does not name, and no"
+							+ " table or view the package depends on has its columns: declare it as a table's"
+							+ " %ROWTYPE or a RECORD the package declares, or use Oracle 12c or later");
+				}));
+		return fields;
+	}
+
+	/**
+	 * {@code collections}, read from the arguments, without an {@code INDEX BY}, whose key Oracle 11.2's dictionary
+	 * does not give, {@code PLS_INTEGER} or {@code VARCHAR2}, which reading and sending it needs, as a {@code List} or a
+	 * {@code Map} of its keys; nor an element of a {@code %ROWTYPE} whose table it does not name (#451).
+	 */
+	static Map<String, CollectionOf> requireKeysKnown(Map<String, CollectionOf> collections, String owner,
+			String packageName) {
+		collections.forEach((type, collection) -> {
+			String name = owner + "." + packageName + "." + type;
+			if (UNKNOWN_KEY.equals(collection.indexBy())) {
+				throw new PlsqlMappingException(name + " is an INDEX BY, and Oracle 11.2's dictionary does not say"
+						+ " its key's type, PLS_INTEGER or VARCHAR2, which reading or sending it needs: declare a"
+						+ " nested table, TABLE OF, or use Oracle 12c or later");
+			}
+			if (collection.element().name() == null) {
+				throw new PlsqlMappingException(name + " is a collection of a %ROWTYPE whose table or cursor Oracle"
+						+ " 11.2's dictionary does not name, and no table or view the package depends on has its"
+						+ " columns: declare it of a table's %ROWTYPE or of a RECORD the package declares, or use Oracle"
+						+ " 12c or later");
+			}
+		});
+		return collections;
 	}
 
 	/** A field's or an element's type as the views of a package's types spell it. */
