@@ -13,7 +13,9 @@ import java.time.ZonedDateTime;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.rponte.penitent.internal.convert.OracleBlob;
 import io.github.rponte.penitent.internal.convert.OracleBoolean;
+import io.github.rponte.penitent.internal.convert.OracleClob;
 import io.github.rponte.penitent.internal.convert.OracleDate;
 import io.github.rponte.penitent.internal.convert.OracleJson;
 import io.github.rponte.penitent.internal.convert.OracleNumber;
@@ -52,6 +54,10 @@ class BlockScalarTypesTest {
 			assertThat(of(number)).isInstanceOf(OracleNumber.class);
 			assertThat(of(number).sqlType()).isEqualTo(Types.NUMERIC);
 		}
+		assertThat(of(java.sql.Clob.class)).isInstanceOf(OracleClob.class);
+		assertThat(of(java.sql.Clob.class).sqlType()).isEqualTo(Types.CLOB);
+		assertThat(of(java.sql.Blob.class)).isInstanceOf(OracleBlob.class);
+		assertThat(of(java.sql.Blob.class).sqlType()).isEqualTo(Types.BLOB);
 		for (Class<?> text : new Class<?>[] { String.class, java.util.UUID.class, Character.class }) {
 			assertThat(of(text)).isInstanceOf(OracleText.class);
 			assertThat(of(text).sqlType()).isEqualTo(Types.VARCHAR);

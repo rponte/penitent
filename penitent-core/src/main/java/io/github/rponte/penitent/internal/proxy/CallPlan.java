@@ -144,8 +144,8 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 	 * A block's scalar's type, which has no dictionary to say it: the one its Java type, {@code javaType}, maps to, as
 	 * the plan is compiled, whose SQL code registers an output (#601). This is the only place in the library where a
 	 * type comes from Java. A {@code Boolean} is PL/SQL's {@code BOOLEAN}, unless {@code literals}: then a text, as
-	 * the block binds and registers it. A number, or a primitive, is a {@code NUMBER}; anything else not named is a
-	 * text.
+	 * the block binds and registers it. A number, or a primitive, is a {@code NUMBER}; a {@code java.sql.Clob} or a
+	 * {@code Blob} the LOB it is; anything else not named is a text.
 	 */
 	static OracleType blockTypeOf(Class<?> javaType, boolean literals) {
 		return OracleType.of(OracleScalar.of(blockTypeName(javaType, literals)));
@@ -171,7 +171,23 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 		if (Number.class.isAssignableFrom(javaType) || javaType.isPrimitive()) {
 			return "NUMBER";
 		}
-		return "VARCHAR2";
+		OracleScalar lob = lobOf(javaType);
+		return lob != null ? lob.type() : "VARCHAR2";
+	}
+
+	/**
+	 * The LOB a JDBC LOB declares, a {@code java.sql.Clob} a {@code CLOB} and a {@code Blob} a {@code BLOB}, or
+	 * {@code null}: a block binds and registers it as that LOB, past PL/SQL's 32,767
+	 * bytes, as if {@code @PlsqlType} declared it (#135).
+	 */
+	static OracleScalar lobOf(Class<?> javaType) {
+		if (java.sql.Clob.class.isAssignableFrom(javaType)) {
+			return OracleScalar.of("CLOB");
+		}
+		if (java.sql.Blob.class.isAssignableFrom(javaType)) {
+			return OracleScalar.of("BLOB");
+		}
+		return null;
 	}
 
 	/**

@@ -323,6 +323,10 @@ final class BlockCall {
 		Where.Parameter where = Where.Parameter.ofBlock(name, blockName(method));
 		OracleScalar scalar = cursor ? null : scalarTypeOf(parameter, where);
 		String declared = cursor ? null : declaredTypeOf(parameter, sent);
+		if (scalar == null && declared == null && !cursor) {
+			// a JDBC LOB declares its LOB, as @PlsqlType would (#135)
+			scalar = CallPlan.lobOf(sent);
+		}
 		return new CallPlan.BlockSlot(index, parameter, name, position, output, cursor, literals, applied, sent,
 				carriedClassOf(parameter), carriedTypeOf(parameter), declared,
 				output ? JavaTarget.ofBlockOutput(parameter, name, applied) : null,

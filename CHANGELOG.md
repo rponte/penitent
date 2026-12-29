@@ -6,6 +6,14 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A `@PlsqlBlock`'s `java.sql.Clob` or `java.sql.Blob`, a parameter or `:result`, is bound, registered and read as a
+  `CLOB` or a `BLOB`, past 32,767 bytes ([#135](https://github.com/rponte/penitent/issues/135)). A `Clob` `:result`
+  above 32,767 characters failed with `ORA-06502`, registered as a `VARCHAR2`; a `Blob` `:result` failed with
+  `PLS-00382`; and a `Clob` or a `Blob` parameter failed with `ORA-17004`, of any size. A `String` or a `byte[]`
+  `:result` above 32,767 bytes declares `resultType = "CLOB"` or `"BLOB"`, as it can since 0.38.0.
+
 ## [0.38.0]
 
 Penitent reads and sends what it used to refuse or lose: an `INDEX BY PLS_INTEGER` or `INDEX BY VARCHAR2` of a scalar
