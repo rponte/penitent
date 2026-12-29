@@ -386,6 +386,20 @@ The same check, for other pairs:
 [A value of another kind than its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type) has every pair.
 `D` is also what picks the version of an overloaded routine.
 
+### D says the Oracle type
+
+`D` is what the value is in Oracle, so it cannot be `Object`, which says nothing of it: such a converter is refused as
+it is registered, or as an annotation names it ([#441](https://github.com/rponte/penitent/issues/441)). A
+`PlsqlConverter<UUID, Object>`:
+
+<!-- snippet: converter-of-object -->
+```text
+TextOfUuid converts it to an Object, which says nothing of the Oracle type it is: D must be the type the value has in Oracle, as String for a VARCHAR2, BigDecimal for a NUMBER or LocalDateTime for a DATE, not Object
+```
+
+Declare `PlsqlConverter<UUID, String>` for a `VARCHAR2`. For `J`, declare a type of the application, an interface
+if it must take several classes, not `Object`.
+
 ### Scalar values only
 
 A converter does not replace a whole OBJECT, RECORD or cursor row: each attribute or column has its own. A collection

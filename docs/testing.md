@@ -615,6 +615,12 @@ For an `IN OUT`, in a stub and in `verify`:
   routine gets as PL/SQL's NULL record, its `NOT NULL` fields NULL too, as a `RETURN NULL` does. A `NULL` in such a
   field alone still fails, with `PLS-00567`: PL/SQL writes no such record in an expression, as the stub's is written
   ([#483](https://github.com/rponte/penitent/issues/483)). Give the field a value, or stub the whole record `null`.
+- **A text or bytes above 32,767 bytes** in a stub's `VARCHAR2` or `RAW` is refused as a call refuses it
+  ([#605](https://github.com/rponte/penitent/issues/605)), whether the stub returns it, sets it as an `OUT` or
+  matches it: PL/SQL holds no more there. The message names the value and the way out, as `the return value of
+  SHOP.ORDERS_PKG.NOTE_OF is a VARCHAR2, which PL/SQL holds up to 32,767 bytes in the database's character set, and
+  the value is 32,768: declare the function to return a CLOB`. Declare the routine's type a `CLOB` or a `BLOB`, or
+  stub a shorter value.
 - **What a stub costs:** each stub recompiles the package: a small one in ten to twenty milliseconds, while a body of
   about a thousand lines took 270 to 425 ms per stub in a real project, and the first stub of a JVM adds about a
   second, while the parser warms up. A stub's value is written into the body, so a very large one, as a collection of
