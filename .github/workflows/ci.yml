@@ -114,7 +114,7 @@ jobs:
               "image": "ghcr.io/oracle/adb-free:26.11.3.1-26ai"}]
           ORACLE_19C_ON_PREMISES: >-
             [{"database": "19c EE", "java": "21", "artifact": "ojdbc17",
-              "image": "ghcr.io/rponte/penitent-oracle:19.19.0.0-ee-al32utf8-slim-20261229",
+              "image": "ghcr.io/rponte/penitent-oracle:19.19.0.0-ee-al32utf8-slim-20261229b",
               "runner": "ubuntu-24.04-arm"}]
           ORACLE_12C: >-
             [{"database": "12.2 EE AL32UTF8", "java": "21", "artifact": "ojdbc8", "version": "19.33.0.0",
