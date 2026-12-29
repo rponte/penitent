@@ -968,17 +968,16 @@ that text, on every version.
   ([#72](https://github.com/rponte/penitent/issues/72)).
 - A Jakarta EE container's `DataSource` inside a JTA transaction, with `create` or with `PlsqlPackages.using`
   ([#73](https://github.com/rponte/penitent/issues/73)).
-- Oracle types the library does not map yet, each with its own issue, grouped in
-  [#74](https://github.com/rponte/penitent/issues/74): `XMLTYPE` ([#122](https://github.com/rponte/penitent/issues/122)), refused clearly until then
-  ([#386](https://github.com/rponte/penitent/issues/386)),
-  the `JSON` type of 21c and later ([#123](https://github.com/rponte/penitent/issues/123)), the object-relational `REF`,
-  not `REF CURSOR`
-  ([#125](https://github.com/rponte/penitent/issues/125)).
+- Oracle types the library does not map yet, each with its own issue and refused clearly until then: `XMLTYPE`
+  ([#122](https://github.com/rponte/penitent/issues/122)), refused since
+  [#386](https://github.com/rponte/penitent/issues/386), and the object-relational `REF`, not `REF CURSOR`
+  ([#125](https://github.com/rponte/penitent/issues/125)), refused since
+  [#490](https://github.com/rponte/penitent/issues/490).
 - Calling a routine through a database link ([#391](https://github.com/rponte/penitent/issues/391)), refused clearly
   until then ([#75](https://github.com/rponte/penitent/issues/75)).
 - A `default` method of a non-public interface on the module path: the package must be open to the library, and
   otherwise the call is a `PlsqlMappingException` saying so ([#77](https://github.com/rponte/penitent/issues/77)).
-- A collection column in a cursor, beyond the clear error ([#79](https://github.com/rponte/penitent/issues/79)).
+- A collection column in a cursor, beyond the clear error ([#408](https://github.com/rponte/penitent/issues/408)).
 - A `%ROWTYPE` whose table changed after the proxy described it, as a deploy does: the database closes the
   connection, with `ORA-03138`, or `No more data to read from socket` with driver 19, measured once, by hand, on 23ai
   and 19c, not by a test that runs. It cannot be told apart from a network failure, and is left to the pool
