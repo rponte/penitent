@@ -70,6 +70,8 @@ class IndexByTextTest {
 
 		Map<String, String> notesOf(BigDecimal pId);
 
+		void loadNotes(BigDecimal pId, PlsqlOut<Map<Integer, String>> pNotes);
+
 		Map<String, Stop> stopsOf(BigDecimal pId);
 	}
 
@@ -171,7 +173,7 @@ class IndexByTextTest {
 
 	@Test
 	@DisplayName("each kind of scalar returned: a text with a quote, a national text, bytes, a date, nanoseconds,"
-			+ " a BOOLEAN; a CLOB beyond 32 KB from 18c on, which 12.2 frees as the routine returns")
+			+ " a BOOLEAN; a CLOB beyond 32 KB from 18c on")
 	void scalars() {
 		Freights mock = mocks.mock(Freights.class);
 		when(mock.namesOf(BigDecimal.ONE)).thenReturn(Map.of("SP", "São Paulo d'Oeste"));
@@ -186,8 +188,6 @@ class IndexByTextTest {
 		flags.put("RJ", null);
 		flags.put("SP", false);
 		when(mock.flagsOf(BigDecimal.ONE)).thenReturn(flags);
-		String note = "x".repeat(32000) + "y".repeat(8000);
-		when(mock.notesOf(BigDecimal.ONE)).thenReturn(Map.of("SP", note));
 
 		assertThat(freights.namesOf(BigDecimal.ONE)).containsExactlyEntriesOf(Map.of("SP", "São Paulo d'Oeste"));
 		assertThat(freights.nationalOf(BigDecimal.ONE)).containsExactlyEntriesOf(Map.of("CN", "中文"));
@@ -195,10 +195,44 @@ class IndexByTextTest {
 		assertThat(freights.datesOf(BigDecimal.ONE)).containsExactlyEntriesOf(Map.of("SP", date));
 		assertThat(freights.stampsOf(BigDecimal.ONE)).containsExactlyEntriesOf(Map.of("SP", stamp));
 		assertThat(freights.flagsOf(BigDecimal.ONE)).containsExactlyEntriesOf(flags);
+	}
+
+	@Test
+	@DisplayName("a CLOB beyond 32 KB returned from 18c on; refused as it is stubbed below, where Oracle frees the LOB"
+			+ " the stub makes as it hands the INDEX BY back, and now and then kills the session doing it (#678)")
+	void a_lob() {
+		Freights mock = mocks.mock(Freights.class);
+		String note = "x".repeat(32000) + "y".repeat(8000);
 		if (major() >= 18) {
+			when(mock.notesOf(BigDecimal.ONE)).thenReturn(Map.of("SP", note));
 			assertThat(freights.notesOf(BigDecimal.ONE)).containsExactlyEntriesOf(Map.of("SP", note));
 		} else {
-			assertThatThrownBy(() -> freights.notesOf(BigDecimal.ONE)).isInstanceOf(PlsqlMappingException.class)
+			assertThatThrownBy(() -> when(mock.notesOf(BigDecimal.ONE)).thenReturn(Map.of("SP", note)))
+					.isInstanceOf(PlsqlMappingException.class)
+					.hasMessageContaining("the return value of PENITENT_IT_MOCKS.FREIGHT_INDEX_BY_TEXT.NOTES_OF")
+					.hasMessageContaining("Oracle before 18c frees a LOB an INDEX BY holds");
+		}
+		// a null one makes no LOB, and goes on any version
+		Map<String, String> none = new LinkedHashMap<>();
+		none.put("SP", null);
+		when(mock.notesOf(BigDecimal.TEN)).thenReturn(none);
+		assertThat(freights.notesOf(BigDecimal.TEN)).containsExactlyEntriesOf(none);
+	}
+
+	@Test
+	@DisplayName("an INDEX BY PLS_INTEGER of CLOB set as an OUT: whole from 18c on, refused as it is stubbed below (#678)")
+	void a_lob_by_integer_out() {
+		Freights mock = mocks.mock(Freights.class);
+		String note = "x".repeat(32000) + "y".repeat(8000);
+		if (major() >= 18) {
+			doNothing().when(mock).loadNotes(eq(BigDecimal.ONE), out(Map.of(-5, note)));
+			PlsqlOut<Map<Integer, String>> notes = new PlsqlOut<>();
+			freights.loadNotes(BigDecimal.ONE, notes);
+			assertThat(notes.get()).containsExactlyEntriesOf(Map.of(-5, note));
+		} else {
+			assertThatThrownBy(() -> doNothing().when(mock).loadNotes(eq(BigDecimal.ONE), out(Map.of(-5, note))))
+					.isInstanceOf(PlsqlMappingException.class)
+					.hasMessageContaining("P_NOTES of PENITENT_IT_MOCKS.FREIGHT_INDEX_BY_TEXT.LOAD_NOTES")
 					.hasMessageContaining("Oracle before 18c frees a LOB an INDEX BY holds");
 		}
 	}
