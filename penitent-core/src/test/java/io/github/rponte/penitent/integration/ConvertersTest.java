@@ -17,6 +17,7 @@ import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlRoutine;
+import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.convert.PlsqlConvert;
 import io.github.rponte.penitent.convert.PlsqlConverter;
 import io.github.rponte.penitent.convert.PlsqlConverters;
@@ -215,6 +216,13 @@ class ConvertersTest extends OracleIntegrationTest {
 		@PlsqlRoutine("ECHO_DATA")
 		Data data(Data value);
 
+		/** The same OBJECT through a block, which names it: its attributes' converters apply as a routine's do. */
+		@PlsqlBlock(value = "begin :result := :value; end;", resultType = "CONV_DATA_T")
+		Data blockData(@PlsqlType("CONV_DATA_T") Data value);
+
+		@PlsqlBlock(value = "begin :result := :value; end;", resultType = "CONV_DATA_T")
+		GlobalData blockGlobalData(@PlsqlType("CONV_DATA_T") GlobalData value);
+
 		@PlsqlRoutine("ECHO_DATA")
 		GlobalData globalData(GlobalData value);
 
@@ -380,6 +388,20 @@ class ConvertersTest extends OracleIntegrationTest {
 
 		GlobalData global = withGlobals.globalData(new GlobalData(TAX_ID, "Y", new TaxId[] { TAX_ID }));
 		assertThat(global.document()).isEqualTo(TAX_ID);
+		assertThat(global.names()).containsExactly(TAX_ID);
+	}
+
+	@Test
+	@DisplayName("a block's OBJECT: its attributes' converters, annotated and registered, apply as a routine's do")
+	void attributes_in_a_block() {
+		assertThat(conversions.blockData(new Data(TAX_ID, null, List.of(TAX_ID))))
+				.isEqualTo(new Data(TAX_ID, Consent.NOT_INFORMED, List.of(TAX_ID)));
+		assertThat(conversions.blockData(new Data(TAX_ID, Consent.YES, List.of(TAX_ID))))
+				.isEqualTo(conversions.data(new Data(TAX_ID, Consent.YES, List.of(TAX_ID))));
+
+		GlobalData global = withGlobals.blockGlobalData(new GlobalData(TAX_ID, "Y", new TaxId[] { TAX_ID }));
+		assertThat(global.document()).isEqualTo(TAX_ID);
+		assertThat(global.consent()).isEqualTo("Y");
 		assertThat(global.names()).containsExactly(TAX_ID);
 	}
 
