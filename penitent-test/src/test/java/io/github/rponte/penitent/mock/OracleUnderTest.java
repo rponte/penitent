@@ -40,6 +40,9 @@ import com.github.dockerjava.api.model.Device;
  * <li>{@code ghcr.io/rponte/penitent-oracle:19.19.0.0-ee-al32utf8-slim-20261229b}, Oracle 19c Enterprise Edition on
  * premises, 19.19, built for Penitent's tests on a third party's image of gvenzl's scripts ({@code docker/oracle-19c}),
  * for linux/arm64 only (#677). Its pluggable database keeps its base's name, {@code FREEPDB1}, as Oracle Free's.
+ * <li>{@code ghcr.io/rponte/penitent-oracle:11.2.0.4-ee-al32utf8-slim-20261213}, Oracle 11g Release 2 (11.2.0.4)
+ * Enterprise Edition, built for Penitent's tests the same way ({@code docker/oracle-11.2}, #464). Not a container
+ * database: its service is {@code ORCL}. Oracle XE 11.2.0.2, as {@code gvenzl/oracle-xe:11}, has {@code XE}.
  * </ul>
  *
  * <p>On 12.2, the two character sets prove different things, and neither replaces the other: {@code AL32UTF8} any
@@ -89,7 +92,8 @@ abstract class OracleUnderTest {
 	 * {@code ERP_OTHER} and {@code APP_USER}; an image's own users are not, and the Autonomous Database creates some of
 	 * them after it is healthy, such as ORDS's, still connected. Those users are dropped, with their public synonyms,
 	 * and the editions under {@code ORA$BASE}, which the mocks' tests create; then {@value #USER} is created again, also
-	 * on a new gvenzl container, whose image created it with the same grants.
+	 * on a new gvenzl container, whose image created it with the same grants. Before 12.1, {@code DBA_USERS} has no
+	 * {@code ORACLE_MAINTAINED}, and the names alone tell the tests' users (#684).
 	 */
 	private void prepare() {
 		// one connection for all of it: one per statement made a burst the listener refused, with ORA-12516
@@ -99,7 +103,8 @@ abstract class OracleUnderTest {
 					+ " CONNECT BY PRIOR edition_name = parent_edition_name ORDER BY LEVEL DESC")) {
 				statement.execute("DROP EDITION \"" + edition + "\" CASCADE");
 			}
-			for (String user : query(statement, "SELECT username FROM dba_users WHERE oracle_maintained = 'N'"
+			String ours = connection.getMetaData().getDatabaseMajorVersion() >= 12 ? "oracle_maintained = 'N'" : "1 = 1";
+			for (String user : query(statement, "SELECT username FROM dba_users WHERE " + ours
 					+ " AND (username LIKE 'PENITENT\\_IT\\_%' ESCAPE '\\'"
 					+ " OR username IN ('ERP_APP', 'ERP_OTHER', 'APP_USER'))")) {
 				for (String synonym : query(statement, "SELECT synonym_name FROM dba_synonyms WHERE owner = 'PUBLIC'"
@@ -181,10 +186,12 @@ abstract class OracleUnderTest {
 		Gvenzl(String image) {
 			container = new OracleContainer(DockerImageName.parse(image).asCompatibleSubstituteFor("gvenzl/oracle-free")) {
 				// the Testcontainers module is for Oracle Free, whose database is FREEPDB1; Oracle XE, as 21c, calls it
-				// XEPDB1, and Penitent's own 12.2 image ORCLPDB1; its 19c image keeps its base's FREEPDB1 (#677)
+				// XEPDB1, and Penitent's own 12.2 image ORCLPDB1; its 19c image keeps its base's FREEPDB1 (#677); 11.2 has no
+				// pluggable database, and its service is the database's, XE on Oracle XE and ORCL on Penitent's own image (#684)
 				@Override
 				public String getDatabaseName() {
-					return image.contains("oracle-xe") ? "XEPDB1"
+					return image.contains("oracle-xe:11") ? "XE" : image.contains("oracle-xe") ? "XEPDB1"
+							: image.contains("penitent-oracle:11.2") ? "ORCL"
 							: image.contains("penitent-oracle:12") ? "ORCLPDB1" : super.getDatabaseName();
 				}
 			}
