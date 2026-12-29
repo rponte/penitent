@@ -1,8 +1,10 @@
 package com.example.shop.collections;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -16,12 +18,13 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.shop.DemoTest;
 
 import io.github.rponte.penitent.PlsqlOut;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * Example 3, collections and cursors: {@link Orders} calls {@code ORDERS_PKG} with nested tables of an OBJECT, of
- * numbers and of texts, a {@code VARRAY}, a collection of a RECORD, an {@code INDEX BY} table, and cursors, returned and
- * {@code OUT}. Each test creates the customers, products and orders it needs, and its transaction is rolled back at its
- * end.
+ * numbers and of texts, a {@code VARRAY}, a collection of a RECORD, {@code INDEX BY} tables, an OBJECT holding a
+ * collection of collections, and cursors, returned and {@code OUT}. Each test creates the customers, products and
+ * orders it needs, and its transaction is rolled back at its end.
  */
 @DemoTest
 @Transactional
@@ -158,6 +161,79 @@ class OrdersTest {
 
 		// assert: by product id, the mouse's first, as it was created first
 		assertThat(quantities).containsExactly(Map.entry((int) mouse, 3), Map.entry((int) keyboard, 7));
+	}
+
+	@Test
+	@DisplayName("an INDEX BY table is sent with its keys, sparse product ids reaching PL/SQL as they are")
+	void sends_an_index_by_table() {
+		// arrange: three products, of which the order takes the first and the last, so the keys have a gap
+		long customer = customerNamed("Gustavo Prado");
+		long mouse = productWith("MOUSE-11", "49.90");
+		productWith("CABLE-11", "9.90");
+		long keyboard = productWith("KEYB-11", "129.00");
+		long order = orderOf(customer);
+
+		// act
+		int added = orders.addItems(order, Map.of((int) mouse, 2, (int) keyboard, 1));
+
+		// assert
+		assertThat(added).isEqualTo(2);
+		assertThat(orders.quantitiesOf(order)).containsExactly(Map.entry((int) mouse, 2), Map.entry((int) keyboard, 1));
+	}
+
+	@Test
+	@DisplayName("an INDEX BY VARCHAR2 is read with its keys, the SKUs, in Oracle's order of them, and sent")
+	void reads_and_sends_an_index_by_varchar2() {
+		// arrange
+		long customer = customerNamed("Heloisa Matos");
+		productWith("MOUSE-12", "49.90");
+		productWith("KEYB-12", "129.00");
+
+		// act
+		long order = orders.placeOrderBySku(customer, Map.of("MOUSE-12", 3, "KEYB-12", 1));
+		Map<String, Integer> bySku = orders.quantitiesBySku(order);
+
+		// assert: KEYB before MOUSE, the order PL/SQL keeps the keys in
+		assertThat(bySku).containsExactly(Map.entry("KEYB-12", 1), Map.entry("MOUSE-12", 3));
+	}
+
+	@Test
+	@DisplayName("a null key is refused before the call, naming the parameter: PL/SQL has no NULL key")
+	void refuses_a_null_key() {
+		// arrange
+		long customer = customerNamed("Iara Pinto");
+		Map<String, Integer> withANullKey = new HashMap<>();
+		withANullKey.put(null, 1);
+		int ordersBefore = jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class);
+
+		// act, assert
+		assertThatThrownBy(() -> orders.placeOrderBySku(customer, withANullKey))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessage("placeOrderBySku(long, Map): P_QUANTITIES of SHOP.ORDERS_PKG.PLACE_ORDER_BY_SKU: it is"
+						+ " SHOP.ORDERS_PKG.QUANTITY_BY_SKU_T, INDEX BY VARCHAR2(20), and the Map has a null key, which it"
+						+ " cannot hold: give each value a String key");
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(ordersBefore);
+	}
+
+	@Test
+	@DisplayName("an OBJECT with a collection of collections is read into a record with a List of Lists, and sent")
+	void reads_and_sends_a_collection_of_collections() {
+		// arrange
+		long customer = customerNamed("Jonas Freitas");
+		long cable = productWith("CABLE-13", "9.90");
+		long keyboard = productWith("KEYB-13", "129.00");
+		long mouse = productWith("MOUSE-13", "49.90");
+		long order = orders.placeOrder(customer,
+				List.of(OrderItem.of(cable, 1), OrderItem.of(keyboard, 1), OrderItem.of(mouse, 1)));
+
+		// act
+		ShipmentPlan plan = orders.shipmentPlanOf(order, 2);
+
+		// assert: two to a box, by SKU
+		assertThat(plan).isEqualTo(new ShipmentPlan(order, List.of(List.of("CABLE-13", "KEYB-13"), List.of("MOUSE-13"))));
+		assertThat(orders.boxHolding(plan, "MOUSE-13")).isEqualTo(2);
+		assertThat(orders.boxHolding(new ShipmentPlan(order, List.of(List.of(), List.of("KEYB-13"))), "KEYB-13"))
+				.as("an empty box sent as an empty collection").isEqualTo(2);
 	}
 
 	@Test

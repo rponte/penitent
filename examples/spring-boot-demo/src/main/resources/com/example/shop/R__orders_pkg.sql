@@ -1,5 +1,6 @@
 -- Example 3, collections and cursors: collections of an OBJECT, of numbers and of texts, a VARRAY, a collection of the
--- package's RECORD, an INDEX BY table, a NULL collection apart from an empty one, and cursors, returned and OUT.
+-- package's RECORD, INDEX BY tables, keyed by a number and by a text, an OBJECT holding a collection of collections, a
+-- NULL collection apart from an empty one, and cursors, returned and OUT.
 -- Mapped by com.example.shop.collections.Orders.
 
 CREATE OR REPLACE PACKAGE orders_pkg AS
@@ -12,6 +13,8 @@ CREATE OR REPLACE PACKAGE orders_pkg AS
     TYPE order_summary_list_t IS TABLE OF order_summary_rec;
     -- an associative array, keyed by the product's id: PL/SQL only
     TYPE quantity_by_product_t IS TABLE OF NUMBER INDEX BY PLS_INTEGER;
+    -- one keyed by a text, the product's SKU: PL/SQL keeps it in the order of its keys
+    TYPE quantity_by_sku_t IS TABLE OF NUMBER INDEX BY VARCHAR2(20);
 
     FUNCTION  place_order(p_customer_id NUMBER, p_items order_item_list_t) RETURN NUMBER;  -- the new order's id
     FUNCTION  items_of(p_order_id NUMBER) RETURN order_item_list_t;                        -- by product, empty if none
@@ -20,6 +23,11 @@ CREATE OR REPLACE PACKAGE orders_pkg AS
     FUNCTION  best_sellers(p_top NUMBER) RETURN sku_ranking_t;                             -- at most five SKUs
     FUNCTION  summaries_of(p_customer_id NUMBER) RETURN order_summary_list_t;
     FUNCTION  quantities_of(p_order_id NUMBER) RETURN quantity_by_product_t;               -- keyed by product id
+    FUNCTION  add_items(p_order_id NUMBER, p_quantities quantity_by_product_t) RETURN NUMBER; -- how many added
+    FUNCTION  quantities_by_sku(p_order_id NUMBER) RETURN quantity_by_sku_t;               -- keyed by SKU
+    FUNCTION  place_order_by_sku(p_customer_id NUMBER, p_quantities quantity_by_sku_t) RETURN NUMBER;
+    FUNCTION  shipment_plan_of(p_order_id NUMBER, p_per_box NUMBER) RETURN shipment_plan_t; -- SKUs in boxes
+    FUNCTION  box_holding(p_plan shipment_plan_t, p_sku VARCHAR2) RETURN NUMBER;           -- 0 if in no box
     FUNCTION  orders_of(p_customer_id NUMBER) RETURN SYS_REFCURSOR;                        -- id, status, total
     FUNCTION  orders_with_items(p_customer_id NUMBER) RETURN SYS_REFCURSOR;                -- id, status, items
     PROCEDURE search_orders(p_status VARCHAR2, p_rows OUT SYS_REFCURSOR);                  -- id, customer_id, status
@@ -101,6 +109,71 @@ CREATE OR REPLACE PACKAGE BODY orders_pkg AS
             l_quantities(r.product_id) := r.quantity;
         END LOOP;
         RETURN l_quantities;
+    END;
+
+    -- each key a product's id, sparse, as the ids are: FIRST and NEXT walk the keys there are
+    FUNCTION add_items(p_order_id NUMBER, p_quantities quantity_by_product_t) RETURN NUMBER IS
+        l_product PLS_INTEGER := p_quantities.FIRST;
+    BEGIN
+        WHILE l_product IS NOT NULL LOOP
+            INSERT INTO order_items (order_id, product_id, quantity, unit_price)
+            SELECT p_order_id, id, p_quantities(l_product), price FROM products WHERE id = l_product;
+            l_product := p_quantities.NEXT(l_product);
+        END LOOP;
+        RETURN p_quantities.COUNT;
+    END;
+
+    FUNCTION quantities_by_sku(p_order_id NUMBER) RETURN quantity_by_sku_t IS
+        l_quantities quantity_by_sku_t;
+    BEGIN
+        FOR r IN (SELECT p.sku, i.quantity FROM order_items i JOIN products p ON p.id = i.product_id
+                   WHERE i.order_id = p_order_id) LOOP
+            l_quantities(r.sku) := r.quantity;
+        END LOOP;
+        RETURN l_quantities;
+    END;
+
+    FUNCTION place_order_by_sku(p_customer_id NUMBER, p_quantities quantity_by_sku_t) RETURN NUMBER IS
+        l_id  orders.id%TYPE;
+        l_sku products.sku%TYPE := p_quantities.FIRST;
+    BEGIN
+        INSERT INTO orders (customer_id) VALUES (p_customer_id) RETURNING id INTO l_id;
+        WHILE l_sku IS NOT NULL LOOP
+            INSERT INTO order_items (order_id, product_id, quantity, unit_price)
+            SELECT l_id, id, p_quantities(l_sku), price FROM products WHERE sku = l_sku;
+            l_sku := p_quantities.NEXT(l_sku);
+        END LOOP;
+        RETURN l_id;
+    END;
+
+    -- the order's SKUs, in their order, p_per_box to a box
+    FUNCTION shipment_plan_of(p_order_id NUMBER, p_per_box NUMBER) RETURN shipment_plan_t IS
+        l_boxes sku_box_list_t := sku_box_list_t();
+    BEGIN
+        FOR r IN (SELECT p.sku, ROW_NUMBER() OVER (ORDER BY p.sku) - 1 AS n
+                    FROM order_items i JOIN products p ON p.id = i.product_id
+                   WHERE i.order_id = p_order_id
+                   ORDER BY p.sku) LOOP
+            IF MOD(r.n, p_per_box) = 0 THEN
+                l_boxes.EXTEND;
+                l_boxes(l_boxes.LAST) := sku_list_t();
+            END IF;
+            l_boxes(l_boxes.LAST).EXTEND;
+            l_boxes(l_boxes.LAST)(l_boxes(l_boxes.LAST).LAST) := r.sku;
+        END LOOP;
+        RETURN shipment_plan_t(p_order_id, l_boxes);
+    END;
+
+    FUNCTION box_holding(p_plan shipment_plan_t, p_sku VARCHAR2) RETURN NUMBER IS
+    BEGIN
+        FOR b IN 1 .. p_plan.boxes.COUNT LOOP
+            FOR s IN 1 .. p_plan.boxes(b).COUNT LOOP
+                IF p_plan.boxes(b)(s) = p_sku THEN
+                    RETURN b;
+                END IF;
+            END LOOP;
+        END LOOP;
+        RETURN 0;
     END;
 
     FUNCTION orders_of(p_customer_id NUMBER) RETURN SYS_REFCURSOR IS
