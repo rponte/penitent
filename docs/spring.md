@@ -182,6 +182,23 @@ above. It is a singleton, with a single dictionary cache.
   every interface and method that does not match. It is off by default, because with it on, the context does not
   start without the database.
 - **`DataSource`:** the only one in the context, or the bean named in `@EnablePlsqlPackages(dataSource = "...")`.
+  Two databases, even of different versions, as an Oracle AI Database 26ai and an Oracle 12.2, take one
+  `@EnablePlsqlPackages` each, naming its `DataSource`, and each set of interfaces joins the transactions of its own
+  `DataSource`'s manager ([#440](https://github.com/rponte/penitent/issues/440)). Each call takes its database's path:
+  see [Two databases of different versions](compatibility.md#two-databases-of-different-versions).
+
+  <!-- snippet: untested -->
+  ```java
+  @Configuration
+  @EnablePlsqlPackages(basePackages = "com.example.billing.plsql", dataSource = "billingDataSource")
+  class BillingPlsql {
+  }
+
+  @Configuration
+  @EnablePlsqlPackages(basePackages = "com.example.legacy.plsql", dataSource = "legacyDataSource")
+  class LegacyPlsql {
+  }
+  ```
 - **Settings:** a `PlsqlSettings` bean, if the context has one, applies to every registered interface. Without a
   translator in it, failures still arrive as Spring exceptions.
 

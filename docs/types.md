@@ -1135,6 +1135,61 @@ declare the field as a RECORD of the package, or as a table's `%ROWTYPE`.
 
   A name of another type, or of nothing, is refused, naming both sides.
 
+### A RECORD's NOT NULL field
+
+A RECORD's field that PL/SQL declares `NOT NULL` takes no `null` from Java: a routine may read such a field as if it
+were not NULL, which Oracle 12.2 and 19c do by default. Penitent refuses it before the call, naming the field and the
+property ([#436](https://github.com/rponte/penitent/issues/436)):
+
+<!-- snippet: fixture -->
+```sql
+TYPE parcel_t IS RECORD (code VARCHAR2(10), weight NUMBER NOT NULL := 0);
+```
+
+<!-- snippet: not-null-field -->
+```text
+weigh(Parcel): WEIGHT of SHOP.PARCELS_PKG.PARCEL_T is NOT NULL in PL/SQL, and Parcel.weight is null: Penitent would send NULL there. PL/SQL itself refuses a NULL in such a field, at compile time, and a routine may read such a field as if it were not NULL, IS NULL giving false and NVL giving NULL: Oracle 12.2 and 19c do so by default, and 21c and later in a routine compiled at PLSQL_OPTIMIZE_LEVEL 1. Give it a value, the initial value the type declares if the routine expects no other; or turn PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS off, to send the NULL at that risk
+```
+
+Give it a value: `new Parcel("P1", BigDecimal.ZERO)`, the one the type starts with. For
+`DBMS_AQ.MESSAGE_PROPERTIES_T`, `DELAY` 0, `EXPIRATION` -1 and `DELIVERY_MODE` 1. An application that lives with the
+risk turns the check off ([#483](https://github.com/rponte/penitent/issues/483)), in Java:
+
+<!-- snippet: types/not-null-switch -->
+```java
+Parcels atRisk = PlsqlPackages.create(Parcels.class, dataSource,
+        PlsqlSettings.defaults().withFeature(PlsqlFeature.CHECK_NOT_NULL_RECORD_FIELDS, false));
+```
+
+Or with Spring Boot, in [Settings](settings.md#features):
+
+<!-- snippet: untested -->
+```yaml
+penitent:
+  features:
+    check-not-null-record-fields: false
+```
+
+### A RECORD the database cannot describe
+
+A RECORD with a field of an integer subtype with a `RANGE`, as `NATURAL`, `POSITIVE` or `SIGNTYPE`, cannot be sent
+nor read: the database does not describe it to the driver, `ORA-17060`
+([#478](https://github.com/rponte/penitent/issues/478)). Penitent refuses it before the call, and so a routine that
+returns one never runs:
+
+<!-- snippet: fixture -->
+```sql
+TYPE box_t IS RECORD (code VARCHAR2(10), items NATURAL);
+TYPE counted_box_t IS RECORD (code VARCHAR2(10), items PLS_INTEGER);
+```
+
+<!-- snippet: record-range-field -->
+```text
+boxOf(String): SHOP.PARCELS_PKG.BOX_T cannot be sent nor read (ORA-17060): its field ITEMS is of an integer subtype with a RANGE, such as NATURAL, POSITIVE or SIGNTYPE, and the database cannot describe such a RECORD to the driver. Declare ITEMS PLS_INTEGER, or build the record in a @PlsqlBlock from scalars, as in declare r PARCELS_PKG.BOX_T; begin r.ITEMS := :items; ... end;
+```
+
+`COUNTED_BOX_T`, the same record with `items PLS_INTEGER`, is read as any other.
+
 ### Attributes the class does not map
 
 A legacy type is often wider than what the application uses: a table of fifty columns, or an attribute of a type
@@ -1263,6 +1318,112 @@ customers.cities(List.of(
   `INDEX BY` declares, or beyond the database's character set, and so are keys the session's `NLS_COMP` and
   `NLS_SORT` make one. One of a RECORD, an OBJECT, a `%ROWTYPE` or a collection is refused so far, as is a RECORD's
   `INDEX BY VARCHAR2` field and one in a block.
+
+### An `INDEX BY` with its keys
+
+An `INDEX BY` keeps its data in its keys, which a `List` would drop: declare a `Map`, `Integer` keys for an
+`INDEX BY PLS_INTEGER` and `String` keys for an `INDEX BY VARCHAR2`
+([#227](https://github.com/rponte/penitent/issues/227)). This `Map<String, V>` is the collection's, which the
+dictionary types: it is not a [JSON document](#as-a-map-or-a-list), whose `Map` is only `Map<String, Object>`.
+
+<!-- snippet: fixture -->
+```sql
+TYPE quantity_by_id_t IS TABLE OF NUMBER INDEX BY PLS_INTEGER;
+TYPE quantity_by_uf_t IS TABLE OF NUMBER INDEX BY VARCHAR2(2);
+
+FUNCTION quantities_by_id RETURN quantity_by_id_t;
+FUNCTION total_by_id(p_quantities quantity_by_id_t) RETURN NUMBER;
+FUNCTION quantities_by_uf RETURN quantity_by_uf_t;
+FUNCTION total_by_uf(p_quantities quantity_by_uf_t) RETURN NUMBER;
+```
+
+<!-- snippet: types/index-by-methods -->
+```java
+Map<Integer, BigDecimal> quantitiesById();                   // QUANTITY_BY_ID_T, INDEX BY PLS_INTEGER
+
+BigDecimal totalById(Map<Integer, BigDecimal> quantities);
+
+Map<String, BigDecimal> quantitiesByUf();                    // QUANTITY_BY_UF_T, INDEX BY VARCHAR2(2)
+
+BigDecimal totalByUf(Map<String, BigDecimal> quantities);
+```
+
+<!-- snippet: types/index-by-calls -->
+```java
+Map<Integer, BigDecimal> byId = stock.quantitiesById();       // {7=3, 42=10}, in the order of its keys
+BigDecimal total = stock.totalById(Map.of(7, ONE, -3, TEN));  // sparse and negative keys, sent as they are
+Map<String, BigDecimal> byUf = stock.quantitiesByUf();       // {AC=3, SP=9}, in Oracle's order of its keys
+```
+
+A key the `INDEX BY` cannot hold is refused before the routine runs, naming the parameter. A `null` one:
+
+<!-- snippet: index-by-null-key -->
+```text
+totalByUf(Map): P_QUANTITIES of SHOP.STOCK_PKG.TOTAL_BY_UF: it is SHOP.STOCK_PKG.QUANTITY_BY_UF_T, INDEX BY VARCHAR2(2), and the Map has a null key, which it cannot hold: give each value a String key
+```
+
+So is a key longer than the `INDEX BY VARCHAR2` declares, one the database's character set cannot hold, and two keys
+the session's `NLS_COMP` and `NLS_SORT` make one, which PL/SQL would keep as a single entry.
+
+### A collection of collections as an attribute
+
+An OBJECT's attribute, a RECORD's field or a `%ROWTYPE`'s column may hold a collection of collections, read and sent
+as a `List<List<T>>` at any depth ([#612](https://github.com/rponte/penitent/issues/612)):
+
+<!-- snippet: fixture -->
+```sql
+CREATE TYPE SHELF_ROW_T AS TABLE OF VARCHAR2(20);
+CREATE TYPE SHELF_ROWS_T AS TABLE OF SHELF_ROW_T;
+CREATE TYPE SHELF_T AS OBJECT (label VARCHAR2(20), shelf_rows SHELF_ROWS_T);
+```
+
+<!-- snippet: types/collection-of-collections-attribute -->
+```java
+@PlsqlType("SHELF_T")
+record Shelf(String label, List<List<String>> shelfRows) {   // SHELF_ROWS_T, a TABLE OF SHELF_ROW_T
+}
+
+Shelf echoShelf(Shelf shelf);
+```
+
+A converter of the innermost elements, as of `List<List<TaxId>>`, is refused: declare `List<List<String>>`, and
+convert in your code ([Converters](converters.md#scalar-values-only)).
+
+### A collection of an evolved type
+
+A type changed by `ALTER TYPE`, as an attribute added, keeps a version of itself for each change. The Oracle driver
+cannot describe a collection declared in a package whose element is such a type, nor a schema collection evolved with
+it by `CASCADE`: it fails with `ORA-01427` whether the collection is sent or read, empty too
+([#653](https://github.com/rponte/penitent/issues/653)). Penitent refuses it before the call, by `validate` too:
+
+<!-- snippet: fixture -->
+```sql
+CREATE TYPE RECIPIENT_T AS OBJECT (name VARCHAR2(30));
+ALTER TYPE RECIPIENT_T ADD ATTRIBUTE (address VARCHAR2(100)) CASCADE;
+
+TYPE recipients_t IS TABLE OF RECIPIENT_T INDEX BY PLS_INTEGER;
+TYPE notice_t IS RECORD (subject VARCHAR2(60), recipients recipients_t);
+```
+
+<!-- snippet: evolved-collection -->
+```text
+sent(Notice): RECIPIENTS of SHOP.NOTICES_PKG.NOTICE_T: SHOP.NOTICES_PKG.RECIPIENTS_T, a collection declared in a package, of SHOP.RECIPIENT_T, cannot be sent nor read: the driver describes such a collection through the database's DBMS_PICKLER, which fails with ORA-01427 when the element is a type evolved by ALTER TYPE, of which the database keeps a version for each change. Take a schema collection of the same element in a routine of the application, CREATE TYPE ... AS TABLE OF the element, and fill this one from it in PL/SQL; or, if it is a field the call does not need, leave it out of the Java type with @PlsqlIgnoreAttributes
+```
+
+A field the call does not need is left out, and the call goes. Oracle's own `DBMS_AQ.MESSAGE_PROPERTIES_T` has such a
+field, `RECIPIENT_LIST`, of `SYS.AQ$_AGENT`, which Oracle evolved:
+
+<!-- snippet: types/evolved-collection-ignored -->
+```java
+@PlsqlIgnoreAttributes(value = "RECIPIENTS", writesNull = true)
+record Subject(String subject) {
+}
+
+String sent(Subject notice);
+```
+
+To send it, take a schema collection of the same element in a package of the application, and fill the field from it
+in PL/SQL, as the demo's `ORDER_NOTICES_PKG` does with `SYS.AQ$_RECIPIENTS`.
 
 ### NULL and an empty collection
 
@@ -1482,6 +1643,31 @@ So leave a cursor column out of the query when the application does not need it.
 into a `List` suits a few rows, as a screen's page. For many, return the child rows from a cursor of their own, with
 their parent's key, ordered by it, or aggregate them into JSON text with `JSON_ARRAYAGG`, read as a `String` or a
 `PlsqlJson`: one cursor, and the driver's tuning on.
+
+## Types Penitent does not carry
+
+A `BFILE`, a `REF` and a `VECTOR`, as a routine's parameter or its return value, are refused by `validate` and before
+the call, naming the way out ([#490](https://github.com/rponte/penitent/issues/490)). A parameter of such a type left
+out of the call, with its `DEFAULT`, is not bound, and does not stop it:
+
+<!-- snippet: fixture -->
+```sql
+FUNCTION photo_size(p_photo BFILE) RETURN NUMBER;
+```
+
+<!-- snippet: bfile-refused -->
+```text
+photoSize(byte[]): P_PHOTO of SHOP.PARCELS_PKG.PHOTO_SIZE is a BFILE, which Penitent does not carry: call the routine from a @PlsqlBlock that names the file with BFILENAME(:dir, :name) to send it, or reads it with DBMS_LOB, as in :result := pkg.routine(BFILENAME(:dir, :name))
+```
+
+A block converts it in PL/SQL, from scalars Penitent carries: `BFILENAME` for a `BFILE`, `REF(t)` and `DEREF` for a
+`REF`, and `TO_VECTOR` and `FROM_VECTOR` for a `VECTOR`:
+
+<!-- snippet: untested -->
+```java
+@PlsqlBlock("begin :result := parcels_pkg.photo_size(bfilename(:dir, :name)); end;")
+BigDecimal photoSize(String dir, String name);
+```
 
 ## XMLTYPE
 

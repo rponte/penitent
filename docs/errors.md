@@ -136,7 +136,17 @@ routine's error, a `PlsqlRoutineRaisedException`, as if the routine checked it o
 | `p_count PLS_INTEGER` | `3_000_000_000L` | `PlsqlRoutineRaisedException`, code `1426`, numeric overflow |
 
 Oracle checks them when it assigns the value, before the routine's first line: the stack shows only `at line 1`. They
-are checked the same way whether the call comes from Java or from PL/SQL.
+are checked the same way whether the call comes from Java or from PL/SQL, and for an `IN OUT` as for an `IN`
+([#484](https://github.com/rponte/penitent/issues/484)).
+
+Oracle's own message, `value or conversion error`, reads as the routine's. Penitent keeps it, and adds that it came from
+the call, before the routine ran, and which arguments were `null`, or that none was, for a value out of the subtype's
+range ([#438](https://github.com/rponte/penitent/issues/438)). For a `null` into a `SIMPLE_INTEGER`:
+
+<!-- snippet: ora-06502-at-the-call -->
+```text
+ORA-06502 came from the call, before SHOP.STOCK_PKG.RESERVE ran: P_QUANTITY was null. A parameter of a NOT NULL subtype, as NATURALN, POSITIVEN, SIMPLE_INTEGER or a SUBTYPE ... NOT NULL of the application's, refuses a null this way, an OUT one too, and the dictionary does not tell such a subtype from its base type, so the call could not be refused before it: send a value, or declare the parameter without NOT NULL.
+```
 
 A RECORD with a field of such a subtype, `NATURAL`, `POSITIVE`, `SIGNTYPE` or another with a `RANGE`, is another
 matter: the database does not describe it to the driver, so Penitent refuses it before the call, with a
