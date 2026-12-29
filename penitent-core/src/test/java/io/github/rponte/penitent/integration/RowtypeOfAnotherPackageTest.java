@@ -59,6 +59,8 @@ class RowtypeOfAnotherPackageTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a cursor's %ROWTYPE of another package of the schema")
 	void of_another_package() {
+		assumeTrue(DATABASE_MAJOR_VERSION >= 12, "Oracle 11.2 lists no package's cursors: a cursor's %ROWTYPE is"
+				+ " refused there, as RowtypeArgumentsTest proves (#685)");
 		Other other = pkg(Other.class);
 		assertThat(other.idOf(new ItemId(6L, "six"))).isEqualTo(6L);
 		PlsqlPackages.validate(other);
@@ -67,6 +69,8 @@ class RowtypeOfAnotherPackageTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a cursor's %ROWTYPE of another package, named through a synonym of it")
 	void through_a_synonym() {
+		assumeTrue(DATABASE_MAJOR_VERSION >= 12, "Oracle 11.2 lists no package's cursors: a cursor's %ROWTYPE is"
+				+ " refused there, as RowtypeArgumentsTest proves (#685)");
 		Others others = pkg(Others.class);
 		assertThat(others.idViaSynonym(new ItemId(8L, "eight"))).isEqualTo(8L);
 	}
@@ -74,6 +78,8 @@ class RowtypeOfAnotherPackageTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a cursor's %ROWTYPE of another schema's package: parameter, return value, OUT and IN OUT, exactly")
 	void of_another_schema() {
+		assumeTrue(DATABASE_MAJOR_VERSION >= 12, "Oracle 11.2 lists no package's cursors: a cursor's %ROWTYPE is"
+				+ " refused there, as RowtypeArgumentsTest proves (#685)");
 		Others others = pkg(Others.class);
 		assertThat(others.labelOf(ROW)).isEqualTo("three");
 		OwnerRow echoed = others.echoRow(ROW);

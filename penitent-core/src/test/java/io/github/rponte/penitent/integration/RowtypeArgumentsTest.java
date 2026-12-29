@@ -1,6 +1,8 @@
 package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -12,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * A {@code %ROWTYPE} where the dictionary names its table, and where it does not (#340, #351). Before 18c, as on
@@ -118,6 +121,7 @@ class RowtypeArgumentsTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a cursor's %ROWTYPE parameter, return value, OUT and IN OUT, on every version (#350)")
 	void a_cursors_on_every_version() {
+		assumeTrue(DATABASE_MAJOR_VERSION >= 12, "Oracle 11.2 lists no package's cursors: see a_cursors_refused_on_11_2");
 		assertThat(cursorRow.idOf(new ItemId(5L, "five"))).isEqualTo(5L);
 		assertThat(cursorRow.echoItemId(new ItemId(2L, "two"))).isEqualTo(new ItemId(2L, "two"));
 		assertThat(cursorRow.newItemId(3)).isEqualTo(new ItemId(3L, "new"));
@@ -128,6 +132,19 @@ class RowtypeArgumentsTest extends OracleIntegrationTest {
 		cursorRow.renamedItemId(renamed);
 		assertThat(renamed.get()).isEqualTo(new ItemId(4L, "renamed four"));
 		PlsqlPackages.validate(cursorRow);
+	}
+
+	@Test
+	@DisplayName("on Oracle 11.2, which lists no package's cursors, a cursor's %ROWTYPE refused, at the call and in"
+			+ " validate, saying so (#451, #685)")
+	void a_cursors_refused_on_11_2() {
+		assumeTrue(DATABASE_MAJOR_VERSION < 12, "from 12.1 on, ALL_PLSQL_TYPES lists a package's cursors");
+		assertThatThrownBy(() -> cursorRow.idOf(new ItemId(5L, "five"))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("P_VALUE is a %ROWTYPE, and Oracle 11.2's dictionary says neither of which table,"
+						+ " view or cursor, nor which cursors a package has")
+				.hasMessageContaining("declare a RECORD type in the package's spec");
+		assertThatThrownBy(() -> PlsqlPackages.validate(cursorRow)).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("nor which cursors a package has");
 	}
 
 	@Test

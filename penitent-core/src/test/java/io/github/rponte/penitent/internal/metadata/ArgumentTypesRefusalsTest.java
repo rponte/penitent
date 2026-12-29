@@ -52,4 +52,24 @@ class ArgumentTypesRefusalsTest {
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageStartingWith("APP.PKG.ROWS is a collection of a %ROWTYPE whose table or cursor");
 	}
+
+	@Test
+	@DisplayName("an argument's %ROWTYPE no table fits is refused saying that 11.2 lists no cursors, not that the package"
+			+ " has none (#685); with the cursors listed, as on 12.2, the refusal says the package has none")
+	void unnamed_rowtype_argument() {
+		RoutineMetadata.Argument unnamed = new RoutineMetadata.Argument(1, "P_VALUE", "PL/SQL RECORD", "IN", null,
+				null, null, false, null);
+
+		assertThatThrownBy(() -> Dictionary.ofShape(unnamed, "APP", "PKG", null, false).compositeType("APP"))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessage("P_VALUE is a %ROWTYPE, and Oracle 11.2's dictionary says neither of which table, view or"
+						+ " cursor, nor which cursors a package has, and the package has no table or view of the same"
+						+ " columns, of the same precision, scale and length, that this user can see, so the driver cannot"
+						+ " bind it: declare a RECORD type in the package's spec, with the same fields, or an OBJECT type,"
+						+ " and use it for this parameter");
+		assertThatThrownBy(() -> Dictionary.ofShape(unnamed, "APP", "PKG", null, true).compositeType("APP"))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageStartingWith("P_VALUE is a %ROWTYPE, and this database's dictionary does not record of which"
+						+ " table, view or cursor, as before Oracle 18c, nor has the package a table, a view or a cursor");
+	}
 }
