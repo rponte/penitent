@@ -270,8 +270,9 @@ never rewrites a block. In a routine, the dictionary says the type, and a `Plsql
 ### Binds have no type of their own
 
 A routine's parameter has its Oracle type in the dictionary, so Penitent converts a value for it in Java, the same on
-every machine ([Types](types.md#a-value-of-another-kind-than-its-oracle-type)). A block's bind has none: Penitent
-sends and reads it as its Java type, and where the block uses it decides. When the two kinds differ, Oracle converts,
+every machine ([Types](types.md#a-value-of-another-kind-than-its-oracle-type)). A block's bind has none, unless it
+[declares one](#a-scalars-oracle-type): Penitent sends and reads it as its Java type, and where the block uses it
+decides. When the two kinds differ, Oracle converts,
 by the session's NLS settings, which the driver takes from the JVM's locale. The same block then answers differently
 on another machine:
 

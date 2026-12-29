@@ -154,8 +154,11 @@ A version that takes a type Penitent does not send, such as a `BFILE` or an `XML
 no version fits through the types it sends. That is how `DBMS_LOB.GETLENGTH` and `SUBSTR` take a `String` as a
 `CLOB` and a `byte[]` as a `BLOB`, and how `DBMS_AQ.ENQUEUE` takes a `byte[]` as a `RAW` and a `Map` as `JSON`,
 instead of being refused because their `BFILE` or `XMLTYPE` version fits as well. A routine whose only version takes
-a `BFILE` is still called, and the database says whether it takes the value. One that takes an `XMLTYPE` is refused,
-by `validate` and before the call, as an `XMLTYPE` is everywhere: see [XMLTYPE](types.md#xmltype).
+a `BFILE`, a `REF` or a `VECTOR` is refused, by `validate` and before the call, as is one that takes an `XMLTYPE`:
+Penitent carries none of them ([#490](https://github.com/rponte/penitent/issues/490)). See
+[Types Penitent does not carry](types.md#types-penitent-does-not-carry) and [XMLTYPE](types.md#xmltype) for the
+blocks that convert them. A parameter of such a type left out, with its `DEFAULT`, is not bound, and does not stop the
+call.
 
 ## `OUT` and `IN OUT` parameters
 

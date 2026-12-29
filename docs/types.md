@@ -152,9 +152,10 @@ the database character set is not UTF8 or AL32UTF8", a `中` becoming a `?` with
 - **The stubs of `penitent-test`** write the text as a national literal and record it as its own bytes, so that
   `verify` tells `'中'` from `'日'` in any database.
 
-Two things Penitent cannot do for you: a [block's](anonymous-blocks.md) bind declares no type, and is sent in the
+Two things Penitent cannot do for you: a [block's](anonymous-blocks.md) bind that declares no type is sent in the
 database's character set, so that a national text passed through a block to an `NVARCHAR2` goes through it, and is
-refused there if the set cannot hold it (see below); and a national character set `UTF8`, deprecated by Oracle, is not
+refused there if the set cannot hold it (see below), unless the bind declares the national type, as
+`@PlsqlType("NVARCHAR2(10)")` ([#602](https://github.com/rponte/penitent/issues/602)): then it goes as one; and a national character set `UTF8`, deprecated by Oracle, is not
 measured.
 
 ### A character the database's character set cannot hold
@@ -1248,8 +1249,9 @@ customers.cities(List.of(
   `TreeMap` for a `SortedMap`. Sent as an `IN` or an `IN OUT`, a `Map` goes at its keys, and a `List<T>` or an array
   from index 1, as a `TABLE OF` is numbered; `null` as an empty one, since an `INDEX BY` is never `NULL` in PL/SQL. The
   driver carries the keys, read and sent through a `Map` ([#643](https://github.com/rponte/penitent/issues/643)). One of
-  `DATE` or `TIMESTAMP` is read into a `java.sql.Timestamp`, not a `LocalDateTime`, a `LocalDate`, a `String` or a
-  `java.sql.Date`, which the driver gives as `null` there ([#639](https://github.com/rponte/penitent/issues/639)). A
+  `DATE` or `TIMESTAMP` is read into a `java.sql.Timestamp`: a `LocalDateTime`, a `LocalDate`, a `String` and a
+  `java.sql.Date` are refused, by `validate` and before the call. The driver gives the first two as `null` there, and
+  the other two only through the JVM's time zone ([#639](https://github.com/rponte/penitent/issues/639)). A
   RECORD's `INDEX BY` field is read and sent the same way, a `null` one as an empty one; a
   [block](anonymous-blocks.md) reads one into a `List` and sends none. See the
   [roadmap](roadmap.md#writing-index-by-and-its-keys).

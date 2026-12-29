@@ -431,9 +431,8 @@ SHOP.FREIGHTS.REGISTER(FreightItem[id=1, uf=SP]) was expected 1 time in this tes
 
 - **Matched with `any()` only, so far:** an `IN OUT` of a composite; an object type that is not `FINAL`, whose value
   may be of a subtype the JSON would not show; and a type with an attribute, a field or an element the mocks do not
-  write, as an `XMLTYPE`, a `REF`, a `JSON` or a `ROWID`. Such an argument is recorded as `(not recorded)`. A routine
-  taking an `INDEX BY` cannot be stubbed through an interface, as the core does not send one
-  ([#227](https://github.com/rponte/penitent/issues/227)).
+  write, as an `XMLTYPE`, a `REF`, a `JSON` or a `ROWID`. Such an argument is recorded as `(not recorded)`. An `INDEX BY`
+  is matched by its keys and values ([#227](https://github.com/rponte/penitent/issues/227)): see below.
 - **A class with `@PlsqlIgnoreAttributes`** is matched but for the attributes it ignores, at any depth, nested or in
   a collection: the class says nothing of them, so the comparison does not either
   ([#322](https://github.com/rponte/penitent/issues/322)).
@@ -602,8 +601,10 @@ For an `IN OUT`, in a stub and in `verify`:
   [Attributes the class does not map](types.md#attributes-the-class-does-not-map).
 - **A `RECORD`, a `%ROWTYPE` and an `INDEX BY`:** PL/SQL has no constructor for these, so the stub writes a qualified
   expression: a `RECORD` as `"SHOP"."FREIGHTS"."QUOTE_T"('CE', 24.9)`, in the order of its fields, whatever the
-  order of the Java ones; an `INDEX BY` with named indexes from 1, `"SHOP"."FREIGHTS"."IDS_T"(1 => 10, 2 =>
-  20)`, which Java reads back as the same `List`; and a `%ROWTYPE` as a `RECORD` of the table's columns, which the
+  order of the Java ones; an `INDEX BY` with its keys, `"SHOP"."FREIGHTS"."IDS_T"(1 => 10, 2 => 20)`, from a
+  `List` at keys from 1 or from a `Map<Integer, V>` at its own, sparse or negative, which Java reads back as it was
+  given, a stub setting an `OUT` too, and matched by its keys and values, in their order
+  ([#227](https://github.com/rponte/penitent/issues/227)); and a `%ROWTYPE` as a `RECORD` of the table's columns, which the
   mocks declare in the test's edition and Oracle assigns to the `%ROWTYPE`. An `INDEX BY VARCHAR2` of a scalar is
   written with its keys, `"SHOP"."FREIGHTS"."QTY_BY_UF_T"('AC' => 3, 'SP' => 9)`, and matched by its keys and values;
   one of a RECORD, an OBJECT or a `%ROWTYPE` is refused, as a call would refuse it. The [compatibility page](compatibility.md#not-measured) lists what the tests of this do not
