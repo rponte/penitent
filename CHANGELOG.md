@@ -6,6 +6,22 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Upgrading from 0.38.0
+
+1. A number beyond a `NUMBER(p,s)` that an attribute of an OBJECT, a field of a RECORD, a column of a `%ROWTYPE`, a
+   collection's element or a block's `@PlsqlType` declares is refused before the call, and by a stub of
+   `penitent-test` it matches ([#659](https://github.com/rponte/penitent/issues/659)): `1.555` into a
+   `NUMBER(10,2)`, `123456789.5` too, and `12345` into a `NUMBER(5,-2)`. It reached the routine whole, to be rounded
+   or refused where the routine stored it. Round it in Java as it is meant, with `setScale` and a `RoundingMode`.
+   Trailing zeros, a parameter and a `FLOAT(b)` go as before.
+
+### Changed
+
+- A number beyond a declared `NUMBER(p,s)` is refused before the call, naming the point and its declaration
+  ([#659](https://github.com/rponte/penitent/issues/659)), as a text longer than its attribute is (#431). Measured on
+  26ai, `1.555` and `123456789.5` reached a composite's `NUMBER(10,2)` whole, and a block's `NUMBER(10,2)` variable
+  rounded `1.555` to `1.56`, silently.
+
 ### Fixed
 
 - A `@PlsqlBlock`'s `java.sql.Clob` or `java.sql.Blob`, a parameter or `:result`, is bound, registered and read as a

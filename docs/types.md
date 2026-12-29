@@ -239,6 +239,27 @@ was ever cut: the value was refused or arrived whole.
 A parameter has no length PL/SQL holds it to: a `customers.code%TYPE` parameter takes a longer value, and so does
 Penitent. Where the driver still refuses a value with `ORA-17072`, Penitent keeps its code and says what it means.
 
+A number beyond a `NUMBER(p,s)` that an attribute of an OBJECT, a field of a RECORD, a column of a `%ROWTYPE`, a
+collection's element or a block's `@PlsqlType` declares is refused before the call too
+([#659](https://github.com/rponte/penitent/issues/659)):
+
+| Declared | Goes | Refused |
+|---|---|---|
+| `NUMBER(10,2)` | `1.55`, `1.5500`, trailing zeros losing nothing; up to 8 digits before the point | `1.555`, which needs a scale of 3; `123456789.5`, 9 digits before the point |
+| `NUMBER(5)` | up to 5 digits | `123456`; a fraction, as before |
+| `NUMBER(5,-2)` | multiples of 100, up to 7 digits | `12345`, which Oracle would round to `12300` |
+| `NUMBER`, `FLOAT(b)` | any value | nothing: a `FLOAT`'s precision is binary, and is not checked |
+
+Measured on 26ai, such a value reached the routine whole, `1.555` and `123456789.5` alike: the routine held a value
+its own type says it cannot hold, which Oracle rounds where it is stored or assigned, or refuses there with
+`ORA-01438` or `ORA-06502`, far from where it was sent. A block's variable declared `NUMBER(10,2)` rounded `1.555` to
+`1.56`, silently. The message names the point, its declaration and the value, as `AMOUNT of SHOP.ORDER_T is a
+NUMBER(10,2), and 1.555 needs a scale of 3, beyond its 2: Oracle would round it, silently, where it is stored or
+assigned. Round it in Java as it is meant, as value.setScale(2, RoundingMode.HALF_UP)`. A `double` is checked by
+the decimal it goes as, `1.555` by its shortest text. A parameter keeps no precision in PL/SQL, so it takes any
+number, as Oracle's PL/SQL Language Reference says of a subtype's: "the actual parameter inherits the range of the
+subtype, but not the precision or scale".
+
 When a value is refused, state its format, one of these ways, best first:
 
 1. **The Java type of the Oracle type:** a `BigDecimal` or a `Long` for a number, a `LocalDate` for a `DATE`, a
