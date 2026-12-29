@@ -20,6 +20,7 @@ import javax.sql.DataSource;
 
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlSettings;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 import io.github.rponte.penitent.internal.convert.JsonCodec;
 import io.github.rponte.penitent.internal.convert.CompositeType;
 import io.github.rponte.penitent.internal.metadata.Dictionary;
@@ -72,6 +73,12 @@ public final class MockSession implements RowTypes {
 	 */
 	private boolean qualifiedExpressions;
 
+	/**
+	 * Whether a LOB the stub makes reaches the caller in an {@code INDEX BY}, from Oracle 18c on: below, Oracle frees it
+	 * as it hands the {@code INDEX BY} back, so such a stub is refused (#678).
+	 */
+	private boolean readsLobsOfIndexBy = true;
+
 	/** Whether the mocks reset the packages' state as they enter the edition, where it crosses editions (#388). */
 	private boolean resetsPackageState;
 
@@ -120,6 +127,7 @@ public final class MockSession implements RowTypes {
 			io.github.rponte.penitent.internal.dialect.OracleDialect dialect =
 					io.github.rponte.penitent.internal.dialect.Session.of(connection).dialect();
 			qualifiedExpressions = dialect.hasQualifiedExpressions();
+			readsLobsOfIndexBy = dialect.readsLobsOfIndexBy();
 			sameDocument = JsonDocuments.sameDocument(!dialect.readsJsonClobWhole());
 			resetsPackageState = !dialect.keepsPackageStateAcrossEditions();
 			defaultEdition = single(connection,
@@ -395,12 +403,16 @@ public final class MockSession implements RowTypes {
 		Method method = invocation.method();
 		try (Connection connection = connection()) {
 			if (returns) {
-				action = new Stub.Return(literal(handler.encodeReturn(method, ((Stub.Return) action).value(),
-						connection), routine.returnValue().orElseThrow(), connection), true);
+				RoutineMetadata.Argument returned = routine.returnValue().orElseThrow();
+				action = new Stub.Return(literal(lobsHandedBack(handler.encodeReturn(method,
+						((Stub.Return) action).value(), connection), returned, "the return value of " + routine
+								.qualifiedName()), returned, connection), true);
 			}
 			for (int i : outs) {
-				matchers.set(i, new Matcher.Out(literal(handler.encodeParameter(method, i,
-						((Matcher.Out) matchers.get(i)).value(), connection), routine.parameters().get(i), connection)));
+				RoutineMetadata.Argument out = routine.parameters().get(i);
+				matchers.set(i, new Matcher.Out(literal(lobsHandedBack(handler.encodeParameter(method, i,
+						((Matcher.Out) matchers.get(i)).value(), connection), out, out.name() + " of "
+								+ routine.qualifiedName()), out, connection)));
 			}
 			Parameter[] javaParameters = method.getParameters();
 			for (int i : equals) {
@@ -428,14 +440,55 @@ public final class MockSession implements RowTypes {
 										i, inOut.cameIn(), connection), routine.parameters().get(i), connection),
 										routine.parameters().get(i)),
 						inOut.goesOut() == null ? null
-								: literal(handler.encodeParameter(method, i, inOut.goesOut(), connection),
-										routine.parameters().get(i), connection)));
+								: literal(lobsHandedBack(handler.encodeParameter(method, i, inOut.goesOut(), connection),
+										routine.parameters().get(i), routine.parameters().get(i).name() + " of "
+												+ routine.qualifiedName()), routine.parameters().get(i), connection)));
 			}
 		} catch (SQLException e) {
 			throw new IllegalStateException("failed to write the stub of " + routine.qualifiedName() + " as PL/SQL: "
 					+ e.getMessage(), e);
 		}
 		return new Stub(new Invocation(invocation.mock(), method, List.copyOf(matchers)), action);
+	}
+
+	/**
+	 * {@code encoded}, a value the stub hands back in {@code argument}, as it is; refused below Oracle 18c if it is an
+	 * {@code INDEX BY} holding a LOB, which the stub makes in the call and Oracle frees as it hands the {@code INDEX BY}
+	 * back: the call could never read it, and now and then the database kills the session as it frees it, with
+	 * ORA-00600 [kghufree_06] (#678). A null LOB is none, and goes.
+	 */
+	private Object lobsHandedBack(Object encoded, RoutineMetadata.Argument argument, String where) throws SQLException {
+		if (!readsLobsOfIndexBy && argument.isIndexBy() && holdsLob(encoded)) {
+			throw new PlsqlMappingException(where + ": Oracle before 18c frees a LOB an INDEX BY holds, a CLOB, an"
+					+ " NCLOB, a BLOB or an OBJECT's attribute, as it hands the INDEX BY back, and a stub makes each LOB it"
+					+ " returns: the call would fail reading it, and now and then the database kills the session freeing"
+					+ " it. Stub the LOBs as null, or run this test on Oracle 18c or later");
+		}
+		return encoded;
+	}
+
+	/** Whether {@code value}, as the core encoded it, holds a LOB that is not null, at any depth. */
+	private static boolean holdsLob(Object value) throws SQLException {
+		if (value instanceof java.sql.Clob || value instanceof java.sql.Blob) {
+			return true;
+		}
+		if (value instanceof io.github.rponte.penitent.internal.driver.IndexByText.Sent sent) {
+			return holdsLob(sent.values());
+		}
+		if (value instanceof java.sql.Struct struct) {
+			for (Object attribute : struct.getAttributes()) {
+				if (holdsLob(attribute)) {
+					return true;
+				}
+			}
+		} else if (value instanceof java.sql.Array array && array.getArray() instanceof Object[] elements) {
+			for (Object element : elements) {
+				if (holdsLob(element)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/**
