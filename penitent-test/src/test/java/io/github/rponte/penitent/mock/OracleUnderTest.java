@@ -104,14 +104,18 @@ abstract class OracleUnderTest {
 				statement.execute("DROP EDITION \"" + edition + "\" CASCADE");
 			}
 			String ours = connection.getMetaData().getDatabaseMajorVersion() >= 12 ? "oracle_maintained = 'N'" : "1 = 1";
+			// the users first, and then their public synonyms: Oracle 11.2 refuses to drop the synonym of a type that
+			// another user's types depend on, with ORA-22933, until that user is gone (#684)
+			List<String> synonyms = new ArrayList<>();
 			for (String user : query(statement, "SELECT username FROM dba_users WHERE " + ours
 					+ " AND (username LIKE 'PENITENT\\_IT\\_%' ESCAPE '\\'"
 					+ " OR username IN ('ERP_APP', 'ERP_OTHER', 'APP_USER'))")) {
-				for (String synonym : query(statement, "SELECT synonym_name FROM dba_synonyms WHERE owner = 'PUBLIC'"
-						+ " AND table_owner = '" + user + "'")) {
-					statement.execute("DROP PUBLIC SYNONYM \"" + synonym + "\"");
-				}
+				synonyms.addAll(query(statement, "SELECT synonym_name FROM dba_synonyms WHERE owner = 'PUBLIC'"
+						+ " AND table_owner = '" + user + "'"));
 				statement.execute("DROP USER \"" + user + "\" CASCADE");
+			}
+			for (String synonym : synonyms) {
+				statement.execute("DROP PUBLIC SYNONYM \"" + synonym + "\"");
 			}
 			String tablespace = query(statement, "SELECT property_value FROM database_properties"
 					+ " WHERE property_name = 'DEFAULT_PERMANENT_TABLESPACE'").get(0);
