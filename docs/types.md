@@ -869,8 +869,9 @@ and by name, and with a `Map` or a `List` too. Drivers 21 and later bind the typ
       @PlsqlBlock("begin :result := fixture_json.length_of(JSON(:doc)); end;")
       BigDecimal lengthOf(String doc);
 
-      // return value: the JSON becomes text in the database, with JSON_SERIALIZE
-      @PlsqlBlock("begin :result := JSON_SERIALIZE(fixture_json.echo(JSON(:doc)) RETURNING CLOB); end;")
+      // return value: the JSON becomes text in the database, with JSON_SERIALIZE, of any size as a CLOB
+      @PlsqlBlock(value = "begin :result := JSON_SERIALIZE(fixture_json.echo(JSON(:doc)) RETURNING CLOB); end;",
+              resultType = "CLOB")
       String echo(String doc);
 
       // OUT: into a JSON variable of the block, then as text
@@ -886,9 +887,10 @@ and by name, and with a `Map` or a `List` too. Drivers 21 and later bind the typ
   }
   ```
 
-  It works with every driver. A document of any size goes in, but a block's `:result` is a `VARCHAR2`, so a
-  document above 32,767 bytes that comes back fails with `ORA-06502`: only the JSON type of drivers 21 and later
-  brings back a larger one.
+  It works with every driver, and a document of any size goes in. A block's `:result` is a `VARCHAR2` unless it
+  declares another type, so a document above 32,767 bytes comes back only as a `CLOB`, with `resultType = "CLOB"`,
+  as `echo` declares it; without it, it fails with `ORA-06502`
+  ([A scalar's Oracle type](anonymous-blocks.md#a-scalars-oracle-type)).
 
 ### Moving between drivers and databases
 

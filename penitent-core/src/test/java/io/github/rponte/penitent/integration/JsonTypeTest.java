@@ -84,8 +84,9 @@ class JsonTypeTest extends OracleIntegrationTest {
 		@PlsqlBlock("begin :result := fixture_json.length_of(JSON(:doc)); end;")
 		BigDecimal lengthOf(String doc);
 
-		// return value: the JSON becomes text in the database, with JSON_SERIALIZE
-		@PlsqlBlock("begin :result := JSON_SERIALIZE(fixture_json.echo(JSON(:doc)) RETURNING CLOB); end;")
+		// return value: the JSON becomes text in the database, with JSON_SERIALIZE, of any size as a CLOB
+		@PlsqlBlock(value = "begin :result := JSON_SERIALIZE(fixture_json.echo(JSON(:doc)) RETURNING CLOB); end;",
+				resultType = "CLOB")
 		String echo(String doc);
 
 		// OUT: into a JSON variable of the block, then as text
@@ -249,13 +250,12 @@ class JsonTypeTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("through a block, a large document goes in, but a :result above 32,767 bytes fails: the block registers it"
-			+ " as a VARCHAR2")
-	void through_blocks_result_up_to_32k() {
+	@DisplayName("through a block, a large document goes in, and comes back whole as a :result declared a CLOB (#135)")
+	void through_blocks_large_result() {
 		String large = "{\"text\":\"" + "z".repeat(50_000) + "\"}";
 		JsonThroughBlocks blocks = pkg(JsonThroughBlocks.class);
 		assertThat(blocks.lengthOf(large)).isEqualByComparingTo(String.valueOf(large.length()));
-		assertThatThrownBy(() -> blocks.echo(large)).hasMessageContaining("ORA-06502");
+		assertThat(blocks.echo(large)).isEqualTo(large);
 	}
 
 	private Json jsonWithDriver19() {
