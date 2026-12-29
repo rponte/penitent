@@ -28,7 +28,9 @@ public final class ScalarSpelling {
 	private static final Set<String> PLAIN = Set.of("CLOB", "NCLOB", "BLOB", "BINARY_DOUBLE", "BINARY_FLOAT",
 			"PLS_INTEGER", "BINARY_INTEGER", "SIMPLE_INTEGER", "INTEGER", "INT", "SMALLINT", "NATURAL", "NATURALN",
 			"POSITIVE", "POSITIVEN", "SIGNTYPE", "REAL", "DOUBLE PRECISION", "DATE", "BOOLEAN", "JSON", "LONG",
-			"LONG RAW", "ROWID", "UROWID");
+			"LONG RAW", "ROWID", "UROWID",
+			// Oracle's, which Penitent does not carry: named, so that the refusal says so (#490)
+			"BFILE");
 
 	private static final Pattern SIZE = Pattern.compile("\\(\\s*(\\d+)\\s*(BYTE|CHAR)?\\s*\\)");
 
@@ -54,6 +56,10 @@ public final class ScalarSpelling {
 		String name = (open < 0 ? text : text.substring(0, open)).strip();
 		if (PLAIN.contains(text)) {
 			return OracleScalar.of(text);
+		}
+		if (name.equals("VECTOR")) {
+			// with its dimensions and format, or none: a type Penitent does not carry (#490)
+			return OracleScalar.of("VECTOR");
 		}
 		if (SIZED.contains(name)) {
 			if (open < 0) {

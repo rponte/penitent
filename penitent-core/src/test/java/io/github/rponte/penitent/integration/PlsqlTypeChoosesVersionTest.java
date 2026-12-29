@@ -124,6 +124,10 @@ class PlsqlTypeChoosesVersionTest extends OracleIntegrationTest {
 		@PlsqlRoutine("PUT_LINE")
 		void putLineNamed(@PlsqlType("CHOICE_NAMES_T") String a);
 
+		/** A scalar's type, as a block declares one (#602): a routine's comes from the dictionary. */
+		@PlsqlRoutine("PUT_LINE")
+		void putLineScalar(@PlsqlType("VARCHAR2(10)") String a);
+
 		void getLines(@PlsqlType("DBMSOUTPUT_LINESARRAY") PlsqlOut<List<String>> lines, PlsqlOut<Integer> numlines);
 	}
 
@@ -253,6 +257,11 @@ class PlsqlTypeChoosesVersionTest extends OracleIntegrationTest {
 		assertThatThrownBy(() -> pkg(DbmsOutput.class).putLineNamed("a"))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("@PlsqlType(\"CHOICE_NAMES_T\")")
+				.hasMessageContaining("not a scalar");
+		// a scalar's spelling, which a block's scalar declares (#602), is no routine's: the dictionary says its type
+		assertThatThrownBy(() -> pkg(DbmsOutput.class).putLineScalar("a"))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("@PlsqlType(\"VARCHAR2(10)\")")
 				.hasMessageContaining("not a scalar");
 	}
 

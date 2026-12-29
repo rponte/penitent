@@ -366,12 +366,51 @@ final class BlockCall {
 	}
 
 	/**
+	 * Fails if {@code declared}, which names no scalar type, cannot name a composite or a collection either (#602): a
+	 * name in parentheses, which only a scalar's spelling has, as {@code VARCHAR3(10)}; or, held by a scalar of Java,
+	 * a name the dictionary has no type of, as a misspelled scalar's {@code VARCHAR3}. A type the dictionary has, held
+	 * by a scalar, is left to the composite's own refusal, which says to declare its record.
+	 */
+	private void requireNameOfAType(Where where, String declared, Class<?> javaType, Connection connection) {
+		String name = declared.strip();
+		if (name.indexOf('(') >= 0 && name.indexOf('"') < 0) {
+			throw new PlsqlMappingException(where.shown() + ": " + name + " is no Oracle type: a scalar's is spelled as"
+					+ " PL/SQL spells it, as VARCHAR2(10) or NUMBER(10,2), and a composite's or a collection's is a name,"
+					+ " without parentheses");
+		}
+		boolean scalar = !JavaProperties.isComposite(javaType) && !Collection.class.isAssignableFrom(javaType)
+				&& !(javaType.isArray() && javaType != byte[].class) && !Map.class.isAssignableFrom(javaType);
+		if (!scalar || name.toUpperCase(java.util.Locale.ROOT).endsWith("%ROWTYPE")
+				|| name.equalsIgnoreCase(BlockMetadata.CURSOR_TYPE)) {
+			return;
+		}
+		BlockMetadata.DeclaredType type = new SessionTypes(types, connection).of(declared);
+		io.github.rponte.penitent.internal.convert.CompositeType composite = type.composite();
+		boolean known = type.isCollection() || composite != null && types.descriptions().typecode(
+				new io.github.rponte.penitent.internal.metadata.TypeDescription.TypeName(composite.schema(),
+						composite.container(), composite.simpleName()), types.dictionary(connection)).isPresent();
+		if (!known) {
+			throw new PlsqlMappingException(where.shown() + " is declared as " + name + ", which is no scalar type as"
+					+ " PL/SQL spells it, as VARCHAR2(10), NUMBER or CLOB, nor a type the dictionary has: spell its"
+					+ " Oracle type, or name the composite or the collection it is");
+		}
+	}
+
+	/**
 	 * A scalar declared with its Oracle type (#602): the Java type must be one that type takes, sent if
 	 * {@code sent}, read if {@code read}, as a routine's parameter of that type is checked before the call; and a
 	 * {@code JSON}, the database must have.
 	 */
 	private void requireScalarToFit(Where where, OracleScalar scalar, Class<?> javaType, boolean sent, boolean read,
 			Connection connection) {
+		String base = scalar.type();
+		if (base.equals("VECTOR") || base.equals("BFILE")) {
+			// as a routine's parameter of either is refused (#490)
+			throw new PlsqlMappingException(where.shown() + " is declared as " + base + ", which Penitent does not"
+					+ " carry: declare the type the block converts it from, as a CLOB with "
+					+ (base.equals("VECTOR") ? "TO_VECTOR(:x) to send it and FROM_VECTOR(...) to read it"
+							: "BFILENAME(:dir, :name) to name the file, or DBMS_LOB to read it"));
+		}
 		OracleType type = OracleType.of(scalar);
 		String unknown = TextConversions.unknownRefusal(scalar, javaType, ConverterLookup.javaTypes(types.converters()));
 		if (unknown != null) {
@@ -420,6 +459,7 @@ final class BlockCall {
 				requireScalarToFit(result, scalar, applied == null || applied.elementWise() ? ReturnType.of(method)
 						: applied.databaseType(), false, true, connection);
 			} else if (!metadata.resultType().isBlank()) {
+				requireNameOfAType(result, metadata.resultType(), ReturnType.of(method), connection);
 				BlockMetadata.DeclaredType declared = sessionTypes.of(metadata.resultType());
 				requireResultToFit(method, metadata, declared);
 				requireIndexByReadable(":result", declared, ReturnType.genericOf(method));
@@ -448,6 +488,7 @@ final class BlockCall {
 				requireScalarToFit(where, scalar, sent, true, output, connection);
 			} else if (declared != null && output) {
 				// what an output sends, when it holds a value, is checked as it is sent: see bindOutput
+				requireNameOfAType(where, declared, carriedClassOf(parameter), connection);
 				BlockMetadata.DeclaredType type = sessionTypes.of(declared);
 				requireParameterToFit(name, type, carriedClassOf(parameter), carriedTypeOf(parameter));
 				requireIndexByReadable("parameter " + name, type, carriedTypeOf(parameter));
@@ -458,6 +499,7 @@ final class BlockCall {
 						+ " sends: open it in the block, as in declare c sys_refcursor; begin open c for select ...; end;,"
 						+ " or send the rows as a TABLE OF collection and open the cursor over table(:rows)");
 			} else if (declared != null) {
+				requireNameOfAType(where, declared, parameter.getType(), connection);
 				BlockMetadata.DeclaredType type = sessionTypes.of(declared);
 				requireParameterToFit(name, type, parameter.getType(), parameter.getParameterizedType());
 				requireKeysCarried("parameter " + name, type);
