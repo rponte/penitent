@@ -99,15 +99,13 @@ libraries out of the core's test classpath. The scenarios to measure first:
 - A routine's own `COMMIT` inside an XA transaction, which Oracle is expected to refuse with `ORA-02089`, unlike plain
   JDBC, where it commits everything before it.
 
-### Writing `INDEX BY` and its keys
+### `INDEX BY VARCHAR2` of composites
 
-An `INDEX BY PLS_INTEGER` at the top of a call, a return value, an `OUT`, an `IN` or an `IN OUT`, is read and sent with
-its keys, as a `Map<Integer, V>`, or from index 1 as a `List<T>`
-([#227](https://github.com/rponte/penitent/issues/227)): the driver carries the keys itself, through a `Map`
-([#643](https://github.com/rponte/penitent/issues/643)). A RECORD's `INDEX BY` field too, sent whole, as
-`RECIPIENT_LIST` of `DBMS_AQ.MESSAGE_PROPERTIES_T`. An `INDEX BY VARCHAR2` of a scalar too, as a `Map<String, V>`,
-through an anonymous block that fills it from two `DBMS_SQL` tables, its keys and its values. One more step, to
-decide:
+An `INDEX BY PLS_INTEGER` is read and sent with its keys, as a `Map<Integer, V>`, at the top of a call and as a
+RECORD's field ([#227](https://github.com/rponte/penitent/issues/227), [#643](https://github.com/rponte/penitent/issues/643)),
+and an `INDEX BY VARCHAR2` of a scalar as a `Map<String, V>`, through an anonymous block that fills it from two
+`DBMS_SQL` tables: see [An `INDEX BY` with its keys](types.md#an-index-by-with-its-keys). One more step, to decide
+([#652](https://github.com/rponte/penitent/issues/652)):
 
 - An `INDEX BY VARCHAR2` of composites, a RECORD, an OBJECT or a `%ROWTYPE`: its values by a collection of that
   element the application declares, by a `DBMS_SQL` table for each scalar field, as jOOQ documents doing, or by a

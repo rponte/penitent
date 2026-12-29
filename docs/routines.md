@@ -150,6 +150,9 @@ when the interface binds by position and the versions name their parameters diff
 overloaded, `@PlsqlType` on a parameter has nothing to choose, so it is checked: a type that is not the argument's is
 refused.
 
+A `null` picks the version its Java type does: a `null` `Integer` runs the `PLS_INTEGER` version beside a `VARCHAR2`
+or a `DATE` one ([#488](https://github.com/rponte/penitent/issues/488)); declare a `String` for the `VARCHAR2` one.
+
 A version that takes a type Penitent does not send, such as a `BFILE` or an `XMLTYPE`, is chosen only when
 no version fits through the types it sends. That is how `DBMS_LOB.GETLENGTH` and `SUBSTR` take a `String` as a
 `CLOB` and a `byte[]` as a `BLOB`, and how `DBMS_AQ.ENQUEUE` takes a `byte[]` as a `RAW` and a `Map` as `JSON`,
@@ -341,7 +344,7 @@ call and in [`validate`](validation.md), instead of passing without a word.
 | | Decides | Checked |
 |---|---|---|
 | `@PlsqlParam` | a block's `:name`; a routine's parameter [by name](#binding-by-name), and so the version of an overload whose versions name their parameters differently | a routine bound by position: it must name the parameter at its position, in the version the types chose |
-| `@PlsqlType` | a block's parameter type; the version of an overload that differs in a collection or a composite | a routine that is not overloaded; a composite's class |
+| `@PlsqlType` | a block's parameter type, a scalar's too, as `VARCHAR2(10)`; the version of an overload that differs in a collection or a composite | a routine that is not overloaded; a composite's class |
 
 Which one, by what you need:
 
@@ -354,6 +357,7 @@ Which one, by what you need:
 | a block's parameter that is a collection or a composite | `@PlsqlType` on the parameter |
 | a class that stands for an OBJECT or a RECORD | [`@PlsqlType` on the class](types.md#composite-types) |
 | a block's result that is a collection or a composite | `resultType` of [`@PlsqlBlock`](anonymous-blocks.md) |
+| a block's scalar checked, registered and read by its Oracle type, as `VARCHAR2(10)` or a `CLOB` `:result` | `@PlsqlType` on the parameter, `resultType` for `:result`: see [A scalar's Oracle type](anonymous-blocks.md#a-scalars-oracle-type) |
 | an overload whose versions differ in their parameters' names | `@PlsqlParam` with `bind = PlsqlBind.BY_NAME` |
 | an overload whose versions differ in a collection or a composite | `@PlsqlType` on the parameter |
 | an overload whose versions differ in scalars only | neither: the Java type, or a [`@PlsqlBlock`](anonymous-blocks.md) |

@@ -67,7 +67,8 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * method.
  *
  * <p>A composite or collection parameter declares its Oracle type with {@link PlsqlType}, on the
- * parameter or, for a composite, on its class.
+ * parameter or, for a composite, on its class. A scalar may declare its own, as {@code VARCHAR2(10)}, to be checked,
+ * registered and read by it, as a routine's parameter of that type is; without one, it goes by its Java type.
  *
  * <p>A {@link io.github.rponte.penitent.json.PlsqlJson}, as a parameter or in {@code :result}, is Oracle's
  * {@code JSON} type, from 21c on, with driver 21 or later; elsewhere it is refused before the call. A {@code Map} says
@@ -86,8 +87,8 @@ public @interface PlsqlBlock {
 	String value();
 
 	/**
-	 * The Oracle name of the type of {@code :result}, when it is a composite type or a collection: the
-	 * block has no dictionary entry to take it from. It is one of {@code TYPE}, {@code PACKAGE.RECORD} or
+	 * The Oracle name of the type of {@code :result}, when it is a composite type or a collection, or, for a scalar,
+	 * the type the block holds it in, as {@code CLOB}: the block has no dictionary entry to take it from. It is one of {@code TYPE}, {@code PACKAGE.RECORD} or
 	 * {@code TABLE%ROWTYPE}, resolved in the session's schema, and the dictionary says whether it is a
 	 * collection, which becomes a {@code List<T>}.
 	 *

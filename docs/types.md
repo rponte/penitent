@@ -52,7 +52,7 @@ would get 9007199254740992 instead, silently: send a Double, as value.doubleValu
 or declare it a NUMBER in PL/SQL, if it is the application's`. A `Double` to a `BINARY_DOUBLE` and a `Float` to
 either always go, `NaN` and the infinities too, and a `BINARY_FLOAT` takes the `Double` whose shortest decimal it
 holds, as `0.1`, but not `1e300`, which it would get as an infinity. Read into an integer type, a `Long`, an
-`Integer` or a `BigInteger`, a whole value is the one the type holds, 2⁶⁰ as `1152921504606846976`, on every path
+`Integer`, a `Short`, a `Byte` or a `BigInteger`, a whole value is the one the type holds, 2⁶⁰ as `1152921504606846976`, on every path
 ([#520](https://github.com/rponte/penitent/issues/520)); read into a `BigDecimal`, it is its shortest decimal, `0.1`
 as `0.1`.
 
@@ -134,7 +134,7 @@ length of the bind, 32,767 characters, and pads it to that as soon as the routin
 | an `OUT` read as a `Character`, an enum or with `@PlsqlBoolean` | `'x'`, `CE`, `true` | converted after the blanks are off |
 
 In an [anonymous block](anonymous-blocks.md), a bind passed straight to a routine's `OUT CHAR` comes back with its
-32,767 characters: the block declares no type, and Penitent cannot tell a `CHAR` from a `VARCHAR2`. Take the blanks
+32,767 characters: a bind that declares no type tells Penitent nothing of a `CHAR` or a `VARCHAR2`. Take the blanks
 off in the block, as `:result := RTRIM(v, ' ')`. To keep trailing blanks that mean something, declare the parameter
 a `VARCHAR2`, which PL/SQL does not pad.
 
@@ -292,7 +292,8 @@ database type is itself a date, as `PlsqlConverter<LocalDate, LocalDate>`, is re
 - **An interval's precision is its type's,** from the dictionary: `INTERVAL DAY(5) TO SECOND(9)` for an attribute
   declared so, and for a parameter declared without one, Oracle's defaults, `DAY(2) TO SECOND(6)` and `YEAR(2)`.
 - **In an [anonymous block](anonymous-blocks.md#binds-have-no-type-of-their-own),** a bind has no type in the
-  dictionary, so Penitent sends it as its Java type, and the block's SQL is where to convert it, as
+  dictionary, so Penitent sends it as its Java type, unless it
+  [declares its Oracle type](anonymous-blocks.md#a-scalars-oracle-type), and the block's SQL is where to convert it, as
   `to_number(:amount, '999999.99', 'NLS_NUMERIC_CHARACTERS=''.,''')`.
 - **Your own SQL and routines, on the same connections,** still convert by the session: fix their NLS settings, if
   they rely on them, with the pool's connection init SQL, as `spring.datasource.hikari.connection-init-sql`, knowing
@@ -305,6 +306,11 @@ Oracle 23ai has a native `BOOLEAN`, and it maps to a Java `boolean` with no setu
 flags, in a text or a number, and Penitent follows the type in the dictionary.
 
 ### The literals, by type
+
+Each point a boolean crosses, a parameter, an attribute, an element or a cursor's column, takes the literals of its
+Oracle type, once, as its type is described. A literal that is not a number, declared for a cursor's `NUMBER` column,
+is refused as the cursor opens, before any row, naming the column
+([#457](https://github.com/rponte/penitent/issues/457)).
 
 | Oracle type | `true` / `false` without `@PlsqlBoolean` |
 |---|---|
@@ -398,7 +404,8 @@ flags.activeFlag(3);   // false: the flag is NULL
 A package `TABLE OF BOOLEAN` is sent as it is with driver 23. Drivers 19 and 21 send each of its elements that is not
 `null` as `TRUE`, whatever the Java value, `false` included, so Penitent refuses to send one with them, on the first
 call and with `validate`, as a parameter, an `IN OUT`, a field of a RECORD or an attribute. Reading one is right with
-every driver.
+every driver, its elements read as a `BOOLEAN`'s, `@PlsqlBoolean`'s literals left aside and its `nullAs` applied
+([#556](https://github.com/rponte/penitent/issues/556)).
 
 <!-- snippet: fixture -->
 ```sql
@@ -1309,7 +1316,7 @@ customers.cities(List.of(
   the other two only through the JVM's time zone ([#639](https://github.com/rponte/penitent/issues/639)). A
   RECORD's `INDEX BY` field is read and sent the same way, a `null` one as an empty one; a
   [block](anonymous-blocks.md) reads one into a `List` and sends none. See the
-  [roadmap](roadmap.md#writing-index-by-and-its-keys).
+  [roadmap](roadmap.md#index-by-varchar2-of-composites).
 - **`INDEX BY VARCHAR2` tables** of a scalar are read and sent as a `Map<String, V>`
   ([#227](https://github.com/rponte/penitent/issues/227)), in Oracle's order of the keys, or sorted for a
   `SortedMap`, as a return value, an `OUT`, an `IN` and an `IN OUT`, never as a `List`, which would drop the keys. No
@@ -1682,6 +1689,10 @@ refused in every place, with a `PlsqlMappingException` that names where it is an
 | a collection's element, `TABLE OF XMLTYPE` or an `INDEX BY` | by `validate`, and before the first call | a collection of `CLOB` or `VARCHAR2` |
 | a cursor's column, of a routine or a block | before any row is read: a cursor's columns are known only once it is open | the column's text, selected as `XMLSERIALIZE(DOCUMENT doc AS CLOB) AS doc` or `t.doc.getClobVal() AS doc` |
 
+A JSON document in Java, a `Map`, a `List` or a `PlsqlJson`, where the routine has no JSON parameter for it, is
+refused as JSON, not as XML ([#437](https://github.com/rponte/penitent/issues/437)): on a database before 21c, which
+has no JSON type, send it as a `PlsqlJson` to a `CLOB` or a `VARCHAR2`, as [JSON](#json) shows.
+
 An `XMLTYPE` attribute left out with `@PlsqlIgnoreAttributes` is sent `NULL`, with `writesNull`, as any other. Read,
 it is not skipped as the others are: Oracle's driver reads every attribute of the value, the ignored ones too, and
 cannot read an `XMLTYPE` without Oracle's XML jars, `com.oracle.database.xml:xdb` and `xmlparserv2`, failing with
@@ -1717,7 +1728,9 @@ What Oracle cannot store is refused before the call, in Java, with one message o
   where it is: a `BigDecimal`, a `BigInteger`, a `Double` or a `Float` whose magnitude is above just under `1E+126`, or
   below `1E-130` without being 0. Penitent asks the driver's own conversion, so it refuses exactly what the driver
   would, with one message on every driver instead of each driver's own. A `BINARY_DOUBLE` or a `BINARY_FLOAT`
-  parameter, attribute or element holds such a value, and takes it. **Digits beyond 40 are dropped, with no error,**
+  parameter, attribute or element holds such a value, and takes it; so does a block's bind that declares one, as
+  `@PlsqlType("BINARY_DOUBLE")`, which an undeclared one, sent as a `NUMBER`, needs
+  ([#602](https://github.com/rponte/penitent/issues/602)). **Digits beyond 40 are dropped, with no error,**
   as Oracle does: `12345678901234567890123456789012345678909` arrives as `…678900`.
 - **Large values:** a `CLOB` above 32 KB is sent in a temporary LOB, freed when the call ends. A `Clob` or `Blob`
   read from the database is a copy in memory, so you can use it after the connection is gone.

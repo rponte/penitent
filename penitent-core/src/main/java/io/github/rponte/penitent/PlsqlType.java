@@ -11,7 +11,8 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * Binds a Java type to an Oracle composite type: an OBJECT, a package RECORD ({@code PACKAGE.RECORD})
- * or a table's {@code TABLE%ROWTYPE}. On a {@link PlsqlBlock} parameter, it may also name a collection.
+ * or a table's {@code TABLE%ROWTYPE}. On a {@link PlsqlBlock} parameter, it may also name a collection, or a scalar's
+ * type, as {@code VARCHAR2(10)}, which then checks, registers and reads the value.
  *
  * <p>Attributes match by <b>name</b>, not by position, and that is a requirement, not a preference:
  * the order of the Java fields often differs from the order of the type's attributes, and matching by

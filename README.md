@@ -140,6 +140,7 @@ plain Java, matched by name, with no Oracle type name in your code:
 |---|---|
 | an OBJECT type, a package's RECORD, a table's or a cursor's `%ROWTYPE` | a `record` or a JavaBean |
 | a collection: a nested table or a `VARRAY` | a `List` |
+| an `INDEX BY` table | a `Map` with its keys, or a `List` |
 | a `SYS_REFCURSOR` | a `List` of `record`s, as `ordersOf` above |
 
 An OBJECT type, which is Oracle's closest thing to a class, goes both ways as a record:
