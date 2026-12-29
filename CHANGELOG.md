@@ -6,6 +6,25 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.38.0]
+
+Penitent reads and sends what it used to refuse or lose: an `INDEX BY PLS_INTEGER` or `INDEX BY VARCHAR2` of a scalar
+with its keys, as a `Map`, a collection of collections as an attribute, a field or a column, a collection of `CLOB`,
+`NCLOB` or `BLOB`, a `TIMESTAMP WITH LOCAL TIME ZONE` `IN OUT`, and a `@PlsqlBlock`'s scalar by the Oracle type it
+declares. Values that reached the routine wrong, without a word, now arrive as sent or are refused: a `Character`, an
+enum or a `Boolean` sent to a `RAW`, an `Instant` with driver 19, `NaN` and the infinities, an `INDEX BY` of `DATE` or
+`TIMESTAMP` read into a `LocalDateTime`, and a character the database's character set cannot hold. Each Oracle type
+takes the Java types of its family only, and no type is bound as text by default any more. What would lose data is
+refused before the call, naming where: a text or bytes longer than an attribute, a field, a column or an element
+declares, a `null` into a RECORD's `NOT NULL` field, a number a `BINARY_DOUBLE` does not hold exactly,
+`java.lang.Object` where Oracle has a value, a `BFILE`, a `REF` or a `VECTOR`, and a RECORD or a package collection
+the database cannot describe. Errors say more: an `ORA-06502` raised at the call says the routine did not run and
+names the null arguments, the driver's `ORA-17072` says what it means, and a JSON document with no JSON parameter is
+refused as JSON, not as XML. What varies by Oracle's and the driver's version is read once per physical connection,
+not on each call. The mocks match and return a RECORD with a `BOOLEAN` field and a `TABLE OF BOOLEAN` before 23ai,
+and no longer fail now and then on 21c XE with `ORA-38802`. A connection to Oracle 11.2 or older is refused on its
+first use, and the build runs on Java 25 too.
+
 ### Upgrading from 0.37.0
 
 1. A text or bytes longer than an attribute of an OBJECT, a field of a RECORD or a column of a `%ROWTYPE` declares is
@@ -1934,7 +1953,8 @@ driven by the database dictionary: see the [README](https://github.com/rponte/pe
 
 - Spring Boot 4.1.2 for the versions the library is built and tested with.
 
-[Unreleased]: https://github.com/rponte/penitent/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/rponte/penitent/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/rponte/penitent/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/rponte/penitent/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/rponte/penitent/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/rponte/penitent/compare/v0.34.0...v0.35.0

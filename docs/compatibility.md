@@ -1,6 +1,6 @@
 # Compatibility
 
-Status of version `0.37.0`, measured on Java 17, 21 and 25, with Oracle AI Database 26ai
+Status of version `0.38.0`, measured on Java 17, 21 and 25, with Oracle AI Database 26ai
 (`gvenzl/oracle-free:23.26.4`) and `ojdbc17`, version 23.26.4; the whole suite also runs with drivers 21.24.0.0
 and 19.33.0.0, as [Driver versions](#driver-versions) details, and against
 Oracle Database 23ai (23.9), Oracle 21c (21.3) and Oracle 19c (19.33) with every one of those drivers, and Oracle 12.2
