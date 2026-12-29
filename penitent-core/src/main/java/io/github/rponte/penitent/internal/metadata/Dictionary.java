@@ -1015,6 +1015,11 @@ public final class Dictionary {
 	 */
 	private Map<CursorOf, List<Field>> cursorsOf(List<ObjectName> packages) {
 		Map<CursorOf, List<Field>> cursors = new LinkedHashMap<>();
+		if (!dialect().hasPlsqlTypeViews()) {
+			// Oracle 11.2 has no list of a package's cursors, ALL_PLSQL_TYPES: a %ROWTYPE argument no table fits stays
+			// without a name, and is refused as such (#340, #451)
+			return cursors;
+		}
 		for (int from = 0; from < packages.size(); from += NAMES_PER_RESOLVE) {
 			List<ObjectName> chunk = packages.subList(from, Math.min(packages.size(), from + NAMES_PER_RESOLVE));
 			List<Object> binds = new ArrayList<>();
@@ -1785,6 +1790,28 @@ public final class Dictionary {
 					java.util.Arrays.asList(rs.getLong(2), rs.getInt(3), rs.getString(4), rs.getInt(5))),
 					binds.toArray());
 		}
+		// a package of another schema that the routines take only through a synonym of it, public or private, or a
+		// synonym of that synonym: ALL_ARGUMENTS names the type by the synonym (#287)
+		List<String> missing = types.stream().filter(type -> !anchors.containsKey(type)).distinct().toList();
+		if (!missing.isEmpty() && isPackage(owner, packageName)) {
+			for (ObjectName synonym : synonymsOf(new ObjectName(owner, packageName))) {
+				packagesBehindSynonyms.put(synonym, new ObjectName(owner, packageName));
+				List<String> stillMissing = missing.stream().filter(type -> !anchors.containsKey(type)).toList();
+				if (stillMissing.isEmpty()) {
+					break;
+				}
+				List<Object> binds = new ArrayList<>(List.of(synonym.owner(), synonym.name()));
+				binds.addAll(stillMissing);
+				query("""
+						select type_subname, object_id, subprogram_id, overload, sequence
+						  from all_arguments
+						 where type_owner = ? and type_name = ? and type_subname in (:names)
+						 order by object_id, subprogram_id, overload nulls first, sequence
+						""".replace(":names", marks(stillMissing.size())), (rs, n) -> anchors.putIfAbsent(
+						rs.getString(1), java.util.Arrays.asList(rs.getLong(2), rs.getInt(3), rs.getString(4),
+								rs.getInt(5))), binds.toArray());
+			}
+		}
 		Map<List<Object>, Map<Integer, ArgumentNode>> routines = new HashMap<>();
 		Map<String, ArgumentNode> found = new LinkedHashMap<>();
 		anchors.forEach((type, anchor) -> {
@@ -1796,6 +1823,43 @@ public final class Dictionary {
 			}
 		});
 		return found;
+	}
+
+	/**
+	 * The packages behind the synonyms a package type was read through, by synonym: a type the arguments name through
+	 * one, as a field's or an element's, is spelled by its package, as the views spell it (#451).
+	 */
+	private final Map<ObjectName, ObjectName> packagesBehindSynonyms = new HashMap<>();
+
+	/** Whether {@code owner}.{@code name} is a package, not a synonym of one. */
+	private boolean isPackage(String owner, String name) {
+		return !query("select 1 from all_objects where owner = ? and object_name = ? and object_type = 'PACKAGE'",
+				(rs, n) -> 1, owner, name).isEmpty();
+	}
+
+	/**
+	 * The synonyms of {@code target}, public and private, and the synonyms of those, a few levels down, as Oracle
+	 * resolves a synonym of a synonym: only where a package type is read from the arguments, and none of them took it
+	 * by its package's own name (#451).
+	 */
+	private List<ObjectName> synonymsOf(ObjectName target) {
+		Set<ObjectName> synonyms = new LinkedHashSet<>();
+		List<ObjectName> level = List.of(target);
+		for (int depth = 0; depth < 4 && !level.isEmpty(); depth++) {
+			List<ObjectName> next = new ArrayList<>();
+			for (ObjectName of : level) {
+				query("select owner, synonym_name from all_synonyms where table_owner = ? and table_name = ?",
+						(rs, n) -> {
+							ObjectName synonym = new ObjectName(rs.getString(1), rs.getString(2));
+							if (synonyms.add(synonym)) {
+								next.add(synonym);
+							}
+							return null;
+						}, of.owner(), of.name());
+			}
+			level = next;
+		}
+		return List.copyOf(synonyms);
 	}
 
 	/**
@@ -1963,8 +2027,10 @@ public final class Dictionary {
 		String dataType = node.dataType();
 		if (node.typeName() != null) {
 			boolean ref = "REF".equals(dataType);
+			ObjectName container = packagesBehindSynonyms.getOrDefault(new ObjectName(node.typeOwner(),
+					node.typeName()), new ObjectName(node.typeOwner(), node.typeName()));
 			return node.typeSubname() != null
-					? new Spelled(node.typeSubname(), node.typeOwner(), node.typeName(), null, null, null, null, null)
+					? new Spelled(node.typeSubname(), container.owner(), container.name(), null, null, null, null, null)
 					: new Spelled(node.typeName(), node.typeOwner(), null, ref ? "REF" : null, null, null, null, null);
 		}
 		if ("PL/SQL RECORD".equals(dataType)) {
