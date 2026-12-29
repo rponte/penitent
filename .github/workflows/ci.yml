@@ -50,8 +50,9 @@ jobs:
     # database and driver already passed it. A run on demand always runs the whole matrix.
     # Oracle 11.2 (#257), on the branch of its support, oracle-11g-257: a push there runs what a pull request runs, not
     # the whole matrix, and both run an experimental job on 11.2.0.4 EE, through Penitent's own image
-    # (docker/oracle-11.2, #464), with Java 21 and ojdbc17, for the core and the mocks alone (#684). Its failures are
-    # listed in the job's summary and do not fail the run, until each of their causes is fixed and it becomes required
+    # (docker/oracle-11.2, #464), with Java 21 and ojdbc17, for the core, the mocks and penitent-spring, which the mocks
+    # depend on, without the starter (#684). Its failures are listed in the job's summary and do not fail the run,
+    # until each of their causes is fixed and it becomes required
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -122,7 +123,7 @@ jobs:
               "image": "ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261213"}]
           ORACLE_11G: >-
             [{"database": "11.2 EE", "java": "21", "artifact": "ojdbc17", "experimental": true,
-              "modules": "penitent-core,penitent-test",
+              "modules": "penitent-core,penitent-spring,penitent-test",
               "image": "ghcr.io/rponte/penitent-oracle:11.2.0.4-ee-al32utf8-slim-20261213"}]
         run: |
           builds=$(jq -nc --arg event "$EVENT" --argjson images "$IMAGES" --argjson drivers "$DRIVERS" \
