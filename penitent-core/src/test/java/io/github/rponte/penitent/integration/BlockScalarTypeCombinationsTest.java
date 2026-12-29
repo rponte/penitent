@@ -2,6 +2,7 @@ package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -119,6 +120,7 @@ class BlockScalarTypeCombinationsTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a PlsqlJson declared a CLOB goes as its text, as a routine's CLOB takes it")
 	void json_as_clob() {
+		assumeTrue(DATABASE_MAJOR_VERSION >= 12, "Oracle 11.2 has no JSON in SQL or PL/SQL, which came with 12c (#685)");
 		assertThat(blocks.jsonAsClob(PlsqlJson.of("{\"sku\":\"MOUSE-81\"}"))).isEqualTo("MOUSE-81");
 	}
 
