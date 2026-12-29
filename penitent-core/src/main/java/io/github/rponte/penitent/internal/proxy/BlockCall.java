@@ -19,6 +19,11 @@ import io.github.rponte.penitent.json.PlsqlJson;
 import io.github.rponte.penitent.internal.dialect.Session;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
 import io.github.rponte.penitent.internal.convert.OracleType;
+import io.github.rponte.penitent.internal.convert.Direction;
+import io.github.rponte.penitent.internal.convert.OracleScalar;
+import io.github.rponte.penitent.internal.convert.ScalarSpelling;
+import io.github.rponte.penitent.internal.convert.TextConversions;
+import io.github.rponte.penitent.internal.convert.Where;
 import io.github.rponte.penitent.internal.driver.DriverProfile;
 import io.github.rponte.penitent.internal.binding.JavaProperties;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
@@ -118,7 +123,7 @@ final class BlockCall {
 			}
 			AppliedConverter applied = scalarInBlock(converterOf(parameter), method);
 			Class<?> sent = applied == null ? carriedClassOf(parameter) : applied.databaseType();
-			if (sent == Object.class && parameter.getAnnotation(PlsqlType.class) == null) {
+			if (sent == Object.class && declaredTypeOf(parameter, sent) == null) {
 				// bound by the value's class, whatever it was (#441)
 				throw new PlsqlMappingException("parameter " + BlockMetadata.nameOf(method, parameter) + " is "
 						+ OBJECT_IN_BLOCK);
@@ -131,14 +136,14 @@ final class BlockCall {
 					requireNoDeclaredTypeNeeded(method, BlockMetadata.nameOf(method, parameter), sent);
 				}
 			}
-			if (parameter.getAnnotation(PlsqlType.class) == null && Map.class.isAssignableFrom(sent)) {
+			if (declaredTypeOf(parameter, sent) == null && Map.class.isAssignableFrom(sent)) {
 				String name = BlockMetadata.nameOf(method, parameter);
 				throw new PlsqlMappingException("parameter " + name + " is " + articled(sent) + ", which says nothing of"
 						+ " the Oracle type it is, and a block has no dictionary to say it: declare a String, with the JSON"
 						+ " text, and convert it in the block, as in json_object_t(:" + name + "), or declare a converter,"
 						+ " with @PlsqlConvert");
 			}
-			if (parameter.getAnnotation(PlsqlType.class) == null && isUncarriedJdkType(sent)) {
+			if (declaredTypeOf(parameter, sent) == null && isUncarriedJdkType(sent)) {
 				throw new PlsqlMappingException("parameter " + BlockMetadata.nameOf(method, parameter) + " is "
 						+ articled(sent) + ", which is not a type Penitent carries: declare a converter, with"
 						+ " @PlsqlConvert, to one it carries, as PlsqlConverter<" + sent.getSimpleName()
@@ -299,13 +304,17 @@ final class BlockCall {
 		AppliedConverter applied = cursor ? converterOf(parameter) : scalarInBlock(converterOf(parameter), method);
 		Class<?> sent = applied == null || applied.elementWise() ? carriedClassOf(parameter) : applied.databaseType();
 		PlsqlBoolean literals = parameter.getAnnotation(PlsqlBoolean.class);
+		Where.Parameter where = Where.Parameter.ofBlock(name, blockName(method));
+		OracleScalar scalar = cursor ? null : scalarTypeOf(parameter, where);
 		String declared = cursor ? null : declaredTypeOf(parameter, sent);
 		return new CallPlan.BlockSlot(index, parameter, name, position, output, cursor, literals, applied, sent,
 				carriedClassOf(parameter), carriedTypeOf(parameter), declared,
 				output ? JavaTarget.ofBlockOutput(parameter, name, applied) : null,
 				cursor || declared != null ? null
-						: CallPlan.blockTypeOf(sent, BooleanStrategy.declaresLiterals(literals)),
-				cursor || declared != null ? null : CallPlan.blockFlagOf(literals), new ArrayBinder.Held());
+						: scalar != null ? OracleType.of(scalar)
+								: CallPlan.blockTypeOf(sent, BooleanStrategy.declaresLiterals(literals)),
+				cursor || declared != null ? null : CallPlan.blockFlagOf(literals), new ArrayBinder.Held(), scalar,
+				scalar == null ? null : where);
 	}
 
 	/** The slot of {@code :result}: a cursor, the type {@code resultType} names, or a scalar by its Java type. */
@@ -313,20 +322,83 @@ final class BlockCall {
 		boolean cursor = metadata.cursorResult();
 		AppliedConverter applied = RoutineMetadata.converterOfReturn(method, types.converters());
 		Class<?> received = applied == null || applied.elementWise() ? ReturnType.of(method) : applied.databaseType();
-		String declared = cursor || metadata.resultType().isBlank() ? null : metadata.resultType();
+		Where.Parameter where = Where.Parameter.ofBlock("result", blockName(method));
+		OracleScalar scalar = cursor ? null : resultScalarOf(metadata, where);
+		String declared = cursor || scalar != null || metadata.resultType().isBlank() ? null : metadata.resultType();
 		return new CallPlan.BlockSlot(CallPlan.Slot.RESULT, null, "result", metadata.resultPosition(), true, cursor,
 				method.getAnnotation(PlsqlBoolean.class), applied, received, ReturnType.of(method),
 				ReturnType.genericOf(method), declared, JavaTarget.ofReturn(method, types.converters()),
-				!cursor && declared == null ? resultTypeOf(method) : null,
+				cursor || declared != null ? null : scalar != null ? OracleType.of(scalar) : resultTypeOf(method),
 				cursor || declared != null ? null : CallPlan.blockFlagOf(method.getAnnotation(PlsqlBoolean.class)),
-				new ArrayBinder.Held());
+				new ArrayBinder.Held(), scalar, scalar == null ? null : where);
+	}
+
+	/**
+	 * The scalar type {@code parameter} declares with {@code @PlsqlType}, as {@code VARCHAR2(10)} (#602), or
+	 * {@code null}: a composite's or a collection's name, or none. A spelling PL/SQL does not take is refused, naming
+	 * {@code where}.
+	 */
+	private static OracleScalar scalarTypeOf(java.lang.reflect.Parameter parameter, Where where) {
+		PlsqlType declared = parameter.getAnnotation(PlsqlType.class);
+		return declared == null ? null : scalarOf(declared.value(), where);
+	}
+
+	/** As {@link #scalarTypeOf}, for {@code :result}'s {@code resultType}. */
+	private static OracleScalar resultScalarOf(BlockMetadata metadata, Where where) {
+		return metadata.resultType().isBlank() ? null : scalarOf(metadata.resultType(), where);
+	}
+
+	private static OracleScalar scalarOf(String spelling, Where where) {
+		try {
+			return ScalarSpelling.of(spelling);
+		} catch (IllegalArgumentException e) {
+			throw new PlsqlMappingException(where.shown() + ": " + e.getMessage(), e);
+		}
+	}
+
+	/** Whether {@code spelling} names a scalar type, well spelled or not: then it is not a composite's. */
+	private static boolean namesScalar(String spelling) {
+		try {
+			return ScalarSpelling.of(spelling) != null;
+		} catch (IllegalArgumentException e) {
+			return true;
+		}
+	}
+
+	/**
+	 * A scalar declared with its Oracle type (#602): the Java type must be one that type takes, sent if
+	 * {@code sent}, read if {@code read}, as a routine's parameter of that type is checked before the call; and a
+	 * {@code JSON}, the database must have.
+	 */
+	private void requireScalarToFit(Where where, OracleScalar scalar, Class<?> javaType, boolean sent, boolean read,
+			Connection connection) {
+		OracleType type = OracleType.of(scalar);
+		String unknown = TextConversions.unknownRefusal(scalar, javaType, ConverterLookup.javaTypes(types.converters()));
+		if (unknown != null) {
+			throw new PlsqlMappingException(where.shown() + " is " + unknown);
+		}
+		String refusal = sent ? type.refusal(javaType, Direction.SENT) : null;
+		if (refusal == null && read) {
+			refusal = type.refusal(javaType, Direction.READ);
+		}
+		if (refusal != null) {
+			throw new PlsqlMappingException(where.shown() + " is " + refusal);
+		}
+		if (scalar.isJson()) {
+			SessionTypes.requireJsonType(connection, where.shown(), "declare a String, and convert it in the block");
+		}
 	}
 
 
 
 	/** Which block a failure of the driver was in, for its message: a block has no name of its own. */
 	private static String blockOf(Method method) {
-		return "the block of " + method.getDeclaringClass().getSimpleName() + "." + method.getName();
+		return "the block of " + blockName(method);
+	}
+
+	/** The block's method, as {@code Iface.method}, which names it. */
+	private static String blockName(Method method) {
+		return method.getDeclaringClass().getSimpleName() + "." + method.getName();
 	}
 
 	/**
@@ -341,7 +413,13 @@ final class BlockCall {
 		}
 		java.lang.reflect.Parameter[] parameters = method.getParameters();
 		if (metadata.resultPosition() >= 0 && !metadata.cursorResult()) {
-			if (!metadata.resultType().isBlank()) {
+			Where result = Where.Parameter.ofBlock("result", blockName(method));
+			OracleScalar scalar = resultScalarOf(metadata, result);
+			if (scalar != null) {
+				AppliedConverter applied = RoutineMetadata.converterOfReturn(method, types.converters());
+				requireScalarToFit(result, scalar, applied == null || applied.elementWise() ? ReturnType.of(method)
+						: applied.databaseType(), false, true, connection);
+			} else if (!metadata.resultType().isBlank()) {
 				BlockMetadata.DeclaredType declared = sessionTypes.of(metadata.resultType());
 				requireResultToFit(method, metadata, declared);
 				requireIndexByReadable(":result", declared, ReturnType.genericOf(method));
@@ -362,8 +440,13 @@ final class BlockCall {
 			}
 			AppliedConverter applied = converterOf(parameter);
 			Class<?> sent = applied == null ? carriedClassOf(parameter) : applied.databaseType();
+			Where where = Where.Parameter.ofBlock(name, blockName(method));
+			OracleScalar scalar = scalarTypeOf(parameter, where);
 			String declared = declaredTypeOf(parameter, sent);
-			if (declared != null && output) {
+			if (scalar != null) {
+				// an output is read, and sent too when it holds a value
+				requireScalarToFit(where, scalar, sent, true, output, connection);
+			} else if (declared != null && output) {
 				// what an output sends, when it holds a value, is checked as it is sent: see bindOutput
 				BlockMetadata.DeclaredType type = sessionTypes.of(declared);
 				requireParameterToFit(name, type, carriedClassOf(parameter), carriedTypeOf(parameter));
@@ -474,7 +557,8 @@ final class BlockCall {
 	private static String declaredTypeOf(java.lang.reflect.Parameter parameter, Class<?> javaType) {
 		PlsqlType onParameter = parameter.getAnnotation(PlsqlType.class);
 		if (onParameter != null) {
-			return onParameter.value();
+			// a scalar's type is the slot's own, not a composite's to resolve (#602)
+			return namesScalar(onParameter.value()) ? null : onParameter.value();
 		}
 		PlsqlType onClass = JavaProperties.isComposite(javaType) ? javaType.getAnnotation(PlsqlType.class) : null;
 		return onClass == null ? null : onClass.value();

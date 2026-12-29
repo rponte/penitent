@@ -95,6 +95,10 @@ public @interface PlsqlBlock {
 	 * does; with both, they must name the same type. A composite with neither is a {@link PlsqlMappingException},
 	 * before the call.
 	 *
+	 * <p>A scalar type, spelled as PL/SQL spells it, as {@code CLOB} or {@code NVARCHAR2(10)}, registers and reads a
+	 * scalar {@code :result} by it, in place of its Java type: a {@code CLOB} past 32,767 bytes, a national text. See
+	 * {@link PlsqlType}.
+	 *
 	 * <p>{@code SYS_REFCURSOR} makes {@code :result} a cursor, read as for a routine. A block that
 	 * opens it, with {@code OPEN :result FOR}, does not need to say so. A {@code List} without either
 	 * is a {@link PlsqlMappingException}: nothing would tell which collection it is.

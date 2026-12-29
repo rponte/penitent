@@ -1,0 +1,166 @@
+package io.github.rponte.penitent.integration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.math.BigDecimal;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import io.github.rponte.penitent.PlsqlBlock;
+import io.github.rponte.penitent.PlsqlOut;
+import io.github.rponte.penitent.PlsqlPackages;
+import io.github.rponte.penitent.PlsqlType;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
+
+/**
+ * A block's scalar that declares its Oracle type (#602), with {@code @PlsqlType} on a parameter or a scalar
+ * {@code resultType}: checked as a routine's parameter of that base type is, PL/SQL's 32,767 bytes, a fraction into an
+ * integer, a national text by its own count, and its declared length too, a text's or a {@code RAW}'s, as an
+ * attribute's is (#431); registered and read by it, a {@code CLOB} as a {@code CLOB}. The Java type it is declared
+ * with is checked against it, and a spelling that is not a type is refused, before the call. Without one, a block's
+ * scalar goes as before, by its Java type.
+ */
+class BlockScalarTypeTest extends OracleIntegrationTest {
+
+	interface Blocks {
+		@PlsqlBlock("BEGIN :result := LENGTH(:t); END;")
+		Long lengthOf(@PlsqlType("VARCHAR2(5)") String t);
+
+		@PlsqlBlock("BEGIN :result := LENGTH(:t); END;")
+		Long charsOf(@PlsqlType("VARCHAR2(3 CHAR)") String t);
+
+		@PlsqlBlock("BEGIN :result := LENGTH(:t); END;")
+		Long bytesOf(@PlsqlType("VARCHAR2(3 BYTE)") String t);
+
+		@PlsqlBlock("BEGIN :result := LENGTH(:t); END;")
+		Long nationalOf(@PlsqlType("NVARCHAR2(2)") String t);
+
+		@PlsqlBlock("BEGIN :result := LENGTH(:t); END;")
+		Long textOf(@PlsqlType("VARCHAR2") String t);
+
+		@PlsqlBlock("DECLARE c CLOB := :t; BEGIN :result := DBMS_LOB.GETLENGTH(c); END;")
+		Long clobOf(@PlsqlType("CLOB") String t);
+
+		@PlsqlBlock("BEGIN :result := UTL_RAW.LENGTH(:r); END;")
+		Long rawOf(@PlsqlType("RAW(2)") byte[] r);
+
+		@PlsqlBlock("DECLARE n PLS_INTEGER := :n; BEGIN :result := n; END;")
+		Long integerOf(@PlsqlType("PLS_INTEGER") BigDecimal n);
+
+		@PlsqlBlock(value = "DECLARE c CLOB; BEGIN FOR i IN 1 .. 4 LOOP c := c || RPAD('a', 10000, 'a'); END LOOP;"
+				+ " :result := c; END;", resultType = "CLOB")
+		String bigClob();
+
+		@PlsqlBlock("DECLARE v VARCHAR2(3) := 'b'; BEGIN :t := v; END;")
+		void appended(@PlsqlType("VARCHAR2(3)") PlsqlOut<String> t);
+	}
+
+	interface WrongJava {
+		@PlsqlBlock("BEGIN :result := :d; END;")
+		Long dateAsInteger(@PlsqlType("DATE") Integer d);
+	}
+
+	interface WrongSpelling {
+		@PlsqlBlock("BEGIN :result := LENGTH(:t); END;")
+		Long lengthOf(@PlsqlType("VARCHAR2(abc)") String t);
+	}
+
+	interface Doubles {
+		@PlsqlBlock("DECLARE d BINARY_DOUBLE := :d; BEGIN :result := TO_CHAR(d); END;")
+		String undeclared(Double d);
+
+		@PlsqlBlock("DECLARE d BINARY_DOUBLE := :d; BEGIN :result := TO_CHAR(d); END;")
+		String declared(@PlsqlType("BINARY_DOUBLE") Double d);
+	}
+
+	private final Blocks blocks = PlsqlPackages.create(Blocks.class, DATA_SOURCE);
+
+	private static final String BLOCK = " of the block of Blocks.";
+
+	@Test
+	@DisplayName("a text longer than VARCHAR2(5) declares is refused before the call, naming the placeholder")
+	void declared_length() {
+		assertThat(blocks.lengthOf("abcde")).isEqualTo(5);
+
+		assertThatThrownBy(() -> blocks.lengthOf("abcdef")).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":t" + BLOCK + "lengthOf is a VARCHAR2(5 BYTE)");
+	}
+
+	@Test
+	@DisplayName("CHAR semantics count characters, BYTE semantics the database's bytes, NVARCHAR2 UTF-16's")
+	void length_semantics() {
+		assertThat(blocks.charsOf("ççç")).isEqualTo(3);
+		assertThatThrownBy(() -> blocks.bytesOf("ççç")).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":t" + BLOCK + "bytesOf");
+		assertThat(blocks.nationalOf("ab")).isEqualTo(2);
+		assertThatThrownBy(() -> blocks.nationalOf("😀a")).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":t" + BLOCK + "nationalOf");
+	}
+
+	@Test
+	@DisplayName("a VARCHAR2 is held to PL/SQL's 32,767 bytes, which a CLOB is not")
+	void plsql_limit() {
+		assertThatThrownBy(() -> blocks.textOf("a".repeat(40_000))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":t" + BLOCK + "textOf");
+		assertThat(blocks.clobOf("a".repeat(40_000))).isEqualTo(40_000);
+	}
+
+	@Test
+	@DisplayName("a RAW longer than RAW(2) declares is refused")
+	void raw_length() {
+		assertThat(blocks.rawOf(new byte[] { 1, 2 })).isEqualTo(2);
+		assertThatThrownBy(() -> blocks.rawOf(new byte[] { 1, 2, 3 })).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":r" + BLOCK + "rawOf");
+	}
+
+	@Test
+	@DisplayName("a fraction into a PLS_INTEGER is refused, which PL/SQL would round without an error")
+	void integer_fraction() {
+		assertThat(blocks.integerOf(new BigDecimal("2"))).isEqualTo(2);
+		assertThatThrownBy(() -> blocks.integerOf(new BigDecimal("1.5"))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":n" + BLOCK + "integerOf");
+	}
+
+	@Test
+	@DisplayName("resultType CLOB registers and reads a CLOB: 40,000 characters back as a String")
+	void clob_result() {
+		assertThat(blocks.bigClob()).hasSize(40_000);
+	}
+
+	@Test
+	@DisplayName("an IN OUT is checked as it is sent, by its declared length")
+	void in_out() {
+		PlsqlOut<String> t = PlsqlOut.of("aa");
+		blocks.appended(t);
+		assertThat(t.get()).isEqualTo("b");
+
+		assertThatThrownBy(() -> blocks.appended(PlsqlOut.of("aaaa"))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":t of the block of Blocks.appended");
+	}
+
+	@Test
+	@DisplayName("a Java type the declared type does not take, and a spelling that is not a type, refused by validate")
+	void refused_by_validate() {
+		assertThatCode(() -> PlsqlPackages.validate(blocks)).doesNotThrowAnyException();
+		assertThatThrownBy(() -> PlsqlPackages.validate(PlsqlPackages.create(WrongJava.class, DATA_SOURCE)))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":d of the block of WrongJava.dateAsInteger");
+		assertThatThrownBy(() -> PlsqlPackages.validate(PlsqlPackages.create(WrongSpelling.class, DATA_SOURCE)))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("VARCHAR2(abc)");
+	}
+
+	@Test
+	@DisplayName("a double beyond NUMBER's range: refused undeclared, saying how to declare it, taken as a BINARY_DOUBLE")
+	void binary_double() {
+		Doubles doubles = PlsqlPackages.create(Doubles.class, DATA_SOURCE);
+
+		assertThatThrownBy(() -> doubles.undeclared(1e200)).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("beyond the range of Oracle's NUMBER")
+				.hasMessageContaining("@PlsqlType(\"BINARY_DOUBLE\")");
+		assertThat(Double.parseDouble(doubles.declared(1e200))).isEqualTo(1e200);
+	}
+}

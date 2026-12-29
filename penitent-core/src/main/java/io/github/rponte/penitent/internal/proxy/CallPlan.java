@@ -129,13 +129,15 @@ record CallPlan(Method method, Source source, List<Slot> slots, Slot result) {
 	 * or read as, through the converter; the class and type it carries, the {@code T} of a {@code PlsqlOut<T>}; the
 	 * Oracle type it declares, by {@code @PlsqlType} or {@code resultType}, or {@code null}, resolved by each run in the
 	 * session's schema; the target an output is read into; and a scalar's type, the one its Java type maps to
-	 * ({@link #blockTypeOf}), or {@code null} for a cursor and a declared type. A block has no dictionary: this is all
-	 * it knows of a value (#550, #601).
+	 * ({@link #blockTypeOf}), or {@code null} for a cursor and a declared composite or collection; and the scalar
+	 * type it declares, with where a refusal names it, as {@code :t of the block of Iface.method}, or {@code null}
+	 * (#602). A block has no dictionary: this is all it knows of a value (#550, #601).
 	 */
 	record BlockSlot(int index, Parameter java, String name, int position, boolean output, boolean cursor,
 			PlsqlBoolean literals, AppliedConverter converter, Class<?> sent, Class<?> carried,
 			java.lang.reflect.Type carriedGeneric, String declaredType, JavaTarget out, OracleType type,
-			BooleanStrategy flag, ArrayBinder.Held arrays) implements Slot {
+			BooleanStrategy flag, ArrayBinder.Held arrays, OracleScalar scalar, Where.Parameter where)
+			implements Slot {
 	}
 
 	/**

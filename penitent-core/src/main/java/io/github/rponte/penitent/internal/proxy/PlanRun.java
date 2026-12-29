@@ -19,6 +19,7 @@ import io.github.rponte.penitent.json.PlsqlJson;
 import io.github.rponte.penitent.internal.binding.OracleArrays;
 import io.github.rponte.penitent.internal.binding.PackageCollections;
 import io.github.rponte.penitent.internal.convert.DatabaseCharset;
+import io.github.rponte.penitent.internal.convert.DeclaredLength;
 import io.github.rponte.penitent.internal.binding.TypeNameIntegration;
 import io.github.rponte.penitent.internal.convert.AppliedConverter;
 import io.github.rponte.penitent.internal.convert.BooleanStrategy;
@@ -476,6 +477,10 @@ final class PlanRun {
 		// a JSON by its type's bind, which takes the driver's refusals of its text as a routine's (#600); a native BOOLEAN
 		// with its type's SQL code, as before (#601)
 		OracleType type = slot.type();
+		if (slot.scalar() != null && !(type instanceof OracleJson) && !(type instanceof OracleBoolean)) {
+			bindDeclaredScalar(statement, slot, value, type, connection, session, log);
+			return;
+		}
 		if (type instanceof OracleJson) {
 			SessionTypes.requireJsonType(connection, "parameter " + name, "declare a String, with the JSON text, and convert it in the"
 					+ " block, as in json_object_t(:" + name + ")");
@@ -510,12 +515,37 @@ final class PlanRun {
 				try {
 					OracleNumberLimits.requireWithinIfNumber(bindable);
 				} catch (ScalarCodec.ConversionException e) {
-					throw new PlsqlMappingException("parameter " + name + ": " + e.getMessage(), e);
+					// a block declares the type of its scalar with @PlsqlType (#602)
+					throw new PlsqlMappingException("parameter " + name + ": " + e.getMessage()
+							+ (bindable instanceof Double || bindable instanceof Float
+									? "; in a block, as @PlsqlType(\"BINARY_DOUBLE\") on the parameter" : ""), e);
 				}
 				// a text goes in the database's character set, which may not hold all of it (#460)
 				DatabaseCharset.requireHeld(bindable, null, new Where.BlockParameter(name), session);
 				statement.setObject(position, ScalarCodec.forDriver(bindable));
 			}
+		}
+	}
+
+	/**
+	 * A scalar the block declares the Oracle type of (#602): checked and bound as a routine's parameter of that type
+	 * is, PL/SQL's 32,767 bytes, a fraction into an integer, a national text, and, as an attribute of that type, its
+	 * declared length, a text's or a {@code RAW}'s; {@code NULL} with its type's SQL code.
+	 */
+	private static void bindDeclaredScalar(CallableStatement statement, CallPlan.BlockSlot slot, Object value,
+			OracleType type, Connection connection, Session session, CallListener log) throws SQLException {
+		Object bindable;
+		try {
+			bindable = type.bindable(value, slot.flag(), slot.where(), session, connection);
+		} catch (ScalarCodec.ConversionException e) {
+			throw new PlsqlMappingException(slot.where().shown() + ": " + e.getMessage(), e);
+		}
+		DeclaredLength.requireWithin(bindable, slot.scalar(), slot.where(), session);
+		log.bound(slot, bindable);
+		if (bindable == null) {
+			statement.setNull(slot.position(), type.sqlType());
+		} else {
+			type.bind(statement, slot.position(), bindable, slot.output(), slot.where(), connection);
 		}
 	}
 
