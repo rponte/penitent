@@ -15,6 +15,15 @@ All notable changes to this project are listed here. The format follows
    or refused where the routine stored it. Round it in Java as it is meant, with `setScale` and a `RoundingMode`.
    Trailing zeros, a parameter and a `FLOAT(b)` go as before.
 
+### Added
+
+- Measured on Oracle 19c on premises, 19.19 Enterprise Edition in AL32UTF8, through Penitent's own image,
+  `ghcr.io/rponte/penitent-oracle:19.19.0.0-ee-al32utf8-slim-20261229` (`docker/oracle-19c`): the whole suite and the
+  mocks, with `ojdbc17`, in a job of the CI on every pull request and push to `main`, beside the 19c Autonomous
+  Database, on GitHub's arm64 runner, as the image is for arm64 only
+  ([#677](https://github.com/rponte/penitent/issues/677)). Its time zone file, version 32, still has Brazil's
+  abolished daylight saving time, as 12.2's does.
+
 ### Changed
 
 - `ORA-00600 [kope2_readstr232]`, which some release updates raise for a value sent in an older shape of its object

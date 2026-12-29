@@ -3,7 +3,8 @@
 Status of version `0.38.0`, measured on Java 17, 21 and 25, with Oracle AI Database 26ai
 (`gvenzl/oracle-free:23.26.4`) and `ojdbc17`, version 23.26.4; the whole suite also runs with drivers 21.24.0.0
 and 19.33.0.0, as [Driver versions](#driver-versions) details, and against
-Oracle Database 23ai (23.9), Oracle 21c (21.3) and Oracle 19c (19.33) with every one of those drivers, and Oracle 12.2
+Oracle Database 23ai (23.9), Oracle 21c (21.3) and Oracle 19c (19.33) with every one of those drivers, Oracle 19c on
+premises (19.19) with driver 23, and Oracle 12.2
 (12.2.0.1) with drivers 19, 21 and 23, as [Database versions](#database-versions) details; and on Oracle's Autonomous Database Free, 26ai and 19c, over TLS, as
 [Cloud](#cloud) details. Versions up to `0.22.0` need Java 21.
 
@@ -77,6 +78,7 @@ code from one to another. The whole suite runs against each database below, with
 | Oracle Database 23ai | `gvenzl/oracle-free:23.9-slim-faststart` (23.9) | ✅ Validated: the whole suite |
 | Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` (21.3) | ✅ Validated: the whole suite, with the differences below |
 | Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` (19.33) | ✅ Validated: the whole suite, over TLS, with the differences below, and a RECORD's `NOT NULL` field sent `null`, which 19c reads wrong by default and Penitent refuses: see [below](#a-null-in-a-records-not-null-field-refused) |
+| Oracle 19c on premises | `ghcr.io/rponte/penitent-oracle:19.19.0.0-ee-al32utf8-slim-20261229` (19.19, Enterprise Edition, AL32UTF8), built for Penitent's tests (`docker/oracle-19c`) | ✅ Validated: the whole suite, with `ojdbc17`, on every pull request and push to `main`, on GitHub's arm64 runner, as the image is for arm64 only; with the differences below, as 19c's above, and its [time zone file](#time-zone-files), from 2018 ([#677](https://github.com/rponte/penitent/issues/677)) |
 | Oracle AI Database 26ai on the Autonomous Database | `ghcr.io/oracle/adb-free:26.11.3.1-26ai` (23.26.4.1) | ⚠️ Validated: the whole suite, over TLS, with `ojdbc17` in every build, and with every driver above measured once. See [Cloud](#cloud) |
 | Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-al32utf8-slim-20261213` (12.2.0.1, AL32UTF8) and `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261213` (12.2.0.1, WE8DEC), built from Oracle's own binaries (`docker/oracle-12.2`) | ⚠️ Validated: the whole suite, in AL32UTF8 with drivers 19 and 23, and in WE8DEC with driver 23, on every build; with every artifact of drivers 19, 21 and 23, in both, on demand ([#445](https://github.com/rponte/penitent/issues/445)); with the differences below ([#256](https://github.com/rponte/penitent/issues/256)), and a RECORD's `NOT NULL` field sent `null`, which 12.2 reads wrong by default and Penitent refuses: see [below](#a-null-in-a-records-not-null-field-refused); on every pull request and push to `main`, not with every driver |
 | Oracle 12.1 | none | ❔ Not measured: it has the views a package's types are read from, new in 12.1, and is not refused |
@@ -115,6 +117,13 @@ Oracle 19c is measured on Oracle's Autonomous Database Free, the 19c image Oracl
 Enterprise Edition with a recent release update and the same PL/SQL as any other 19c. The tests run as a regular
 user with the usual grants, and none of them depends on a feature of the Autonomous Database. Oracle 19c and 21c
 behave the same in every test of the library.
+
+19c on premises is measured too, on an older release update, 19.19, through Penitent's own image
+([#677](https://github.com/rponte/penitent/issues/677)): two bugs showed only there, an `ORA-00600
+[kope2_readstr232]` that closes the connection after a type changed ([#416](https://github.com/rponte/penitent/issues/416))
+and the dictionary read through parallel servers ([#674](https://github.com/rponte/penitent/issues/674)), both handled
+since. The whole suite passes on it as on the Autonomous Database, but for the wall time PL/SQL sees in a region whose
+rules changed after its time zone file, as [below](#time-zone-files).
 
 Before 23ai, `BOOLEAN` exists only in PL/SQL. In PL/SQL it works as on 23ai: a parameter, a return value, an `OUT`,
 the field of a RECORD and a block's `:result`, with `true`, `false` and `null`.
@@ -281,9 +290,11 @@ measured with `V$TIMEZONE_FILE` ([#500](https://github.com/rponte/penitent/issue
 | Oracle Database 23ai | `gvenzl/oracle-free:23.9-slim-faststart` | version 43 | without daylight saving time, as the JVM |
 | Oracle 21c | `gvenzl/oracle-xe:21-slim-faststart` | version 35 | without daylight saving time, as the JVM |
 | Oracle 19c | `ghcr.io/oracle/adb-free:26.11.3.1` | version 47 | without daylight saving time, as the JVM |
+| Oracle 19c on premises | `ghcr.io/rponte/penitent-oracle:19.19.0.0-ee-al32utf8-slim-20261229` | version 32 | with daylight saving time: an hour off in the months it covered, as December |
 | Oracle 12.2 | `ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-*-slim-20261213` | version 26 | with daylight saving time: an hour off in the months it covered, as December |
 
-The 12.2 images keep the file that 12.2.0.1 shipped with, as a 12.2 database without the time zone patches has it.
+The 12.2 images keep the file that 12.2.0.1 shipped with, as a 12.2 database without the time zone patches has it;
+the 19c image the only file its base has, from 2018, as Oracle ships newer ones in its time zone patches alone.
 The instant is kept on every version, so a value that only goes through PL/SQL and comes back is read right. What
 differs is what PL/SQL sees of the wall time, as `TO_CHAR`, `EXTRACT` or a conversion to a `DATE` give it. Keep the
 database's file current, with `DBMS_DST`, as Oracle's Globalization Support Guide describes; Penitent cannot tell
@@ -407,7 +418,7 @@ Oracle manages, with `SYS` and the usual network access. Nothing in it is specif
 | `TIMESTAMP WITH TIME ZONE` | `OffsetDateTime`, `ZonedDateTime` (keeps the region), `Instant` (stored in UTC, at the offset `+00:00`) | ✅ Validated |
 | `TIMESTAMP WITH TIME ZONE` of offset zero, an `Instant` or an `OffsetDateTime` at `Z` ([#501](https://github.com/rponte/penitent/issues/501)): stored at the offset `+00:00`, its region `UNKNOWN`, with drivers 19, 21 and 23, as a parameter, an `IN OUT`, an OBJECT's attribute, a RECORD's field, a collection's element and a block's bind, on 23ai, 26ai, 21c and 12.2; an `IN OUT` reads back the instant sent, and a `WITH LOCAL TIME ZONE` gets the same instant. Driver 19 stored both in the region `UTC`, and drivers 21 and 23 at `+00:00`: the same instant, but `TO_CHAR(p, 'TZR')`, `EXTRACT(TIMEZONE_REGION FROM p)` and the text of an implicit conversion told another. Another offset and a region go as they are | `Instant`, `OffsetDateTime` | ✅ Validated |
 | `TIMESTAMP WITH LOCAL TIME ZONE` | `OffsetDateTime`, `ZonedDateTime`, `Instant`, in the session time zone | ✅ Validated |
-| `TIMESTAMP WITH TIME ZONE` in a region whose rules changed after the database's time zone file, as `America/Sao_Paulo` after 2019, when Brazil abolished daylight saving time ([#500](https://github.com/rponte/penitent/issues/500)): the instant is kept both ways, and Java reads it back as it was sent, but PL/SQL works out the wall time with the database's file. On Oracle 12.2, whose file still has that daylight saving time, `2026-12-12T10:30:15` in São Paulo is `11:30:15` to the routine; on 21c and later it is `10:30:15`. An offset, as `-03:00`, and a date both files agree on are not affected. Penitent cannot tell which file is right: keep the database's current, as the [time zone files](#time-zone-files) below say | `ZonedDateTime` | ⚠️ Validated, as the database's file has it |
+| `TIMESTAMP WITH TIME ZONE` in a region whose rules changed after the database's time zone file, as `America/Sao_Paulo` after 2019, when Brazil abolished daylight saving time ([#500](https://github.com/rponte/penitent/issues/500)): the instant is kept both ways, and Java reads it back as it was sent, but PL/SQL works out the wall time with the database's file. On Oracle 12.2 and on 19c on premises in Penitent's image, whose files still have that daylight saving time, `2026-12-12T10:30:15` in São Paulo is `11:30:15` to the routine; on the 19c Autonomous Database, 21c and later it is `10:30:15`. An offset, as `-03:00`, and a date both files agree on are not affected. Penitent cannot tell which file is right: keep the database's current, as the [time zone files](#time-zone-files) below say | `ZonedDateTime` | ⚠️ Validated, as the database's file has it |
 | `TIMESTAMP WITH LOCAL TIME ZONE` as an `IN OUT` ([#510](https://github.com/rponte/penitent/issues/510)): the instant the routine gets and the one read back, on sessions in UTC and in `Asia/Tokyo`, and `NULL`. Before, it was bound as a `TIMESTAMP WITH TIME ZONE` and registered as the local one, and the driver failed with `ORA-17012`, before the call | `OffsetDateTime`, `ZonedDateTime`, `Instant` | ✅ Validated |
 | `TIMESTAMP WITH TIME ZONE`, `TIMESTAMP WITH LOCAL TIME ZONE` | `LocalDateTime`, `LocalDate`, `java.util.Date`, `java.sql.Date` and `java.sql.Timestamp`, which have no time zone, are refused with `PlsqlMappingException` before the call, as a parameter, an attribute or an element. Before #204, an element of the last three was let through | ❌ Not supported, with a clear error |
 | `DATE` or `TIMESTAMP` in `Instant`, `OffsetDateTime` or `ZonedDateTime` | Rejected with `PlsqlMappingException`, before the call | ✅ Validated |
