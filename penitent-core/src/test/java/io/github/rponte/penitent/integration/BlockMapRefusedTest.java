@@ -2,6 +2,7 @@ package io.github.rponte.penitent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -134,6 +135,7 @@ class BlockMapRefusedTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("the way out the message points at: the JSON text as a String, converted in the block")
 	void json_as_text_works() {
+		assumeTrue(DATABASE_MAJOR_VERSION >= 12, "Oracle 11.2 has no JSON in SQL or PL/SQL, which came with 12c (#685)");
 		assertThat(pkg(AsText.class).withStock("{\"sku\":\"MOUSE-81\"}")).isEqualTo("{\"sku\":\"MOUSE-81\",\"stock\":5}");
 	}
 }
