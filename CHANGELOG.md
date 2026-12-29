@@ -18,7 +18,7 @@ All notable changes to this project are listed here. The format follows
 ### Added
 
 - Measured on Oracle 19c on premises, 19.19 Enterprise Edition in AL32UTF8, through Penitent's own image,
-  `ghcr.io/rponte/penitent-oracle:19.19.0.0-ee-al32utf8-slim-20261229` (`docker/oracle-19c`): the whole suite and the
+  `ghcr.io/rponte/penitent-oracle:19.19.0.0-ee-al32utf8-slim-20261229b` (`docker/oracle-19c`): the whole suite and the
   mocks, with `ojdbc17`, in a job of the CI on every pull request and push to `main`, beside the 19c Autonomous
   Database, on GitHub's arm64 runner, as the image is for arm64 only
   ([#677](https://github.com/rponte/penitent/issues/677)). Its time zone file, version 32, still has Brazil's

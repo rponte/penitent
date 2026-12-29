@@ -62,7 +62,13 @@ select '"'"'invalid SYS objects: '"'"' || count(*) from dba_objects where owner 
 create user penitent_drop_check identified by drop_check;
 drop user penitent_drop_check cascade;
 select '"'"'PENITENT_IT: '"'"' || account_status from dba_users where username = '"'"'PENITENT_IT'"'"';
-SQL' | tee /dev/stderr | grep -q "invalid SYS objects: 0" || { echo "SYS has invalid objects"; exit 1; }
+alter session set container = CDB\$ROOT;
+select '"'"'enabled maintenance tasks: '"'"' || count(*) from cdb_autotask_client where status = '"'"'ENABLED'"'"';
+select '"'"'AWR snapshots: '"'"' || con_id || '"'"' '"'"' || snap_interval from cdb_hist_wr_control order by con_id;
+SQL' | tee /dev/stderr > check.out
+grep -q "invalid SYS objects: 0" check.out || { echo "SYS has invalid objects"; exit 1; }
+grep -q "enabled maintenance tasks: 0" check.out || { echo "a maintenance task is enabled"; exit 1; }
+rm -f check.out
 docker logs "$B" 2>&1 | grep -E "ORA-|ERROR" && { echo "the first start logged an error"; exit 1; }
 docker rm -f "$B" >/dev/null
 echo "Built $TAG"

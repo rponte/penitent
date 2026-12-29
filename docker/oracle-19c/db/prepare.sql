@@ -4,6 +4,15 @@ set echo on feedback on
 
 -- passwords do not expire, in the root and in FREEPDB1, since the image is used long after it is built (#466)
 alter profile default limit password_life_time unlimited;
+-- nothing runs in the background of a test, as on the 12.2 and 11.2 images: the base had the automatic maintenance
+-- tasks enabled, in the root and in FREEPDB1, and AWR snapshots every hour in the root. interval => 0 turns off
+-- automatic and manual snapshots alike, as the 19c PL/SQL Packages and Types Reference says. disable() turns the
+-- tasks off in every window; each client too, so that DBA_AUTOTASK_CLIENT says so as well, as on the 11.2 image
+exec dbms_auto_task_admin.disable
+exec dbms_auto_task_admin.disable('auto optimizer stats collection', null, null)
+exec dbms_auto_task_admin.disable('auto space advisor', null, null)
+exec dbms_auto_task_admin.disable('sql tuning advisor', null, null)
+exec dbms_workload_repository.modify_snapshot_settings(interval => 0)
 
 alter session set container = FREEPDB1;
 
@@ -18,6 +27,11 @@ drop package sys.ojds_context;
 alter session set "_oracle_script" = false;
 
 alter profile default limit password_life_time unlimited;
+exec dbms_auto_task_admin.disable
+exec dbms_auto_task_admin.disable('auto optimizer stats collection', null, null)
+exec dbms_auto_task_admin.disable('auto space advisor', null, null)
+exec dbms_auto_task_admin.disable('sql tuning advisor', null, null)
+exec dbms_workload_repository.modify_snapshot_settings(interval => 0)
 
 -- the tests' user, with the grants gvenzl's APP_USER has: a user the image already has costs nothing on start
 create user penitent_it identified by "Penitent_Test_2026" quota unlimited on users;

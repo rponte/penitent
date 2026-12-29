@@ -2,7 +2,8 @@
 
 `ghcr.io/rponte/penitent-oracle:19.19.0.0-ee-al32utf8-slim` holds Oracle Database 19c Enterprise Edition on premises,
 19.19, with the database already created, in AL32UTF8 (#677). It also has a tag with the date of its build,
-`-slim-<yyyymmdd>`, which the CI pins: `19.19.0.0-ee-al32utf8-slim-20261229` is the first. It exists for Penitent's tests
+`-slim-<yyyymmdd>`, which the CI pins: `19.19.0.0-ee-al32utf8-slim-20261229b` is the second build of that day, with the
+automatic maintenance tasks and AWR snapshots off; `-20261229` had them on, as its base. It exists for Penitent's tests
 only: it is not a general-purpose Oracle image, and it is not supported by Oracle.
 
 The CI's other 19c is the Autonomous Database, which runs a later release update and its own restrictions: two bugs
@@ -18,7 +19,7 @@ through PX servers (#674).
 | Time zone file | version 32, from 2018, the only one in the base, which still has Brazil's daylight saving time |
 | Platform | linux/arm64 only, as its base: on an arm64 runner or an Apple Silicon Mac |
 | Size | about 1.3 GB compressed, 5.2 GB unpacked, one layer |
-| First start | about 18 s on GitHub's arm64 runner |
+| First start | about 20 s on GitHub's arm64 runner |
 
 ## Using it
 
@@ -31,6 +32,12 @@ in `FREEPDB1`, at no cost on start; another password or user needs `resetPasswor
 
 The password is public: never expose the container outside a test. Passwords do not expire (`PASSWORD_LIFE_TIME
 UNLIMITED` in the default profile of the root and of `FREEPDB1`), since the image is used long after it is built.
+
+Automatic maintenance tasks and AWR snapshots are off, in the root and in `FREEPDB1`, so nothing runs in the
+background of a test, as on the 12.2 and 11.2 images. The memory is the base's: `sga_target` 2,384 MB, of which Oracle
+gives the shared pool about 500 MB, and `pga_aggregate_target` 793 MB. Unlike 12.2's (#420), that shared pool keeps
+the dictionary's cursors: `DictionaryQueriesTest` on a new container reloaded at most 306 library cache objects, counted
+from the database's start, with 73 MB of the shared pool still free.
 
 ## Building it
 
@@ -50,13 +57,14 @@ What it does:
      failed, of a new and empty user too, with `ORA-65047: Object SYS.OJDS_CONTEXT is invalid or compiled with errors
      in root`, the root having none of them; disabling the trigger was not enough (#677);
    - keeps passwords from expiring;
+   - turns off the automatic maintenance tasks and AWR snapshots, in the root and in `FREEPDB1`;
    - creates `PENITENT_IT`, with the grants gvenzl's `APP_USER` has;
    - checks that a user with a type of its own is dropped.
 3. Shuts the database down, exports the container's filesystem as one layer, and writes the base's configuration back
    on it: its environment, user, working directory, entrypoint and health check. A commit on top of the base would
    have added 2.3 GB of datafiles to its 7.5 GB.
 4. Starts the image as Testcontainers does, and checks that no `SYS` object is invalid, that a user is dropped, that
-   `PENITENT_IT` is open, and that the start logged no error.
+   `PENITENT_IT` is open, that no maintenance task is enabled, and that the start logged no error.
 
 ## License
 

@@ -37,7 +37,7 @@ import com.github.dockerjava.api.model.Device;
  * {@code ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261213}. A container database whose pluggable
  * database is {@code ORCLPDB1}, reached as gvenzl's images are, since it follows their contract: the passwords and
  * the user from the environment, and the same line in the log when it is ready.
- * <li>{@code ghcr.io/rponte/penitent-oracle:19.19.0.0-ee-al32utf8-slim-20261229}, Oracle 19c Enterprise Edition on
+ * <li>{@code ghcr.io/rponte/penitent-oracle:19.19.0.0-ee-al32utf8-slim-20261229b}, Oracle 19c Enterprise Edition on
  * premises, 19.19, built for Penitent's tests on a third party's image of gvenzl's scripts ({@code docker/oracle-19c}),
  * for linux/arm64 only (#677). Its pluggable database keeps its base's name, {@code FREEPDB1}, as Oracle Free's.
  * </ul>
