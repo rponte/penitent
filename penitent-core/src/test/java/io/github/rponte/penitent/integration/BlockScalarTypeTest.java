@@ -144,8 +144,10 @@ class BlockScalarTypeTest extends OracleIntegrationTest {
 				java.sql.Statement statement = connection.createStatement()) {
 			assertThatThrownBy(() -> statement.execute("DECLARE v VARCHAR2(32768); BEGIN NULL; END;"))
 					.isInstanceOf(java.sql.SQLException.class).hasMessageContaining("PLS-00215");
+			// PLS-00201 on 26ai, PLS-00103 before it, on 12.2, 19c and 21c: a block that does not compile, either way
 			assertThatThrownBy(() -> statement.execute("DECLARE n NUMBER(*,2); BEGIN NULL; END;"))
-					.isInstanceOf(java.sql.SQLException.class).hasMessageContaining("PLS-00201");
+					.isInstanceOf(java.sql.SQLException.class).hasMessageContaining("ORA-06550")
+					.hasMessageMatching("(?s).*PLS-00(201|103).*");
 		}
 	}
 
