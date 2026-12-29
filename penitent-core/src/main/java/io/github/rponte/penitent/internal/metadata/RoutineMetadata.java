@@ -97,6 +97,13 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			this(position, name, dataType, inOut, typeOwner, typeName, typeSubname, defaulted, null);
 		}
 
+		/**
+		 * The {@code PLS_TYPE} the description gives a {@code %ROWTYPE} argument no table fits, on a database whose
+		 * dictionary lists no package's cursors, as Oracle 11.2, without {@code ALL_PLSQL_TYPES}: so that its refusal
+		 * says so, not that the package has no cursor of its columns, which was not looked for (#685, #687).
+		 */
+		public static final String UNLISTED_CURSORS = "UNLISTED CURSORS";
+
 		public boolean isReturnValue() {
 			return position == 0;
 		}
@@ -175,7 +182,8 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			}
 			if ("PL/SQL RECORD".equals(dataType)) {
 				if (typeName == null && typeSubname == null) {
-					throw new PlsqlMappingException(unnamedRowtype(name));
+					throw new PlsqlMappingException(UNLISTED_CURSORS.equals(plsType) ? rowtypeAmongUnlistedCursors(name)
+							: unnamedRowtype(name));
 				}
 				if (typeSubname != null && "ROWTYPE".equals(plsType)) {
 					// a cursor's %ROWTYPE: the dictionary names the package and the cursor, from 18c on (#350)
@@ -208,6 +216,21 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 					+ " which bound as another would lose digits, so the driver cannot bind it: declare a RECORD type in"
 					+ " the package's spec, with the same fields, or an OBJECT type, and use it for this parameter. A"
 					+ " collection of %ROWTYPE works";
+		}
+
+		/**
+		 * Why a {@code %ROWTYPE} argument no table fits is refused on Oracle 11.2: as before 18c, {@code ALL_ARGUMENTS}
+		 * does not name its table, view or cursor, and 11.2 has no {@code ALL_PLSQL_TYPES}, new in 12.1, to list the
+		 * package's cursors, so a cursor of its columns is not looked for (#451, #685). Its cursors are listed only by
+		 * PL/Scope, for a package compiled with it, which the library does not read yet (#687). A collection of
+		 * {@code %ROWTYPE} is refused on 11.2 too, as its element is not named either.
+		 */
+		static String rowtypeAmongUnlistedCursors(String argument) {
+			return (argument == null ? "the return value" : argument) + " is a %ROWTYPE, and Oracle 11.2's dictionary"
+					+ " says neither of which table, view or cursor, nor which cursors a package has, and the package has"
+					+ " no table or view of the same columns, of the same precision, scale and length, that this user can"
+					+ " see, so the driver cannot bind it: declare a RECORD type in the package's spec, with the same"
+					+ " fields, or an OBJECT type, and use it for this parameter";
 		}
 
 		/** PL/SQL's {@code BOOLEAN}, as {@link OracleScalar} tells it, the one test of the library (#457). */

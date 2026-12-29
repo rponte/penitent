@@ -671,13 +671,14 @@ public final class Dictionary {
 		// only before 18c, as on 12.2: from 18c on, ALL_ARGUMENTS names a %ROWTYPE's table, and none is unnamed
 		Shapes shapes = unnamedRowtypes.isEmpty() ? Shapes.NONE
 				: rowtypesOfTheSameShape(owner, packageName, unnamedRowtypes, objectIds);
+		boolean cursorsListed = dialect().hasPlsqlTypeViews();
 		Map<String, RoutineSignatures.Listing> routines = new HashMap<>();
 		versions.forEach((routine, byOverload) -> {
 			Map<String, List<Argument>> copied = new LinkedHashMap<>();
 			byOverload.forEach((overload, arguments) -> copied.put(overload, arguments.stream()
 					.map(argument -> behindSynonym(argument, behind))
 					.map(argument -> ofShape(argument, owner, packageName,
-							shapes.of(List.of(routine, overload, String.valueOf(argument.position())))))
+							shapes.of(List.of(routine, overload, String.valueOf(argument.position()))), cursorsListed))
 					.toList()));
 			routines.put(routine, new RoutineSignatures.Listing(java.util.Collections.unmodifiableMap(copied), counted.get(routine)));
 		});
@@ -700,11 +701,17 @@ public final class Dictionary {
 	 * {@code argument} as the {@code %ROWTYPE} of the table or the cursor of its shape, if there is one for it; else as
 	 * it is. It is described as the dictionary describes either from 18c on, with {@code PLS_TYPE} {@code ROWTYPE},
 	 * which Oracle 12.2 leaves empty, measured: what reads the signature, as the mocks do, tells it as on 18c (#351); a
-	 * cursor's by its package and its name, as {@code TYPE_NAME} and {@code TYPE_SUBNAME} (#350).
+	 * cursor's by its package and its name, as {@code TYPE_NAME} and {@code TYPE_SUBNAME} (#350). Without a shape,
+	 * where the package's cursors are not listed, as on 11.2, with {@link Argument#UNLISTED_CURSORS}, for its refusal.
 	 */
-	private static Argument ofShape(Argument argument, String owner, String packageName, Shape shape) {
+	static Argument ofShape(Argument argument, String owner, String packageName, Shape shape, boolean cursorsListed) {
 		if (shape == null) {
-			return argument;
+			// on a database that lists no package's cursors, as 11.2, an unnamed %ROWTYPE says so, for its refusal (#685)
+			return cursorsListed || !"PL/SQL RECORD".equals(argument.dataType()) || argument.typeName() != null
+					|| argument.typeSubname() != null ? argument
+							: new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(),
+									null, null, null, argument.defaulted(), Argument.UNLISTED_CURSORS,
+									argument.precision(), argument.scale());
 		}
 		return shape.table() != null
 				? new Argument(argument.position(), argument.name(), argument.dataType(), argument.inOut(),

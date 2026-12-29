@@ -146,6 +146,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a NUMBER(10,2) beside a NUMBER(10): 1.55 in and out, not refused nor rounded")
 	void number_of_another_scale() {
+		cursorsListed();
 		assertThat(exact.inNum(new Num(new BigDecimal("1.55")))).isEqualTo("1.55");
 		assertThat(out(exact::outNum).v()).isEqualByComparingTo("1.55");
 	}
@@ -153,6 +154,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a TIMESTAMP(6) beside a TIMESTAMP(0): the fraction in and out")
 	void timestamp_of_another_fraction() {
+		cursorsListed();
 		assertThat(exact.inTs(new Ts(TS))).isEqualTo("2026-01-02 03:04:05.123456");
 		assertThat(out(exact::outTs).v()).isEqualTo(TS);
 	}
@@ -160,6 +162,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a TIMESTAMP(6) WITH TIME ZONE beside a TIMESTAMP(0) WITH TIME ZONE: the fraction and the offset")
 	void timestamp_with_time_zone_of_another_fraction() {
+		cursorsListed();
 		assertThat(exact.inTz(new Tz(TZ))).isEqualTo("2026-01-02 03:04:05.123456 -03:00");
 		assertThat(out(exact::outTz).v()).isEqualTo(TZ);
 	}
@@ -167,6 +170,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a TIMESTAMP(6) WITH LOCAL TIME ZONE beside a TIMESTAMP(0) WITH LOCAL TIME ZONE: the fraction")
 	void timestamp_with_local_time_zone_of_another_fraction() {
+		cursorsListed();
 		assertThat(exact.inLtz(new Tz(TZ))).isEqualTo("2026-01-02 06:04:05.123456");
 		assertThat(out(exact::outLtz).v()).isAtSameInstantAs(TZ);
 	}
@@ -174,6 +178,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("an INTERVAL DAY TO SECOND(6) beside a SECOND(0): the fraction in and out, not refused")
 	void interval_day_to_second_of_another_fraction() {
+		cursorsListed();
 		Duration duration = Duration.parse("P1DT2H3M4.123456S");
 		assertThat(exact.inIds(new Ids(duration))).isEqualTo("+01 02:03:04.123456");
 		assertThat(out(exact::outIds).v()).isEqualTo(duration);
@@ -182,6 +187,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("an INTERVAL YEAR(4) TO MONTH beside a YEAR(2): 150 years in and out, not refused")
 	void interval_year_to_month_of_another_precision() {
+		cursorsListed();
 		assertThat(exact.inIym(new Iym(Period.of(150, 3, 0)))).isEqualTo("+0150-03");
 		assertThat(out(exact::outIym).v()).isEqualTo(Period.of(150, 3, 0));
 	}
@@ -189,6 +195,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a CHAR(5) beside a CHAR(10): padded to 5 in and out")
 	void char_of_another_length() {
+		cursorsListed();
 		assertThat(exact.inChr(new Text("ab"))).isEqualTo("[ab   ]");
 		assertThat(out(exact::outChr).v()).isEqualTo("ab   ");
 	}
@@ -196,6 +203,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a VARCHAR2(20) beside a VARCHAR2(2): ten characters in and out")
 	void varchar2_of_another_length() {
+		cursorsListed();
 		assertThat(exact.inVc(new Text("abcdefghij"))).isEqualTo("abcdefghij");
 		assertThat(out(exact::outVc).v()).isEqualTo("abcdefghij");
 	}
@@ -203,6 +211,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a VARCHAR2(5 CHAR) beside a VARCHAR2(5 BYTE): five accented characters in and out")
 	void varchar2_of_another_length_semantics() {
+		cursorsListed();
 		assertThat(exact.inSem(new Text(ACCENTED))).isEqualTo(ACCENTED);
 		assertThat(out(exact::outSem).v()).isEqualTo(ACCENTED);
 	}
@@ -210,6 +219,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a RAW(16) beside a RAW(2): sixteen bytes in and out")
 	void raw_of_another_length() {
+		cursorsListed();
 		assertThat(exact.inRaw(new Bytes(SIXTEEN))).isEqualTo("00112233445566778899AABBCCDDEEFF");
 		assertThat(out(exact::outRaw).v()).isEqualTo(SIXTEEN);
 	}
@@ -217,6 +227,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a cursor of expressions, which hold any number, as the dictionary says")
 	void expressions_alone_of_their_shape() {
+		cursorsListed();
 		assertThat(exact.inSum(new Sum(new BigDecimal("12345.678"), TS))).isEqualTo("12345.678 2026-01-02 03:04:05.123456");
 		Sum sum = out(exact::outSum);
 		assertThat(sum.v()).isEqualByComparingTo("12345.678");
@@ -226,6 +237,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("validate takes every routine of the package")
 	void validates() {
+		cursorsListed();
 		PlsqlPackages.validate(exact);
 	}
 
@@ -243,6 +255,7 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("cursors of expressions cast to other precisions and scales, which hold any number, bind alike")
 	void cursors_of_casts_bind_alike() {
+		cursorsListed();
 		Casts casts = pkg(Casts.class);
 		assertThat(casts.inFlt(new Cast(new BigDecimal("1.23456789012345")))).isEqualTo("1.23456789012345");
 		assertThat(out(casts::outFlt).w()).isEqualByComparingTo("1.23456789012345");
@@ -273,7 +286,17 @@ class RowtypeExactTypesTest extends OracleIntegrationTest {
 				.hasMessageContaining("P is a %ROWTYPE");
 		assertThatThrownBy(() -> PlsqlPackages.validate(floats)).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("P is a %ROWTYPE")
-				.hasMessageContaining("whose precision the dictionary does not give");
+				.hasMessageContaining(DATABASE_MAJOR_VERSION >= 12 ? "whose precision the dictionary does not give"
+						: "nor which cursors a package has");
+	}
+
+	/**
+	 * Only a cursor of the package fits these arguments, and Oracle 11.2's dictionary lists no package's cursors: they
+	 * are refused there (#451, #685), as {@code RowtypeArgumentsTest} proves, until #687.
+	 */
+	private static void cursorsListed() {
+		assumeTrue(DATABASE_MAJOR_VERSION >= 12, "Oracle 11.2 lists no package's cursors: a cursor's %ROWTYPE is"
+				+ " refused there (#685)");
 	}
 
 	private static <T> T out(Consumer<PlsqlOut<T>> call) {
