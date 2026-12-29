@@ -26,8 +26,23 @@ public sealed interface Where
 		return index < 0 ? where : ((Elements) where).at(index);
 	}
 
-	/** A routine's parameter: {@code P_ID of SHOP.PKG.F}. */
+	/**
+	 * A routine's parameter: {@code P_ID of SHOP.PKG.F}; or a block's scalar that declares its Oracle type (#602),
+	 * {@code :t of the block of Iface.method}, which is checked as a routine's parameter of that type is.
+	 */
 	record Parameter(String name, String routine) implements Where {
+
+		private static final String BLOCK = "the block of ";
+
+		/** A block's placeholder {@code name}, of the block of {@code method}, as {@code Iface.method}. */
+		public static Parameter ofBlock(String name, String method) {
+			return new Parameter(":" + name, BLOCK + method);
+		}
+
+		/** Whether it is a block's placeholder, which has no routine of its own. */
+		public boolean inBlock() {
+			return routine.startsWith(BLOCK);
+		}
 
 		@Override
 		public String shown() {

@@ -106,6 +106,18 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- A `@PlsqlBlock`'s scalar may declare its Oracle type, with `@PlsqlType` on the parameter or a scalar `resultType`
+  for `:result`, spelled as PL/SQL spells it, as `VARCHAR2(10 CHAR)`, `NVARCHAR2(5)`, `RAW(16)`, `PLS_INTEGER`,
+  `BINARY_DOUBLE` or `CLOB` ([#602](https://github.com/rponte/penitent/issues/602)). The value is then checked as a
+  routine's parameter of that type is: PL/SQL's 32,767 bytes, a fraction into an integer, which PL/SQL rounds, an exact
+  `BINARY_DOUBLE`, and a national text by its own count. Its declared length is checked too, a text's or a `RAW`'s, as
+  an attribute's is. The output is registered and read by it, so a `CLOB` `:result` comes back past 32,767 bytes. The
+  Java type is checked against it, and a spelling PL/SQL does not take is refused, by `validate` and before the call.
+  Before, such a declaration was refused as if it named a composite. Without one, a block's scalar goes by its Java
+  type, as before. A `Double` beyond `NUMBER`'s range sent to a block, refused as before, now points to
+  `@PlsqlType("BINARY_DOUBLE")`. A `NUMBER(p,s)`'s precision and scale are not checked, on any path: that is
+  [#659](https://github.com/rponte/penitent/issues/659).
+
 - An `INDEX BY PLS_INTEGER` read and sent with its keys, as a `Map<Integer, V>`
   ([#227](https://github.com/rponte/penitent/issues/227)): a return value and an `OUT` into a `LinkedHashMap` in the
   order of its keys, or a `TreeMap` for a `SortedMap`, and an `IN` and an `IN OUT` from any `Map`, at its keys. A

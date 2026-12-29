@@ -119,7 +119,8 @@ public interface AddressBlocks {
   session's schema comes before a schema `A`, as in PL/SQL. A `null` goes as a `NULL` of that type.
 - **`@PlsqlParam` or `@PlsqlType`:** the first says which `:name` a parameter is, the second which Oracle type its
   value has. [Routines](routines.md#plsqlparam-or-plsqltype) has when to use each.
-- **Scalars need nothing:** a `String`, a `long` or a `LocalDate` is bound as it is.
+- **Scalars need nothing:** a `String`, a `long` or a `LocalDate` is bound as it is. A scalar may declare its Oracle
+  type too, to have it checked by it: see [below](#a-scalars-oracle-type).
 - **A composite `:result`** takes its type from `resultType` or, without it, from `@PlsqlType` on its class, as a
   parameter does: see [below](#a-composite-result-typed-by-its-class).
 - **A collection `:result`** becomes a `List<T>`, and a `NULL` one `null`, as for a routine, or an empty
@@ -166,6 +167,53 @@ refused before the call, and by [`validate`](validation.md), instead of reaching
 ```text
 addressOf(String, String, String): :result is Address, a composite; in a block, declare its Oracle type with resultType, as in resultType = "ADDRESS_T", or with @PlsqlType on Address
 ```
+
+### A scalar's Oracle type
+
+A block has no dictionary, so Penitent knows a scalar only by its Java type: a `String` is bound as text, and the
+block decides where it goes, a `VARCHAR2(10)`, a `CLOB` or a `PLS_INTEGER`. Penitent checks nothing a routine's
+parameter gets from its type, and an output is registered and read by the Java type, a `String` as a `VARCHAR2`.
+
+A scalar may declare its Oracle type, with `@PlsqlType` on the parameter or `resultType` for `:result`, spelled as
+PL/SQL spells it, as in `VARCHAR2(10 CHAR)`, `NVARCHAR2(5)`, `RAW(16)`, `NUMBER(10,2)`, `PLS_INTEGER`,
+`BINARY_DOUBLE`, `TIMESTAMP(6) WITH TIME ZONE` or `CLOB` ([#602](https://github.com/rponte/penitent/issues/602)).
+Penitent then treats it as a routine's parameter of that type:
+
+- **Checked as it is sent, before the call.** PL/SQL's 32,767 bytes for a `VARCHAR2` or a `RAW`, a fraction refused
+  for an integer type, which PL/SQL would round, an exact value for a `BINARY_DOUBLE`, a national text by its own
+  count.
+- **Its declared length too,** a text's or a `RAW`'s, as an OBJECT's attribute is checked: characters for `CHAR`,
+  the database's bytes for `BYTE`, the default, UTF-16 for an `NVARCHAR2`. A number's precision and scale are not
+  checked: Oracle rounds the extra decimals of a `NUMBER(p,s)`
+  ([#659](https://github.com/rponte/penitent/issues/659)).
+- **Registered and read by it.** A `CLOB` `:result` comes back whole, past 32,767 bytes, and an `NVARCHAR2` is read as
+  a national text.
+- **The Java type is checked against it** by [`validate`](validation.md) and before the first call, as for a routine.
+  So is the spelling: a name PL/SQL does not spell, as `VARCHAR2(abc)`, is refused with the forms it takes.
+
+<!-- snippet: blocks/scalar-type -->
+```java
+public interface NoteBlocks {
+
+    // the block holds the note in a VARCHAR2(10): a longer one is refused before the call
+    @PlsqlBlock("declare v_note varchar2(10) := :note; begin :result := upper(v_note); end;")
+    String shout(@PlsqlType("VARCHAR2(10)") String note);
+
+    // a CLOB :result, registered and read as one, past PL/SQL's 32,767 bytes
+    @PlsqlBlock(value = "declare c clob; begin for i in 1 .. :times loop c := c || :note; end loop; :result := c; end;",
+            resultType = "CLOB")
+    String repeat(String note, int times);
+}
+```
+
+A note longer than the block holds is refused before the block runs, where PL/SQL would fail with `ORA-06502`:
+
+<!-- snippet: block-scalar-too-long -->
+```text
+shout(String): :note of the block of NoteBlocks.shout is a VARCHAR2(10 BYTE), and the value has 13 bytes in the database's character set, more than it holds: shorten it in Java, as the block expects, or declare it longer
+```
+
+Without a declared type, nothing of this applies, and a scalar goes as before.
 
 ### A `Map` needs a converter
 
@@ -298,9 +346,10 @@ bornOn.get();   // 1990-04-12
   leaves there, as when it hands it to a routine's `IN OUT`: `begin pkg.adjust(:total); end;`.
 - **With `:result` or without it:** each output has its own placeholder, and a `void` method may have only
   `PlsqlOut` parameters.
-- **Its type is declared as for `:result`:** a scalar by its Java type, `@PlsqlBoolean` and converters included;
-  an OBJECT, a RECORD, a `%ROWTYPE` or a collection by `@PlsqlType` on the parameter, or on the class of a
-  composite; an `INDEX BY` too, which is read but never sent.
+- **Its type is declared as for `:result`:** a scalar by its Java type, `@PlsqlBoolean` and converters included,
+  or by the Oracle type `@PlsqlType` declares, which then checks what an `IN OUT` sends
+  ([above](#a-scalars-oracle-type)); an OBJECT, a RECORD, a `%ROWTYPE` or a collection by `@PlsqlType` on the
+  parameter, or on the class of a composite; an `INDEX BY` too, which is read but never sent.
 - **A cursor** is a `PlsqlOut<List<T>>` that the block opens, with `OPEN :name FOR`, or that `@PlsqlType("SYS_REFCURSOR")`
   names, when the block hands it to a routine. It is read and closed during the call, and never sent: one holding a
   value is refused.

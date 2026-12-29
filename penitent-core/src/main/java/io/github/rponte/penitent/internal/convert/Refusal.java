@@ -281,8 +281,10 @@ public sealed interface Refusal {
 
 		@Override
 		public String message(Where where) {
+			String expects = where instanceof Where.Parameter parameter && parameter.inBlock() ? "the block"
+					: "the routine";
 			return where.shown() + " is " + target.declaredWithArticle() + ", and the value has " + size
-					+ ", more than it holds: shorten it in Java, as the routine expects, or declare it longer";
+					+ ", more than it holds: shorten it in Java, as " + expects + " expects, or declare it longer";
 		}
 	}
 

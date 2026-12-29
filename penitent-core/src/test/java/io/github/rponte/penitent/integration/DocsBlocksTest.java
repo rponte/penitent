@@ -111,6 +111,23 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		// end-snippet
 	}
 
+	static class ScalarType {
+
+		// snippet: blocks/scalar-type
+		public interface NoteBlocks {
+
+		    // the block holds the note in a VARCHAR2(10): a longer one is refused before the call
+		    @PlsqlBlock("declare v_note varchar2(10) := :note; begin :result := upper(v_note); end;")
+		    String shout(@PlsqlType("VARCHAR2(10)") String note);
+
+		    // a CLOB :result, registered and read as one, past PL/SQL's 32,767 bytes
+		    @PlsqlBlock(value = "declare c clob; begin for i in 1 .. :times loop c := c || :note; end loop; :result := c; end;",
+		            resultType = "CLOB")
+		    String repeat(String note, int times);
+		}
+		// end-snippet
+	}
+
 	static class Unused {
 
 		// snippet: blocks/transient
@@ -287,6 +304,17 @@ class DocsBlocksTest extends OracleIntegrationTest {
 		assertThatThrownBy(() -> broken.addressOf("Rua das Flores 10", "Fortaleza", "60000000"))
 				.isInstanceOf(PlsqlMappingException.class)
 				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "anonymous-blocks.md#block-result-without-type"));
+	}
+
+	@Test
+	@DisplayName("a block's scalar that declares its Oracle type is checked by it, and read by it")
+	void scalar_type() {
+		ScalarType.NoteBlocks blocks = PlsqlPackages.create(ScalarType.NoteBlocks.class, dataSource);
+
+		assertThat(blocks.shout("hello")).isEqualTo("HELLO");
+		assertThat(blocks.repeat("a".repeat(10_000), 4)).hasSize(40_000);
+		assertThatThrownBy(() -> blocks.shout("much too long")).isInstanceOf(PlsqlMappingException.class)
+				.satisfies(e -> Docs.assertPagesShow(e.getMessage(), "anonymous-blocks.md#block-scalar-too-long"));
 	}
 
 	@Test
