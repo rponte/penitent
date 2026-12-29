@@ -112,7 +112,9 @@ All notable changes to this project are listed here. The format follows
   routine's parameter of that type is: PL/SQL's 32,767 bytes, a fraction into an integer, which PL/SQL rounds, an exact
   `BINARY_DOUBLE`, and a national text by its own count. Its declared length is checked too, a text's or a `RAW`'s, as
   an attribute's is. The output is registered and read by it, so a `CLOB` `:result` comes back past 32,767 bytes. The
-  Java type is checked against it, and a spelling PL/SQL does not take is refused, by `validate` and before the call.
+  Java type is checked against it, and a spelling PL/SQL does not take is refused, by `validate` and before the call:
+  a malformed one, or a part beyond PL/SQL's ranges, a length from 1 to 32,767, a precision from 1 to 38, a scale from
+  -84 to 127, as PL/SQL itself refuses them with `PLS-00215` or `PLS-00201`.
   Before, such a declaration was refused as if it named a composite. A name that is neither a scalar type nor one the
   dictionary has, as `VARCHAR3(10)`, is refused saying so, and a `VECTOR` or a `BFILE` as a routine's is. A declared
   `BOOLEAN` and `JSON` go as an undeclared `Boolean` and `PlsqlJson` do, on each version. Without a declaration, a

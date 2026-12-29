@@ -58,6 +58,18 @@ class BlockScalarTypeTest extends OracleIntegrationTest {
 		void appended(@PlsqlType("VARCHAR2(3)") PlsqlOut<String> t);
 	}
 
+	/** What PL/SQL itself takes, measured, as the spelling's limits say: the widest text; SQL's NUMBER(*,s) it does not. */
+	interface Limits {
+		@PlsqlBlock("DECLARE v VARCHAR2(32767) := :t; BEGIN :result := LENGTH(v); END;")
+		Long widest(@PlsqlType("VARCHAR2(32767)") String t);
+
+		@PlsqlBlock("BEGIN :result := TO_CHAR(:n); END;")
+		String anyPrecision(@PlsqlType("NUMBER(*,2)") BigDecimal n);
+
+		@PlsqlBlock("BEGIN :result := LENGTH(:t); END;")
+		Long tooWide(@PlsqlType("VARCHAR2(32768)") String t);
+	}
+
 	interface WrongJava {
 		@PlsqlBlock("BEGIN :result := :d; END;")
 		Long dateAsInteger(@PlsqlType("DATE") Integer d);
@@ -114,6 +126,26 @@ class BlockScalarTypeTest extends OracleIntegrationTest {
 			return "value " + call.get();
 		} catch (RuntimeException e) {
 			return e.getClass().getSimpleName();
+		}
+	}
+
+	@Test
+	@DisplayName("the widest text and NUMBER(*,s), which PL/SQL declares, taken; a text wider than PL/SQL's, refused")
+	void limits() throws java.sql.SQLException {
+		Limits limits = PlsqlPackages.create(Limits.class, DATA_SOURCE);
+		assertThat(limits.widest("a".repeat(32_767))).isEqualTo(32_767);
+		assertThatThrownBy(() -> limits.anyPrecision(new BigDecimal("1.25"))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("NUMBER(*,2) is not an Oracle type as PL/SQL spells it");
+		assertThatThrownBy(() -> limits.tooWide("a")).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining(":t of the block of Limits.tooWide: VARCHAR2(32768) is not an Oracle type as PL/SQL"
+						+ " declares it: a length goes from 1 to 32,767");
+		// PL/SQL refuses the same width, and SQL's NUMBER(*,s), itself, as the block is compiled
+		try (java.sql.Connection connection = DATA_SOURCE.getConnection();
+				java.sql.Statement statement = connection.createStatement()) {
+			assertThatThrownBy(() -> statement.execute("DECLARE v VARCHAR2(32768); BEGIN NULL; END;"))
+					.isInstanceOf(java.sql.SQLException.class).hasMessageContaining("PLS-00215");
+			assertThatThrownBy(() -> statement.execute("DECLARE n NUMBER(*,2); BEGIN NULL; END;"))
+					.isInstanceOf(java.sql.SQLException.class).hasMessageContaining("PLS-00201");
 		}
 	}
 
