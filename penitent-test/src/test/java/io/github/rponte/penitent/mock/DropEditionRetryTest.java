@@ -24,8 +24,9 @@ import ch.qos.logback.core.read.ListAppender;
 
 /**
  * Dropping the test's edition may hit an error the database expects to be run past: a deadlock, ORA-00060, which
- * Oracle 19c on the Autonomous Database showed in the CI, as did ORA-00604 over ORA-04043. The errors are injected
- * here, on the first drops, since they could not be provoked on purpose.
+ * Oracle 19c on the Autonomous Database showed in the CI, as did ORA-00604 over ORA-04043; and ORA-38805, the edition
+ * in use by a session the database killed, until its process is gone (#678). The errors are injected here, on the
+ * first drops, since they could not be provoked on purpose.
  */
 class DropEditionRetryTest {
 
@@ -148,16 +149,54 @@ class DropEditionRetryTest {
 	}
 
 	@Test
-	@DisplayName("any other error of the drop fails end() at once, with no retry")
-	void another_error_is_not_retried() {
+	@DisplayName("ORA-38805, the edition in use, on the first drop is run past: a session the database killed in the"
+			+ " test holds it until its process is gone, as Oracle 12.2 showed after an ORA-00600 (#678)")
+	void an_edition_in_use_is_run_past() {
 		PlsqlMocks mocks = PlsqlMocks.on(PlsqlMocks.wrap(failingDrops()));
 		mocks.begin();
 		errorCode = 38805;
 		failures.set(1);
 
+		mocks.end();
+
+		assertThat(TestKit.editionsLeft(TestDatabase.pool())).isZero();
+		assertThat(logged.list).extracting(ILoggingEvent::getFormattedMessage)
+				.anySatisfy(line -> assertThat(line).contains("Retried drop").contains("ORA-38805"));
+	}
+
+	@Test
+	@DisplayName("ORA-38805 on every attempt fails end(), saying a connection of the test may still be open, and the"
+			+ " next begin() drops what is left")
+	void an_edition_in_use_on_every_attempt_fails() {
+		DataSource dataSource = PlsqlMocks.wrap(failingDrops());
+		PlsqlMocks mocks = PlsqlMocks.on(dataSource);
+		mocks.begin();
+		errorCode = 38805;
+		failures.set(100);
+
 		assertThatThrownBy(mocks::end)
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("ORA-38805");
+				.hasMessageContaining("ORA-38805")
+				.hasMessageContaining("3 attempts")
+				.hasMessageContaining("still be open");
+		failures.set(0);
+		PlsqlMocks next = PlsqlMocks.on(dataSource);
+		next.begin();
+		next.end();
+		assertThat(TestKit.editionsLeft(TestDatabase.pool())).isZero();
+	}
+
+	@Test
+	@DisplayName("any other error of the drop fails end() at once, with no retry")
+	void another_error_is_not_retried() {
+		PlsqlMocks mocks = PlsqlMocks.on(PlsqlMocks.wrap(failingDrops()));
+		mocks.begin();
+		errorCode = 1031;
+		failures.set(1);
+
+		assertThatThrownBy(mocks::end)
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("ORA-01031");
 		assertThat(logged.list).extracting(ILoggingEvent::getFormattedMessage)
 				.noneMatch(line -> line.contains("Retried drop"));
 		PlsqlMocks next = PlsqlMocks.on(PlsqlMocks.wrap(TestDatabase.pool()));

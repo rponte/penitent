@@ -164,8 +164,10 @@ public final class MockSession implements RowTypes {
 			drop(connection, ending);
 			MockLog.ended(ending, start);
 		} catch (SQLException e) {
-			String cause = TRANSIENT.contains(e.getErrorCode()) ? ", in " + DROP_ATTEMPTS + " attempts"
-					: e.getErrorCode() == EDITION_GONE ? "" : " (a connection taken in the test may still be open, and in it)";
+			String cause = (TRANSIENT.contains(e.getErrorCode()) ? ", in " + DROP_ATTEMPTS + " attempts" : "")
+					+ (e.getErrorCode() == EDITION_GONE || e.getErrorCode() != EDITION_IN_USE
+							&& TRANSIENT.contains(e.getErrorCode()) ? ""
+									: " (a connection taken in the test may still be open, and in it)");
 			throw new IllegalStateException("failed to drop the test's edition " + ending + cause + ": "
 					+ e.getMessage().strip() + "; " + editionsAfter(ending), e);
 		}
@@ -215,12 +217,17 @@ public final class MockSession implements RowTypes {
 		}
 	}
 
+	/** ORA-38805, "edition is in use". */
+	private static final int EDITION_IN_USE = 38805;
+
 	/**
 	 * Errors that dropping an edition gets past when run again: a deadlock, ORA-00060, which Oracle rolls back and
 	 * expects to be run again; and ORA-00604 over ORA-04043, an object of the edition gone during the drop's recursive
-	 * SQL. Oracle 19c on the Autonomous Database showed both, now and then, in the CI.
+	 * SQL. Oracle 19c on the Autonomous Database showed both, now and then, in the CI. And ORA-38805, the edition in
+	 * use by a session the database killed in the test, with ORA-00603, until its process is gone: Oracle 12.2 showed it
+	 * for under half a second (#678). A connection the test left open holds it for good, and fails after the attempts.
 	 */
-	private static final java.util.Set<Integer> TRANSIENT = java.util.Set.of(60, 604, 4043);
+	private static final java.util.Set<Integer> TRANSIENT = java.util.Set.of(60, 604, 4043, EDITION_IN_USE);
 
 	private static final int DROP_ATTEMPTS = 3;
 
