@@ -140,42 +140,21 @@ NUMBER(5,0) [5,0,null,null] | Integer 7 | sent | taken as Integer 7
 NUMBER(5,0) [5,0,null,null] | Integer 7 | NUMBER range | taken as Integer 7
 NUMBER(5,0) [5,0,null,null] | Integer 7 | date range | taken as Integer 7
 NUMBER(5,0) [5,0,null,null] | Integer 7 | declared length | taken as Integer 7
-NUMBER(5,0) [5,0,null,null] | Long 9223372036854775807 | sent | taken as Long 9223372036854775807
-NUMBER(5,0) [5,0,null,null] | Long 9223372036854775807 | NUMBER range | taken as Long 9223372036854775807
-NUMBER(5,0) [5,0,null,null] | Long 9223372036854775807 | date range | taken as Long 9223372036854775807
-NUMBER(5,0) [5,0,null,null] | Long 9223372036854775807 | declared length | taken as Long 9223372036854775807
-NUMBER(5,0) [5,0,null,null] | Long 9007199254740993 | sent | taken as Long 9007199254740993
-NUMBER(5,0) [5,0,null,null] | Long 9007199254740993 | NUMBER range | taken as Long 9007199254740993
-NUMBER(5,0) [5,0,null,null] | Long 9007199254740993 | date range | taken as Long 9007199254740993
-NUMBER(5,0) [5,0,null,null] | Long 9007199254740993 | declared length | taken as Long 9007199254740993
-NUMBER(5,0) [5,0,null,null] | Integer 16777217 | sent | taken as Integer 16777217
-NUMBER(5,0) [5,0,null,null] | Integer 16777217 | NUMBER range | taken as Integer 16777217
-NUMBER(5,0) [5,0,null,null] | Integer 16777217 | date range | taken as Integer 16777217
-NUMBER(5,0) [5,0,null,null] | Integer 16777217 | declared length | taken as Integer 16777217
+NUMBER(5,0) [5,0,null,null] | Long 9223372036854775807 | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5), and 9223372036854775807 has 19 digits before the point, more than the 5 it holds: Oracle would refuse it where it is stored or assigned, with ORA-01438 or ORA-06502. Send a value it holds, or declare it larger
+NUMBER(5,0) [5,0,null,null] | Long 9007199254740993 | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5), and 9007199254740993 has 16 digits before the point, more than the 5 it holds: Oracle would refuse it where it is stored or assigned, with ORA-01438 or ORA-06502. Send a value it holds, or declare it larger
+NUMBER(5,0) [5,0,null,null] | Integer 16777217 | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5), and 16777217 has 8 digits before the point, more than the 5 it holds: Oracle would refuse it where it is stored or assigned, with ORA-01438 or ORA-06502. Send a value it holds, or declare it larger
 NUMBER(5,0) [5,0,null,null] | BigDecimal 1.5 | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5,0), an integer, and 1.5 has a fraction, which Oracle would round, silently: send an integer, rounding it in Java as it is meant, as value.setScale(0, RoundingMode.HALF_UP)
 NUMBER(5,0) [5,0,null,null] | BigDecimal 12345 | sent | taken as BigDecimal 12345
 NUMBER(5,0) [5,0,null,null] | BigDecimal 12345 | NUMBER range | taken as BigDecimal 12345
 NUMBER(5,0) [5,0,null,null] | BigDecimal 12345 | date range | taken as BigDecimal 12345
 NUMBER(5,0) [5,0,null,null] | BigDecimal 12345 | declared length | taken as BigDecimal 12345
-NUMBER(5,0) [5,0,null,null] | BigDecimal 1E+126 | sent | taken as BigDecimal 1E+126
-NUMBER(5,0) [5,0,null,null] | BigDecimal 1E+126 | NUMBER range | ConversionException: the value 1E+126 is beyond the range of Oracle's NUMBER, whose magnitude goes from 1E-130 to just under 1E+126, besides 0: send a value within it, or declare the Oracle type BINARY_DOUBLE, which holds up to about 1.8E+308
-NUMBER(5,0) [5,0,null,null] | BigDecimal 1E+126 | date range | taken as BigDecimal 1E+126
-NUMBER(5,0) [5,0,null,null] | BigDecimal 1E+126 | declared length | taken as BigDecimal 1E+126
-NUMBER(5,0) [5,0,null,null] | BigDecimal -1E+126 | sent | taken as BigDecimal -1E+126
-NUMBER(5,0) [5,0,null,null] | BigDecimal -1E+126 | NUMBER range | ConversionException: the value -1E+126 is beyond the range of Oracle's NUMBER, whose magnitude goes from 1E-130 to just under 1E+126, besides 0: send a value within it, or declare the Oracle type BINARY_DOUBLE, which holds up to about 1.8E+308
-NUMBER(5,0) [5,0,null,null] | BigDecimal -1E+126 | date range | taken as BigDecimal -1E+126
-NUMBER(5,0) [5,0,null,null] | BigDecimal -1E+126 | declared length | taken as BigDecimal -1E+126
+NUMBER(5,0) [5,0,null,null] | BigDecimal 1E+126 | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5), and 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 has 127 digits before the point, more than the 5 it holds: Oracle would refuse it where it is stored or assigned, with ORA-01438 or ORA-06502. Send a value it holds, or declare it larger
+NUMBER(5,0) [5,0,null,null] | BigDecimal -1E+126 | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5), and -1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 has 127 digits before the point, more than the 5 it holds: Oracle would refuse it where it is stored or assigned, with ORA-01438 or ORA-06502. Send a value it holds, or declare it larger
 NUMBER(5,0) [5,0,null,null] | BigDecimal 1E-131 | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5,0), an integer, and 0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001 has a fraction, which Oracle would round, silently: send an integer, rounding it in Java as it is meant, as value.setScale(0, RoundingMode.HALF_UP)
 NUMBER(5,0) [5,0,null,null] | BigDecimal 1.23456789 | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5,0), an integer, and 1.23456789 has a fraction, which Oracle would round, silently: send an integer, rounding it in Java as it is meant, as value.setScale(0, RoundingMode.HALF_UP)
-NUMBER(5,0) [5,0,null,null] | BigInteger 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 | sent | taken as BigInteger 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-NUMBER(5,0) [5,0,null,null] | BigInteger 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 | NUMBER range | ConversionException: the value 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 is beyond the range of Oracle's NUMBER, whose magnitude goes from 1E-130 to just under 1E+126, besides 0: send a value within it, or declare the Oracle type BINARY_DOUBLE, which holds up to about 1.8E+308
-NUMBER(5,0) [5,0,null,null] | BigInteger 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 | date range | taken as BigInteger 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-NUMBER(5,0) [5,0,null,null] | BigInteger 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 | declared length | taken as BigInteger 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+NUMBER(5,0) [5,0,null,null] | BigInteger 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5), and 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 has 131 digits before the point, more than the 5 it holds: Oracle would refuse it where it is stored or assigned, with ORA-01438 or ORA-06502. Send a value it holds, or declare it larger
 NUMBER(5,0) [5,0,null,null] | Double 1.5 | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5,0), an integer, and 1.5 has a fraction, which Oracle would round, silently: send an integer, rounding it in Java as it is meant, as value.setScale(0, RoundingMode.HALF_UP)
-NUMBER(5,0) [5,0,null,null] | Double 1.0E300 | sent | taken as Double 1.0E300
-NUMBER(5,0) [5,0,null,null] | Double 1.0E300 | NUMBER range | ConversionException: the value 1.0E300 is beyond the range of Oracle's NUMBER, whose magnitude goes from 1E-130 to just under 1E+126, besides 0: send a value within it, or declare the Oracle type BINARY_DOUBLE, which holds up to about 1.8E+308
-NUMBER(5,0) [5,0,null,null] | Double 1.0E300 | date range | taken as Double 1.0E300
-NUMBER(5,0) [5,0,null,null] | Double 1.0E300 | declared length | taken as Double 1.0E300
+NUMBER(5,0) [5,0,null,null] | Double 1.0E300 | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5), and 1.0E300 has 301 digits before the point, more than the 5 it holds: Oracle would refuse it where it is stored or assigned, with ORA-01438 or ORA-06502. Send a value it holds, or declare it larger
 NUMBER(5,0) [5,0,null,null] | Double NaN | sent | taken as Double NaN
 NUMBER(5,0) [5,0,null,null] | Double NaN | NUMBER range | ConversionException: a NUMBER holds no NaN nor infinity, and the value is NaN: declare it BINARY_DOUBLE or BINARY_FLOAT, or send a finite value
 NUMBER(5,0) [5,0,null,null] | Double NaN | date range | taken as Double NaN
@@ -204,10 +183,7 @@ NUMBER(5,0) [5,0,null,null] | String 12345 | sent | taken as BigDecimal 12345
 NUMBER(5,0) [5,0,null,null] | String 12345 | NUMBER range | taken as BigDecimal 12345
 NUMBER(5,0) [5,0,null,null] | String 12345 | date range | taken as BigDecimal 12345
 NUMBER(5,0) [5,0,null,null] | String 12345 | declared length | taken as BigDecimal 12345
-NUMBER(5,0) [5,0,null,null] | String 123456 | sent | taken as BigDecimal 123456
-NUMBER(5,0) [5,0,null,null] | String 123456 | NUMBER range | taken as BigDecimal 123456
-NUMBER(5,0) [5,0,null,null] | String 123456 | date range | taken as BigDecimal 123456
-NUMBER(5,0) [5,0,null,null] | String 123456 | declared length | taken as BigDecimal 123456
+NUMBER(5,0) [5,0,null,null] | String 123456 | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5), and 123456 has 6 digits before the point, more than the 5 it holds: Oracle would refuse it where it is stored or assigned, with ORA-01438 or ORA-06502. Send a value it holds, or declare it larger
 NUMBER(5,0) [5,0,null,null] | String ab | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5,0), and 'ab' is not a number read the same way on every session: write it with a point as the decimal separator and no group separator, as 1.5, or send a BigDecimal. Oracle would read it by the session's NLS settings, which come from the JVM's locale, so that 1,5 is a number on some machines and an error on others
 NUMBER(5,0) [5,0,null,null] | String abc  | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5,0), and 'abc ' is not a number read the same way on every session: write it with a point as the decimal separator and no group separator, as 1.5, or send a BigDecimal. Oracle would read it by the session's NLS settings, which come from the JVM's locale, so that 1,5 is a number on some machines and an error on others
 NUMBER(5,0) [5,0,null,null] | String çã | sent | PlsqlMappingException: P of APP.PKG.F is a NUMBER(5,0), and 'çã' is not a number read the same way on every session: write it with a point as the decimal separator and no group separator, as 1.5, or send a BigDecimal. Oracle would read it by the session's NLS settings, which come from the JVM's locale, so that 1,5 is a number on some machines and an error on others

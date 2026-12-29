@@ -154,6 +154,39 @@ public sealed interface Refusal {
 		}
 	}
 
+	/** More digits after the point than a {@code NUMBER(p,s)} keeps, which Oracle would round (#659). */
+	record NumberScale(OracleScalar target, Object value, int needed) implements Named {
+
+		@Override
+		public String message(Where where) {
+			int scale = target.scale() == null ? 0 : target.scale();
+			return where.shown() + " is " + numberDeclared(target) + ", and " + TextConversions.plain(value)
+					+ " needs a scale of " + needed + ", beyond its " + scale + ": Oracle would round it, silently, where"
+					+ " it is stored or assigned. Round it in Java as it is meant, as value.setScale(" + scale
+					+ ", RoundingMode.HALF_UP)";
+		}
+	}
+
+	/** More digits before the point than a {@code NUMBER(p,s)} holds, {@code p - s} (#659). */
+	record NumberPrecision(OracleScalar target, Object value, int digits, int held) implements Named {
+
+		@Override
+		public String message(Where where) {
+			return where.shown() + " is " + numberDeclared(target) + ", and " + TextConversions.plain(value) + " has "
+					+ digits + " digits before the point, more than the " + held + " it holds: Oracle would refuse it"
+					+ " where it is stored or assigned, with ORA-01438 or ORA-06502. Send a value it holds, or declare"
+					+ " it larger";
+		}
+	}
+
+	/** A {@code NUMBER} as declared: {@code a NUMBER(10,2)}, {@code a NUMBER(5)}, {@code a NUMBER(*,2)}. */
+	private static String numberDeclared(OracleScalar target) {
+		String precision = target.precision() == null ? "*" : target.precision().toString();
+		Integer scale = target.scale();
+		return "a NUMBER(" + precision + (scale == null || scale == 0 && target.precision() != null ? "" : "," + scale)
+				+ ")";
+	}
+
 	/** {@code NaN} or an infinity, to a text, whose text would be Java's (#570). */
 	record TextOfNonFinite(OracleScalar target, Object value) implements Named {
 
