@@ -191,7 +191,8 @@ Penitent then treats it as a routine's parameter of that type:
 - **The Java type is checked against it** by [`validate`](validation.md) and before the first call, as for a routine.
   So is the spelling: a name PL/SQL does not spell, as `VARCHAR2(abc)`, or a part beyond what PL/SQL declares, a
   length from 1 to 32,767, a `NUMBER`'s precision from 1 to 38 and scale from -84 to 127, a `FLOAT`'s from 1 to 126,
-  is refused with the forms it takes. SQL's `NUMBER(*,s)` is no PL/SQL type. `STRING`, `CHARACTER VARYING`,
+  is refused with the forms it takes. SQL's `NUMBER(*,s)` is no PL/SQL type, and a block that declares one does
+  not compile. `STRING`, `CHARACTER VARYING`,
   `CHARACTER`, `SIMPLE_FLOAT` and `SIMPLE_DOUBLE`, other names `STANDARD` declares, are read as the types they are.
   So is
   a name that is neither a scalar type nor one the dictionary has, as a misspelled `VARCHAR3(10)`. A `VECTOR` or a

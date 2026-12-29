@@ -102,7 +102,7 @@ class ScalarSpellingTest {
 				.hasMessageContaining("VARCHAR2(abc) is not an Oracle type as PL/SQL spells it")
 				.hasMessageContaining("VARCHAR2(n CHAR)");
 		assertThatThrownBy(() -> ScalarSpelling.of("NUMBER(10,2,1)")).isInstanceOf(IllegalArgumentException.class);
-		// SQL's, not PL/SQL's: PLS-00201
+		// SQL's, not PL/SQL's: PLS-00201 on 26ai, PLS-00103 before
 		assertThatThrownBy(() -> ScalarSpelling.of("NUMBER(*,2)")).isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("NUMBER(p,s)");
 		assertThatThrownBy(() -> ScalarSpelling.of("CLOB(10)")).isInstanceOf(IllegalArgumentException.class)

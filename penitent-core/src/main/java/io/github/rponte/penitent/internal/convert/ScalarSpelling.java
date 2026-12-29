@@ -45,7 +45,10 @@ public final class ScalarSpelling {
 
 	private static final Pattern SIZE = Pattern.compile("\\(\\s*(\\d+)\\s*(BYTE|CHAR)?\\s*\\)");
 
-	/** Digits only: SQL's NUMBER(*,s) is no PL/SQL type, PLS-00201, measured on 26ai. */
+	/**
+	 * Digits only: SQL's NUMBER(*,s) is no PL/SQL type, a block that declares one does not compile, with PLS-00201 on
+	 * 26ai and PLS-00103 on 12.2, 19c and 21c.
+	 */
 	private static final Pattern PRECISION_SCALE = Pattern.compile("\\(\\s*(\\d+)\\s*(?:,\\s*(-?\\d+)\\s*)?\\)");
 
 	private static final Pattern TIMESTAMP = Pattern.compile(
