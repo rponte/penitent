@@ -173,6 +173,8 @@ addressOf(String, String, String): :result is Address, a composite; in a block, 
 A block has no dictionary, so Penitent knows a scalar only by its Java type: a `String` is bound as text, and the
 block decides where it goes, a `VARCHAR2(10)`, a `CLOB` or a `PLS_INTEGER`. Penitent checks nothing a routine's
 parameter gets from its type, and an output is registered and read by the Java type, a `String` as a `VARCHAR2`.
+A `java.sql.Clob` or a `java.sql.Blob` is the LOB it names: bound, registered and read as a `CLOB` or a `BLOB`, past
+32,767 bytes, as if `@PlsqlType` declared it ([#135](https://github.com/rponte/penitent/issues/135)).
 
 A scalar may declare its Oracle type, with `@PlsqlType` on the parameter or `resultType` for `:result`, spelled as
 PL/SQL spells it, as in `VARCHAR2(10 CHAR)`, `NVARCHAR2(5)`, `RAW(16)`, `NUMBER(10,2)`, `PLS_INTEGER`,
