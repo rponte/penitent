@@ -91,7 +91,7 @@ All notable changes to this project are listed here. The format follows
     goes, as `0.1`, and so do a `Double` to a `BINARY_DOUBLE` and a `Float` to either. Send a `Double`, as
     `value.doubleValue()`, or a `Float`, if the approximation is meant, or declare the parameter a `NUMBER`.
 14. An `INDEX BY` of `DATE` or `TIMESTAMP` read into a `LocalDateTime`, a `LocalDate`, a `String` or a
-    `java.sql.Date` is refused before the call ([#639](https://github.com/rponte/penitent/issues/639)). The first two
+    `java.sql.Date` is refused by `validate` and before the call ([#639](https://github.com/rponte/penitent/issues/639)). The first two
     came back with `null` elements, and the other two through the JVM's time zone. Declare `java.sql.Timestamp`, or
     have the routine hand back a `TABLE OF`.
 15. A collection declared in a package whose element is an OBJECT type evolved by `ALTER TYPE`, or a schema collection
