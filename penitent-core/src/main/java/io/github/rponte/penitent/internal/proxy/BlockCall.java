@@ -92,6 +92,9 @@ final class BlockCall {
 					+ " declare its Oracle type with resultType, as in resultType = \"ADDRESS_T\", or with @PlsqlType"
 					+ " on " + received.getSimpleName());
 		}
+		if (namesScalar(onClass.value())) {
+			throw classNamesScalar(Where.Parameter.ofBlock("result", blockName(method)), received, onClass.value());
+		}
 		return metadata.withResultType(onClass.value());
 	}
 
@@ -127,6 +130,19 @@ final class BlockCall {
 				// bound by the value's class, whatever it was (#441)
 				throw new PlsqlMappingException("parameter " + BlockMetadata.nameOf(method, parameter) + " is "
 						+ OBJECT_IN_BLOCK);
+			}
+			PlsqlType onParameter = parameter.getAnnotation(PlsqlType.class);
+			boolean many = Collection.class.isAssignableFrom(sent) || (sent.isArray() && sent != byte[].class);
+			if (onParameter != null && namesScalar(onParameter.value()) && (many || JavaProperties.isComposite(sent))) {
+				// a scalar's type, declared for a composite or a collection, which it is not (#602)
+				throw new PlsqlMappingException(Where.Parameter.ofBlock(BlockMetadata.nameOf(method, parameter),
+						blockName(method)).shown() + " is declared as " + onParameter.value() + ", a scalar type, but is "
+						+ articled(sent) + ": name its composite or collection type in @PlsqlType, or send a scalar");
+			}
+			PlsqlType onClass = JavaProperties.isComposite(sent) ? sent.getAnnotation(PlsqlType.class) : null;
+			if (onParameter == null && onClass != null && namesScalar(onClass.value())) {
+				throw classNamesScalar(Where.Parameter.ofBlock(BlockMetadata.nameOf(method, parameter),
+						blockName(method)), sent, onClass.value());
 			}
 			if (declaredTypeOf(parameter, sent) == null) {
 				// a List or a JavaBean with no Oracle type, as the call refuses it
@@ -354,6 +370,13 @@ final class BlockCall {
 		} catch (IllegalArgumentException e) {
 			throw new PlsqlMappingException(where.shown() + ": " + e.getMessage(), e);
 		}
+	}
+
+	/** A class whose {@code @PlsqlType} names a scalar's type, which a class, a composite, cannot be (#602). */
+	private static PlsqlMappingException classNamesScalar(Where where, Class<?> javaType, String declared) {
+		return new PlsqlMappingException(where.shown() + " is " + articled(javaType) + ", whose class declares"
+				+ " @PlsqlType(\"" + declared + "\"), a scalar type: a class's @PlsqlType names the composite it is, its"
+				+ " OBJECT, RECORD or %ROWTYPE");
 	}
 
 	/** Whether {@code spelling} names a scalar type, well spelled or not: then it is not a composite's. */
