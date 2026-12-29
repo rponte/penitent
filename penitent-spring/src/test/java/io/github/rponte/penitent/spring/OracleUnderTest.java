@@ -37,6 +37,9 @@ import com.github.dockerjava.api.model.Device;
  * {@code ghcr.io/rponte/penitent-oracle:12.2.0.1-ee-we8dec-slim-20261213}. A container database whose pluggable
  * database is {@code ORCLPDB1}, reached as gvenzl's images are, since it follows their contract: the passwords and
  * the user from the environment, and the same line in the log when it is ready.
+ * <li>{@code ghcr.io/rponte/penitent-oracle:19.19.0.0-ee-al32utf8-slim-20261229}, Oracle 19c Enterprise Edition on
+ * premises, 19.19, built for Penitent's tests on a third party's image of gvenzl's scripts ({@code docker/oracle-19c}),
+ * for linux/arm64 only (#677). Its pluggable database keeps its base's name, {@code FREEPDB1}, as Oracle Free's.
  * </ul>
  *
  * <p>On 12.2, the two character sets prove different things, and neither replaces the other: {@code AL32UTF8} any
@@ -178,11 +181,11 @@ abstract class OracleUnderTest {
 		Gvenzl(String image) {
 			container = new OracleContainer(DockerImageName.parse(image).asCompatibleSubstituteFor("gvenzl/oracle-free")) {
 				// the Testcontainers module is for Oracle Free, whose database is FREEPDB1; Oracle XE, as 21c, calls it
-				// XEPDB1, and Penitent's own 12.2 image ORCLPDB1
+				// XEPDB1, and Penitent's own 12.2 image ORCLPDB1; its 19c image keeps its base's FREEPDB1 (#677)
 				@Override
 				public String getDatabaseName() {
 					return image.contains("oracle-xe") ? "XEPDB1"
-							: image.contains("penitent-oracle") ? "ORCLPDB1" : super.getDatabaseName();
+							: image.contains("penitent-oracle:12") ? "ORCLPDB1" : super.getDatabaseName();
 				}
 			}
 					// the image's own user, the same in every module: a different one would make each module's container
