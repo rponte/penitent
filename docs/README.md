@@ -90,6 +90,7 @@ matched by name, so your code never touches a `ResultSet`, a `Struct` or an `Arr
 | OBJECT type | a type of the schema, with attributes | a `record` |
 | RECORD | a type of a package, with fields | a `record` |
 | nested table, `VARRAY` | many values of one type | a `List` |
+| `INDEX BY` table | values at keys, numbers or texts | a `Map` with its keys, or a `List` |
 | `SYS_REFCURSOR` | the rows of a query | a `List` of `record`s |
 
 The simplest is a row of a table. `customers%ROWTYPE` has one field per column, and a `record` with the same names,
@@ -295,11 +296,13 @@ Every page uses the same orders package, so the examples build on each other.
 | choose between overloads that differ only in a collection or a composite | [Calling routines](routines.md#overloaded-routines) |
 | get a row of a table, an object or a record as a Java `record` (`%ROWTYPE`, OBJECT, RECORD) | [Types](types.md#composite-types) |
 | send or receive a list of values (a nested table or a `VARRAY`) | [Types](types.md#collections) |
+| send or receive an `INDEX BY` with its keys, as a `Map` | [Types](types.md#an-index-by-with-its-keys) |
 | read the rows of a query (a `SYS_REFCURSOR`) into a list | [Types](types.md#cursors) |
 | send or receive a JSON document, in a `JSON`, a `VARCHAR2` or a `CLOB`: as a `PlsqlJson`, as text or as a `Map` | [Types](types.md#json) |
 | use booleans stored as `S`/`N` | [Types](types.md#booleans) |
 | handle dates and time zones | [Types](types.md#time-zones) |
 | call an OBJECT member method, or run a block | [Anonymous blocks](anonymous-blocks.md) |
+| have a block's scalar checked by its Oracle type, as `VARCHAR2(10)` or `CLOB` | [Anonymous blocks](anonymous-blocks.md#a-scalars-oracle-type) |
 | use my own types, or enums stored by code | [Converters](converters.md) |
 | handle an error raised by the routine | [Errors](errors.md#errors-raised-by-the-routine) |
 | turn errors into my own exceptions | [Errors](errors.md#your-own-exceptions) |
