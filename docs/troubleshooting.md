@@ -14,12 +14,26 @@ so you can tell overloads apart, and then says what was looked up and what exist
 | `parameter ... looks for ..., which ... does not have` | [Binding by name fails](#binding-by-name-fails-for-an-interface-that-used-to-work) |
 | `cannot convert`, `does not fit in`, `has no time zone` | [A value does not convert](#a-value-does-not-convert) |
 | `is not a number read the same way`, `would be read from its text`, `is not an interval read the same way`, `more than it holds` | [A value does not convert](#a-value-does-not-convert) |
-| `is not a type Penitent carries`, `has two converters for`, `returned ..., where its D is` | [Converters](converters.md) |
+| `is not one: declare`, `Object would leave its Java type to the driver` | [Scalars](types.md#scalars): the message names the Java types to declare |
+| `binary floating point, which does not hold`, `holds no NaN nor infinity` | [Scalars](types.md#scalars) and [Limits of Oracle's types](types.md#limits-of-oracles-types) |
+| `Oracle would put '¿' in its place, silently` | [A character the database's character set cannot hold](types.md#a-character-the-databases-character-set-cannot-hold) |
+| `ORA-17072` | [A value of another kind than its Oracle type](types.md#a-value-of-another-kind-than-its-oracle-type): Penitent keeps the driver's code and says what it means |
+| `is NOT NULL in PL/SQL, and` | [A RECORD's NOT NULL field](types.md#a-records-not-null-field) |
+| `cannot be sent nor read (ORA-17060)` | [A RECORD the database cannot describe](types.md#a-record-the-database-cannot-describe) |
+| `a collection declared in a package`, `ORA-01427` | [A collection of an evolved type](types.md#a-collection-of-an-evolved-type) |
+| `which Penitent does not carry` | [Types Penitent does not carry](types.md#types-penitent-does-not-carry), and [XMLTYPE](types.md#xmltype) |
+| `and the Map has a null key`, `does not fit it` | [An `INDEX BY` with its keys](types.md#an-index-by-with-its-keys) |
+| `is not read: declare java.sql.Timestamp` | [Collections](types.md#collections): an `INDEX BY` of `DATE` or `TIMESTAMP` |
+| `which PL/SQL holds up to 32,767 bytes` | [Limits of Oracle's types](types.md#limits-of-oracles-types), and in a test with mocks [Things to keep in mind](testing.md#things-to-keep-in-mind) |
+| `ORA-06502 came from the call, before` | [Constraints on a routine's parameters](errors.md#good-to-know-constraints-on-a-routines-parameters) |
+| `is not an Oracle type as PL/SQL spells it`, `a scalar type, but is` | [A scalar's Oracle type](anonymous-blocks.md#a-scalars-oracle-type), in a block |
+| `is not a type Penitent carries`, `has two converters for`, `returned ..., where its D is`, `converts it to an Object` | [Converters](converters.md) |
 | `does not cover attribute(s)` | [A composite is missing an attribute](#a-composite-is-missing-an-attribute) |
 | `more than one version of ... matches the method` | [Overloaded routines](routines.md#overloaded-routines): the message says what tells the versions apart |
 | `no stub matches the arguments`, in a test with mocks | [Things to keep in mind](testing.md#things-to-keep-in-mind): the message lists the stubs it compared, the last first |
 | `changed since this proxy described it`, `ORA-04068`, `ORA-17049` | [A call fails after a deploy](#a-call-fails-after-a-deploy-while-it-worked-before) |
 | a wrong result after a deploy, with no error | [A call returns a wrong value after a deploy](#a-call-returns-a-wrong-value-after-a-deploy-with-no-error) |
+| a time an hour off in a region whose rules changed, as `America/Sao_Paulo` after 2019, with no error | [Time zone files](compatibility.md#time-zone-files): the database's file is older than its rules ([#500](https://github.com/rponte/penitent/issues/500)); `DBMS_DST` updates it |
 | the first call takes long | [The first call is slow](#the-first-call-is-slow) |
 | `ORA-12516` under load | [Connections run out](#connections-run-out) |
 | `nested cursor`, `ran out of cursors`, `ORA-01000` | [Cursors run out](#cursors-run-out) |

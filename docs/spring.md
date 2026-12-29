@@ -199,6 +199,7 @@ above. It is a singleton, with a single dictionary cache.
   class LegacyPlsql {
   }
   ```
+
 - **Settings:** a `PlsqlSettings` bean, if the context has one, applies to every registered interface. Without a
   translator in it, failures still arrive as Spring exceptions.
 
