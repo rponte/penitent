@@ -26,6 +26,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- A stub of a routine of Oracle's packages, such as `DBMS_SESSION`, says why it is refused, for the most specific
+  reason ([#658](https://github.com/rponte/penitent/issues/658)): a spec that is wrapped; the interface, or a unit of
+  the schema of the mocks, naming the package with its owner, `SYS`, which the refusal names; a private synonym of the
+  package's name in a schema that does not edition its synonyms; or, otherwise, that Oracle's packages are not stubbed
+  yet. It was refused as any other schema's package.
 - `ORA-00600 [kope2_readstr232]`, which some release updates raise for a value sent in an older shape of its object
   type, adds that a type of the routine probably changed since the proxy described it, as a deploy does, and that the
   next call says what changed ([#416](https://github.com/rponte/penitent/issues/416)). It keeps Oracle's code and
