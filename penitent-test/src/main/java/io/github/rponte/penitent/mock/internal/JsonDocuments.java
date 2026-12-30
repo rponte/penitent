@@ -20,6 +20,53 @@ final class JsonDocuments {
 	}
 
 	/**
+	 * Whether two JSON texts are the same document, told in Java, as {@link #sameDocument} tells it in PL/SQL, for
+	 * Oracle 11.2, which has no JSON in the database (#707): parsed by the driver's parser, an object's members in any
+	 * order, a number by its value, a string by its characters, an array's elements in order; {@code cameIn} SQL
+	 * {@code NULL} none. Measured against the PL/SQL on 12.2 and later in {@code JsonDocumentsTest}.
+	 *
+	 * @throws io.github.rponte.penitent.internal.convert.ScalarCodec.ConversionException when the parser does not read
+	 *         {@code cameIn}, which PL/SQL may: lax syntax, or a number beyond Oracle's {@code NUMBER}, or no JSON
+	 */
+	static boolean same(String cameIn, String expected) {
+		if (cameIn == null) {
+			return false;
+		}
+		io.github.rponte.penitent.internal.convert.JsonCodec.requireValid(cameIn);
+		return same(io.github.rponte.penitent.internal.convert.JsonCodec.document(cameIn),
+				io.github.rponte.penitent.internal.convert.JsonCodec.document(expected));
+	}
+
+	private static boolean same(Object a, Object b) {
+		if (a instanceof java.util.Map<?, ?> first && b instanceof java.util.Map<?, ?> second) {
+			if (first.size() != second.size()) {
+				return false;
+			}
+			for (java.util.Map.Entry<?, ?> member : first.entrySet()) {
+				if (!second.containsKey(member.getKey()) || !same(member.getValue(), second.get(member.getKey()))) {
+					return false;
+				}
+			}
+			return true;
+		}
+		if (a instanceof java.util.List<?> first && b instanceof java.util.List<?> second) {
+			if (first.size() != second.size()) {
+				return false;
+			}
+			for (int i = 0; i < first.size(); i++) {
+				if (!same(first.get(i), second.get(i))) {
+					return false;
+				}
+			}
+			return true;
+		}
+		if (a instanceof java.math.BigDecimal first && b instanceof java.math.BigDecimal second) {
+			return first.compareTo(second) == 0;
+		}
+		return java.util.Objects.equals(a, b);
+	}
+
+	/**
 	 * {@code l_penitent_utf8}: a text as its AL32UTF8 bytes, in a temporary {@code BLOB} freed at the end of the call;
 	 * {@code NULL} for {@code NULL} or an empty text.
 	 */

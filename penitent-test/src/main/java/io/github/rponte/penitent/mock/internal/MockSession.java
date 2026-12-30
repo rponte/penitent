@@ -84,6 +84,8 @@ public final class MockSession implements RowTypes {
 
 	/** How the stubs and verify tell two JSON documents apart, on this database's version: see JsonDocuments. */
 	private String sameDocument = JsonDocuments.sameDocument(false);
+	/** Whether the database tells two JSON documents apart, as JsonDocuments does: not on Oracle 11.2 (#707). */
+	private boolean documentsInDatabase = true;
 
 	/**
 	 * The function that writes a composite type as JSON, by the type as PL/SQL names it, with an empty function for one
@@ -127,6 +129,9 @@ public final class MockSession implements RowTypes {
 			qualifiedExpressions = dialect.hasQualifiedExpressions();
 			readsLobsOfIndexBy = dialect.readsLobsOfIndexBy();
 			sameDocument = JsonDocuments.sameDocument(!dialect.readsJsonClobWhole());
+			// JSON_OBJECT_T and JSON_ARRAY_T, from 12.2 on; 11.2 has no JSON in the database (#707), and 12.1, which
+			// lacks them as well, is not measured
+			documentsInDatabase = dialect.major() >= 12;
 			resetsPackageState = !dialect.keepsPackageStateAcrossEditions();
 			defaultEdition = single(connection,
 					"SELECT PROPERTY_VALUE FROM DATABASE_PROPERTIES WHERE PROPERTY_NAME = 'DEFAULT_EDITION'");
@@ -419,8 +424,8 @@ public final class MockSession implements RowTypes {
 				// a composite compared by value leaves out what its classes ignore (#322)
 				String leftOut = serializers.containsKey(argumentOf(routine, method, javaParameters, i).name())
 						? leftOut(routine, handler, method, i, List.of(), value, connection) : null;
-				matchers.set(i, leftOut == null ? new Matcher.Equal(matched(handler.sendsJsonDocument(method, i), literal,
-						routine.parameters().get(i)))
+				matchers.set(i, leftOut == null ? new Matcher.Equal(matched(routine, handler.sendsJsonDocument(method, i),
+						literal, routine.parameters().get(i)))
 						: new Matcher.EqualIgnoring(literal, List.of(), leftOut));
 			}
 			for (int i : ignorings) {
@@ -433,7 +438,7 @@ public final class MockSession implements RowTypes {
 				Matcher.InOut inOut = (Matcher.InOut) matchers.get(i);
 				matchers.set(i, new Matcher.InOut(
 						inOut.cameIn() == null ? null
-								: matched(handler.sendsJsonDocument(method, i), literal(handler.encodeParameter(method,
+								: matched(routine, handler.sendsJsonDocument(method, i), literal(handler.encodeParameter(method,
 										i, inOut.cameIn(), connection), routine.parameters().get(i), connection),
 										routine.parameters().get(i)),
 						inOut.goesOut() == null ? null
@@ -494,8 +499,21 @@ public final class MockSession implements RowTypes {
 	 * Oracle parameter is text, a {@code VARCHAR2} or a {@code CLOB}, so that it matches by document, as
 	 * {@code PlsqlJson.equals} compares (#325). Oracle's {@code JSON} matches by document whatever the Java type.
 	 */
-	private static Object matched(boolean document, PlsqlLiterals.Written literal, RoutineMetadata.Argument parameter) {
-		return document && !parameter.isJson() ? new PlsqlLiterals.Document(literal.sql()) : literal;
+	private Object matched(RoutineMetadata routine, boolean document, PlsqlLiterals.Written literal,
+			RoutineMetadata.Argument parameter) {
+		if (!document || parameter.isJson()) {
+			return literal;
+		}
+		if (!documentsInDatabase) {
+			// the stub runs in PL/SQL, which on Oracle 11.2 cannot parse JSON to compare it by document (#707)
+			throw new IllegalStateException(routine.qualifiedName() + ": a stub does not match a JSON document in "
+					+ parameter.name() + " on Oracle 11.2, whose PL/SQL has no JSON to compare it by document, as"
+					+ " PlsqlJson.equals does: give it any() in the stub and verify(eq(...)) after, which compares it in"
+					+ " Java; tell the stubs apart by the other arguments; or, only when the code writes the JSON always"
+					+ " in the same form, declare the parameter String in an interface for the mocks, to match its text"
+					+ " exactly. From Oracle 12.2 on, the stub compares it");
+		}
+		return new PlsqlLiterals.Document(literal.sql());
 	}
 
 	/** A stub's shown value is cut beyond this many characters, so that a message shows the others too. */
@@ -1427,7 +1445,7 @@ public final class MockSession implements RowTypes {
 					}
 					String document = (String) expected(parameter, handler.encodeParameter(invocation.method(),
 							javaIndexes.get(parameter.name()), equal.value(), connection)).value();
-					checks.put(index, element -> sameDocument(connection, textOf(element), document));
+					checks.put(index, element -> sameDocument(connection, routine, parameter, textOf(element), document));
 				} else if (matcher instanceof Matcher.Equal equal && equal.value() != null) {
 					Expected expected = expected(parameter, parameter.isBoolean() ? equal.value()
 							: handler.encodeParameter(invocation.method(), javaIndexes.get(parameter.name()),
@@ -2477,9 +2495,23 @@ public final class MockSession implements RowTypes {
 	 * Whether {@code cameIn}, a recorded text, is the document {@code expected} is, told as a stub tells it (see
 	 * {@link JsonDocuments}), so that both agree, lax syntax included; SQL {@code NULL} is none.
 	 */
-	private boolean sameDocument(Connection connection, String cameIn, String expected) throws SQLException {
+	private boolean sameDocument(Connection connection, RoutineMetadata routine, RoutineMetadata.Argument parameter,
+			String cameIn, String expected) throws SQLException {
 		if (cameIn == null) {
 			return false;
+		}
+		if (!documentsInDatabase) {
+			// in Java on Oracle 11.2, which has no JSON in the database: as JsonDocuments tells, where the driver's
+			// parser reads the text, measured in JsonDocumentsTest; refused where it does not, as lax syntax, which
+			// the database takes (#707)
+			try {
+				return JsonDocuments.same(cameIn, expected);
+			} catch (io.github.rponte.penitent.internal.convert.ScalarCodec.ConversionException e) {
+				throw new IllegalStateException(routine.qualifiedName() + ": verify does not tell whether a call's "
+						+ parameter.name() + " is the JSON document expected on Oracle 11.2, where it is compared in"
+						+ " Java, as the driver reads JSON, which does not read the call's text (" + e.getMessage()
+						+ "): give it any(), or compare it on Oracle 12.2 or later, which takes lax syntax too", e);
+			}
 		}
 		try (java.sql.CallableStatement call = connection.prepareCall("DECLARE\n" + sameDocument
 				+ "BEGIN\n  ? := CASE WHEN l_penitent_same_document(?, ?) THEN 1 ELSE 0 END;\nEND;")) {

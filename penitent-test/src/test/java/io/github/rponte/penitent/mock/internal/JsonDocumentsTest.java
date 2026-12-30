@@ -120,6 +120,8 @@ class JsonDocumentsTest {
 	@DisplayName("each pair as the library tells it, on every version")
 	void tells_them() throws SQLException {
 		try (Connection connection = TestDatabase.pool().getConnection()) {
+			assumeTrue(connection.getMetaData().getDatabaseMajorVersion() >= 12,
+					"JSON_OBJECT_T exists from 12.2 on: 11.2 compares in Java");
 			List<String> wrong = new ArrayList<>();
 			for (Case each : CASES) {
 				if (same(connection, each, false) != each.same()) {
@@ -143,6 +145,43 @@ class JsonDocumentsTest {
 				}
 			}
 			assertThat(different).isEmpty();
+		}
+	}
+
+	/** What the driver's parser does not read, which the database does: refused in Java, on Oracle 11.2 (#707). */
+	private static final List<String> NOT_READ_IN_JAVA = List.of("lax syntax", "single quotes",
+			"a text that is not JSON");
+
+	@Test
+	@DisplayName("in Java, as on Oracle 11.2 (#707): each pair as the PL/SQL tells it, but what the driver's parser does"
+			+ " not read, refused")
+	void in_java() throws SQLException {
+		try (Connection connection = TestDatabase.pool().getConnection()) {
+			List<String> wrong = new ArrayList<>();
+			List<String> refused = new ArrayList<>();
+			for (Case each : CASES) {
+				String[] texts = texts(connection, each);
+				try {
+					if (JsonDocuments.same(texts[0], texts[1]) != each.same()) {
+						wrong.add(each.name());
+					}
+				} catch (io.github.rponte.penitent.internal.convert.ScalarCodec.ConversionException e) {
+					refused.add(each.name());
+				}
+			}
+			assertThat(wrong).isEmpty();
+			assertThat(refused).containsExactlyElementsOf(NOT_READ_IN_JAVA);
+		}
+	}
+
+	/** A case's two texts, as the database builds them. */
+	private static String[] texts(Connection connection, Case each) throws SQLException {
+		try (CallableStatement call = connection.prepareCall("DECLARE\n" + REPEAT + "BEGIN\n  ? := " + each.cameIn()
+				+ ";\n  ? := " + each.expected() + ";\nEND;")) {
+			call.registerOutParameter(1, Types.CLOB);
+			call.registerOutParameter(2, Types.CLOB);
+			call.execute();
+			return new String[] { call.getString(1), call.getString(2) };
 		}
 	}
 
