@@ -1507,8 +1507,9 @@ public final class MockSession implements RowTypes {
 			return routine.qualifiedName() + " was not called at all in this test";
 		}
 		StringBuilder shown = new StringBuilder("The calls of " + routine.qualifiedName() + " in this test, in order:");
-		try (PreparedStatement first = connection.prepareStatement("SELECT ARGS" + where
-				+ " ORDER BY CALLED_AT, ROWID FETCH FIRST " + CALLS_SHOWN + " ROWS ONLY")) {
+		// the first rows of the ordered calls, by ROWNUM over them, as Oracle 11.2 has no FETCH FIRST (#707)
+		try (PreparedStatement first = connection.prepareStatement("SELECT ARGS FROM (SELECT ARGS" + where
+				+ " ORDER BY CALLED_AT, ROWID) WHERE ROWNUM <= " + CALLS_SHOWN)) {
 			first.setString(1, edition);
 			first.setString(2, BodyRewriter.callKey(routine));
 			try (ResultSet rows = first.executeQuery()) {
