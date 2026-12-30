@@ -358,7 +358,17 @@ BEGIN
 END;
 /
 
-CREATE TABLE freight_bundle (id NUMBER PRIMARY KEY, item freight_item_t, codes freight_codes_v)
+-- on Oracle 11.2, legacy, whose editions cover object types too, no table can have a column of the schema's own
+-- object types (ORA-38818): there, of the same types in the registry's schema, without editions, the way out
+-- penitent-mock-admin-11g.sql names (#454)
+BEGIN
+  IF DBMS_DB_VERSION.VERSION >= 12 THEN
+    EXECUTE IMMEDIATE 'CREATE TABLE freight_bundle (id NUMBER PRIMARY KEY, item freight_item_t, codes freight_codes_v)';
+  ELSE
+    EXECUTE IMMEDIATE 'CREATE TABLE freight_bundle (id NUMBER PRIMARY KEY,'
+        || ' item penitent_it_mocks_registry.freight_item_t, codes penitent_it_mocks_registry.freight_codes_v)';
+  END IF;
+END;
 /
 
 CREATE OR REPLACE PACKAGE freight_records AS
@@ -1592,8 +1602,14 @@ END freight_boolean_fields;
 
 -- A collection declared in a package of an OBJECT type evolved by ALTER TYPE, which the driver cannot describe (#653):
 -- a stub of a routine that takes or returns one is refused, as a call is. Created once: a second ALTER TYPE would add
--- the attribute again. The real routines fail, so a test passes only through the mock.
+-- the attribute again. The real routines fail, so a test passes only through the mock. On Oracle 11.2, legacy, a type
+-- of a schema with editions cannot be evolved (ORA-22348): there it is the registry's, evolved there, through a
+-- synonym (#454).
 BEGIN
+  IF DBMS_DB_VERSION.VERSION < 12 THEN
+    EXECUTE IMMEDIATE 'CREATE SYNONYM freight_evolved_agent_t FOR penitent_it_mocks_registry.freight_evolved_agent_t';
+    RETURN;
+  END IF;
   EXECUTE IMMEDIATE 'CREATE TYPE freight_evolved_agent_t AS OBJECT (name VARCHAR2(30))';
   EXECUTE IMMEDIATE 'ALTER TYPE freight_evolved_agent_t ADD ATTRIBUTE (address VARCHAR2(100)) CASCADE';
 EXCEPTION
