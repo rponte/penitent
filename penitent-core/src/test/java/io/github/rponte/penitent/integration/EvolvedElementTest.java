@@ -104,6 +104,7 @@ class EvolvedElementTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("an INDEX BY and a nested table of it, sent, empty too, refused before the call")
 	void sent() {
+		assumePackageTypesBound();
 		Agent agent = new Agent("A", "here");
 
 		refused(() -> evolved.seen(Map.of(1, agent)), "P_VALUE of PENITENT_IT_CORE.FIXTURE_EVOLVED.SEEN", AGENTS);
@@ -114,8 +115,20 @@ class EvolvedElementTest extends OracleIntegrationTest {
 	}
 
 	@Test
+	@DisplayName("on Oracle 11.2, through lists the driver binds, which no description of the type takes: it works")
+	void through_lists_on_11g() {
+		org.junit.jupiter.api.Assumptions.assumeFalse(packageTypesBound(), "the driver binds the type itself");
+		Agent agent = new Agent("A", "here");
+
+		assertThat(evolved.seen(java.util.Map.of(7, agent))).isEqualTo("1: 7=A");
+		assertThat(evolved.seenList(List.of(agent, agent))).isEqualTo("2: 1=A 2=A");
+		assertThat(evolved.agentsOf()).isEqualTo(java.util.Map.of(1, agent));
+	}
+
+	@Test
 	@DisplayName("read, as the return value and an OUT, refused before the call")
 	void read() {
+		assumePackageTypesBound();
 		refused(evolved::agentsOf, "the return value of PENITENT_IT_CORE.FIXTURE_EVOLVED.AGENTS_OF", AGENTS);
 		refused(() -> evolved.agentsOut(PlsqlOut.of(null)), "P_VALUE of PENITENT_IT_CORE.FIXTURE_EVOLVED.AGENTS_OUT",
 				AGENTS);
@@ -124,6 +137,7 @@ class EvolvedElementTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a RECORD's field, sent and read, empty and NULL too, refused before the call; ignored, it works")
 	void field() {
+		assumePackageTypesBound();
 		String field = "MEMBERS of PENITENT_IT_CORE.FIXTURE_EVOLVED.PROPS";
 
 		refused(() -> evolved.seenProps(new Props("L", Map.of(1, new Agent("A", null)))), field, AGENTS);
@@ -139,6 +153,7 @@ class EvolvedElementTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("refused by validate(), before any call")
 	void validated() {
+		assumePackageTypesBound();
 		assertThatThrownBy(() -> PlsqlPackages.validate(pkg(Sender.class))).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("P_VALUE of PENITENT_IT_CORE.FIXTURE_EVOLVED.SEEN: " + AGENTS
 						+ ", a collection declared in a package, of " + ELEMENT);
@@ -147,6 +162,7 @@ class EvolvedElementTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("of a schema collection that ALTER TYPE ... CASCADE evolved with its element, refused")
 	void of_an_evolved_collection() {
+		assumePackageTypesBound();
 		assertThatThrownBy(() -> evolved.seenLists(Map.of(1, List.of()))).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("P_VALUE of PENITENT_IT_CORE.FIXTURE_EVOLVED.SEEN_LISTS: "
 						+ "PENITENT_IT_CORE.FIXTURE_EVOLVED.AGENT_LISTS, a collection declared in a package, of "
@@ -165,6 +181,7 @@ class EvolvedElementTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("evolved after the first call, explained when the driver fails to describe it")
 	void evolved_after_the_first_call() throws SQLException {
+		assumePackageTypesBound();
 		String[] drop = { "DROP PACKAGE FIXTURE_LATE", "DROP TYPE FIXTURE_LATE_AGENT FORCE" };
 		try (HikariDataSource pool = newPool()) {
 			try {

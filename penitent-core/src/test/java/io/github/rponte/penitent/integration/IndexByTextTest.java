@@ -232,6 +232,7 @@ class IndexByTextTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("texts sent and read: VARCHAR2 beyond Latin-1, of 32,767 characters, CHAR with its blanks, NVARCHAR2")
 	void texts() {
+		assumePackageTypesBound();
 		String big = "x".repeat(32767);
 		assertThat(texts.seenTexts(keyed("b", "çé", "A", null))).isEqualTo("2: A=- b=çé#2 ");
 		echoed(texts.echoTexts(keyed("b", "çé", "A", "")), null, "çé");
@@ -247,6 +248,7 @@ class IndexByTextTest extends OracleIntegrationTest {
 	@DisplayName("RAW, BLOB and CLOB sent and read: a CLOB beyond 32 KB, on every version; one the routine makes,"
 			+ " from 18c on")
 	void binaries_and_lobs() {
+		assumePackageTypesBound();
 		assertThat(texts.seenRaws(keyed("b", new byte[] { 1, 2, (byte) 255 }, "A", null))).isEqualTo("2: A=- b=0102FF ");
 		Map<String, byte[]> raws = texts.echoRaws(keyed("b", new byte[] { 1, 2, (byte) 255 }, "A", new byte[0]));
 		assertThat(raws.keySet()).containsExactly("A", "b");
@@ -427,6 +429,7 @@ class IndexByTextTest extends OracleIntegrationTest {
 	@DisplayName("of a scalar no DBMS_SQL table carries refused: NCLOB, JSON, a RAW beyond 16,383 bytes, a national text"
 			+ " beyond 5,461 characters; the widest RAW carried")
 	void scalars_not_carried() {
+		assumePackageTypesBound();
 		NotCarried notCarried = pkg(NotCarried.class);
 		assertThatThrownBy(notCarried::nationalClobsOf).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("FIXTURE_INDEX_BY_TEXT.NATIONAL_CLOBS")

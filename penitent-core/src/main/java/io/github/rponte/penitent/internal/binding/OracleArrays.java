@@ -49,6 +49,16 @@ public final class OracleArrays {
 	 * {@code OracleArray.getJavaMap()} (#643): the same values as {@code getArray()}, which gives no keys.
 	 */
 	public static java.util.SortedMap<Integer, Object> keyed(Array array, Connection connection) throws SQLException {
+		if (array instanceof LocalArray local && local.keys() != null) {
+			// held by Penitent, read through lists on Oracle 11.2 (#679)
+			Object[] keys = local.keys();
+			Object[] elements = (Object[]) local.getArray();
+			java.util.SortedMap<Integer, Object> keyed = new java.util.TreeMap<>();
+			for (int i = 0; i < keys.length; i++) {
+				keyed.put(((Number) keys[i]).intValue(), elements[i]);
+			}
+			return keyed;
+		}
 		java.util.Map<?, ?> map = DriverBoundary.guarded("OracleArray.getJavaMap", connection,
 				() -> ((oracle.jdbc.OracleArray) DriverBoundary.real(array)).getJavaMap());
 		java.util.SortedMap<Integer, Object> keyed = new java.util.TreeMap<>();

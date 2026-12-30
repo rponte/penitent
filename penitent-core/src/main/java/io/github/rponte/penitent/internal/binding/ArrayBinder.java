@@ -116,10 +116,24 @@ public final class ArrayBinder {
 		if (element == null) {
 			throw new IllegalStateException("a binder made to read " + bindName + " does not write it");
 		}
-		if (type.indexBy() != null && type.indexBy().contains("CHAR")) {
+		// a type a package declares, an INDEX BY's too, held in Java where the driver binds none, Oracle 11.2, and sent
+		// through lists the driver binds by the call's block (#452, #679)
+		boolean listed = type.inPackage() && !session.driver().bindsPackageTypes();
+		boolean byText = type.indexBy() != null && type.indexBy().contains("CHAR");
+		if (byText && !listed) {
 			return byText(value, literals, session, connection, asOutput);
 		}
-		boolean listed = type.inPackage() && type.indexBy() == null && !session.driver().bindsPackageTypes();
+		if (byText) {
+			java.util.Map<?, ?> map = textKeyed(value, session);
+			Object[] encoded = new Object[map.size()];
+			UnaryOperator<Object> encoding = encodingOf.apply(literals);
+			int i = 0;
+			for (Object held : map.values()) {
+				encoded[i] = element.write(held, i, where, literals, encoding, session, connection, asOutput);
+				i++;
+			}
+			return new LocalArray(bindName, encoded, map.keySet().toArray());
+		}
 		// held in lists, which send a BOOLEAN as a number, whatever the driver (#452)
 		if (!asOutput && booleans && !listed) {
 			session.driver().requireBooleanElementsSent(null, bindName);
@@ -134,10 +148,17 @@ public final class ArrayBinder {
 		for (int i = 0; i < elements.length; i++) {
 			encoded[i] = element.write(elements[i], i, where, literals, encoding, session, connection, asOutput);
 		}
-		if (listed) {
-			// held in Java where the driver binds no type a package declares, Oracle 11.2, and sent through lists the
-			// driver binds by the call's block (#452)
+		if (listed && type.indexBy() == null) {
 			return new LocalArray(bindName, encoded);
+		}
+		if (listed) {
+			// an INDEX BY PLS_INTEGER at its keys: a Map's, which the caller checked, or a List's and an array's from 1,
+			// as the driver takes them where it binds the type (#679)
+			Object[] keys = keyed != null ? keyed.keySet().toArray() : new Object[encoded.length];
+			for (int i = 0; keyed == null && i < keys.length; i++) {
+				keys[i] = i + 1;
+			}
+			return new LocalArray(bindName, encoded, keys);
 		}
 		String name = TypeNameIntegration.collectionNameOf(connection, bindName);
 		if (type.indexBy() == null) {
@@ -162,12 +183,7 @@ public final class ArrayBinder {
 	 */
 	private Object byText(Object value, PlsqlBoolean literals, Session session, Connection connection,
 			boolean asOutput) throws SQLException {
-		String what = "it is " + type.bindName() + ", INDEX BY " + type.indexBy();
-		if (!(value instanceof java.util.Map<?, ?> map)) {
-			throw new ScalarCodec.ConversionException(what + ", whose keys are its data, and"
-					+ " is sent as a " + (value == null ? "null" : value.getClass().getSimpleName())
-					+ ": declare Map<String, V>");
-		}
+		java.util.Map<?, ?> map = textKeyed(value, session);
 		io.github.rponte.penitent.internal.driver.IndexByText.Values values =
 				io.github.rponte.penitent.internal.driver.IndexByText.Values.of(type.scalar());
 		java.util.Map<Integer, Object> keys = new java.util.LinkedHashMap<>(map.size() * 2);
@@ -175,18 +191,7 @@ public final class ArrayBinder {
 		UnaryOperator<Object> encoding = encodingOf.apply(literals);
 		int i = 0;
 		for (java.util.Map.Entry<?, ?> entry : map.entrySet()) {
-			if (!(entry.getKey() instanceof String key)) {
-				throw new ScalarCodec.ConversionException(what + ", and the Map has "
-						+ (entry.getKey() == null ? "a null key"
-								: "a key of " + entry.getKey().getClass().getSimpleName())
-						+ ", which it cannot hold: give each value a String key");
-			}
-			try {
-				DatabaseCharset.requireHeld(key, null, new Where.Named("the key '" + key + "'"), session);
-			} catch (PlsqlMappingException e) {
-				// framed with the argument, by the path that sends it
-				throw new ScalarCodec.ConversionException(e.getMessage(), e);
-			}
+			String key = (String) entry.getKey();
 			Object encoded = element.write(entry.getValue(), i, where, literals, encoding, session, connection,
 					asOutput);
 			keys.put(i + 1, key);
@@ -196,6 +201,33 @@ public final class ArrayBinder {
 		return new io.github.rponte.penitent.internal.driver.IndexByText.Sent(
 				OracleArrays.create(connection, io.github.rponte.penitent.internal.driver.IndexByText.KEYS, keys),
 				OracleArrays.create(connection, values.table(), held), value, type.bindName(), values);
+	}
+
+	/**
+	 * {@code value} as an {@code INDEX BY VARCHAR2} takes it: a {@code Map} of {@code String} keys, each one the
+	 * database's character set holds, which would otherwise reach the routine as another key (#227, #460).
+	 */
+	private java.util.Map<?, ?> textKeyed(Object value, Session session) {
+		String what = "it is " + type.bindName() + ", INDEX BY " + type.indexBy();
+		if (!(value instanceof java.util.Map<?, ?> map)) {
+			throw new ScalarCodec.ConversionException(what + ", whose keys are its data, and"
+					+ " is sent as a " + (value == null ? "null" : value.getClass().getSimpleName())
+					+ ": declare Map<String, V>");
+		}
+		for (Object key : map.keySet()) {
+			if (!(key instanceof String text)) {
+				throw new ScalarCodec.ConversionException(what + ", and the Map has "
+						+ (key == null ? "a null key" : "a key of " + key.getClass().getSimpleName())
+						+ ", which it cannot hold: give each value a String key");
+			}
+			try {
+				DatabaseCharset.requireHeld(text, null, new Where.Named("the key '" + text + "'"), session);
+			} catch (PlsqlMappingException e) {
+				// framed with the argument, by the path that sends it
+				throw new ScalarCodec.ConversionException(e.getMessage(), e);
+			}
+		}
+		return map;
 	}
 
 	/**

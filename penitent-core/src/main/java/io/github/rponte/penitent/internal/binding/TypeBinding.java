@@ -1020,8 +1020,8 @@ public final class TypeBinding {
 	/**
 	 * The carrier of {@code collection}, a {@code TABLE OF} or a {@code VARRAY} a package declares, where the driver
 	 * binds no such type, Oracle 11.2 (#452): through lists the driver binds, its elements whole, a RECORD's by its
-	 * fields, a collection's by its count and its own elements, at any depth. Refused, naming where, if it holds what
-	 * no list holds: a {@code LOB}, an OBJECT, an {@code INDEX BY}, a cursor's {@code %ROWTYPE}.
+	 * fields, a collection's by its count and its own elements, an {@code INDEX BY}'s with their keys (#679), at any
+	 * depth. Refused, naming where, if it holds what no list holds: a {@code LOB}, a cursor's {@code %ROWTYPE}.
 	 *
 	 * @param type the collection, as PL/SQL declares a variable of it
 	 * @param what the argument, as {@code P_VALUE of OWNER.PKG.F}
@@ -1075,15 +1075,16 @@ public final class TypeBinding {
 					: new io.github.rponte.penitent.internal.driver.CollectionLists.Scalar(kind);
 		}
 		if (description instanceof CollectionType collection) {
-			if (collection.indexBy() != null) {
-				return new io.github.rponte.penitent.internal.driver.CollectionLists.Unheld(path + " is an INDEX BY, "
-						+ collection.bindName().replace("\"", ""));
-			}
 			OracleTypeDescription element = collection.scalar() != null ? collection.scalar()
 					: collection.compositeElement() != null ? collection.compositeElement()
 					: collection.collectionElement();
+			// an INDEX BY at its keys, a number's or a text's (#679)
+			io.github.rponte.penitent.internal.driver.CollectionLists.Kind key = collection.indexBy() == null ? null
+					: collection.indexBy().contains("CHAR")
+							? io.github.rponte.penitent.internal.driver.CollectionLists.Kind.TEXT
+							: io.github.rponte.penitent.internal.driver.CollectionLists.Kind.NUMBER;
 			return new io.github.rponte.penitent.internal.driver.CollectionLists.Collection(collection.bindName(),
-					nodeOf(types, dictionary, element, path + "'s element"));
+					nodeOf(types, dictionary, element, path + "'s element"), key, collection.indexBy());
 		}
 		CompositeType composite = (CompositeType) description;
 		if (composite.isCursorRowtype()) {

@@ -150,8 +150,14 @@ public final class CollectionLists implements BlockCarrier {
 		}
 	}
 
-	/** A {@code TABLE OF} or a {@code VARRAY}: {@code type} as PL/SQL names it and calls its constructor. */
-	public record Collection(String type, Node element) implements Node {
+	/**
+	 * A {@code TABLE OF} or a {@code VARRAY}: {@code type} as PL/SQL names it and calls its constructor; or an
+	 * {@code INDEX BY}, whose {@code key}, {@link Kind#NUMBER} or {@link Kind#TEXT}, each element crosses with (#679).
+	 */
+	public record Collection(String type, Node element, Kind key, String indexBy) implements Node {
+		public Collection(String type, Node element) {
+			this(type, element, null, null);
+		}
 	}
 
 	/** What no list holds, {@code what} saying what it is and where. */
@@ -192,7 +198,9 @@ public final class CollectionLists implements BlockCarrier {
 	private record LaidObject(String type, int present, List<String> names, List<Laid> fields) implements Laid {
 	}
 
-	private record LaidCollection(String type, int id, int count, Laid element) implements Laid {
+	/** A collection laid: {@code keys} its keys' list, an {@code INDEX BY}'s, or -1. */
+	private record LaidCollection(String type, int id, int count, Kind key, String indexBy, int keys, Laid element)
+			implements Laid {
 	}
 
 	/** The level the variable itself is at, one value in each of its lists, at index 1. */
@@ -205,6 +213,7 @@ public final class CollectionLists implements BlockCarrier {
 	/** The lists by the level they are indexed at: a collection's number, or {@link #TOP}. */
 	private final java.util.Map<Integer, List<Integer>> levels = new java.util.HashMap<>();
 	private int collections;
+	private final List<LaidCollection> laidCollections = new ArrayList<>();
 
 	/**
 	 * @param type the argument's type, as PL/SQL declares a variable of it
@@ -251,9 +260,23 @@ public final class CollectionLists implements BlockCarrier {
 			levels.computeIfAbsent(level, l -> new ArrayList<>()).add(count);
 			lanes.add(Lane.NUMBERS);
 			int id = collections++;
-			return new LaidCollection(c.type(), id, count, lay(c.element(), id));
+			int keys = -1;
+			if (c.key() != null) {
+				keys = lanes.size();
+				levels.computeIfAbsent(id, l -> new ArrayList<>()).add(keys);
+				lanes.add(c.key() == Kind.TEXT ? Lane.TEXTS : Lane.NUMBERS);
+			}
+			LaidCollection laid = new LaidCollection(c.type(), id, count, c.key(), c.indexBy(), keys,
+					lay(c.element(), id));
+			laidCollections.add(laid);
+			return laid;
 		}
 		throw new IllegalArgumentException(((Unheld) node).what());
+	}
+
+	/** Whether the variable is an {@code INDEX BY VARCHAR2}, whose keys are texts (#679). */
+	public boolean keyedByText() {
+		return root instanceof LaidCollection c && c.key() == Kind.TEXT;
 	}
 
 	/** Whether the variable is a RECORD, a value of one element, not a collection. */
@@ -269,9 +292,13 @@ public final class CollectionLists implements BlockCarrier {
 	@Override
 	public List<String> declarations(String variable) {
 		List<String> declared = new ArrayList<>(List.of(variable + " " + type + ";"));
-		for (int c = 0; c < collections; c++) {
-			declared.add(variable + "p" + c + " PLS_INTEGER := 0;");
-			declared.add(variable + "i" + c + " PLS_INTEGER;");
+		for (LaidCollection c : laidCollections) {
+			declared.add(variable + "p" + c.id() + " PLS_INTEGER := 0;");
+			// an INDEX BY VARCHAR2's keys, read and sent as text (#679)
+			declared.add(variable + "i" + c.id() + (c.key() == Kind.TEXT ? " VARCHAR2(32767);" : " PLS_INTEGER;"));
+			if (c.key() != null) {
+				declared.add(variable + "k" + c.id() + (c.key() == Kind.TEXT ? " VARCHAR2(4000);" : " NUMBER;"));
+			}
 		}
 		for (int j = 0; j < lanes.size(); j++) {
 			declared.add(variable + "_" + j + " " + lanes.get(j).type + ";");
@@ -294,7 +321,7 @@ public final class CollectionLists implements BlockCarrier {
 		return sql.toString();
 	}
 
-	private static void in(Laid node, String variable, String target, String index, StringBuilder sql) {
+	private void in(Laid node, String variable, String target, String index, StringBuilder sql) {
 		if (node instanceof LaidScalar s) {
 				String[] lists = new String[s.kind().lanes.length];
 				for (int l = 0; l < lists.length; l++) {
@@ -305,6 +332,9 @@ public final class CollectionLists implements BlockCarrier {
 				for (int f = 0; f < r.fields().size(); f++) {
 					in(r.fields().get(f), variable, target + "." + r.names().get(f), index, sql);
 				}
+		} else if (node instanceof LaidObject o && o.fields().isEmpty()) {
+				// an opaque type, as ANYDATA, which has no attributes to make it of: NULL, as Java sent it
+				sql.append(' ').append(target).append(" := NULL;");
 		} else if (node instanceof LaidObject o) {
 				sql.append(" IF ").append(variable).append('_').append(o.present()).append('(').append(index)
 						.append(") = 1 THEN ").append(target).append(" := ").append(o.type()).append('(')
@@ -313,7 +343,30 @@ public final class CollectionLists implements BlockCarrier {
 				for (int f = 0; f < o.fields().size(); f++) {
 					in(o.fields().get(f), variable, target + "." + o.names().get(f), index, sql);
 				}
-				sql.append(" END IF;");
+				// NULL, made so: an INDEX BY's element exists only once assigned (#679)
+				sql.append(" ELSE ").append(target).append(" := NULL; END IF;");
+		} else if (node instanceof LaidCollection c && c.key() != null) {
+				// an INDEX BY at its keys, each one Oracle refuses, longer than its key or out of its range, said; and
+				// keys the session's NLS_COMP and NLS_SORT make one, as IndexByText refuses them (#679)
+				String count = variable + "_" + c.count() + "(" + index + ")";
+				String x = variable + "x" + c.id();
+				String p = variable + "p" + c.id();
+				String k = variable + "k" + c.id();
+				sql.append(" IF ").append(count).append(" >= 0 THEN ").append(target).append(".DELETE; FOR ")
+						.append(x).append(" IN 1 .. ").append(count).append(" LOOP ").append(p).append(" := ").append(p)
+						.append(" + 1; ").append(k).append(" := ").append(variable).append('_').append(c.keys())
+						.append('(').append(p).append("); BEGIN");
+				in(c.element(), variable, target + "(" + k + ")", p, sql);
+				sql.append(" EXCEPTION WHEN VALUE_ERROR THEN ")
+						.append(refusal(literal(what + " is INDEX BY " + c.indexBy()
+								+ ", and the key '") + " || " + k + " || " + literal("' does not fit it: ") + " || SQLERRM"))
+						.append(" END; END LOOP; IF ").append(target).append(".COUNT <> ").append(count).append(" THEN ")
+						.append(refusal(literal(what + ": ") + " || " + count + " || " + literal(" keys sent, ") + " || "
+								+ target + ".COUNT || "
+								+ literal(" kept: the session's NLS_COMP and NLS_SORT make some of them one key, as a"
+										+ " linguistic, case-insensitive comparison does to 'a' and 'A'; send keys that"
+										+ " differ in that comparison, or compare in BINARY")))
+						.append(" END IF; END IF;");
 		} else if (node instanceof LaidCollection c) {
 				String count = variable + "_" + c.count() + "(" + index + ")";
 				String x = variable + "x" + c.id();
@@ -323,7 +376,7 @@ public final class CollectionLists implements BlockCarrier {
 						.append(" IN 1 .. ").append(count).append(" LOOP ").append(p).append(" := ").append(p)
 						.append(" + 1;");
 				in(c.element(), variable, target + "(" + x + ")", p, sql);
-				sql.append(" END LOOP; END IF;");
+				sql.append(" END LOOP; ELSE ").append(target).append(" := NULL; END IF;");
 		}
 	}
 
@@ -364,8 +417,8 @@ public final class CollectionLists implements BlockCarrier {
 						+ " level, counted across its elements, and Oracle 11.2's driver reads a type a package"
 						+ " declares only through lists of at most " + MOST_ELEMENTS + " (#452)")))
 				.append(" WHEN VALUE_ERROR THEN ")
-				.append(refusal(literal(what + ": a value it holds does not fit the list Oracle 11.2's driver reads it"
-						+ " through (#452), a text above 4,000 bytes, or a RAW or a national text above 2,000: ")
+				.append(refusal(literal(what + ": a value or a key it holds does not fit the list Oracle 11.2's driver"
+						+ " reads it through (#452), a text above 4,000 bytes, or a RAW or a national text above 2,000: ")
 						+ " || SQLERRM"))
 				.append(" END;");
 		for (int j = 0; j < lanes.size(); j++) {
@@ -392,6 +445,12 @@ public final class CollectionLists implements BlockCarrier {
 				for (int f = 0; f < r.fields().size(); f++) {
 					out(r.fields().get(f), variable, source + "." + r.names().get(f), index, sql);
 				}
+		} else if (node instanceof LaidObject o && o.fields().isEmpty()) {
+				sql.append(" IF ").append(source).append(" IS NOT NULL THEN ")
+						.append(refusal(literal(what + ": " + o.type().replace("\"", "") + ", an opaque type it holds,"
+								+ " is not NULL, and no list holds it (#679)")))
+						.append(" END IF; ").append(variable).append('_').append(o.present()).append('(').append(index)
+						.append(") := 0;");
 		} else if (node instanceof LaidObject o) {
 				sql.append(' ').append(variable).append('_').append(o.present()).append('(').append(index)
 						.append(") := CASE WHEN ").append(source).append(" IS NULL THEN 0 ELSE 1 END; IF ")
@@ -403,12 +462,18 @@ public final class CollectionLists implements BlockCarrier {
 		} else if (node instanceof LaidCollection c) {
 				String i = variable + "i" + c.id();
 				String p = variable + "p" + c.id();
+				// an INDEX BY is never NULL, and takes no IS NULL
+				String isNull = c.key() != null ? "1 = 0" : source + " IS NULL";
 				sql.append(' ').append(variable).append('_').append(c.count()).append('(').append(index)
-						.append(") := CASE WHEN ").append(source).append(" IS NULL THEN -1 ELSE ").append(source)
-						.append(".COUNT END; IF ").append(source).append(" IS NOT NULL THEN ").append(i).append(" := ")
+						.append(") := CASE WHEN ").append(isNull).append(" THEN -1 ELSE ").append(source)
+						.append(".COUNT END; IF NOT (").append(isNull).append(") THEN ").append(i).append(" := ")
 						.append(source).append(".FIRST; WHILE ").append(i).append(" IS NOT NULL LOOP ").append(p)
 						.append(" := ").append(p).append(" + 1;");
 				extend(variable, c.id(), sql);
+				if (c.key() != null) {
+					sql.append(' ').append(variable).append('_').append(c.keys()).append('(').append(p).append(") := ")
+							.append(i).append(';');
+				}
 				out(c.element(), variable, source + "(" + i + ")", p, sql);
 				sql.append(' ').append(i).append(" := ").append(source).append(".NEXT(").append(i)
 						.append("); END LOOP; END IF;");
@@ -487,6 +552,10 @@ public final class CollectionLists implements BlockCarrier {
 					put(r.fields().get(f), attributes == null ? null : attributes[f], held, connection, index);
 				}
 		} else if (node instanceof LaidObject o) {
+				if (value != null && o.fields().isEmpty()) {
+					throw new PlsqlMappingException(what + ": " + o.type().replace("\"", "") + ", an opaque type it"
+							+ " holds, has a value, and no list Oracle 11.2's driver binds holds it: send it NULL (#679)");
+				}
 				held.get(o.present()).add(value == null ? BigDecimal.ZERO : BigDecimal.ONE);
 				Object[] attributes = value == null ? null : attributesOf((Struct) value);
 				for (int f = 0; f < o.fields().size(); f++) {
@@ -495,9 +564,16 @@ public final class CollectionLists implements BlockCarrier {
 		} else if (node instanceof LaidCollection c) {
 				Object[] elements = value == null ? null : elementsOf(value);
 				held.get(c.count()).add(elements == null ? BigDecimal.ONE.negate() : BigDecimal.valueOf(elements.length));
+				Object[] keys = c.key() == null || elements == null ? null
+						: value instanceof io.github.rponte.penitent.internal.binding.LocalArray local ? local.keys()
+						: null;
 				if (elements != null) {
 					for (int e = 0; e < elements.length; e++) {
-						put(c.element(), elements[e], held, connection, c == root ? e + 1 : index);
+						int at = c == root ? e + 1 : index;
+						if (c.key() != null) {
+							held.get(c.keys()).add(keyOf(c.key(), keys == null ? e + 1 : keys[e], connection, at));
+						}
+						put(c.element(), elements[e], held, connection, at);
 					}
 				}
 		}
@@ -567,6 +643,27 @@ public final class CollectionLists implements BlockCarrier {
 			case DAY_TO_SECOND -> new Object[] { dayToSecond(value, index) };
 			case YEAR_TO_MONTH -> new Object[] { yearToMonth(value, index) };
 		};
+	}
+
+	/**
+	 * An {@code INDEX BY}'s key as its list takes it: a number, or a text of at most 4,000 bytes in the database's
+	 * character set, an {@code ODCIVARCHAR2LIST}'s element (#679).
+	 */
+	private Object keyOf(Kind key, Object value, Connection connection, int index) {
+		if (key == Kind.NUMBER) {
+			return BigDecimal.valueOf(((Number) value).longValue());
+		}
+		String text = (String) value;
+		if (text.length() > 1000) {
+			long bytes = io.github.rponte.penitent.internal.convert.DatabaseCharset.bytesIn(text,
+					io.github.rponte.penitent.internal.convert.DatabaseCharset.of(connection));
+			if (bytes > 4000) {
+				throw new PlsqlMappingException(what + ": a key of " + bytes + " bytes, '" + text.substring(0, 20)
+						+ "...', in its element " + index + ", and Oracle 11.2's driver sends an INDEX BY VARCHAR2 only"
+						+ " through a list of VARCHAR2(4000), keys of at most 4,000 bytes (#679)");
+			}
+		}
+		return text;
 	}
 
 	/** A text of at most 4,000 bytes in the database's character set, an {@code ODCIVARCHAR2LIST}'s element. */
@@ -715,6 +812,15 @@ public final class CollectionLists implements BlockCarrier {
 	 * {@code LocalArray}, a nested RECORD a {@code LocalStruct}.
 	 */
 	public Object read(CallableStatement statement, int position) throws SQLException {
+		Object taken = taken(statement, position);
+		return taken instanceof io.github.rponte.penitent.internal.binding.LocalArray array ? array.getArray() : taken;
+	}
+
+	/**
+	 * The argument handed back from {@code position}, as {@link #read}, a collection as a {@code LocalArray}, which an
+	 * {@code INDEX BY}'s keys come in (#679); {@code null} for a {@code NULL} collection.
+	 */
+	public Object taken(CallableStatement statement, int position) throws SQLException {
 		Object[][] held = new Object[lanes.size()][];
 		for (int j = 0; j < lanes.size(); j++) {
 			Array array = (Array) statement.getObject(position + j);
@@ -723,8 +829,7 @@ public final class CollectionLists implements BlockCarrier {
 					? DriverBoundary.guarded("ARRAY.getOracleArray", null, oracle::getOracleArray)
 					: (Object[]) array.getArray();
 		}
-		Object taken = take(root, held, new int[lanes.size()]);
-		return taken instanceof io.github.rponte.penitent.internal.binding.LocalArray array ? array.getArray() : taken;
+		return take(root, held, new int[lanes.size()]);
 	}
 
 	private static Object take(Laid node, Object[][] held, int[] next) {
@@ -760,10 +865,15 @@ public final class CollectionLists implements BlockCarrier {
 			return null;
 		}
 		Object[] elements = new Object[count];
+		Object[] keys = c.key() == null ? null : new Object[count];
 		for (int e = 0; e < count; e++) {
+			if (keys != null) {
+				Object key = held[c.keys()][next[c.keys()]++];
+				keys[e] = c.key() == Kind.TEXT ? key : (Object) ((Number) key).intValue();
+			}
 			elements[e] = take(c.element(), held, next);
 		}
-		return new io.github.rponte.penitent.internal.binding.LocalArray(c.type(), elements);
+		return new io.github.rponte.penitent.internal.binding.LocalArray(c.type(), elements, keys);
 	}
 
 	private static final Pattern DAY_TO_SECOND = Pattern.compile("([+-])(\\d+) (\\d+):(\\d+):(\\d+)(?:\\.(\\d+))?");
