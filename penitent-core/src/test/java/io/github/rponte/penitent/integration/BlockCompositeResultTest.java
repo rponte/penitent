@@ -193,6 +193,7 @@ class BlockCompositeResultTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a PACKAGE.RECORD, a TABLE%ROWTYPE and a name in lower case")
 	void every_kind_of_name() {
+		assumePackageTypesBound();
 		Typed typed = pkg(Typed.class);
 
 		assertThat(typed.packageRecord()).isEqualTo(new MiniItem(BigDecimal.ONE, "one", new BigDecimal("2.5")));

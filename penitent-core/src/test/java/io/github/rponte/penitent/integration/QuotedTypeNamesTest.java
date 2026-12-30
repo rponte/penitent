@@ -86,6 +86,7 @@ class QuotedTypeNamesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a block's @PlsqlType of a %ROWTYPE whose table needs quotes")
 	void block_rowtype() {
+		assumePackageTypesBound();
 		assertThat(pkg(Blocks.class).nameOfRow(ITEM)).isEqualTo("one");
 	}
 
@@ -110,6 +111,7 @@ class QuotedTypeNamesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a block's @PlsqlType of a %ROWTYPE whose table has a space")
 	void block_rowtype_with_a_space() {
+		assumePackageTypesBound();
 		assertThat(pkg(Blocks.class).nameOfTwoWordsRow(ITEM)).isEqualTo("one");
 	}
 

@@ -90,6 +90,7 @@ class DotsInTypeNamesTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("an anonymous block's @PlsqlType naming a %ROWTYPE of a table with a dot")
 	void block_dot_row() {
+		assumePackageTypesBound();
 		assertThat(pkg(Blocks.class).nameOfDotRow(ITEM)).isEqualTo("one");
 	}
 }

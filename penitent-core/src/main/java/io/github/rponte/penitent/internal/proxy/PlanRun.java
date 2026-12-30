@@ -169,6 +169,7 @@ final class PlanRun {
 		} else {
 			CallPlan.BlockSlot returned = (CallPlan.BlockSlot) plan.result();
 			requirePlsqlBooleanBound(returned, ":" + returned.name(), Session.of(connection));
+			requirePackageTypeBound(returned, ":" + returned.name(), sessionTypes, Session.of(connection));
 			try {
 				registerBlockResult(statement, returned, plan.method(), sessionTypes);
 			} catch (DriverFailure e) {
@@ -189,6 +190,27 @@ final class PlanRun {
 				&& slot.type().sqlType() == Jdbc.ORACLE_PLSQL_BOOLEAN) {
 			session.driver().requirePlsqlBooleanBound(what);
 		}
+	}
+
+	/**
+	 * Refuses a block's RECORD or {@code %ROWTYPE}, {@code what} naming it, where the driver binds no type a package
+	 * declares, Oracle 11.2, as the call begins (#452). A routine's goes field by field, through a variable the library
+	 * declares around the call; a block's PL/SQL is the application's, which the library never rewrites.
+	 */
+	private static void requirePackageTypeBound(CallPlan.BlockSlot slot, String what, SessionTypes sessionTypes,
+			Session session) {
+		if (slot.cursor() || slot.declaredType() == null || session.driver().bindsPackageTypes()) {
+			return;
+		}
+		io.github.rponte.penitent.internal.convert.CompositeType composite = sessionTypes.of(slot.declaredType())
+				.composite();
+		if (composite == null || composite.kind() == io.github.rponte.penitent.internal.convert.CompositeType.Kind.OBJECT) {
+			return;
+		}
+		throw new PlsqlMappingException(what + " is a " + composite.qualifiedBindName().replace("\"", "") + ", a type"
+				+ " a package or a table declares, which Oracle binds from 12c on, and this database is Oracle "
+				+ session.driver().database() + ": send its fields as parameters of their own, and make the record in"
+				+ " the block; or call a routine that takes it, which Penitent sends field by field");
 	}
 
 	/** A routine's argument bound, its output registered, or both for an {@code IN OUT}. */
@@ -232,6 +254,7 @@ final class PlanRun {
 	private void bindBlockValue(CallableStatement statement, CallPlan plan, CallPlan.BlockSlot slot, Object arg,
 			SessionTypes sessionTypes, Connection connection, Session session, CallListener log) throws SQLException {
 		requirePlsqlBooleanBound(slot, "parameter " + slot.name(), session);
+		requirePackageTypeBound(slot, "parameter " + slot.name(), sessionTypes, session);
 		try {
 			if (slot.output()) {
 				bindOutput(statement, slot, (PlsqlOut<?>) arg, plan.method(), sessionTypes, connection, session, log);

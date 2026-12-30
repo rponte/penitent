@@ -214,6 +214,7 @@ class RecordRowtypeFieldTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("in a block, as a parameter and as the result")
 	void in_a_block() {
+		assumePackageTypesBound();
 		Blocks blocks = pkg(Blocks.class);
 		assertThat(blocks.descriptionOf(HOLDER)).isEqualTo("a");
 		assertThat(blocks.holder()).isEqualTo(new Holder(new Item(3L, "b", null, null), "n"));
