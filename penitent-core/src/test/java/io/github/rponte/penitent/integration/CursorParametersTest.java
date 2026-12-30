@@ -256,9 +256,21 @@ class CursorParametersTest extends OracleIntegrationTest {
 			assertThat(blocks.objects(ROWS)).isEqualByComparingTo("3");
 			assertThat(blocks.objects(List.of())).isEqualByComparingTo("0");
 			assertThat(blocks.objects(null)).isEqualByComparingTo("0");
+			List<Item> items = List.of(new Item(4L, "x", BigDecimal.ONE, LocalDate.of(2026, 12, 6)));
+			if (DATABASE_MAJOR_VERSION < 12) {
+				// Oracle 11.2 describes a package's types only through its routines' arguments, and no routine of
+				// FIXTURE_CURSOR_IN takes ROW_LIST or ITEM_LIST, which only blocks use (#722)
+				assertThatThrownBy(() -> blocks.records(ROWS)).isInstanceOf(PlsqlMappingException.class)
+						.hasMessageContaining("type FIXTURE_CURSOR_IN.ROW_LIST is not described on Oracle 11.2, whose"
+								+ " dictionary describes a package's types only through the arguments of its routines, and"
+								+ " no routine of FIXTURE_CURSOR_IN takes or returns it")
+						.hasMessageContaining("declare it as a type of the schema, with CREATE TYPE");
+				assertThatThrownBy(() -> blocks.rowtypes(items)).isInstanceOf(PlsqlMappingException.class)
+						.hasMessageContaining("type FIXTURE_CURSOR_IN.ITEM_LIST is not described on Oracle 11.2");
+				return;
+			}
 			assertThat(blocks.records(ROWS)).isEqualByComparingTo("3");
-			assertThat(blocks.rowtypes(List.of(new Item(4L, "x", BigDecimal.ONE, LocalDate.of(2026, 12, 6)))))
-					.isEqualByComparingTo("4");
+			assertThat(blocks.rowtypes(items)).isEqualByComparingTo("4");
 		}
 	}
 }

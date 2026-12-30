@@ -6,6 +6,7 @@ import java.lang.reflect.Parameter;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -436,8 +437,17 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 	}
 
 	private static DeclaredType packageType(TypeDescriptions types, Dictionary dictionary, ObjectName pkg, String name) {
-		boolean collection = types.typecode(new TypeDescription.TypeName(pkg.owner(), pkg.name(), name), dictionary)
-				.filter("COLLECTION"::equals).isPresent();
+		Optional<String> typecode = types.typecode(new TypeDescription.TypeName(pkg.owner(), pkg.name(), name),
+				dictionary);
+		if (typecode.isEmpty() && !dictionary.dialect().hasPlsqlTypeViews()) {
+			// Oracle 11.2 has no view of a package's types: they are read from the arguments of its routines, and
+			// one no routine takes or returns, as one only blocks use, cannot be told a RECORD or a collection (#722)
+			throw new PlsqlMappingException("type " + pkg.name() + "." + name + " is not described on Oracle 11.2,"
+					+ " whose dictionary describes a package's types only through the arguments of its routines, and no"
+					+ " routine of " + pkg.name() + " takes or returns it, if it exists: declare it as a type of the"
+					+ " schema, with CREATE TYPE, or name a type of the package that a routine takes or returns");
+		}
+		boolean collection = typecode.filter("COLLECTION"::equals).isPresent();
 		return collection
 				? new DeclaredType(null, RoutineMetadata.collectionTypeOf(types, dictionary, pkg.owner(), pkg.name(), name))
 				: new DeclaredType(new CompositeType(CompositeType.Kind.PLSQL_RECORD, pkg.owner(), pkg.name(), name,
