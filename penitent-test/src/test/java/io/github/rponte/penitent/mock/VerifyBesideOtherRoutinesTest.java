@@ -9,7 +9,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
-import java.sql.CallableStatement;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -22,6 +21,8 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 import javax.sql.DataSource;
@@ -39,9 +40,9 @@ import io.github.rponte.penitent.PlsqlPackages;
  * {@code verify} reads back a recorded argument as its type, by a conversion ({@code TO_DATE}, {@code TO_TIMESTAMP},
  * an interval's, {@code TO_BINARY_DOUBLE}), and the table of the calls holds every routine's calls of the test, each
  * argument as its own type wrote it (#472). Oracle promises no order for the conditions of a {@code WHERE}: by the
- * table's statistics, the optimizer may convert before it keeps the routine's calls, and so convert another routine's
- * argument, which raised {@code ORA-01840} on the 19c Autonomous Database, once. Each conversion is evaluated only on
- * the routine's own calls, in the test's edition, so the order the database takes does not matter.
+ * table's statistics, the optimizer could convert before it kept the routine's calls, and so convert another routine's
+ * argument, which raised {@code ORA-01840} on the 19c Autonomous Database, once. The query of the table now converts
+ * nothing: Java takes the routine's own arguments out of its calls, and only those are converted (#707).
  */
 class VerifyBesideOtherRoutinesTest {
 
@@ -126,153 +127,40 @@ class VerifyBesideOtherRoutinesTest {
 		verify(mock, never()).takesDouble(isNull());
 	}
 
-	/** The SQL patch the test below puts on the verify's query, and drops. */
-	private static final String PATCH = "PENITENT_472";
-
 	@Test
-	@DisplayName("a plan that converts before it keeps the routine's calls: a date is verified all the same")
+	@DisplayName("the query of the table of the calls converts nothing: only the routine's own arguments are, taken out"
+			+ " in Java, so no plan can convert another routine's (#707)")
 	void conversion_first() throws SQLException {
 		DataSource admin = TestDatabase.adminPool();
-		assumeTrue(canPatch(admin), "needs an administrator who reads V$SQL, creates a SQL patch and sets statistics");
+		assumeTrue(readsSql(admin), "needs an administrator who reads V$SQL");
 		Args mock = mocks.mock(Args.class);
 		when(mock.takesText(any())).thenReturn(BigDecimal.ONE);
 		when(mock.takesDate(any())).thenReturn(BigDecimal.ONE);
 		args.takesText("SP");
 		args.takesDate(DAY);
-		// the verify's query, as the database has it
+
 		verify(mock).takesDate(DAY);
-		String query = verifyQuery(admin);
 
-		String owner = OracleUnderTest.USER.toUpperCase(Locale.ROOT);
-		boolean analyzed = analyzed(admin, owner);
-		try {
-			// what the measures of #472 found to put the conversion first, the same on 12.2 and 26ai: statistics by
-			// which neither the edition nor the routine filters any call, and the binds' values not peeked, only on
-			// this query, by a SQL patch. Setting the statistics also invalidates the query's cursor
-			try (Connection connection = admin.getConnection();
-					CallableStatement patch = connection.prepareCall("""
-							DECLARE
-							  name VARCHAR2(128);
-							BEGIN
-							  name := DBMS_SQLDIAG.CREATE_SQL_PATCH(sql_text => ?,
-							    hint_text => q'{OPT_PARAM('_optim_peek_user_binds' 'false')}', name => ?);
-							END;""")) {
-				patch.setString(1, query);
-				patch.setString(2, PATCH);
-				patch.execute();
-			}
-			TestDatabase.execute(admin,
-					"BEGIN DBMS_STATS.GATHER_TABLE_STATS('" + owner + "', 'PENITENT_MOCK_CALLS',"
-							+ " method_opt => 'FOR ALL COLUMNS SIZE 1'); END;",
-					"BEGIN DBMS_STATS.SET_COLUMN_STATS('" + owner + "', 'PENITENT_MOCK_CALLS', 'ROUTINE', distcnt => 1,"
-							+ " density => 1, no_invalidate => FALSE); END;",
-					"BEGIN DBMS_STATS.SET_COLUMN_STATS('" + owner + "', 'PENITENT_MOCK_CALLS', 'EDITION_NAME',"
-							+ " distcnt => 1, density => 1, no_invalidate => FALSE); END;");
-
-			verify(mock).takesDate(DAY);
-
-			// that verify ran with the patch; and its plan, as EXPLAIN PLAN gives it with the patch, converts first: the
-			// test proves the order it is about
-			assertThat(patchedCursors(admin)).as("cursors of the verify's query that used the SQL patch").isPositive();
-			assertThat(filterOfPatched(query)).as("the filter of the patched plan")
-					.doesNotStartWith("(\"EDITION_NAME\"").doesNotStartWith("(\"ROUTINE\"")
-					.doesNotStartWith("\"EDITION_NAME\"").doesNotStartWith("\"ROUTINE\"");
-		} finally {
-			TestDatabase.execute(admin,
-					"BEGIN DBMS_SQLDIAG.DROP_SQL_PATCH('" + PATCH + "', ignore => TRUE); END;",
-					"BEGIN DBMS_STATS.DELETE_TABLE_STATS('" + owner + "', 'PENITENT_MOCK_CALLS',"
-							+ " no_invalidate => FALSE); END;");
-			if (analyzed) {
-				TestDatabase.execute(admin, "BEGIN DBMS_STATS.GATHER_TABLE_STATS('" + owner
-						+ "', 'PENITENT_MOCK_CALLS', no_invalidate => FALSE); END;");
-			}
-		}
-	}
-
-	/** The text of the last verify's query of a date, from V$SQL: the one statement a SQL patch is put on. */
-	private static String verifyQuery(DataSource admin) throws SQLException {
+		List<String> queries = new ArrayList<>();
 		try (Connection connection = admin.getConnection();
 				PreparedStatement select = connection.prepareStatement("""
 						SELECT sql_fulltext FROM v$sql
-						 WHERE parsing_schema_name = ? AND sql_text LIKE 'SELECT COUNT(*) FROM PENITENT_MOCK_CALLS%'
-						   AND sql_text LIKE '%TO_DATE(%'
-						 ORDER BY last_active_time DESC FETCH FIRST 1 ROWS ONLY""")) {
+						 WHERE parsing_schema_name = ? AND sql_text LIKE 'SELECT % FROM PENITENT_MOCK_CALLS %'""")) {
 			select.setString(1, OracleUnderTest.USER.toUpperCase(Locale.ROOT));
 			try (ResultSet rs = select.executeQuery()) {
-				assertThat(rs.next()).as("the verify's query in V$SQL").isTrue();
-				return rs.getString(1);
-			}
-		}
-	}
-
-	/** How many cursors in V$SQL used the patch: the verify's own run, which a stable row of V$SQL tells. */
-	private static int patchedCursors(DataSource admin) throws SQLException {
-		try (Connection connection = admin.getConnection();
-				PreparedStatement select = connection.prepareStatement("SELECT COUNT(*) FROM v$sql WHERE sql_patch = ?")) {
-			select.setString(1, PATCH);
-			try (ResultSet rs = select.executeQuery()) {
-				rs.next();
-				return rs.getInt(1);
-			}
-		}
-	}
-
-	/**
-	 * The filter of the plan the patch gives {@code query}, from {@code EXPLAIN PLAN} in the test user's session, where
-	 * the query was parsed, and whose note says the patch was used. Not from {@code V$SQL_PLAN}: the 19c Autonomous
-	 * Database Free freed the plan of the verify's cursor within a few hundred milliseconds of its run, while
-	 * {@code V$SQL} kept the cursor, and {@code DBMS_XPLAN.DISPLAY_CURSOR}, which reads the same, lost it as well
-	 * (#485): on 30 runs there, 22 had lost it. The patch turns the binds' peeking off, so the optimizer plans the
-	 * query as {@code EXPLAIN PLAN} does, without their values: on 12.2, 19c, 21c, 23ai and 26ai, its filter held the
-	 * same conditions, in the same order, as {@code V$SQL_PLAN}'s, wherever that kept the plan, but for parentheses
-	 * and, on 26ai, hints of the database's own.
-	 */
-	private static String filterOfPatched(String query) throws SQLException {
-		try (Connection connection = TestDatabase.pool().getConnection();
-				Statement statement = connection.createStatement()) {
-			statement.execute("DELETE FROM plan_table WHERE statement_id = '" + PATCH + "'");
-			statement.execute("EXPLAIN PLAN SET STATEMENT_ID = '" + PATCH + "' FOR " + query);
-			try (ResultSet note = statement.executeQuery("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY("
-					+ "'PLAN_TABLE', '" + PATCH + "', 'BASIC NOTE'))")) {
-				StringBuilder plan = new StringBuilder();
-				while (note.next()) {
-					plan.append(note.getString(1)).append('\n');
+				while (rs.next()) {
+					queries.add(rs.getString(1));
 				}
-				assertThat(plan.toString()).as("the plan's note").contains("SQL patch \"" + PATCH + "\" used");
-			}
-			try (ResultSet rs = statement.executeQuery("SELECT filter_predicates FROM plan_table"
-					+ " WHERE statement_id = '" + PATCH + "' AND filter_predicates IS NOT NULL ORDER BY id")) {
-				assertThat(rs.next()).as("a filter in the patched plan").isTrue();
-				return rs.getString(1);
-			} finally {
-				statement.execute("DELETE FROM plan_table WHERE statement_id = '" + PATCH + "'");
 			}
 		}
+		assertThat(queries).as("the queries of the table of the calls").isNotEmpty()
+				.noneMatch(query -> query.contains("TO_DATE") || query.contains("JSON_VALUE"));
 	}
 
-	private static boolean analyzed(DataSource admin, String owner) throws SQLException {
-		try (Connection connection = admin.getConnection();
-				PreparedStatement select = connection.prepareStatement(
-						"SELECT last_analyzed FROM all_tables WHERE owner = ? AND table_name = 'PENITENT_MOCK_CALLS'")) {
-			select.setString(1, owner);
-			try (ResultSet rs = select.executeQuery()) {
-				return rs.next() && rs.getTimestamp(1) != null;
-			}
-		}
-	}
-
-	/** Whether the administrator reads V$SQL and may create a SQL patch: the Autonomous Database may refuse either. */
-	private static boolean canPatch(DataSource admin) {
+	/** Whether the administrator reads V$SQL: the Autonomous Database may refuse it. */
+	private static boolean readsSql(DataSource admin) {
 		try (Connection connection = admin.getConnection(); Statement statement = connection.createStatement()) {
-			statement.executeQuery("SELECT count(*) FROM v$sql_plan WHERE rownum = 1").close();
-			statement.execute("""
-					DECLARE
-					  name VARCHAR2(128);
-					BEGIN
-					  name := DBMS_SQLDIAG.CREATE_SQL_PATCH(sql_text => 'SELECT 472 FROM dual',
-					    hint_text => q'{OPT_PARAM('_optim_peek_user_binds' 'false')}', name => 'PENITENT_472_PROBE');
-					  DBMS_SQLDIAG.DROP_SQL_PATCH('PENITENT_472_PROBE');
-					END;""");
+			statement.executeQuery("SELECT count(*) FROM v$sql WHERE rownum = 1").close();
 			return true;
 		} catch (SQLException e) {
 			return false;
