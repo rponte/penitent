@@ -67,6 +67,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # the runner's CPU, in the log and the job's summary: the same job took 9 or 12 minutes by the runner it got,
+      # everything in it about 1.5 times slower alike (#695)
+      - name: Runner's CPU
+        run: |
+          cpu="$(lscpu | sed -n 's/^Model name: *//p' | head -1), $(nproc) CPUs"
+          echo "$cpu"
+          echo "Runner's CPU: $cpu" >> "$GITHUB_STEP_SUMMARY"
+
       # the database's image, pulled in the background while Java, the cache and the compilation run, instead of when
       # the first test needs it: 19c's is 3 GB, more than a minute. A pull that Testcontainers starts meanwhile shares
       # the layers still downloading. The default image is the one the tests name
