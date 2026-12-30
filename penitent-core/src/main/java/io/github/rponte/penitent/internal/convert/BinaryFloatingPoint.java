@@ -30,6 +30,9 @@ public final class BinaryFloatingPoint {
 		}
 	}
 
+	/** The digits a value is cut to before it is rounded to at most 17: two more, as {@link #rounded} needs. */
+	private static final MathContext CUT = new MathContext(19, RoundingMode.DOWN);
+
 	private static final long DOUBLE_WHOLE = 1L << 53;
 
 	private static final long FLOAT_WHOLE = 1L << 24;
@@ -163,25 +166,51 @@ public final class BinaryFloatingPoint {
 		if (held.signum() == 0) {
 			return BigDecimal.ZERO;
 		}
+		// held is a double's or a float's exact value, which its doubleValue gives back exactly
+		double value = held.doubleValue();
+		BigDecimal cut = rounded(held);
 		int most = wide ? 17 : 9;
 		for (int n = 1; n <= most; n++) {
-			BigDecimal nearest = held.round(DIGITS[n]);
-			if (roundsTo(nearest, held, wide)) {
+			BigDecimal nearest = cut.round(DIGITS[n]);
+			if (roundsTo(nearest, value, wide)) {
 				return nearest;
 			}
 			BigDecimal step = nearest.ulp();
-			BigDecimal other = held.compareTo(nearest) > 0 ? nearest.add(step) : nearest.subtract(step);
-			if (roundsTo(other, held, wide)) {
+			BigDecimal other = cut.compareTo(nearest) > 0 ? nearest.add(step) : nearest.subtract(step);
+			if (roundsTo(other, value, wide)) {
 				return other;
 			}
 		}
 		return held;
 	}
 
-	/** Whether {@code decimal} is rounded to {@code held}: near the largest value, a decimal may be to an infinity. */
-	private static boolean roundsTo(BigDecimal decimal, BigDecimal held, boolean wide) {
+	/**
+	 * {@code exact} cut to 19 significant digits, toward zero, with a 20th digit 1 when anything was cut. Rounded to 17
+	 * digits or fewer, or compared with a decimal of 19 digits or fewer, it gives what {@code exact} gives: both lie
+	 * strictly between the same two decimals of 19 digits, and the halfway point of every such rounding is one of
+	 * them. A double's exact value has up to 767 digits, which each rounding went through (#714).
+	 */
+	private static BigDecimal rounded(BigDecimal exact) {
+		if (exact.precision() <= CUT.getPrecision()) {
+			return exact;
+		}
+		BigDecimal cut = exact.round(CUT);
+		if (cut.compareTo(exact) == 0) {
+			return cut;
+		}
+		// away from zero, where what was cut lies
+		BigDecimal rest = cut.ulp().movePointLeft(1);
+		return exact.signum() > 0 ? cut.add(rest) : cut.subtract(rest);
+	}
+
+	/**
+	 * Whether {@code decimal} is rounded to {@code value}, compared as binary values: as decimals, each candidate's
+	 * exact value took hundreds of digits at the ends of the range (#714). Near the largest value, a decimal may be
+	 * rounded to an infinity, which is no finite value.
+	 */
+	private static boolean roundsTo(BigDecimal decimal, double value, boolean wide) {
 		double rounded = wide ? decimal.doubleValue() : decimal.floatValue();
-		return Double.isFinite(rounded) && new BigDecimal(rounded).compareTo(held) == 0;
+		return rounded == value;
 	}
 
 	/** What {@code number} would arrive as, written as {@link #shown} writes a value. */
