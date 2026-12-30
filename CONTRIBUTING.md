@@ -89,9 +89,16 @@ that needs what only 23ai has, such as SQL `BOOLEAN`, checks the database's vers
 skips itself on an older database.
 
 With `TESTCONTAINERS_REUSE_ENABLE=true`, as the CI runs, the build starts one container and every module's tests
-reuse it: `OracleUnderTest` drops what the previous module's tests left, its users, their public synonyms and the
-editions, and creates the test user again. The container then outlives the build, and the next build reuses it too;
+reuse it. Each module's `OracleUnderTest` drops only what its own tests left, the users of its prefix
+(`PENITENT_IT_CORE`, `PENITENT_IT_SPRING`, `PENITENT_IT_MOCKS`), their public synonyms and, in `penitent-test`, the
+editions, and creates its test user again. The container then outlives the build, and the next build reuses it too;
 remove it with `docker rm -f` when you are done.
+
+So two modules can run their tests on one database at once, as two Maven builds
+([#713](https://github.com/rponte/penitent/issues/713)): the core's, and the others'. The classes tagged
+`instance-wide` change the database for every session, as `ALTER SYSTEM` does, or measure what another session's work
+would change: leave them out of such a run, with `-DexcludedGroups=instance-wide`, and run them alone after, with
+`-Dgroups=instance-wide`.
 
 ### Measuring how routines are described
 

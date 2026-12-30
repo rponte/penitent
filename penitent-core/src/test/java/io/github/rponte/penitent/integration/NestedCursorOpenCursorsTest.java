@@ -32,6 +32,7 @@ import io.github.rponte.penitent.exception.PlsqlMappingException;
  * Autonomous image does not let the limit change, {@code ORA-01031}: there these tests do not run, and the CI's other
  * images, at 300, still prove the closing, in {@link NestedCursorRefusalTest}.
  */
+@InstanceWide
 class NestedCursorOpenCursorsTest extends OracleIntegrationTest {
 
 	private static String before;

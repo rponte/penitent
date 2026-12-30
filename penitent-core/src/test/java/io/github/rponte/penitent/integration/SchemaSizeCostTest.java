@@ -40,9 +40,10 @@ import io.github.rponte.penitent.PlsqlSchema;
  * to 936 blocks where it reads 20, with the same plan throughout: the measure, not the describe, grew. What the cost
  * guards is checked there by {@link #reads_by_object_number}, which no timing moves.
  */
+@InstanceWide
 class SchemaSizeCostTest extends OracleIntegrationTest {
 
-	private static final String OWNER = "PENITENT_IT_SIZE";
+	private static final String OWNER = "PENITENT_IT_CORE_SIZE";
 
 	/** How many packages, and functions, are added to the owner between the two measures. */
 	private static final int MORE = 300;
