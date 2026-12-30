@@ -90,8 +90,6 @@ public final class MockSession implements RowTypes {
 	 * the mocks do not write so far: see {@link #serializerOf}.
 	 */
 	private final Map<String, Serializer> serializers = new HashMap<>();
-	/** The function that removes paths from a composite written as JSON, compiled once a test needs it (#322). */
-	private String stripper;
 	private final Map<String, List<String>> partsByDriverName = new HashMap<>();
 	/** The packages a script replaced in this test, which a stub would undo, as {@code SCHEMA.NAME}. */
 	private final java.util.Set<String> scriptedPackages = new java.util.HashSet<>();
@@ -163,7 +161,6 @@ public final class MockSession implements RowTypes {
 		}
 		synchronized (serializers) {
 			serializers.clear();
-			stripper = null;
 		}
 		// ended either way: an edition that cannot be dropped now is a leftover, for the next begin to drop
 		ACTIVE.remove(ending);
@@ -552,7 +549,8 @@ public final class MockSession implements RowTypes {
 	private String shownValue(RoutineMetadata.Argument parameter, Object value, String serializer, String leftOut,
 			Connection connection) throws SQLException {
 		if (serializer != null) {
-			return serialized(connection, serializer, (PlsqlLiterals.Written) value, leftOut);
+			return serialized(connection, leftOut == null ? serializer : skipperOf(parameter, leftOut),
+					(PlsqlLiterals.Written) value);
 		}
 		if (parameter.isBoolean()) {
 			return PlsqlLiterals.of(value).equalsIgnoreCase("TRUE") ? "true" : "false";
@@ -800,7 +798,7 @@ public final class MockSession implements RowTypes {
 		for (Stub stub : stubsByPackage.get(pkg)) {
 			RoutineMetadata routine = routineOf(stub.invocation());
 			subprograms.computeIfAbsent(BodyRewriter.callKey(routine),
-					k -> new BodyRewriter.Subprogram(routine, new ArrayList<>(), serializers(routine), stripper,
+					k -> new BodyRewriter.Subprogram(routine, new ArrayList<>(), serializers(routine), this::skipperOf,
 							sameDocument))
 					.stubs().add(new BodyRewriter.StubbedCall(byParameter(routine, stub.invocation()), stub.action(),
 							shownStubs.get(stub)));
@@ -1386,12 +1384,14 @@ public final class MockSession implements RowTypes {
 								matcher instanceof Matcher.EqualIgnoring ignoring ? ignoring.fields() : List.of(), value,
 								connection);
 						Object encoded = handler.encodeParameter(invocation.method(), javaIndex, value, connection);
-						String written = serialized(connection, serializer, literal(encoded, parameter, connection),
-								leftOut);
+						String written = serialized(connection,
+								leftOut == null ? serializer : skipperOf(parameter, leftOut),
+								literal(encoded, parameter, connection));
+						List<List<String>> paths = leftOut == null ? List.of() : pathsOf(leftOut);
+						// the recorded side's, whole, without them in Java, at the text, as its writer wrote it
 						checks.put(index, element -> {
 							String json = compositeOf(element);
-							return json != null
-									&& written.equals(leftOut == null ? json : stripped(connection, json, leftOut));
+							return json != null && written.equals(JsonStrip.stripped(json, paths));
 						});
 					} else if (matcher instanceof Matcher.IsNull || matcher instanceof Matcher.Equal) {
 						// SQL NULL, recorded as {}
@@ -1755,12 +1755,26 @@ public final class MockSession implements RowTypes {
 	 * with, and a recorded call's, so that two values are equal when their JSON is the same text.
 	 */
 	private Serializer serializerOf(Connection connection, TypeRef type) throws SQLException {
-		String key = type.plsql();
+		return serializerOf(connection, type, List.of());
+	}
+
+	/**
+	 * As {@link #serializerOf(Connection, TypeRef)}, without what {@code leftOut} names (#322, #707): paths of
+	 * attribute names, {@code "*"} for each element of a collection, an {@code INDEX BY}'s included, a member a path
+	 * ends at not written, and a path that reaches no member, through a {@code NULL} or a missing one, leaving nothing
+	 * out. The function of a value compared but for some of its attributes: both sides written by it, as text, as
+	 * without them, so that nothing parses JSON, which Oracle 11.2's database does not, and which 12.2's
+	 * {@code JSON_OBJECT_T} did, rewriting a large {@code BINARY_DOUBLE} otherwise. A function for each type and what it
+	 * leaves out.
+	 */
+	private Serializer serializerOf(Connection connection, TypeRef type, List<List<String>> leftOut)
+			throws SQLException {
+		String key = leftOut.isEmpty() ? type.plsql() : type.plsql() + " WITHOUT " + JsonCodec.text(leftOut);
 		Serializer known = serializers.get(key);
 		if (known != null) {
 			return known.function().isEmpty() ? null : known;
 		}
-		Generated code = serializerCode(connection, type);
+		Generated code = serializerCode(connection, type, leftOut);
 		if (code == null) {
 			serializers.put(key, new Serializer("", false));
 			return null;
@@ -1769,10 +1783,11 @@ public final class MockSession implements RowTypes {
 		// compiled twice
 		String pkg = "PENITENT_JSON_" + edition.substring(PREFIX.length()) + "_" + (serializers.size() + 1);
 		String spec = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n  FUNCTION SERIALIZED(p_value "
-				+ key + ") RETURN CLOB;\nEND " + pkg + ";";
+				+ type.plsql() + ") RETURN CLOB;\nEND " + pkg + ";";
 		String body = "CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + pkg + " AS\n" + HEX_FUNCTIONS
 				+ code.declarations()
-				+ "\n  FUNCTION SERIALIZED(p_value " + key + ") RETURN CLOB IS\n" + code.code() + "  END SERIALIZED;\nEND "
+				+ "\n  FUNCTION SERIALIZED(p_value " + type.plsql() + ") RETURN CLOB IS\n" + code.code()
+				+ "  END SERIALIZED;\nEND "
 				+ pkg + ";";
 		for (String[] unit : new String[][] { { spec, "PACKAGE" }, { body, "PACKAGE BODY" } }) {
 			List<String> errors = compileInEdition(connection, unit[0], schema, pkg, unit[1]);
@@ -1803,7 +1818,8 @@ public final class MockSession implements RowTypes {
 	 * that is not final, whose value may be of a subtype, or one with no attributes; a REF; or an attribute, a field, a
 	 * column or an element of a type {@link #written} does not write, and that is not a type the mocks write.
 	 */
-	private Generated serializerCode(Connection connection, TypeRef type) throws SQLException {
+	private Generated serializerCode(Connection connection, TypeRef type, List<List<String>> leftOut)
+			throws SQLException {
 		if (type.rowtype()) {
 			List<Member> columns = new ArrayList<>();
 			for (String[] row : rows(connection, "SELECT COLUMN_NAME, DATA_TYPE, DATA_TYPE_OWNER, NULL FROM"
@@ -1811,7 +1827,7 @@ public final class MockSession implements RowTypes {
 					type.owner(), type.name())) {
 				columns.add(new Member(row[0], row[1], TypeRef.of(row[2], null, row[1])));
 			}
-			return members(connection, columns, false);
+			return members(connection, columns, false, leftOut);
 		}
 		if (type.pkg() != null) {
 			// as the core reads them, from ALL_ARGUMENTS on Oracle 11.2, which lacks the views of a package's types
@@ -1838,7 +1854,7 @@ public final class MockSession implements RowTypes {
 					columns.add(new Member(column.name(), column.typeName(),
 							TypeRef.of(column.typeOwner(), column.typePackage(), column.typeName())));
 				}
-				return members(connection, columns, false);
+				return members(connection, columns, false, leftOut);
 			}
 			if ("PL/SQL RECORD".equals(typecode)) {
 				List<Member> fields = new ArrayList<>();
@@ -1849,7 +1865,7 @@ public final class MockSession implements RowTypes {
 					fields.add(new Member(field.name(), field.typeName(),
 							TypeRef.of(field.typeOwner(), field.typePackage(), field.typeName())));
 				}
-				return members(connection, fields, false);
+				return members(connection, fields, false, leftOut);
 			}
 			Dictionary.CollectionOf collection = dictionary
 					.collectionsOf(type.owner(), type.pkg(), List.of(type.name())).get(type.name());
@@ -1860,9 +1876,9 @@ public final class MockSession implements RowTypes {
 			Member element = new Member(null, of.name(), TypeRef.of(of.owner(), of.packageName(), of.name()));
 			if (collection.indexBy() != null) {
 				// an INDEX BY with its keys (#227), a PLS_INTEGER's or a VARCHAR2's
-				return keyed(connection, element, collection.indexBy().contains("CHAR"));
+				return keyed(connection, element, collection.indexBy().contains("CHAR"), leftOut);
 			}
-			return elements(connection, element);
+			return elements(connection, element, leftOut);
 		}
 		List<String[]> found = rows(connection, "SELECT TYPECODE, FINAL, NULL, NULL FROM ALL_TYPES WHERE OWNER = ? AND"
 				+ " TYPE_NAME = ?", type.owner(), type.name());
@@ -1876,7 +1892,7 @@ public final class MockSession implements RowTypes {
 				return null;
 			}
 			String[] row = collection.get(0);
-			return elements(connection, new Member(null, row[0], TypeRef.of(row[1], null, row[0])));
+			return elements(connection, new Member(null, row[0], TypeRef.of(row[1], null, row[0])), leftOut);
 		}
 		if (!"OBJECT".equals(found.get(0)[0]) || !"YES".equals(found.get(0)[1])) {
 			return null;
@@ -1889,14 +1905,15 @@ public final class MockSession implements RowTypes {
 			}
 			attributes.add(new Member(row[0], row[1], TypeRef.of(row[2], null, row[1])));
 		}
-		return members(connection, attributes, true);
+		return members(connection, attributes, true, leftOut);
 	}
 
 	/**
 	 * The code that writes an object type, {@code nullable}, or a record or a {@code %ROWTYPE}, which cannot be
 	 * {@code NULL}, as a JSON object of {@code members}, appended piece by piece to a {@code CLOB} (#343).
 	 */
-	private Generated members(Connection connection, List<Member> members, boolean nullable) throws SQLException {
+	private Generated members(Connection connection, List<Member> members, boolean nullable,
+			List<List<String>> leftOut) throws SQLException {
 		if (members.isEmpty()) {
 			return null;
 		}
@@ -1906,24 +1923,30 @@ public final class MockSession implements RowTypes {
 			code.append("    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n");
 		}
 		code.append("    DBMS_LOB.CREATETEMPORARY(l_json, TRUE);\n");
-		for (int i = 0; i < members.size(); i++) {
-			Member member = members.get(i);
-			String value = writing(connection, member, "p_value." + PlsqlLiterals.quoted(List.of(member.name())), writer);
+		int written = 0;
+		for (Member member : members) {
+			// a member a path ends at is not written; one a path goes through, without what the rest of it names
+			if (leftOut.contains(List.of(member.name()))) {
+				continue;
+			}
+			String value = writing(connection, member, "p_value." + PlsqlLiterals.quoted(List.of(member.name())), writer,
+					JsonStrip.within(leftOut, member.name()));
 			if (value == null) {
 				return null;
 			}
 			code.append("    DBMS_LOB.APPEND(l_json, ")
-					.append(PlsqlLiterals.of((i == 0 ? "{" : ",") + JsonText.key(member.name()) + ":")).append(" || ")
-					.append(value).append(");\n");
+					.append(PlsqlLiterals.of((written++ == 0 ? "{" : ",") + JsonText.key(member.name()) + ":"))
+					.append(" || ").append(value).append(");\n");
 		}
-		return new Generated(code.append("    DBMS_LOB.APPEND(l_json, '}');\n    RETURN l_json;\n").toString(),
-				nullable, writer.declarations());
+		return new Generated(code.append("    DBMS_LOB.APPEND(l_json, '").append(written == 0 ? "{}" : "}")
+				.append("');\n    RETURN l_json;\n").toString(), nullable, writer.declarations());
 	}
 
 	/** The code that writes a nested table or a VARRAY of {@code element} as a JSON array, in order of the index. */
-	private Generated elements(Connection connection, Member element) throws SQLException {
+	private Generated elements(Connection connection, Member element, List<List<String>> leftOut)
+			throws SQLException {
 		JsonText.Writer writer = new JsonText.Writer();
-		String value = writing(connection, element, "p_value(l_index)", writer);
+		String value = writing(connection, element, "p_value(l_index)", writer, JsonStrip.within(leftOut, "*"));
 		if (value == null) {
 			return null;
 		}
@@ -1942,9 +1965,10 @@ public final class MockSession implements RowTypes {
 	 * "7":3}}, an empty one {@code {}}. It is never {@code NULL} in PL/SQL. A {@code List} sent is at keys from 1, and
 	 * written so.
 	 */
-	private Generated keyed(Connection connection, Member element, boolean byText) throws SQLException {
+	private Generated keyed(Connection connection, Member element, boolean byText, List<List<String>> leftOut)
+			throws SQLException {
 		JsonText.Writer writer = new JsonText.Writer();
-		String value = writing(connection, element, "p_value(l_index)", writer);
+		String value = writing(connection, element, "p_value(l_index)", writer, JsonStrip.within(leftOut, "*"));
 		// a text's key as a JSON string, escaped, as a VARCHAR2's value is (#227, phase 3a)
 		String key = byText ? written("VARCHAR2", "l_index", writer) : "'\"' || l_index || '\"'";
 		if (value == null || key == null) {
@@ -1964,12 +1988,12 @@ public final class MockSession implements RowTypes {
 	 * The PL/SQL expression that writes {@code value}, of {@code member}'s type, as JSON, {@code null} for SQL
 	 * {@code NULL}; or {@code null} for a type the mocks do not write.
 	 */
-	private String writing(Connection connection, Member member, String value, JsonText.Writer writer)
-			throws SQLException {
+	private String writing(Connection connection, Member member, String value, JsonText.Writer writer,
+			List<List<String>> leftOut) throws SQLException {
 		if (member.type() == null) {
 			return written(scalar(member.scalar()), value, writer);
 		}
-		Serializer nested = serializerOf(connection, member.type());
+		Serializer nested = serializerOf(connection, member.type(), leftOut);
 		return nested == null ? null : "NVL(" + nested.function() + "(" + value + "), 'null')";
 	}
 
@@ -2114,101 +2138,49 @@ public final class MockSession implements RowTypes {
 		if (paths.isEmpty()) {
 			return null;
 		}
+		String leftOut = JsonCodec.text(paths);
+		// its writer compiled now, as the stub's body and verify call it
+		skipperOf(argumentOf(routine, method, method.getParameters(), index), leftOut);
+		return leftOut;
+	}
+
+	/**
+	 * The function that writes a value of {@code parameter}'s type as JSON without what {@code leftOut} names, a JSON
+	 * array of paths (see {@link Matcher.EqualIgnoring}), compiled in the test's edition the first time it is needed.
+	 */
+	String skipperOf(RoutineMetadata.Argument parameter, String leftOut) {
+		TypeRef type = typeOf(parameter);
+		List<List<String>> paths = pathsOf(leftOut);
 		synchronized (serializers) {
-			if (stripper == null) {
-				stripper = compiledStripper(connection);
+			try (Connection connection = connection()) {
+				Serializer serializer = serializerOf(connection, type, paths);
+				if (serializer == null) {
+					throw new IllegalStateException("the mocks do not write " + type.plsql() + " as JSON");
+				}
+				return serializer.function();
+			} catch (SQLException e) {
+				throw new IllegalStateException("failed to compile the JSON writer of " + type.plsql() + " without "
+						+ leftOut + " for the test's edition: " + e.getMessage(), e);
 			}
 		}
-		return JsonCodec.text(paths);
 	}
 
-	/**
-	 * Compiles, in the test's edition, the function that removes paths from a composite written as JSON: each path a
-	 * JSON array of attribute names, {@code "*"} for each element of an array, given in a JSON array. A path that
-	 * reaches no member, through a {@code null} or a missing one, removes nothing. Generic, as it works on the JSON,
-	 * not on the type; with {@code JSON_OBJECT_T} and {@code JSON_ARRAY_T}, from 12.2 on, as {@code JSON_TRANSFORM}
-	 * is from 21c only, and {@code JSON_MERGEPATCH} does not reach into arrays. Read from the JSON's AL32UTF8 bytes,
-	 * and given as them, as 12.2 does not parse a character beyond ASCII from a {@code CLOB} when the database's
-	 * character set is not Unicode, and from 19c on the guide warns of a lossy conversion to such a set (#345; see
-	 * {@link JsonDocuments}). Parsed, a number becomes Oracle's {@code NUMBER}: beyond it, as a large
-	 * {@code BINARY_DOUBLE}, it is written otherwise.
-	 */
-	private String compiledStripper(Connection connection) throws SQLException {
-		String pkg = "PENITENT_JSON_" + edition.substring(PREFIX.length()) + "_STRIP";
-		String spec = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n"
-				+ "  FUNCTION STRIPPED(p_json CLOB, p_paths VARCHAR2) RETURN BLOB;\nEND " + pkg + ";";
-		String body = "CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + pkg + " AS\n" + STRIPPER + "END " + pkg
-				+ ";";
-		for (String[] unit : new String[][] { { spec, "PACKAGE" }, { body, "PACKAGE BODY" } }) {
-			List<String> errors = compileInEdition(connection, unit[0], schema, pkg, unit[1]);
-			if (!errors.isEmpty()) {
-				throw new IllegalStateException("the function that removes paths from JSON does not compile in the"
-						+ " test's edition:\n  " + String.join("\n  ", errors) + "\n" + unit[0]);
-			}
+	/** The paths a JSON array of them holds, each a JSON array of attribute names. */
+	@SuppressWarnings("unchecked")
+	private static List<List<String>> pathsOf(String leftOut) {
+		List<List<String>> paths = new ArrayList<>();
+		for (Object path : (List<Object>) JsonCodec.read(leftOut, List.class)) {
+			List<String> steps = new ArrayList<>();
+			((List<Object>) path).forEach(step -> steps.add(String.valueOf(step)));
+			paths.add(steps);
 		}
-		MockLog.generated(spec + "\n" + body);
-		return "\"" + schema + "\"." + pkg + ".STRIPPED";
+		return paths;
 	}
 
-	/** The body of {@link #compiledStripper}'s function. */
-	private static final String STRIPPER = JsonDocuments.UTF8 + """
-			  PROCEDURE strip(p_element JSON_ELEMENT_T, p_path JSON_ARRAY_T, p_from PLS_INTEGER) IS
-			    l_object JSON_OBJECT_T;
-			    l_array  JSON_ARRAY_T;
-			    l_key    VARCHAR2(32767);
-			  BEGIN
-			    IF p_element IS NULL OR p_from >= p_path.get_size THEN
-			      RETURN;
-			    END IF;
-			    l_key := p_path.get_string(p_from);
-			    IF l_key = '*' THEN
-			      IF p_element.is_array THEN
-			        l_array := TREAT(p_element AS JSON_ARRAY_T);
-			        FOR l_index IN 0 .. l_array.get_size - 1 LOOP
-			          strip(l_array.get(l_index), p_path, p_from + 1);
-			        END LOOP;
-			      END IF;
-			    ELSIF p_element.is_object THEN
-			      l_object := TREAT(p_element AS JSON_OBJECT_T);
-			      IF p_from = p_path.get_size - 1 THEN
-			        l_object.remove(l_key);
-			      ELSE
-			        strip(l_object.get(l_key), p_path, p_from + 1);
-			      END IF;
-			    END IF;
-			  END strip;
-
-			  FUNCTION STRIPPED(p_json CLOB, p_paths VARCHAR2) RETURN BLOB IS
-			    l_json  JSON_ELEMENT_T;
-			    l_paths JSON_ARRAY_T := JSON_ARRAY_T.parse(l_penitent_utf8(p_paths));
-			  BEGIN
-			    IF p_json IS NULL THEN
-			      RETURN NULL;
-			    END IF;
-			    l_json := JSON_ELEMENT_T.parse(l_penitent_utf8(p_json));
-			    FOR l_index IN 0 .. l_paths.get_size - 1 LOOP
-			      strip(l_json, TREAT(l_paths.get(l_index) AS JSON_ARRAY_T), 0);
-			    END LOOP;
-			    RETURN l_json.to_blob;
-			  END STRIPPED;
-			""";
-
-	/**
-	 * {@code literal}, a value written as PL/SQL, written as JSON by {@code serializer}, in the test's edition, the
-	 * paths {@code leftOut} names removed, when there are.
-	 */
-	private String serialized(Connection connection, String serializer, PlsqlLiterals.Written literal, String leftOut)
+	/** {@code literal}, a value written as PL/SQL, written as JSON by {@code serializer}, in the test's edition. */
+	private String serialized(Connection connection, String serializer, PlsqlLiterals.Written literal)
 			throws SQLException {
-		String written = serializer + "(" + literal + ")";
-		return inEdition(connection, leftOut == null ? "BEGIN ? := " + written + "; END;"
-				: "BEGIN ? := " + stripper + "(" + written + ", " + PlsqlLiterals.of(leftOut) + "); END;", null,
-				leftOut != null);
-	}
-
-	/** {@code json}, a composite written as JSON, the paths {@code leftOut} names removed, as a stub removes them. */
-	private String stripped(Connection connection, String json, String leftOut) throws SQLException {
-		return inEdition(connection, "BEGIN ? := " + stripper + "(?, " + PlsqlLiterals.of(leftOut) + "); END;", json,
-				true);
+		return inEdition(connection, "BEGIN ? := " + serializer + "(" + literal + "); END;", null, false);
 	}
 
 	/**

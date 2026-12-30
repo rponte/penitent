@@ -29,14 +29,16 @@ final class BodyRewriter {
 	/**
 	 * A stubbed subprogram: the routine it is, and its stubs, the last one winning, as in Mockito; and, for each IN
 	 * parameter of a composite type that the mocks write as JSON, the function that does, by the parameter's name
-	 * (see {@link #recordedComposite}); and the function that removes paths from that JSON, for a value compared but
-	 * for some of its attributes (see {@link Matcher.EqualIgnoring}), or {@code null} when no stub needs it.
+	 * (see {@link #recordedComposite}); and, for a value compared but for some of its attributes (see
+	 * {@link Matcher.EqualIgnoring}), the function that writes the parameter's type without what it leaves out.
 	 */
 	record Subprogram(RoutineMetadata routine, List<StubbedCall> stubs, Map<String, String> serializers,
-			String stripper, String sameDocument) {
+			java.util.function.BiFunction<RoutineMetadata.Argument, String, String> skippers, String sameDocument) {
 
 		Subprogram(RoutineMetadata routine, List<StubbedCall> stubs) {
-			this(routine, stubs, Map.of(), null, JsonDocuments.sameDocument(false));
+			this(routine, stubs, Map.of(), (parameter, leftOut) -> {
+				throw new IllegalStateException("no writer of " + parameter.name() + " without " + leftOut);
+			}, JsonDocuments.sameDocument(false));
 		}
 	}
 
@@ -230,11 +232,10 @@ final class BodyRewriter {
 					// written as JSON by the same function, attribute by attribute, are compared as text, what the
 					// matcher leaves out removed from both
 					String check = matcher instanceof Matcher.EqualIgnoring ignoring
-							? compared("l_penitent_json_" + (recorded.indexOf(parameter) + 1), serializer + "("
-									+ PlsqlLiterals.of(ignoring.value()) + ")", ignoring.leftOut(), subprogram.stripper())
+							? ignored(parameter, ignoring, subprogram.skippers().apply(parameter, ignoring.leftOut()))
 							: byValue && serializer != null
 							? compared("l_penitent_json_" + (recorded.indexOf(parameter) + 1), serializer
-									+ "(" + PlsqlLiterals.of(((Matcher.Equal) matcher).value()) + ")", null, null)
+									+ "(" + PlsqlLiterals.of(((Matcher.Equal) matcher).value()) + ")")
 							: byValue && ((Matcher.Equal) matcher).value() instanceof PlsqlLiterals.Document document
 							? "l_penitent_same_document(" + parameter.name() + ", " + document.sql() + ")"
 							: byValue && parameter.isJson()
@@ -348,18 +349,17 @@ final class BodyRewriter {
 		return text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
 	}
 
+	/** Two composites written as JSON compared as text. */
+	private static String compared(String argument, String value) {
+		return "DBMS_LOB.COMPARE(" + argument + ", " + value + ") = 0";
+	}
+
 	/**
-	 * Two composites written as JSON compared as text, each with the paths {@code leftOut} names removed by
-	 * {@code stripper}, when there are.
+	 * A composite argument compared with a stub's value but for some of its attributes (#322): both written as JSON by
+	 * {@code skipper}, the function that writes the type without them, so that nothing parses JSON (#707).
 	 */
-	private static String compared(String argument, String value, String leftOut, String stripper) {
-		if (leftOut == null) {
-			return "DBMS_LOB.COMPARE(" + argument + ", " + value + ") = 0";
-		}
-		String paths = PlsqlLiterals.of(leftOut);
-		// the function gives the AL32UTF8 bytes, whatever the database's character set (#345)
-		return "DBMS_LOB.COMPARE(" + stripper + "(" + argument + ", " + paths + "), " + stripper + "(" + value + ", "
-				+ paths + ")) = 0";
+	private static String ignored(RoutineMetadata.Argument parameter, Matcher.EqualIgnoring ignoring, String skipper) {
+		return compared(skipper + "(" + parameter.name() + ")", skipper + "(" + PlsqlLiterals.of(ignoring.value()) + ")");
 	}
 
 	/**
