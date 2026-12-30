@@ -99,6 +99,7 @@ class RowtypeColumnsTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a collection of such %ROWTYPE records, and one read from a block")
 	void collection_and_block() {
+		assumePackageTypesBound();
 		assertThat(rowtypes.echoBundles(List.of(BUNDLE, BUNDLE))).containsExactly(BUNDLE, BUNDLE);
 		assertThat(pkg(Blocks.class).bundle()).isEqualTo(new Bundle(BigDecimal.ONE, new Address("Main", 7),
 				List.of("a"), List.of(new BigDecimal("4"))));

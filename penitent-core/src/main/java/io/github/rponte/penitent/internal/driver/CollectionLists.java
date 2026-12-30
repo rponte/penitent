@@ -117,73 +117,148 @@ public final class CollectionLists implements BlockCarrier {
 	}
 
 	/**
-	 * A scalar the element holds, the element itself or a RECORD's field: {@code path} from the element, as
-	 * {@code ."INNER"."CODE"}, empty for the element; {@code at} its indexes in the nested attributes; {@code first}
-	 * its first list's number.
+	 * What a value is, as the lists carry it: a scalar of a kind; a RECORD, by its fields; a collection, by its count,
+	 * {@code -1} for {@code NULL}, and its elements; or what no list holds, as an OBJECT or a {@code LOB}, which
+	 * {@code what} says.
 	 */
-	private record Leaf(String path, int[] at, Kind kind, int first) {
+	public sealed interface Node permits Scalar, Record, ObjectType, Collection, Unheld {
 	}
 
-	/** An element of a RECORD's shape: the fields, each with its own fields if it is a RECORD. */
-	public record Shape(String typeName, List<RecordFields.Field> fields) {
+	/** A scalar of {@code kind}. */
+	public record Scalar(Kind kind) implements Node {
 	}
-
-	private final String type;
-	private final Shape shape;
-	private final String what;
-	private final List<Leaf> leaves;
-	private final List<Lane> lanes;
 
 	/**
-	 * A collection of scalars of {@code kind}.
-	 *
-	 * @param type the collection, as PL/SQL declares a variable of it, and calls its constructor
+	 * A RECORD: {@code typeName} as a {@code Struct} of it is named; {@code names} its fields', in quotes, as PL/SQL
+	 * names them; {@code fields} theirs, in the order of the type.
+	 */
+	public record Record(String typeName, List<String> names, List<Node> fields) implements Node {
+		public Record {
+			names = List.copyOf(names);
+			fields = List.copyOf(fields);
+		}
+	}
+
+	/**
+	 * An OBJECT, by its attributes and whether it is {@code NULL}: {@code type} as PL/SQL calls its constructor, with
+	 * every attribute {@code NULL}, before its attributes are set; {@code names} and {@code fields} its attributes'.
+	 */
+	public record ObjectType(String type, List<String> names, List<Node> fields) implements Node {
+		public ObjectType {
+			names = List.copyOf(names);
+			fields = List.copyOf(fields);
+		}
+	}
+
+	/** A {@code TABLE OF} or a {@code VARRAY}: {@code type} as PL/SQL names it and calls its constructor. */
+	public record Collection(String type, Node element) implements Node {
+	}
+
+	/** What no list holds, {@code what} saying what it is and where. */
+	public record Unheld(String what) implements Node {
+	}
+
+	/** The first of {@code node} that no list holds, at any depth, or {@code null}. */
+	public static Unheld unheld(Node node) {
+		if (node instanceof Unheld u) {
+			return u;
+		}
+		if (node instanceof Collection c) {
+			return unheld(c.element());
+		}
+		List<Node> fields = node instanceof Record r ? r.fields()
+				: node instanceof ObjectType o ? o.fields() : List.of();
+		return fields.stream().map(CollectionLists::unheld).filter(java.util.Objects::nonNull).findFirst()
+				.orElse(null);
+	}
+
+	/** Whether {@code node} holds a collection, at any depth. */
+	public static boolean holdsCollection(Node node) {
+		return node instanceof Collection
+				|| node instanceof Record r && r.fields().stream().anyMatch(CollectionLists::holdsCollection)
+				|| node instanceof ObjectType o && o.fields().stream().anyMatch(CollectionLists::holdsCollection);
+	}
+
+	/** The tree with its lists: each scalar's first, each collection's number and its count's list. */
+	private sealed interface Laid permits LaidScalar, LaidRecord, LaidObject, LaidCollection {
+	}
+
+	private record LaidScalar(Kind kind, int first) implements Laid {
+	}
+
+	private record LaidRecord(String typeName, List<String> names, List<Laid> fields) implements Laid {
+	}
+
+	private record LaidObject(String type, int present, List<String> names, List<Laid> fields) implements Laid {
+	}
+
+	private record LaidCollection(String type, int id, int count, Laid element) implements Laid {
+	}
+
+	/** The level the variable itself is at, one value in each of its lists, at index 1. */
+	private static final int TOP = -1;
+
+	private final String type;
+	private final String what;
+	private final Laid root;
+	private final List<Lane> lanes = new ArrayList<>();
+	/** The lists by the level they are indexed at: a collection's number, or {@link #TOP}. */
+	private final java.util.Map<Integer, List<Integer>> levels = new java.util.HashMap<>();
+	private int collections;
+
+	/**
+	 * @param type the argument's type, as PL/SQL declares a variable of it
+	 * @param node the argument: a collection, or a RECORD that holds one; nothing in it {@link Unheld}
 	 * @param what the argument, as a refusal names it: {@code P_VALUE of OWNER.PKG.F}
 	 */
-	public CollectionLists(String type, Kind kind, String what) {
-		this(type, null, List.of(new Leaf("", new int[0], kind, 0)), what);
-	}
-
-	/** A collection of RECORDs of {@code shape}, each field of a kind a list holds. */
-	public CollectionLists(String type, Shape shape, String what) {
-		this(type, shape, leavesOf(shape.fields()), what);
-	}
-
-	private CollectionLists(String type, Shape shape, List<Leaf> leaves, String what) {
+	public CollectionLists(String type, Node node, String what) {
+		if (unheld(node) != null) {
+			throw new IllegalArgumentException(unheld(node).what());
+		}
 		this.type = type;
-		this.shape = shape;
 		this.what = what;
-		List<Leaf> numbered = new ArrayList<>();
-		List<Lane> lanes = new ArrayList<>();
-		for (Leaf leaf : leaves) {
-			numbered.add(new Leaf(leaf.path(), leaf.at(), leaf.kind(), lanes.size()));
-			lanes.addAll(List.of(leaf.kind().lanes));
-		}
-		this.leaves = List.copyOf(numbered);
-		this.lanes = List.copyOf(lanes);
+		this.root = lay(node, TOP);
 	}
 
-	private static List<Leaf> leavesOf(List<RecordFields.Field> fields) {
-		List<Leaf> leaves = new ArrayList<>();
-		collect(fields, "", new int[0], leaves);
-		return leaves;
-	}
-
-	private static void collect(List<RecordFields.Field> fields, String path, int[] at, List<Leaf> leaves) {
-		for (int i = 0; i < fields.size(); i++) {
-			RecordFields.Field field = fields.get(i);
-			int[] here = java.util.Arrays.copyOf(at, at.length + 1);
-			here[at.length] = i;
-			if (field.isRecord()) {
-				collect(field.fields(), path + "." + field.name(), here, leaves);
-			} else {
-				Kind kind = Kind.of(field.sqlType(), field.flag());
-				if (kind == null) {
-					throw new IllegalArgumentException("a field no list holds: " + field);
-				}
-				leaves.add(new Leaf(path + "." + field.name(), here, kind, 0));
+	private Laid lay(Node node, int level) {
+		if (node instanceof Scalar s) {
+			int first = lanes.size();
+			for (Lane lane : s.kind().lanes) {
+				levels.computeIfAbsent(level, l -> new ArrayList<>()).add(lanes.size());
+				lanes.add(lane);
 			}
+			return new LaidScalar(s.kind(), first);
 		}
+		if (node instanceof Record r) {
+			List<Laid> fields = new ArrayList<>();
+			for (Node field : r.fields()) {
+				fields.add(lay(field, level));
+			}
+			return new LaidRecord(r.typeName(), r.names(), fields);
+		}
+		if (node instanceof ObjectType o) {
+			int present = lanes.size();
+			levels.computeIfAbsent(level, l -> new ArrayList<>()).add(present);
+			lanes.add(Lane.NUMBERS);
+			List<Laid> fields = new ArrayList<>();
+			for (Node field : o.fields()) {
+				fields.add(lay(field, level));
+			}
+			return new LaidObject(o.type(), present, o.names(), fields);
+		}
+		if (node instanceof Collection c) {
+			int count = lanes.size();
+			levels.computeIfAbsent(level, l -> new ArrayList<>()).add(count);
+			lanes.add(Lane.NUMBERS);
+			int id = collections++;
+			return new LaidCollection(c.type(), id, count, lay(c.element(), id));
+		}
+		throw new IllegalArgumentException(((Unheld) node).what());
+	}
+
+	/** Whether the variable is a RECORD, a value of one element, not a collection. */
+	public boolean isRecord() {
+		return root instanceof LaidRecord;
 	}
 
 	@Override
@@ -193,8 +268,11 @@ public final class CollectionLists implements BlockCarrier {
 
 	@Override
 	public List<String> declarations(String variable) {
-		List<String> declared = new ArrayList<>(List.of(variable + " " + type + ";", variable + "c PLS_INTEGER;",
-				variable + "i PLS_INTEGER;", variable + "k PLS_INTEGER;"));
+		List<String> declared = new ArrayList<>(List.of(variable + " " + type + ";"));
+		for (int c = 0; c < collections; c++) {
+			declared.add(variable + "p" + c + " PLS_INTEGER := 0;");
+			declared.add(variable + "i" + c + " PLS_INTEGER;");
+		}
 		for (int j = 0; j < lanes.size(); j++) {
 			declared.add(variable + "_" + j + " " + lanes.get(j).type + ";");
 		}
@@ -203,44 +281,66 @@ public final class CollectionLists implements BlockCarrier {
 
 	@Override
 	public int binds() {
-		return 1 + lanes.size();
+		return lanes.size();
 	}
 
 	@Override
 	public String input(String variable) {
-		StringBuilder sql = new StringBuilder(variable + "c := ?;");
+		StringBuilder sql = new StringBuilder();
 		for (int j = 0; j < lanes.size(); j++) {
-			sql.append(' ').append(variable).append('_').append(j).append(" := ?;");
+			sql.append(j == 0 ? "" : " ").append(variable).append('_').append(j).append(" := ?;");
 		}
-		String x = variable + "x";
-		sql.append(" IF ").append(variable).append("c >= 0 THEN ").append(variable).append(" := ").append(type)
-				.append("(); ").append(variable).append(".EXTEND(").append(variable).append("c); FOR ").append(x)
-				.append(" IN 1 .. ").append(variable).append("c LOOP");
-		for (Leaf leaf : leaves) {
-			sql.append(' ').append(variable).append('(').append(x).append(')').append(leaf.path()).append(" := ")
-					.append(in(leaf, variable, x)).append(';');
-		}
-		return sql.append(" END LOOP; END IF;").toString();
+		in(root, variable, variable, "1", sql);
+		return sql.toString();
 	}
 
-	/** The element's or field's value, at {@code x}, from its lists. */
-	private static String in(Leaf leaf, String variable, String x) {
-		String[] lists = new String[leaf.kind().lanes.length];
-		for (int l = 0; l < lists.length; l++) {
-			lists[l] = variable + "_" + (leaf.first() + l) + "(" + x + ")";
+	private static void in(Laid node, String variable, String target, String index, StringBuilder sql) {
+		if (node instanceof LaidScalar s) {
+				String[] lists = new String[s.kind().lanes.length];
+				for (int l = 0; l < lists.length; l++) {
+					lists[l] = variable + "_" + (s.first() + l) + "(" + index + ")";
+				}
+				sql.append(' ').append(target).append(" := ").append(in(s.kind(), lists)).append(';');
+		} else if (node instanceof LaidRecord r) {
+				for (int f = 0; f < r.fields().size(); f++) {
+					in(r.fields().get(f), variable, target + "." + r.names().get(f), index, sql);
+				}
+		} else if (node instanceof LaidObject o) {
+				sql.append(" IF ").append(variable).append('_').append(o.present()).append('(').append(index)
+						.append(") = 1 THEN ").append(target).append(" := ").append(o.type()).append('(')
+						.append(String.join(", ", java.util.Collections.nCopies(o.fields().size(), "NULL")))
+						.append(");");
+				for (int f = 0; f < o.fields().size(); f++) {
+					in(o.fields().get(f), variable, target + "." + o.names().get(f), index, sql);
+				}
+				sql.append(" END IF;");
+		} else if (node instanceof LaidCollection c) {
+				String count = variable + "_" + c.count() + "(" + index + ")";
+				String x = variable + "x" + c.id();
+				String p = variable + "p" + c.id();
+				sql.append(" IF ").append(count).append(" >= 0 THEN ").append(target).append(" := ").append(c.type())
+						.append("(); ").append(target).append(".EXTEND(").append(count).append("); FOR ").append(x)
+						.append(" IN 1 .. ").append(count).append(" LOOP ").append(p).append(" := ").append(p)
+						.append(" + 1;");
+				in(c.element(), variable, target + "(" + x + ")", p, sql);
+				sql.append(" END LOOP; END IF;");
 		}
+	}
+
+	/** The element's or field's value, from its lists, {@code lists}, at its index. */
+	private static String in(Kind kind, String[] lists) {
 		// from its own fields: Oracle 11.2 compiles no CAST of a DATE AS TIMESTAMP(9) in PL/SQL, PLS-00906
 		String at = "TO_TIMESTAMP(TO_CHAR(" + lists[0] + ", 'SYYYY-MM-DD HH24:MI:SS'), 'SYYYY-MM-DD HH24:MI:SS')";
-		return switch (leaf.kind()) {
+		String nanos = lists.length > 1 ? " + NUMTODSINTERVAL(" + lists[1] + " / 1000000000, 'SECOND')" : "";
+		return switch (kind) {
 			case NUMBER, TEXT, RAW, DATE -> lists[0];
 			case FLAG -> "(" + lists[0] + " = 1)";
 			case NATIONAL -> "UTL_I18N.RAW_TO_NCHAR(" + lists[0] + ", 'AL32UTF8')";
 			case DOUBLE -> "UTL_RAW.CAST_TO_BINARY_DOUBLE(" + lists[0] + ")";
 			case FLOAT -> "UTL_RAW.CAST_TO_BINARY_FLOAT(" + lists[0] + ")";
-			case TIMESTAMP -> at + " + NUMTODSINTERVAL(" + lists[1] + " / 1000000000, 'SECOND')";
-			case LOCAL -> "FROM_TZ(" + at + " + NUMTODSINTERVAL(" + lists[1] + " / 1000000000, 'SECOND'), DBTIMEZONE)";
-			case ZONED -> "FROM_TZ(" + at + " + NUMTODSINTERVAL(" + lists[1] + " / 1000000000, 'SECOND'), '+00:00')"
-					+ " AT TIME ZONE " + lists[2];
+			case TIMESTAMP -> at + nanos;
+			case LOCAL -> "FROM_TZ(" + at + nanos + ", DBTIMEZONE)";
+			case ZONED -> "FROM_TZ(" + at + nanos + ", '+00:00') AT TIME ZONE " + lists[2];
 			case DAY_TO_SECOND -> "TO_DSINTERVAL(" + lists[0] + ")";
 			case YEAR_TO_MONTH -> "TO_YMINTERVAL(" + lists[0] + ")";
 		};
@@ -249,44 +349,70 @@ public final class CollectionLists implements BlockCarrier {
 	@Override
 	public String output(String variable) {
 		StringBuilder sql = new StringBuilder();
-		String count = variable + "c";
-		String i = variable + "i";
-		String k = variable + "k";
-		sql.append(count).append(" := CASE WHEN ").append(variable).append(" IS NULL THEN -1 ELSE ").append(variable)
-				.append(".COUNT END;");
 		for (int j = 0; j < lanes.size(); j++) {
-			sql.append(' ').append(variable).append('_').append(j).append(" := ").append(lanes.get(j).type)
-					.append("();");
+			sql.append(j == 0 ? "" : " ").append(variable).append('_').append(j).append(" := ")
+					.append(lanes.get(j).type).append("();");
 		}
-		sql.append(" IF ").append(count).append(" > ").append(MOST_ELEMENTS).append(" THEN ")
-				.append(refusal(literal(what + " has ") + " || " + count + " || "
-						+ literal(" elements, and Oracle 11.2's driver reads a collection a package declares only"
-								+ " through a list of at most " + MOST_ELEMENTS + " (#452)")))
-				.append(" END IF;");
-		sql.append(" IF ").append(count).append(" > 0 THEN");
-		for (int j = 0; j < lanes.size(); j++) {
-			sql.append(' ').append(variable).append('_').append(j).append(".EXTEND(").append(count).append(");");
+		for (int c = 0; c < collections; c++) {
+			sql.append(' ').append(variable).append('p').append(c).append(" := 0;");
 		}
-		sql.append(' ').append(k).append(" := 0; ").append(i).append(" := ").append(variable).append(".FIRST; WHILE ")
-				.append(i).append(" IS NOT NULL LOOP ").append(k).append(" := ").append(k).append(" + 1; BEGIN");
-		for (Leaf leaf : leaves) {
-			String value = variable + "(" + i + ")" + leaf.path();
-			String[] outs = out(leaf.kind(), value);
-			for (int l = 0; l < outs.length; l++) {
-				sql.append(' ').append(variable).append('_').append(leaf.first() + l).append('(').append(k)
-						.append(") := ").append(outs[l]).append(';');
-			}
-		}
-		sql.append(" EXCEPTION WHEN VALUE_ERROR THEN ")
-				.append(refusal(literal(what + ": its element ") + " || " + k + " || "
-						+ literal(" does not fit the list Oracle 11.2's driver reads it through (#452): a text above"
-								+ " 4,000 bytes, or a RAW or a national text above 2,000: ") + " || SQLERRM"))
-				.append(" END; ").append(i).append(" := ").append(variable).append(".NEXT(").append(i)
-				.append("); END LOOP; END IF; ? := ").append(count).append(';');
+		sql.append(" BEGIN");
+		extend(variable, TOP, sql);
+		out(root, variable, variable, "1", sql);
+		sql.append(" EXCEPTION WHEN SUBSCRIPT_OUTSIDE_LIMIT THEN ")
+				.append(refusal(literal(what + " holds more than " + MOST_ELEMENTS + " values of one kind at one"
+						+ " level, counted across its elements, and Oracle 11.2's driver reads a type a package"
+						+ " declares only through lists of at most " + MOST_ELEMENTS + " (#452)")))
+				.append(" WHEN VALUE_ERROR THEN ")
+				.append(refusal(literal(what + ": a value it holds does not fit the list Oracle 11.2's driver reads it"
+						+ " through (#452), a text above 4,000 bytes, or a RAW or a national text above 2,000: ")
+						+ " || SQLERRM"))
+				.append(" END;");
 		for (int j = 0; j < lanes.size(); j++) {
 			sql.append(" ? := ").append(variable).append('_').append(j).append(';');
 		}
 		return sql.toString();
+	}
+
+	/** Makes room, in each list indexed at {@code level}, for one more value. */
+	private void extend(String variable, int level, StringBuilder sql) {
+		for (int j : levels.getOrDefault(level, List.of())) {
+			sql.append(' ').append(variable).append('_').append(j).append(".EXTEND;");
+		}
+	}
+
+	private void out(Laid node, String variable, String source, String index, StringBuilder sql) {
+		if (node instanceof LaidScalar s) {
+				String[] outs = out(s.kind(), source);
+				for (int l = 0; l < outs.length; l++) {
+					sql.append(' ').append(variable).append('_').append(s.first() + l).append('(').append(index)
+							.append(") := ").append(outs[l]).append(';');
+				}
+		} else if (node instanceof LaidRecord r) {
+				for (int f = 0; f < r.fields().size(); f++) {
+					out(r.fields().get(f), variable, source + "." + r.names().get(f), index, sql);
+				}
+		} else if (node instanceof LaidObject o) {
+				sql.append(' ').append(variable).append('_').append(o.present()).append('(').append(index)
+						.append(") := CASE WHEN ").append(source).append(" IS NULL THEN 0 ELSE 1 END; IF ")
+						.append(source).append(" IS NOT NULL THEN");
+				for (int f = 0; f < o.fields().size(); f++) {
+					out(o.fields().get(f), variable, source + "." + o.names().get(f), index, sql);
+				}
+				sql.append(" END IF;");
+		} else if (node instanceof LaidCollection c) {
+				String i = variable + "i" + c.id();
+				String p = variable + "p" + c.id();
+				sql.append(' ').append(variable).append('_').append(c.count()).append('(').append(index)
+						.append(") := CASE WHEN ").append(source).append(" IS NULL THEN -1 ELSE ").append(source)
+						.append(".COUNT END; IF ").append(source).append(" IS NOT NULL THEN ").append(i).append(" := ")
+						.append(source).append(".FIRST; WHILE ").append(i).append(" IS NOT NULL LOOP ").append(p)
+						.append(" := ").append(p).append(" + 1;");
+				extend(variable, c.id(), sql);
+				out(c.element(), variable, source + "(" + i + ")", p, sql);
+				sql.append(' ').append(i).append(" := ").append(source).append(".NEXT(").append(i)
+						.append("); END LOOP; END IF;");
+		}
 	}
 
 	/** The values the element's or field's lists take, from {@code value}. */
@@ -323,29 +449,79 @@ public final class CollectionLists implements BlockCarrier {
 		return "'" + text.replace("'", "''") + "'";
 	}
 
-	/** Binds {@code value}, a {@code LocalArray}'s elements, as its count and its lists, from {@code position}. */
+	/**
+	 * Binds {@code value}, the argument as its binding made it, a {@code LocalArray} or a {@code Struct}, as its
+	 * lists, from {@code position}.
+	 */
 	@Override
 	public void bind(CallableStatement statement, int position, Object value) throws SQLException {
-		Object[] elements = (Object[]) ((Array) value).getArray();
-		if (elements.length > MOST_ELEMENTS) {
-			throw new PlsqlMappingException(what + " has " + elements.length + " elements, and Oracle 11.2's driver"
-					+ " sends a collection a package declares only through a list of at most " + MOST_ELEMENTS
-					+ " (#452)");
-		}
 		Connection connection = statement.getConnection();
-		Object[][] held = new Object[lanes.size()][elements.length];
-		for (int e = 0; e < elements.length; e++) {
-			for (Leaf leaf : leaves) {
-				Object[] crossed = toLists(leaf.kind(), valueAt(elements[e], leaf.at()), connection, e + 1);
-				for (int l = 0; l < crossed.length; l++) {
-					held[leaf.first() + l][e] = crossed[l];
-				}
+		List<List<Object>> held = new ArrayList<>();
+		for (int j = 0; j < lanes.size(); j++) {
+			held.add(new ArrayList<>());
+		}
+		put(root, value, held, connection, 1);
+		for (int j = 0; j < lanes.size(); j++) {
+			if (held.get(j).size() > MOST_ELEMENTS) {
+				throw new PlsqlMappingException(what + " holds " + held.get(j).size() + " values of one kind at one"
+						+ " level, counted across its elements, and Oracle 11.2's driver sends a type a package"
+						+ " declares only through lists of at most " + MOST_ELEMENTS + " (#452)");
 			}
 		}
-		statement.setInt(position, elements.length);
 		for (int j = 0; j < lanes.size(); j++) {
-			statement.setArray(position + 1 + j, list(connection, lanes.get(j), held[j]));
+			statement.setArray(position + j, list(connection, lanes.get(j), held.get(j).toArray()));
 		}
+	}
+
+	/** Puts {@code value}, of {@code node}, in its lists; {@code index} the top element it is in, from 1. */
+	private void put(Laid node, Object value, List<List<Object>> held, Connection connection, int index)
+			throws SQLException {
+		if (node instanceof LaidScalar s) {
+				Object[] crossed = toLists(s.kind(), value, connection, index);
+				for (int l = 0; l < crossed.length; l++) {
+					held.get(s.first() + l).add(crossed[l]);
+				}
+		} else if (node instanceof LaidRecord r) {
+				Object[] attributes = value == null ? null : ((Struct) value).getAttributes();
+				for (int f = 0; f < r.fields().size(); f++) {
+					put(r.fields().get(f), attributes == null ? null : attributes[f], held, connection, index);
+				}
+		} else if (node instanceof LaidObject o) {
+				held.get(o.present()).add(value == null ? BigDecimal.ZERO : BigDecimal.ONE);
+				Object[] attributes = value == null ? null : attributesOf((Struct) value);
+				for (int f = 0; f < o.fields().size(); f++) {
+					put(o.fields().get(f), attributes == null ? null : attributes[f], held, connection, index);
+				}
+		} else if (node instanceof LaidCollection c) {
+				Object[] elements = value == null ? null : elementsOf(value);
+				held.get(c.count()).add(elements == null ? BigDecimal.ONE.negate() : BigDecimal.valueOf(elements.length));
+				if (elements != null) {
+					for (int e = 0; e < elements.length; e++) {
+						put(c.element(), elements[e], held, connection, c == root ? e + 1 : index);
+					}
+				}
+		}
+	}
+
+	/**
+	 * A collection's elements: a {@code LocalArray}'s, as their writers gave them; a driver's, of a type of the schema,
+	 * as its own types, which keep a date's time and a year before Christ.
+	 */
+	private static Object[] elementsOf(Object value) throws SQLException {
+		Object real = DriverBoundary.real(value);
+		if (real instanceof oracle.sql.ARRAY oracle) {
+			return DriverBoundary.guarded("ARRAY.getOracleArray", null, oracle::getOracleArray);
+		}
+		return (Object[]) ((Array) value).getArray();
+	}
+
+	/** An OBJECT's attributes, a driver's as its own types, which keep a date's time and a year before Christ. */
+	private static Object[] attributesOf(Struct struct) throws SQLException {
+		Object real = DriverBoundary.real(struct);
+		if (real instanceof oracle.sql.STRUCT oracle) {
+			return DriverBoundary.guarded("STRUCT.getOracleAttributes", null, oracle::getOracleAttributes);
+		}
+		return struct.getAttributes();
 	}
 
 	private Array list(Connection connection, Lane lane, Object[] values) throws SQLException {
@@ -353,28 +529,27 @@ public final class CollectionLists implements BlockCarrier {
 			return connection.unwrap(oracle.jdbc.OracleConnection.class).createOracleArray(lane.type, values);
 		} catch (SQLException e) {
 			if (e.getErrorCode() == 17072) {
-				throw new PlsqlMappingException(what + ": an element does not fit the list Oracle 11.2's driver sends"
+				throw new PlsqlMappingException(what + ": a value does not fit the list Oracle 11.2's driver sends"
 						+ " it through (#452), a text above 4,000 bytes: " + e.getMessage(), e);
 			}
 			throw e;
 		}
 	}
 
-	private static Object valueAt(Object element, int[] at) throws SQLException {
-		Object held = element;
-		for (int index : at) {
-			if (held == null) {
-				return null;
-			}
-			held = ((Struct) held).getAttributes()[index];
-		}
-		return held;
-	}
-
 	/** {@code value}, an element or a field as its writer gave it, as its lists take it. */
 	private Object[] toLists(Kind kind, Object value, Connection connection, int index) throws SQLException {
 		if (value == null) {
 			return new Object[kind.lanes.length];
+		}
+		// a schema collection's element, inside the argument, comes as the driver's own type
+		if (value instanceof oracle.sql.NUMBER number) {
+			value = number.bigDecimalValue();
+		} else if (value instanceof oracle.sql.CHAR text) {
+			value = text.stringValue();
+		} else if (value instanceof oracle.sql.RAW raw) {
+			value = raw.getBytes();
+		} else if (value instanceof oracle.sql.ROWID rowid) {
+			value = rowid.stringValue();
 		}
 		return switch (kind) {
 			case NUMBER -> new Object[] { value };
@@ -521,64 +696,74 @@ public final class CollectionLists implements BlockCarrier {
 				+ ", which Penitent does not send through Oracle 11.2's lists (#452)");
 	}
 
-	/** A {@code NULL} collection, a count of {@code -1}, and empty lists. */
+	/** A {@code NULL} collection, or a RECORD of {@code NULL} fields, which is what PL/SQL has for a NULL one. */
 	@Override
 	public void bindNull(CallableStatement statement, int position) throws SQLException {
-		Connection connection = statement.getConnection();
-		statement.setInt(position, -1);
-		for (int j = 0; j < lanes.size(); j++) {
-			statement.setArray(position + 1 + j, list(connection, lanes.get(j), new Object[0]));
-		}
+		bind(statement, position, null);
 	}
 
 	@Override
 	public void registerOut(CallableStatement statement, int position) throws SQLException {
-		statement.registerOutParameter(position, Types.INTEGER);
 		for (int j = 0; j < lanes.size(); j++) {
-			statement.registerOutParameter(position + 1 + j, Types.ARRAY, lanes.get(j).type);
+			statement.registerOutParameter(position + j, Types.ARRAY, lanes.get(j).type);
 		}
 	}
 
 	/**
-	 * The collection handed back from {@code position}: its elements as the driver gives a collection's, a RECORD's as
-	 * a {@code LocalStruct}; {@code null} for a {@code NULL} one.
+	 * The argument handed back from {@code position}, as the driver gives a value of its type: a collection's
+	 * elements, {@code null} for a {@code NULL} one; or a RECORD, a {@code LocalStruct}. A nested collection is a
+	 * {@code LocalArray}, a nested RECORD a {@code LocalStruct}.
 	 */
-	public Object[] read(CallableStatement statement, int position) throws SQLException {
-		int count = statement.getInt(position);
-		if (count < 0) {
-			return null;
-		}
+	public Object read(CallableStatement statement, int position) throws SQLException {
 		Object[][] held = new Object[lanes.size()][];
 		for (int j = 0; j < lanes.size(); j++) {
-			Array array = (Array) statement.getObject(position + 1 + j);
+			Array array = (Array) statement.getObject(position + j);
 			Object real = DriverBoundary.real(array);
 			held[j] = lanes.get(j) == Lane.DATES && real instanceof oracle.sql.ARRAY oracle
 					? DriverBoundary.guarded("ARRAY.getOracleArray", null, oracle::getOracleArray)
 					: (Object[]) array.getArray();
 		}
-		Object[] elements = new Object[count];
-		for (int e = 0; e < count; e++) {
-			Object[] values = new Object[leaves.size()];
-			for (int f = 0; f < leaves.size(); f++) {
-				Leaf leaf = leaves.get(f);
-				Object[] crossed = new Object[leaf.kind().lanes.length];
-				for (int l = 0; l < crossed.length; l++) {
-					crossed[l] = held[leaf.first() + l][e];
-				}
-				values[f] = fromLists(leaf.kind(), crossed);
-			}
-			elements[e] = shape == null ? values[0] : build(shape.typeName(), shape.fields(), values, new int[] { 0 });
-		}
-		return elements;
+		Object taken = take(root, held, new int[lanes.size()]);
+		return taken instanceof io.github.rponte.penitent.internal.binding.LocalArray array ? array.getArray() : taken;
 	}
 
-	private static Struct build(String typeName, List<RecordFields.Field> fields, Object[] values, int[] next) {
-		Object[] attributes = new Object[fields.size()];
-		for (int i = 0; i < fields.size(); i++) {
-			RecordFields.Field field = fields.get(i);
-			attributes[i] = field.isRecord() ? build(field.type(), field.fields(), values, next) : values[next[0]++];
+	private static Object take(Laid node, Object[][] held, int[] next) {
+		if (node instanceof LaidScalar s) {
+			Object[] crossed = new Object[s.kind().lanes.length];
+			for (int l = 0; l < crossed.length; l++) {
+				crossed[l] = held[s.first() + l][next[s.first() + l]++];
+			}
+			return fromLists(s.kind(), crossed);
 		}
-		return new io.github.rponte.penitent.internal.binding.LocalStruct(typeName, attributes);
+		if (node instanceof LaidRecord r) {
+			Object[] attributes = new Object[r.fields().size()];
+			for (int f = 0; f < attributes.length; f++) {
+				attributes[f] = take(r.fields().get(f), held, next);
+			}
+			return new io.github.rponte.penitent.internal.binding.LocalStruct(r.typeName(), attributes);
+		}
+		if (node instanceof LaidObject o) {
+			Object present = held[o.present()][next[o.present()]++];
+			// a NULL one's attributes are each NULL in their lists, taken all the same
+			Object[] attributes = new Object[o.fields().size()];
+			for (int f = 0; f < attributes.length; f++) {
+				attributes[f] = take(o.fields().get(f), held, next);
+			}
+			return present != null && ((Number) present).intValue() == 1
+					? new io.github.rponte.penitent.internal.binding.LocalStruct(o.type(), attributes)
+					: null;
+		}
+		LaidCollection c = (LaidCollection) node;
+		Object counted = held[c.count()][next[c.count()]++];
+		int count = counted == null ? -1 : ((Number) counted).intValue();
+		if (count < 0) {
+			return null;
+		}
+		Object[] elements = new Object[count];
+		for (int e = 0; e < count; e++) {
+			elements[e] = take(c.element(), held, next);
+		}
+		return new io.github.rponte.penitent.internal.binding.LocalArray(c.type(), elements);
 	}
 
 	private static final Pattern DAY_TO_SECOND = Pattern.compile("([+-])(\\d+) (\\d+):(\\d+):(\\d+)(?:\\.(\\d+))?");

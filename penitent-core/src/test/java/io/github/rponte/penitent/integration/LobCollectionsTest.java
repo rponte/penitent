@@ -103,6 +103,7 @@ class LobCollectionsTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("an OBJECT's and a RECORD's attribute of TABLE OF CLOB and of BLOB")
 	void attributes_and_fields() {
+		assumePackageTypesBound();
 		LobObj value = new LobObj(List.of("42", LONG_TEXT), List.of(LONG_BYTES));
 		for (LobObj back : List.of(lobs.echoObj(value), lobs.echoRec(value))) {
 			assertThat(back.notes()).containsExactly("42", LONG_TEXT);
