@@ -103,6 +103,17 @@ abstract class OracleIntegrationTest {
 		return new OracleDriver().getMajorVersion() >= 23 && DATABASE_MAJOR_VERSION < 23;
 	}
 
+	/** Whether the test database binds a PL/SQL BOOLEAN: from 12c on, not 11.2 (#452). */
+	protected static boolean plsqlBooleanBound() {
+		return DATABASE_MAJOR_VERSION >= 12;
+	}
+
+	/** Skips the test where a {@code @PlsqlBlock}'s PL/SQL {@code BOOLEAN} is refused, on 11.2 (#452). */
+	protected static void assumePlsqlBooleanBound() {
+		org.junit.jupiter.api.Assumptions.assumeTrue(plsqlBooleanBound(),
+				"a @PlsqlBlock's PL/SQL BOOLEAN is refused on Oracle 11.2: see PlsqlBooleanOn11gTest");
+	}
+
 	/** Skips what follows in the test, from a null BOOLEAN that comes back, where {@link #nullBooleanOutputMisread()}. */
 	protected static void assumeNullBooleanOutputReadable() {
 		assumeFalse(nullBooleanOutputMisread(),

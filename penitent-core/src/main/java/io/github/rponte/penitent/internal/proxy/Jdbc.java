@@ -41,8 +41,11 @@ final class Jdbc {
 	 * or a {@code NUMBER} when the connection properties {@code oracle.jdbc.sendBooleanAsNativeBoolean} or
 	 * {@code oracle.jdbc.sendBooleanInPLSQL} are off, or, outside PL/SQL, when the database is older than
 	 * 23ai. {@code PLSQL_BOOLEAN} always goes as the native type, whatever those properties and the
-	 * database version. None of this applies to a column of a cursor, which the driver reads by the type
-	 * the database describes, with nothing bound: see {@link #execute}.
+	 * database version. Oracle 11.2 binds no PL/SQL {@code BOOLEAN} at all
+	 * ({@code ORA-17299}): a routine's goes as a number through the call's block, and a {@code @PlsqlBlock}'s
+	 * is refused (#452); see {@code DriverProfile.bindsPlsqlBoolean}. None of this applies to a column of a
+	 * cursor, which the driver reads by the type the database describes, with nothing bound: see
+	 * {@link #execute}.
 	 */
 	static final int ORACLE_PLSQL_BOOLEAN = SqlTypes.PLSQL_BOOLEAN;
 

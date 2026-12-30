@@ -42,7 +42,8 @@ public final class Carriers {
 		if (argument.isJson() && (!profile.knowsJson() || !byText.isEmpty())) {
 			return Optional.of(argument.isOut() && !argument.isReturnValue() ? JsonVariable.INSTANCE : JsonAsText.INSTANCE);
 		}
-		if (argument.isBoolean() && argument.isOut() && profile.misreadsNullBooleanOutputs()) {
+		if (argument.isBoolean() && (!profile.bindsPlsqlBoolean()
+				|| argument.isOut() && profile.misreadsNullBooleanOutputs())) {
 			return Optional.of(BooleanAsNumber.INSTANCE);
 		}
 		if (argument.isIn() && argument.isOut() && isPlsInteger(argument)) {
@@ -108,7 +109,8 @@ public final class Carriers {
 	}
 
 	/**
-	 * A PL/SQL {@code BOOLEAN} that comes back, as a return value, an {@code OUT} or an {@code IN OUT}, with driver 23
+	 * A PL/SQL {@code BOOLEAN} on a database that binds none, Oracle 11.2, in every direction (#452); and one that comes
+	 * back, as a return value, an {@code OUT} or an {@code IN OUT}, with driver 23
 	 * or later before Oracle 23ai, which reads a {@code NULL} one as {@code false} (#138): the routine sets a local
 	 * {@code BOOLEAN}, which the block hands back as {@code 1}, {@code 0} or {@code NULL}, a {@code NUMBER} the driver
 	 * reads right; an {@code IN OUT}'s value goes in the same way. Documented PL/SQL only, and the routine runs once.

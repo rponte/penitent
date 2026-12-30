@@ -157,6 +157,35 @@ public record DriverProfile(int driver, int database) {
 		return driver >= 23 && !dialect().hasSqlBoolean();
 	}
 
+	/**
+	 * Whether the connection binds a PL/SQL {@code BOOLEAN}, as {@code OracleTypes.PLSQL_BOOLEAN}: from Oracle 12c on
+	 * (#452). Oracle 11.2 refuses it with {@code ORA-17299}, "PL/SQL Boolean type not supported for this database
+	 * version", with drivers 19, 21 and 23, measured (#453). The PL/SQL Language Reference of 12.1 says, in its changes,
+	 * that a value of a PL/SQL-only type, such as {@code BOOLEAN}, could not be bound from a client before 12c, and can
+	 * be bound to an anonymous block from 12c on; the driver's side, {@code PLSQL_BOOLEAN}, came with driver 12.2, older
+	 * than any the library takes. 12.1 is not measured, and takes the native bind, as documented.
+	 */
+	public boolean bindsPlsqlBoolean() {
+		return database >= 12;
+	}
+
+	/**
+	 * Refuses a PL/SQL {@code BOOLEAN} that a {@code @PlsqlBlock} binds, {@code what} naming it, when the database does
+	 * not bind one (see {@link #bindsPlsqlBoolean()}). A routine's goes as a number, through a variable the library
+	 * declares around the call; a block's PL/SQL is the user's, which the library never rewrites, and a number sent in
+	 * the place of a {@code BOOLEAN} would be a guess at what the block does with it (#452).
+	 */
+	public void requirePlsqlBooleanBound(String what) {
+		if (bindsPlsqlBoolean()) {
+			return;
+		}
+		throw new PlsqlMappingException(what + " is a PL/SQL BOOLEAN, which Oracle binds from 12c on, and this database"
+				+ " is Oracle " + database + ": send it as a number, with @PlsqlBoolean(trueValue = \"1\", falseValue = \"0\")"
+				+ " on the parameter, and make the BOOLEAN in the block, as in v := (:flag = 1); and hand one back as a"
+				+ " number too, as in :flag := CASE WHEN v THEN 1 WHEN NOT v THEN 0 END, read into a Boolean with the same"
+				+ " annotation");
+	}
+
 	/** The database's dialect, by its major version: what the database's side of a fact of the pair asks (#562). */
 	public io.github.rponte.penitent.internal.dialect.OracleDialect dialect() {
 		return io.github.rponte.penitent.internal.dialect.OracleDialect.of(database);

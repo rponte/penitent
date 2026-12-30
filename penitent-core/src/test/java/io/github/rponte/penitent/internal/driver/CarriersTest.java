@@ -60,6 +60,19 @@ class CarriersTest {
 		assertThat(Carriers.of(new DriverProfile(19, 12)).of(OUT)).isEmpty();
 	}
 
+	@Test
+	@DisplayName("on 11.2, which binds no BOOLEAN, every BOOLEAN goes as a number, with every driver: IN, OUT, IN OUT")
+	void boolean_as_number_on_11_2() {
+		for (DriverProfile profile : List.of(new DriverProfile(19, 11), new DriverProfile(21, 11),
+				new DriverProfile(23, 11))) {
+			Carriers carriers = Carriers.of(profile);
+			Carrier carrier = carriers.of(IN).orElseThrow();
+			assertThat(carrier).isInstanceOf(BlockCarrier.class);
+			assertThat(carriers.of(OUT)).containsSame(carrier);
+			assertThat(carriers.of(IN_OUT)).containsSame(carrier);
+		}
+	}
+
 
 	/** A statement that records each bind and registration, its arguments joined by blanks. */
 	private static CallableStatement recording(List<String> calls) {

@@ -109,4 +109,21 @@ class DriverProfileTest {
 		assertThatThrownBy(() -> DriverProfile.requireSupported(connection(12, "12.2.0.1.0", 11, 1)))
 				.hasMessageStartingWith("Penitent needs the Oracle JDBC driver 19 or later");
 	}
+
+	@Test
+	@DisplayName("a PL/SQL BOOLEAN bound from 12c on, with every driver; on 11.2, a block's is refused with the way around")
+	void plsql_boolean_from_12c() {
+		for (int driver : new int[] { 19, 21, 23 }) {
+			assertThat(new DriverProfile(driver, 11).bindsPlsqlBoolean()).isFalse();
+			assertThat(new DriverProfile(driver, 12).bindsPlsqlBoolean()).isTrue();
+			assertThat(new DriverProfile(driver, 18).bindsPlsqlBoolean()).isTrue();
+			assertThat(new DriverProfile(driver, 23).bindsPlsqlBoolean()).isTrue();
+		}
+		assertThatCode(() -> new DriverProfile(23, 12).requirePlsqlBooleanBound("parameter flag"))
+				.doesNotThrowAnyException();
+		assertThatThrownBy(() -> new DriverProfile(23, 11).requirePlsqlBooleanBound("parameter flag"))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageStartingWith("parameter flag is a PL/SQL BOOLEAN, which Oracle binds from 12c on, and this"
+						+ " database is Oracle 11: send it as a number, with @PlsqlBoolean(trueValue = \"1\", falseValue = \"0\")");
+	}
 }

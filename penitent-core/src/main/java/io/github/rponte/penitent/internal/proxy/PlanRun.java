@@ -168,6 +168,7 @@ final class PlanRun {
 			}
 		} else {
 			CallPlan.BlockSlot returned = (CallPlan.BlockSlot) plan.result();
+			requirePlsqlBooleanBound(returned, ":" + returned.name(), Session.of(connection));
 			try {
 				registerBlockResult(statement, returned, plan.method(), sessionTypes);
 			} catch (DriverFailure e) {
@@ -175,6 +176,18 @@ final class PlanRun {
 			} catch (SQLException e) {
 				throw PackageCollections.explained(e, ":" + returned.name());
 			}
+		}
+	}
+
+	/**
+	 * Refuses a block's native PL/SQL {@code BOOLEAN}, {@code what} naming it, on a database that binds none, Oracle
+	 * 11.2, as the call begins (#452); a cursor, a declared type and a flag sent by its literals are no {@code BOOLEAN}
+	 * bound.
+	 */
+	private static void requirePlsqlBooleanBound(CallPlan.BlockSlot slot, String what, Session session) {
+		if (!slot.cursor() && slot.declaredType() == null && slot.type() != null
+				&& slot.type().sqlType() == Jdbc.ORACLE_PLSQL_BOOLEAN) {
+			session.driver().requirePlsqlBooleanBound(what);
 		}
 	}
 
@@ -218,6 +231,7 @@ final class PlanRun {
 	/** A block's value bound, its output registered, or both for a {@code PlsqlOut} that holds a value. */
 	private void bindBlockValue(CallableStatement statement, CallPlan plan, CallPlan.BlockSlot slot, Object arg,
 			SessionTypes sessionTypes, Connection connection, Session session, CallListener log) throws SQLException {
+		requirePlsqlBooleanBound(slot, "parameter " + slot.name(), session);
 		try {
 			if (slot.output()) {
 				bindOutput(statement, slot, (PlsqlOut<?>) arg, plan.method(), sessionTypes, connection, session, log);

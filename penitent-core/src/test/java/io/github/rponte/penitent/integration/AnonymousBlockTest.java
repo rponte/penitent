@@ -78,6 +78,7 @@ class AnonymousBlockTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("PL/SQL BOOLEAN comes back as boolean, not as 'S'/'N'")
 	void real_boolean() {
+		assumePlsqlBooleanBound();
 		assertThat(periods.isValid(JAN_01, JAN_31)).isTrue();
 		assertThat(periods.isValid(JAN_31, JAN_01)).isFalse();
 	}
@@ -85,6 +86,7 @@ class AnonymousBlockTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a block can have more than one parameter, matched by name")
 	void parameters_by_name() {
+		assumePlsqlBooleanBound();
 		assertThat(periods.conflictsWith(JAN_01, JAN_31, JAN_15, FEB_15)).isTrue();
 		assertThat(periods.conflictsWith(JAN_01, JAN_15, JAN_31, FEB_15)).isFalse();
 	}
@@ -364,6 +366,7 @@ class AnonymousBlockTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("boolean parameter")
 	void boolean_parameter() {
+		assumePlsqlBooleanBound();
 		assertThat(shapes.withBoolean(true)).isTrue();
 		assertThat(shapes.withBoolean(false)).isFalse();
 		assertThat(shapes.negate(true)).isFalse();
@@ -373,6 +376,7 @@ class AnonymousBlockTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("Boolean parameter: all three states reach PL/SQL")
 	void boolean_parameter_with_null() {
+		assumePlsqlBooleanBound();
 		assertThat(shapes.describe(true)).isEqualTo("yes");
 		assertThat(shapes.describe(false)).isEqualTo("no");
 		assertThat(shapes.describe(null)).isEqualTo("none");
