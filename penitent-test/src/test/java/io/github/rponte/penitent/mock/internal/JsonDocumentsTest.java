@@ -29,7 +29,19 @@ class JsonDocumentsTest {
 	private static final String CEDILLA = "TO_CHAR(UNISTR('\\00E7'))";
 
 	/** 32,767 times {@code x}, the most RPAD gives in PL/SQL, as a CLOB to add to. */
-	private static final String X_32767 = "TO_CLOB(RPAD('x', 32767, 'x'))";
+	private static final String X_32767 = "TO_CLOB(l_repeat('x', 32767))";
+
+	/**
+	 * {@code l_repeat(p_char, p_times)}: {@code p_char} {@code p_times} times. A function of the block, so that PL/SQL
+	 * builds a long text as the block runs: a literal {@code RPAD('x', 32767, 'x')} it works out as it compiles the
+	 * block, which each case's block pays anew, about 1.2 s for 100,000 characters on 26ai, against 3 ms run (#692).
+	 */
+	private static final String REPEAT = """
+			    FUNCTION l_repeat(p_char VARCHAR2, p_times PLS_INTEGER) RETURN VARCHAR2 IS
+			    BEGIN
+			      RETURN RPAD(p_char, p_times, p_char);
+			    END l_repeat;
+			""";
 
 	/**
 	 * A long string, the same and another, in an object and in an array: on 12.2 in AL32UTF8, {@code get_Clob} read
@@ -86,19 +98,19 @@ class JsonDocumentsTest {
 			new Case("a key beyond ASCII, raw and escaped", "'{\"' || " + CEDILLA + " || '\":1}'", "'{\"\\u00e7\":1}'",
 					true),
 			new Case("two keys beyond the character set", "'{\"\\u65e5\":1}'", "'{\"\\u672c\":1}'", false),
-			new Case("a long text, the same", "'[\"' || TO_CLOB(RPAD('x', 32767, 'x')) || RPAD('y', 8000, 'y') || '\"]'",
-					"'[\"' || TO_CLOB(RPAD('x', 32767, 'x')) || RPAD('y', 8000, 'y') || '\"]'", true),
+			new Case("a long text, the same", "'[\"' || TO_CLOB(l_repeat('x', 32767)) || l_repeat('y', 8000) || '\"]'",
+					"'[\"' || TO_CLOB(l_repeat('x', 32767)) || l_repeat('y', 8000) || '\"]'", true),
 			new Case("a long text, its last character another",
-					"'[\"' || TO_CLOB(RPAD('x', 32767, 'x')) || RPAD('y', 8000, 'y') || '\"]'",
-					"'[\"' || TO_CLOB(RPAD('x', 32767, 'x')) || RPAD('y', 7999, 'y') || 'z\"]'", false)),
-			long_strings("512 ASCII characters", "RPAD('x', 512, 'x')", "RPAD('x', 511, 'x') || 'z'"),
-			long_strings("513 ASCII characters", "RPAD('x', 513, 'x')", "RPAD('x', 512, 'x') || 'z'"),
+					"'[\"' || TO_CLOB(l_repeat('x', 32767)) || l_repeat('y', 8000) || '\"]'",
+					"'[\"' || TO_CLOB(l_repeat('x', 32767)) || l_repeat('y', 7999) || 'z\"]'", false)),
+			long_strings("512 ASCII characters", "l_repeat('x', 512)", "l_repeat('x', 511) || 'z'"),
+			long_strings("513 ASCII characters", "l_repeat('x', 513)", "l_repeat('x', 512) || 'z'"),
 			long_strings("100,000 ASCII characters",
-					X_32767 + " || RPAD('x', 32767, 'x') || RPAD('x', 32767, 'x') || RPAD('x', 1699, 'x')",
-					X_32767 + " || RPAD('x', 32767, 'x') || RPAD('x', 32767, 'x') || RPAD('x', 1698, 'x') || 'z'"),
+					X_32767 + " || l_repeat('x', 32767) || l_repeat('x', 32767) || l_repeat('x', 1699)",
+					X_32767 + " || l_repeat('x', 32767) || l_repeat('x', 32767) || l_repeat('x', 1698) || 'z'"),
 			long_strings("40,000 ASCII characters and one beyond",
-					X_32767 + " || RPAD('x', 7233, 'x') || " + CEDILLA,
-					X_32767 + " || RPAD('x', 7233, 'x') || 'c'"),
+					X_32767 + " || l_repeat('x', 7233) || " + CEDILLA,
+					X_32767 + " || l_repeat('x', 7233) || 'c'"),
 			long_strings("600 ASCII characters escaped",
 					"REPLACE(RPAD('#', 600, '#'), '#', '\\u0041')",
 					"REPLACE(RPAD('#', 599, '#'), '#', '\\u0041') || '\\u0042'"))
@@ -141,11 +153,12 @@ class JsonDocumentsTest {
 						+ " VALUE l_came_in FORMAT JSON RETURNING CLOB), JSON_OBJECT('v' VALUE l_expected FORMAT JSON"
 						+ " RETURNING CLOB));\n"
 				: "l_same := CASE WHEN l_penitent_same_document(l_came_in, l_expected) THEN 1 ELSE 0 END;\n";
-		String block = "DECLARE\n  l_came_in CLOB := " + each.cameIn() + ";\n  l_expected CLOB := " + each.expected()
-				+ ";\n  l_same PLS_INTEGER;\n"
-				+ JsonDocuments.sameDocument(connection.getMetaData().getDatabaseMajorVersion() < 18) + "BEGIN\n  "
-				+ compared + "  ? := l_same;\n"
-				+ (jsonEqual ? "EXCEPTION\n  WHEN OTHERS THEN\n    ? := 0;\n" : "") + "END;";
+		// the texts assigned as the block runs, outside the handler of JSON_EQUAL's errors, as when they were declared
+		String block = "DECLARE\n  l_came_in CLOB;\n  l_expected CLOB;\n  l_same PLS_INTEGER;\n" + REPEAT
+				+ JsonDocuments.sameDocument(connection.getMetaData().getDatabaseMajorVersion() < 18) + "BEGIN\n  l_came_in := "
+				+ each.cameIn() + ";\n  l_expected := " + each.expected() + ";\n  BEGIN\n  " + compared
+				+ "  ? := l_same;\n" + (jsonEqual ? "  EXCEPTION\n    WHEN OTHERS THEN\n      ? := 0;\n" : "")
+				+ "  END;\nEND;";
 		try (CallableStatement call = connection.prepareCall(block)) {
 			call.registerOutParameter(1, Types.INTEGER);
 			if (jsonEqual) {
