@@ -12,6 +12,7 @@ import static io.github.rponte.penitent.mock.PlsqlMocks.verify;
 import static io.github.rponte.penitent.mock.PlsqlMocks.when;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
@@ -129,6 +130,19 @@ class StubPlsqlJsonTest {
 		return PlsqlPackages.create(TextDocs.class, dataSource);
 	}
 
+	/** Oracle 11.2, whose PL/SQL has no JSON: a stub refuses to match a document, and verify compares it in Java (#707). */
+	private static boolean legacy() {
+		try (var connection = TestDatabase.pool().getConnection()) {
+			return connection.getMetaData().getDatabaseMajorVersion() < 12;
+		} catch (java.sql.SQLException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	private static void byDocumentInStubs() {
+		assumeFalse(legacy(), "a stub matches a document from Oracle 12.2 on: see the tests of 11.2 below (#707)");
+	}
+
 	// ---------------------------------------------------------------- Oracle's JSON
 
 	@Test
@@ -226,6 +240,7 @@ class StubPlsqlJsonTest {
 	@Test
 	@DisplayName("text: a stub matches a PlsqlJson by document, a VARCHAR2 and a CLOB alike, and isNull() is SQL NULL")
 	void text_matches_by_document() {
+		byDocumentInStubs();
 		TextDocs docs = textDocs();
 		TextDocs mock = mocks.mock(TextDocs.class);
 		when(mock.quoteText(PlsqlJson.of("{\"a\":1,\"b\":[1,2]}"))).thenReturn(PlsqlJson.of("\"hit\""));
@@ -256,6 +271,7 @@ class StubPlsqlJsonTest {
 	@Test
 	@DisplayName("text: a stub sets a PlsqlJson IN OUT, matching it by the document that came in")
 	void text_in_out() {
+		byDocumentInStubs();
 		TextDocs docs = textDocs();
 		TextDocs mock = mocks.mock(TextDocs.class);
 		doNothing().when(mock).wrapText(inOut(PlsqlJson.of("{\"a\":1}"), PlsqlJson.of("{\"matched\":true}")));
@@ -289,6 +305,7 @@ class StubPlsqlJsonTest {
 	@DisplayName("text: a character beyond ASCII, raw or escaped, and lax syntax, from a String, match by document, in"
 			+ " a stub and in verify alike, on every version (#345)")
 	void text_beyond_ascii_and_lax() {
+		byDocumentInStubs();
 		TextDocs docs = textDocs();
 		TextDocs mock = mocks.mock(TextDocs.class);
 		when(mock.quoteText(PlsqlJson.of("{\"a\":\"\\u00e7\"}"))).thenReturn(PlsqlJson.of("\"escaped\""));
@@ -311,6 +328,7 @@ class StubPlsqlJsonTest {
 	@DisplayName("text: two long strings, the same but for the last character, are two documents, in a stub and in"
 			+ " verify, in an object and in an array (#381)")
 	void text_long_strings() {
+		byDocumentInStubs();
 		TextDocs docs = textDocs();
 		TextDocs mock = mocks.mock(TextDocs.class);
 		String text = "x".repeat(600);
@@ -336,6 +354,7 @@ class StubPlsqlJsonTest {
 	@Test
 	@DisplayName("text: a text that is not JSON matches no PlsqlJson, in a stub and in verify, rather than failing")
 	void text_not_json_matches_no_document() {
+		byDocumentInStubs();
 		TextDocs docs = textDocs();
 		TextDocs mock = mocks.mock(TextDocs.class);
 		when(mock.quoteText(PlsqlJson.of("{\"a\":1}"))).thenReturn(PlsqlJson.of("\"hit\""));
@@ -352,6 +371,7 @@ class StubPlsqlJsonTest {
 	@DisplayName("text: an NVARCHAR2 matches a PlsqlJson by document in a stub; verify, which the calls give no text"
 			+ " there, refuses it")
 	void national_text() {
+		byDocumentInStubs();
 		TextDocs docs = textDocs();
 		TextDocs mock = mocks.mock(TextDocs.class);
 		when(mock.quoteNational(PlsqlJson.of("{\"a\":\"ç\"}"))).thenReturn(PlsqlJson.of("\"hit\""));
@@ -366,6 +386,7 @@ class StubPlsqlJsonTest {
 	@Test
 	@DisplayName("the example of the testing page")
 	void documented_example() {
+		byDocumentInStubs();
 		TextDocs docs = textDocs();
 		TextDocs mock = mocks.mock(TextDocs.class);
 		// snippet: testing/plsql-json
@@ -384,6 +405,7 @@ class StubPlsqlJsonTest {
 	@DisplayName("text: a converter whose database type is PlsqlJson matches by document, in a stub and in verify, as a"
 			+ " PlsqlJson does")
 	void converter_to_a_document() {
+		byDocumentInStubs();
 		TextDocs docs = textDocs();
 		TextDocs mock = mocks.mock(TextDocs.class);
 		when(mock.quoteOrder(new Order("MOUSE-81", new BigDecimal("24.90")))).thenReturn("hit");
@@ -402,6 +424,7 @@ class StubPlsqlJsonTest {
 	@Test
 	@DisplayName("text: a converter whose database type is PlsqlJson, in an IN OUT, matches what came in by document")
 	void converter_to_a_document_in_out() {
+		byDocumentInStubs();
 		TextDocs docs = textDocs();
 		TextDocs mock = mocks.mock(TextDocs.class);
 		doNothing().when(mock).wrapOrder(inOut(new Order("A", new BigDecimal("1.0")), new Order("B", BigDecimal.TEN)));
@@ -410,5 +433,73 @@ class StubPlsqlJsonTest {
 		docs.wrapOrder(order);
 		assertThat(order.get()).isEqualTo(new Order("B", BigDecimal.TEN));
 		verify(mock).wrapOrder(PlsqlOut.of(new Order("A", new BigDecimal("1.00"))));
+	}
+
+	// ---------------------------------------------------------------- Oracle 11.2 (#707)
+
+	@Test
+	@DisplayName("11.2: a stub refuses to match a PlsqlJson, a converter's document and an IN OUT's alike, naming the"
+			+ " ways around it")
+	void legacy_stub_refuses_a_document() {
+		assumeTrue(legacy(), "Oracle 11.2 only");
+		TextDocs mock = mocks.mock(TextDocs.class);
+		assertThatThrownBy(() -> when(mock.quoteText(PlsqlJson.of("{\"a\":1}"))).thenReturn(PlsqlJson.of("{}")))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("QUOTE_TEXT: a stub does not match a JSON document in P_ORDER on Oracle 11.2")
+				.hasMessageContaining("give it any() in the stub and verify(eq(...)) after")
+				.hasMessageContaining("tell the stubs apart by the other arguments")
+				.hasMessageContaining("declare the parameter String in an interface for the mocks")
+				.hasMessageContaining("From Oracle 12.2 on");
+		assertThatThrownBy(() -> when(mock.quoteOrder(new Order("A", BigDecimal.ONE))).thenReturn("hit"))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("a stub does not match a JSON document in P_ORDER on Oracle 11.2");
+		assertThatThrownBy(() -> doNothing().when(mock).wrapText(inOut(PlsqlJson.of("{\"a\":1}"), PlsqlJson.of("{}"))))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("a stub does not match a JSON document in P_DOC on Oracle 11.2");
+	}
+
+	@Test
+	@DisplayName("11.2: verify compares a PlsqlJson in Java, by document, a character beyond ASCII, a long string, a"
+			+ " converter's document and an IN OUT's alike")
+	void legacy_verify_in_java() {
+		assumeTrue(legacy(), "Oracle 11.2 only");
+		TextDocs docs = textDocs();
+		TextDocs mock = mocks.mock(TextDocs.class);
+		when(mock.quoteText(any())).thenReturn(PlsqlJson.of("{}"));
+		when(mock.quoteClob(any())).thenReturn(PlsqlJson.of("{}"));
+		// QUOTE_ORDER is QUOTE_TEXT too, whose stub above answers it
+		doNothing().when(mock).wrapText(any());
+		String text = "x".repeat(600);
+		docs.quoteText(PlsqlJson.of("{ \"a\" : \"\u00e7\" }"));
+		docs.quoteClob(PlsqlJson.of("{\"b\":[\"" + text + "\"],\"a\":\"" + text + "\"}"));
+		docs.quoteOrder(new Order("MOUSE-81", new BigDecimal("24.9")));
+		PlsqlOut<PlsqlJson> doc = PlsqlOut.of(PlsqlJson.of("{ \"a\" : 1.0 }"));
+		docs.wrapText(doc);
+
+		verify(mock).quoteText(PlsqlJson.of("{\"a\":\"\\u00e7\"}"));
+		verify(mock, never()).quoteText(PlsqlJson.of("{\"a\":\"c\"}"));
+		verify(mock).quoteClob(PlsqlJson.of("{\"a\":\"" + text + "\",\"b\":[\"" + text + "\"]}"));
+		verify(mock, never()).quoteClob(PlsqlJson.of("{\"a\":\"" + text.substring(1) + "y\",\"b\":[\"" + text
+				+ "\"]}"));
+		verify(mock).quoteOrder(new Order("MOUSE-81", new BigDecimal("24.90")));
+		verify(mock).wrapText(PlsqlOut.of(PlsqlJson.of("{\"a\":1}")));
+	}
+
+	@Test
+	@DisplayName("11.2: verify refuses a call's text the driver's JSON parser does not read, lax syntax or no JSON,"
+			+ " which Oracle 12.2 and later compare; any() counts it")
+	void legacy_verify_refuses_what_java_does_not_read() {
+		assumeTrue(legacy(), "Oracle 11.2 only");
+		TextDocs docs = textDocs();
+		TextDocs mock = mocks.mock(TextDocs.class);
+		when(mock.quoteText(any())).thenReturn(PlsqlJson.of("{}"));
+		docs.quoteString("{b:1.0}");
+
+		assertThatThrownBy(() -> verify(mock).quoteText(PlsqlJson.of("{\"b\":1}")))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("QUOTE_TEXT: verify does not tell whether a call's P_ORDER is the JSON document"
+						+ " expected on Oracle 11.2")
+				.hasMessageContaining("give it any(), or compare it on Oracle 12.2 or later");
+		verify(mock).quoteText(any());
 	}
 }
