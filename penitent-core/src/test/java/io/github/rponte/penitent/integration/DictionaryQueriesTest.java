@@ -304,6 +304,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	 * on 23ai and 26ai, a query repeated on the same session read almost none either way, 0 to 3 in 20 executions,
 	 * and where {@code V$SQL} cannot be read, as on the 19c image, there is nothing to compare.
 	 */
+	@InstanceWide
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = { "package, binary", "package, linguistic", "standalone, binary", "standalone, linguistic" })
 	@DisplayName("a routine's signature, read by its object id: the same, in fewer buffer gets than by owner and name")
@@ -367,6 +368,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	 * A cursor of another package is read with the cursors of the packages the spec depends on, in one query of a list
 	 * of packages, which the same hints reach, about 600 buffer gets a package with an ERP's dictionary (#382).
 	 */
+	@InstanceWide
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = { "record, binary", "record, linguistic", "cursor, binary", "cursor, linguistic",
 			"another package's cursor, binary", "another package's cursor, linguistic" })
@@ -406,6 +408,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	 * session that compares linguistically, where by object id it read 55 in both, the same packages, but one the user
 	 * cannot see, which has no cursor it can see either.
 	 */
+	@InstanceWide
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = { "binary", "linguistic" })
 	@DisplayName("the packages a spec depends on are listed by its object id, in few buffer gets")
