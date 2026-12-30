@@ -118,6 +118,18 @@ public final class TestDatabase {
 				// a standalone function of another schema, which the mocks refuse to stub
 				"CREATE FUNCTION " + REGISTRY + ".REGION_RATE RETURN NUMBER IS BEGIN RETURN 1; END;",
 				"GRANT EXECUTE ON " + REGISTRY + ".REGION_RATE TO " + OracleUnderTest.USER);
+		if (oracle.majorVersion() < 12) {
+			// on Oracle 11.2, legacy, the object types the schema of the mocks cannot own there, as its editions cover
+			// them: FREIGHT_BUNDLE's columns, of the same shape as its own (ORA-38818) (#454)
+			oracle.executeAsAdmin("CREATE TYPE " + REGISTRY + ".FREIGHT_ITEM_T AS OBJECT (id NUMBER, uf VARCHAR2(2))",
+					"CREATE TYPE " + REGISTRY + ".FREIGHT_CODES_V AS VARRAY(5) OF NUMBER",
+					"GRANT EXECUTE ON " + REGISTRY + ".FREIGHT_ITEM_T TO " + OracleUnderTest.USER,
+					"GRANT EXECUTE ON " + REGISTRY + ".FREIGHT_CODES_V TO " + OracleUnderTest.USER,
+					// and the type evolved by ALTER TYPE, which a schema with editions cannot evolve there (ORA-22348)
+					"CREATE TYPE " + REGISTRY + ".FREIGHT_EVOLVED_AGENT_T AS OBJECT (name VARCHAR2(30))",
+					"ALTER TYPE " + REGISTRY + ".FREIGHT_EVOLVED_AGENT_T ADD ATTRIBUTE (address VARCHAR2(100)) CASCADE",
+					"GRANT EXECUTE ON " + REGISTRY + ".FREIGHT_EVOLVED_AGENT_T TO " + OracleUnderTest.USER);
+		}
 	}
 
 	/** The statements of {@code db/fixtures/freights.sql}, each ended by a line holding only a slash. */
