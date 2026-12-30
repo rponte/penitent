@@ -2008,7 +2008,7 @@ public final class Dictionary {
 					: takesNoNull(element) ? null : "t(k) := null; ";
 			block.append("  declare t ").append(quoted(owner)).append('.').append(quoted(packageName)).append('.')
 					.append(quoted(type)).append("; k varchar2(32767); key varchar2(64); lo pls_integer := 0;"
-							+ " hi pls_integer := 32767; mid pls_integer; b pls_integer; m pls_integer;\n");
+							+ " hi pls_integer := 32767; mid pls_integer; b pls_integer; m pls_integer; c varchar2(4);\n");
 			block.append(held == null ? "" : "    function fits(k varchar2) return boolean is begin " + held
 					+ "t.delete; return true; exception when value_error then return false; end;\n");
 			block.append("  begin\n    begin t.delete('A'); key := 'VARCHAR2';"
@@ -2017,9 +2017,10 @@ public final class Dictionary {
 				block.append("    if key = 'VARCHAR2' then\n"
 						+ "      while lo < hi loop mid := trunc((lo + hi + 1) / 2);"
 						+ " if fits(rpad('A', mid, 'A')) then lo := mid; else hi := mid - 1; end if; end loop;\n"
-						+ "      b := lengthb(unistr('\\00e7')); m := least(lo, trunc(32767 / b));\n"
+						// in the database's character set: UNISTR gives NVARCHAR2, of the national one
+						+ "      c := to_char(unistr('\\00e7')); b := lengthb(c); m := least(lo, trunc(32767 / b));\n"
 						+ "      if lo > 0 then key := 'VARCHAR2(' || lo || case when b > 1 and m * b > lo"
-						+ " and fits(rpad(unistr('\\00e7'), m, unistr('\\00e7'))) then ' CHAR' end || ')'; end if;\n"
+						+ " and fits(rpad(c, m, c)) then ' CHAR' end || ')'; end if;\n"
 						+ "    end if;\n");
 			}
 			block.append("    r := r || key || ';';\n  end;\n");
