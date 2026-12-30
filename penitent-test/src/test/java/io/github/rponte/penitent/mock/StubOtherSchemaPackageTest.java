@@ -37,11 +37,17 @@ class StubOtherSchemaPackageTest {
 	/** Another schema whose packages are editioned, created here. */
 	static final String CARRIERS = "PENITENT_IT_MOCKS_CARRIERS";
 
+	/**
+	 * Another schema without editions, created here: not {@link TestDatabase#REGISTRY}, of which other tests check that
+	 * it holds no package.
+	 */
+	static final String LEDGER = "PENITENT_IT_MOCKS_LEDGER";
+
 	/** The schema of the mocks, as the dictionary names it. */
 	private static final String MOCKS = OracleUnderTest.USER.toUpperCase(java.util.Locale.ROOT);
 
-	@PlsqlPackage(value = "OSP_RATES", schema = TestDatabase.REGISTRY)
-	interface RegistryRates {
+	@PlsqlPackage(value = "OSP_RATES", schema = LEDGER)
+	interface LedgerRates {
 		BigDecimal getRate(String pFrom);
 	}
 
@@ -65,7 +71,7 @@ class StubOtherSchemaPackageTest {
 	/** A package of the schema of the mocks, calling the other schemas' packages with their owner. */
 	@PlsqlPackage("OSP_CALLER")
 	interface Caller {
-		BigDecimal registryRate();
+		BigDecimal ledgerRate();
 
 		BigDecimal carriersRate();
 
@@ -82,15 +88,17 @@ class StubOtherSchemaPackageTest {
 	static void startDatabase() {
 		pool = TestDatabase.pool();
 		OracleUnderTest oracle = TestDatabase.oracle();
-		String registry = TestDatabase.REGISTRY;
+		String ledger = LEDGER;
 		oracle.executeAsAdmin(
-				"CREATE OR REPLACE PACKAGE " + registry + ".OSP_RATES AS FUNCTION get_rate(p_from VARCHAR2) RETURN NUMBER;"
+				"CREATE USER " + LEDGER + " IDENTIFIED BY \"" + OracleUnderTest.PASSWORD + "\" QUOTA UNLIMITED ON "
+						+ oracle.defaultTablespace(),
+				"CREATE OR REPLACE PACKAGE " + ledger + ".OSP_RATES AS FUNCTION get_rate(p_from VARCHAR2) RETURN NUMBER;"
 						+ " END;",
-				"CREATE OR REPLACE PACKAGE BODY " + registry + ".OSP_RATES AS FUNCTION get_rate(p_from VARCHAR2) RETURN"
+				"CREATE OR REPLACE PACKAGE BODY " + ledger + ".OSP_RATES AS FUNCTION get_rate(p_from VARCHAR2) RETURN"
 						+ " NUMBER IS BEGIN RETURN 10; END; END;",
-				"GRANT EXECUTE ON " + registry + ".OSP_RATES TO " + OracleUnderTest.USER,
+				"GRANT EXECUTE ON " + ledger + ".OSP_RATES TO " + OracleUnderTest.USER,
 				// lets the schema of the mocks read the body in ALL_SOURCE, without a privilege to create code there
-				"GRANT DEBUG ON " + registry + ".OSP_RATES TO " + OracleUnderTest.USER,
+				"GRANT DEBUG ON " + ledger + ".OSP_RATES TO " + OracleUnderTest.USER,
 				"CREATE USER " + CARRIERS + " IDENTIFIED BY \"" + OracleUnderTest.PASSWORD + "\" QUOTA UNLIMITED ON "
 						+ oracle.defaultTablespace(),
 				"GRANT CREATE SESSION, CREATE PROCEDURE TO " + CARRIERS,
@@ -109,11 +117,11 @@ class StubOtherSchemaPackageTest {
 				"GRANT EXECUTE ON osp_own_rates TO " + OracleUnderTest.USER,
 				"GRANT DEBUG ON osp_own_rates TO " + OracleUnderTest.USER);
 		TestDatabase.execute(pool,
-				"CREATE OR REPLACE SYNONYM osp_rates_syn FOR " + registry + ".OSP_RATES",
-				"CREATE OR REPLACE PACKAGE osp_caller AS FUNCTION registry_rate RETURN NUMBER;"
+				"CREATE OR REPLACE SYNONYM osp_rates_syn FOR " + ledger + ".OSP_RATES",
+				"CREATE OR REPLACE PACKAGE osp_caller AS FUNCTION ledger_rate RETURN NUMBER;"
 						+ " FUNCTION carriers_rate RETURN NUMBER; FUNCTION carriers_own_rate RETURN NUMBER; END;",
 				"CREATE OR REPLACE PACKAGE BODY osp_caller AS"
-						+ " FUNCTION registry_rate RETURN NUMBER IS BEGIN RETURN " + registry + ".osp_rates.get_rate('X');"
+						+ " FUNCTION ledger_rate RETURN NUMBER IS BEGIN RETURN " + ledger + ".osp_rates.get_rate('X');"
 						+ " END;"
 						+ " FUNCTION carriers_rate RETURN NUMBER IS BEGIN RETURN " + CARRIERS + ".osp_rates.get_rate('X');"
 						+ " END;"
@@ -143,14 +151,14 @@ class StubOtherSchemaPackageTest {
 	@Test
 	@DisplayName("a package of a schema that does not edition its packages, readable in ALL_SOURCE: refused, nothing compiled")
 	void not_editioned() {
-		RegistryRates rates = mocks.mock(RegistryRates.class);
+		LedgerRates rates = mocks.mock(LedgerRates.class);
 
 		assertThatThrownBy(() -> when(rates.getRate("X")).thenReturn(new BigDecimal("99")))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessage(TestDatabase.REGISTRY + ".OSP_RATES is a package of the schema " + TestDatabase.REGISTRY
+				.hasMessage(LEDGER + ".OSP_RATES is a package of the schema " + LEDGER
 						+ ", and the mocks stub packages of the schema of the mocks only, " + MOCKS
 						+ ". Stub instead the routine of " + MOCKS + " that calls it");
-		assertThat(PlsqlPackages.create(Caller.class, dataSource).registryRate()).isEqualByComparingTo("10");
+		assertThat(PlsqlPackages.create(Caller.class, dataSource).ledgerRate()).isEqualByComparingTo("10");
 		assertThat(objectsNamed("OSP_RATES")).isEmpty();
 	}
 
@@ -185,8 +193,7 @@ class StubOtherSchemaPackageTest {
 
 		assertThatThrownBy(() -> when(rates.getRate("X")).thenReturn(new BigDecimal("99")))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageStartingWith(TestDatabase.REGISTRY + ".OSP_RATES is a package of the schema "
-						+ TestDatabase.REGISTRY);
+				.hasMessageStartingWith(LEDGER + ".OSP_RATES is a package of the schema " + LEDGER);
 		assertThat(PlsqlPackages.create(SynonymRates.class, dataSource).getRate("X")).isEqualByComparingTo("10");
 		assertThat(objectsNamed("OSP_RATES")).isEmpty();
 	}
