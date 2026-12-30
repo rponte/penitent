@@ -133,6 +133,7 @@ class IndexByTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("the reason for the rejection: the driver writes starting at index 0. If that changes, the rejection can go")
 	void index_base() throws SQLException {
+		assumePackageTypesBound();
 		String sql = "declare l FIXTURE_INDEX_BY.NUMBERS := ?; begin ? := l.first || '..' || l.last; end;";
 		try (Connection connection = DATA_SOURCE.getConnection();
 				CallableStatement statement = connection.prepareCall(sql)) {

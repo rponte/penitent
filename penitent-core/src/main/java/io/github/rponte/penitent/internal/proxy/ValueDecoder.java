@@ -126,6 +126,14 @@ final class ValueDecoder {
 		AppliedConverter applied = target.converter();
 		Class<?> received = applied != null ? applied.databaseType() : classOf(javaElement);
 
+		if (slot instanceof CallPlan.RoutineSlot listed
+				&& listed.carrier() instanceof io.github.rponte.penitent.internal.driver.CollectionLists lists) {
+			// a collection a package declares on 11.2, read back through lists the driver binds (#452)
+			Object[] raw = lists.read(statement, position);
+			received(log, slot, raw);
+			return raw == null ? null
+					: readerOf(listed.arrays(), type, javaElement, applied, target.literals()).read(raw, connection);
+		}
 		Array array = (Array) statement.getObject(position);
 		if (array == null) {
 			// NULL, which Oracle tells from an empty collection, as an attribute, a field and an element are read

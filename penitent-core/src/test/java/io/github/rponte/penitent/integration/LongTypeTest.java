@@ -248,6 +248,7 @@ class LongTypeTest extends OracleIntegrationTest {
 	@DisplayName("a LONG field of a RECORD and element of a collection: up to the 32,760 bytes of a PL/SQL LONG;"
 			+ " before 18c, the RECORD's field refused before the call")
 	void long_in_a_record_and_a_collection() {
+		assumePackageTypesBound();
 		String text = text(LONG_VARIABLE_LIMIT);
 		assertThat(longs.notesOf(text)).containsExactly(text, null);
 		if (DATABASE_MAJOR_VERSION < 18) {

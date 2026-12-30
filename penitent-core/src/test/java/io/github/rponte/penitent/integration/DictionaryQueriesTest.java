@@ -221,7 +221,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void collection_of_records() {
 		assertCost(RecordAndRowtypeTest.Composites.class,
 				s -> s.echoRecords(List.of(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE))),
-				before18c(7, 5), before18c(10, 7));
+				byVersion(10, 7, 5), byVersion(13, 10, 7));
 	}
 
 	@Test

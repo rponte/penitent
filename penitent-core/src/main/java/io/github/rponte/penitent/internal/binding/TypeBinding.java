@@ -1018,11 +1018,74 @@ public final class TypeBinding {
 	}
 
 	/**
+	 * The carrier of {@code collection}, a {@code TABLE OF} or a {@code VARRAY} a package declares, where the driver
+	 * binds no such type, Oracle 11.2 (#452): its elements through lists the driver binds, a RECORD's by its fields.
+	 * Refused, naming the element or the field, if one is of a type no list holds: a {@code LOB}, an OBJECT, a
+	 * collection, and what a RECORD cannot carry field by field.
+	 *
+	 * @param type the collection, as PL/SQL declares a variable of it
+	 * @param what the argument, as {@code P_VALUE of OWNER.PKG.F}
+	 */
+	public static io.github.rponte.penitent.internal.driver.CollectionLists listsOf(TypeDescriptions types,
+			Dictionary dictionary, CollectionType collection, String type, String what) {
+		String shown = what + " is " + collection.bindName().replace("\"", "") + ", a collection a package declares,"
+				+ " which Oracle 11.2's driver does not bind, and Penitent sends through lists the driver binds (#452):";
+		String wayOut = "; declare it with a type of the schema, CREATE TYPE ... AS TABLE OF, which the driver binds";
+		OracleScalar scalar = collection.scalar();
+		if (scalar != null) {
+			Integer sqlType = fieldSqlTypeOf(scalar);
+			io.github.rponte.penitent.internal.driver.CollectionLists.Kind kind = sqlType == null ? null
+					: io.github.rponte.penitent.internal.driver.CollectionLists.Kind.of(sqlType, scalar.isBoolean());
+			if (kind == null) {
+				throw new PlsqlMappingException(shown + " its element is " + scalar.type() + ", which no list holds"
+						+ wayOut);
+			}
+			return new io.github.rponte.penitent.internal.driver.CollectionLists(type, kind, what);
+		}
+		CompositeType composite = collection.compositeElement();
+		if (composite == null || composite.kind() == CompositeType.Kind.OBJECT || composite.isCursorRowtype()) {
+			throw new PlsqlMappingException(shown + " its element is " + collection.elementTypeName() + ", "
+					+ (composite == null ? "a collection"
+							: composite.isCursorRowtype() ? "a cursor's %ROWTYPE" : "an OBJECT")
+					+ ", which no list holds" + wayOut);
+		}
+		List<io.github.rponte.penitent.internal.driver.RecordFields.Field> fields = fieldsOf(types, dictionary,
+				composite);
+		String unheld = unheldField(fields, "");
+		if (unheld != null) {
+			throw new PlsqlMappingException(shown + " its element is " + composite.qualifiedBindName().replace("\"", "")
+					+ ", whose field " + unheld + ", which no list holds" + wayOut);
+		}
+		return new io.github.rponte.penitent.internal.driver.CollectionLists(type,
+				new io.github.rponte.penitent.internal.driver.CollectionLists.Shape(composite.qualifiedBindName(),
+						fields),
+				what);
+	}
+
+	/** The first of {@code fields}, at any depth, that no list holds, named with its type; or {@code null}. */
+	private static String unheldField(List<io.github.rponte.penitent.internal.driver.RecordFields.Field> fields,
+			String path) {
+		for (io.github.rponte.penitent.internal.driver.RecordFields.Field field : fields) {
+			String name = path + field.name().replace("\"", "");
+			if (field.fields() != null) {
+				String nested = unheldField(field.fields(), name + ".");
+				if (nested != null) {
+					return nested;
+				}
+			} else if (io.github.rponte.penitent.internal.driver.CollectionLists.Kind.of(field.sqlType(),
+					field.flag()) == null) {
+				return name + " is " + field.type();
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * The JDBC type a field of {@code scalar} is bound and read with, field by field, by its family, whichever spelling
 	 * its view gives, as {@code PL/SQL BINARY INTEGER} or {@code TIMESTAMP(6) WITH TZ}; a {@code BOOLEAN} as a number;
 	 * a date and a timestamp read back as the driver's own types, as a {@code Struct}'s attributes are; or {@code null}.
 	 */
-	private static Integer fieldSqlTypeOf(OracleScalar scalar) {
+	public static Integer fieldSqlTypeOf(OracleScalar scalar) {
 		if (scalar.isBoolean() || scalar.isNumber() && !scalar.isBinaryFloatingPoint()) {
 			return java.sql.Types.NUMERIC;
 		}
