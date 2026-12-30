@@ -147,6 +147,7 @@ class NotNullFieldTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("an IN OUT, a collection's element and a @PlsqlBlock's value are refused the same")
 	void every_place() {
+		assumePackageTypesBound();
 		assertThatThrownBy(() -> notNulls.addOne(PlsqlOut.of(Kinds.filled().withWritten(null))))
 				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("WRITTEN of ");
 		assertThatThrownBy(() -> notNulls.countOf(List.of(Kinds.filled(), Kinds.filled().withWritten(null))))
@@ -183,6 +184,7 @@ class NotNullFieldTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a record parameter sent null, which the routine reads as NULL fields, a NOT NULL one included")
 	void null_parameter() {
+		assumePackageTypesBound();
 		assertThatThrownBy(() -> notNulls.seen(null))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("P is null, which Penitent sends as a ")

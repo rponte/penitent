@@ -73,6 +73,7 @@ class RowtypeColumnsTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a %ROWTYPE of a table with a virtual and an invisible column, in and back")
 	void virtual_and_invisible_columns() {
+		assumePackageTypesBound();
 		assertThat(rowtypes.echoParcel(PARCEL)).isEqualTo(PARCEL);
 		assertThat(pkg(Blocks.class).weightOf(PARCEL)).isEqualByComparingTo("10");
 	}

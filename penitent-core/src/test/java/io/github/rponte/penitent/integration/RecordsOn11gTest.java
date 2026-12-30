@@ -25,15 +25,19 @@ import org.junit.jupiter.api.Test;
 
 import com.zaxxer.hikari.HikariDataSource;
 
+import io.github.rponte.penitent.PlsqlBlock;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlRoutine;
+import io.github.rponte.penitent.PlsqlType;
+import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * A RECORD and a {@code %ROWTYPE} where the driver binds no type a package declares, Oracle 11.2 (#452): a routine's
  * goes field by field, through a variable of its type in the call's block, in every direction, a nested RECORD, a
- * {@code BOOLEAN}, a date before Christ, a time zone, a {@code RAW} and a {@code CLOB} field included. Field by field, Oracle checks each field as it is assigned: a
+ * {@code BOOLEAN}, a date before Christ, a time zone, a {@code RAW} and a {@code CLOB} field included; a
+ * {@code @PlsqlBlock}'s is refused before the call. Field by field, Oracle checks each field as it is assigned: a
  * {@code NATURAL} field refuses {@code -1}, which the driver's {@code Struct} cannot carry at all (#478); and a
  * temporary {@code CLOB} a routine puts in a RECORD is read, where the driver's {@code Struct} loses it (#529).
  *
@@ -66,6 +70,11 @@ class RecordsOn11gTest extends OracleIntegrationTest {
 		@PlsqlRoutine("TEMP_BODY") Rec tempBody(String v);
 
 		@PlsqlRoutine("ECHO_ROW") Item echoRow(Item p);
+	}
+
+	interface Blocks {
+		@PlsqlBlock("begin :result := rfo_pkg.seen(:p); end;")
+		String seen(@PlsqlType("RFO_PKG.REC_T") Rec p);
 	}
 
 	private static HikariDataSource pool;
@@ -206,6 +215,16 @@ class RecordsOn11gTest extends OracleIntegrationTest {
 
 		assertThat(sql).contains("penitent_1 PENITENT_IT_CORE.RFO_PKG.REC_T;", "penitent_1.\"ID\" := ?;",
 				"penitent_1.\"FLAG\" := (? = 1);", "penitent_1.\"INNER\".\"CODE\" := ?;", "P => penitent_1");
+	}
+
+	@Test
+	@DisplayName("a block's RECORD is refused before the call, naming the way around it")
+	void block_refused() {
+		Blocks blocks = PlsqlPackages.create(Blocks.class, on11g);
+		assertThatThrownBy(() -> blocks.seen(full(true))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("parameter p is a PENITENT_IT_CORE.RFO_PKG.REC_T, a type a package or a table"
+						+ " declares, which Oracle binds from 12c on, and this database is Oracle 11")
+				.hasMessageContaining("send its fields as parameters of their own");
 	}
 
 	/** The call log's lines at DEBUG while {@code call} runs, which show the SQL sent. */

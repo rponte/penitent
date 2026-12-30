@@ -174,6 +174,7 @@ class ClassTypeNamedElsewhereTest extends OracleIntegrationTest {
 	@DisplayName("a block's parameter: the class names its type through a synonym, with its schema, a public synonym,"
 			+ " a chain of them, a package's synonym and a table's")
 	void block_parameter() {
+		assumePackageTypesBound();
 		Blocks blocks = pkg(Blocks.class);
 
 		assertThat(blocks.throughSynonym(new ThroughSynonym("A", 1))).isEqualTo("A");
@@ -188,6 +189,7 @@ class ClassTypeNamedElsewhereTest extends OracleIntegrationTest {
 	@DisplayName("a block's parameter: a name in lower case, a package RECORD and a table with their schema, a quoted name"
 			+ " with its schema")
 	void block_parameter_more_names() {
+		assumePackageTypesBound();
 		Blocks blocks = pkg(Blocks.class);
 
 		assertThat(blocks.inLowerCase(new ThroughSynonymInLowerCase("A", 1))).isEqualTo("A");

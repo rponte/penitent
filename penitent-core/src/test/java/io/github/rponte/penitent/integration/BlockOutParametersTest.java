@@ -296,6 +296,7 @@ class BlockOutParametersTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("a package RECORD, IN OUT")
 		void record() {
+			assumePackageTypesBound();
 			PlsqlOut<Entry> entry = PlsqlOut.of(new Entry(1L, "one"));
 			outputs.changeRecord(entry);
 			assertThat(entry.get()).isEqualTo(new Entry(2L, "one"));
@@ -304,6 +305,7 @@ class BlockOutParametersTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("a %ROWTYPE, OUT")
 		void rowtype() {
+			assumePackageTypesBound();
 			PlsqlOut<Item> item = new PlsqlOut<>();
 			outputs.outRowtype(item);
 			assertThat(item.get().id()).isEqualTo(1L);
@@ -386,6 +388,7 @@ class BlockOutParametersTest extends OracleIntegrationTest {
 		@DisplayName("a RECORD placeholder the block never hands to anything is null: no PL/SQL variable stands behind it;"
 				+ " one a routine assigns comes back with its values")
 		void record() {
+			assumePackageTypesBound();
 			PlsqlOut<Entry> none = PlsqlOut.of(new Entry(9L, "before"));
 			nulls.recordNotAssigned(none);
 			assertThat(none.get()).isNull();

@@ -102,6 +102,7 @@ class BlockTypesElsewhereTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a RECORD of a package of another schema, SCHEMA.PACKAGE.TYPE, and through the package's synonym")
 	void package_record() {
+		assumePackageTypesBound();
 		assertThat(blocks.descriptionOfOwnerRecord(ENTRY)).isEqualTo("one");
 		assertThat(blocks.descriptionOfSynonymRecord(ENTRY)).isEqualTo("one");
 	}
@@ -109,6 +110,7 @@ class BlockTypesElsewhereTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a %ROWTYPE of a table of another schema, and through the table's synonym")
 	void rowtype() {
+		assumePackageTypesBound();
 		assertThat(blocks.descriptionOfOwnerRow(ENTRY)).isEqualTo("one");
 		assertThat(blocks.descriptionOfSynonymRow(ENTRY)).isEqualTo("one");
 	}
@@ -130,12 +132,14 @@ class BlockTypesElsewhereTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a RECORD through a public synonym of its package")
 	void package_record_through_public_synonym() {
+		assumePackageTypesBound();
 		assertThat(blocks.descriptionOfPublicSynonymRecord(ENTRY)).isEqualTo("one");
 	}
 
 	@Test
 	@DisplayName("a %ROWTYPE of a view, and of a table through a public synonym")
 	void rowtype_of_view_and_public_synonym() {
+		assumePackageTypesBound();
 		assertThat(blocks.descriptionOfViewRow(ENTRY)).isEqualTo("one");
 		assertThat(blocks.descriptionOfPublicSynonymRow(ENTRY)).isEqualTo("one");
 	}

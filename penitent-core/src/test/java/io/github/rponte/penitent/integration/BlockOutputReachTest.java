@@ -226,6 +226,7 @@ class BlockOutputReachTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("the output assigned whole")
 		void whole() {
+			assumePackageTypesBound();
 			PlsqlOut<Leg> value = PlsqlOut.of(LEG);
 			works.whole(value);
 			assertThat(value.get()).isEqualTo(new Leg("SP", new Quote(null, null)));
@@ -234,6 +235,7 @@ class BlockOutputReachTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("the output handed to a routine that fills it, IN OUT")
 		void handed() {
+			assumePackageTypesBound();
 			PlsqlOut<Leg> value = PlsqlOut.of(LEG);
 			works.handed(value);
 			assertThat(value.get()).isEqualTo(new Leg("RJ", new Quote(BigDecimal.ONE, "SP")));
@@ -242,6 +244,7 @@ class BlockOutputReachTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName(":result handed to a routine that fills it, OUT")
 		void result_handed() {
+			assumePackageTypesBound();
 			assertThat(works.resultHanded()).isEqualTo(new Leg("RJ", new Quote(null, "SP")));
 		}
 
@@ -270,6 +273,7 @@ class BlockOutputReachTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("a method of a field, as a statement of its own")
 		void method_of_a_field() {
+			assumePackageTypesBound();
 			PlsqlOut<WithList> value = PlsqlOut.of(new WithList("RJ", List.of("a")));
 			works.methodOfAField(value);
 			assertThat(value.get()).isEqualTo(new WithList("RJ", java.util.Arrays.asList("a", null)));
@@ -292,6 +296,7 @@ class BlockOutputReachTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("an input's fields read, which #370 leaves alone")
 		void input_read() {
+			assumePackageTypesBound();
 			assertThat(works.inputRead(LEG)).isEqualTo("RJ-CE");
 		}
 	}

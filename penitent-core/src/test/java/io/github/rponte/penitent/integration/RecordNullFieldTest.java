@@ -210,6 +210,7 @@ class RecordNullFieldTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("in a block, as a parameter, and as an IN OUT handed to a procedure")
 	void in_a_block() {
+		assumePackageTypesBound();
 		Blocks blocks = pkg(Blocks.class);
 		assertThat(blocks.fill(new Leg("RJ", null))).isEqualTo(new Leg("RJ", FILLED));
 
