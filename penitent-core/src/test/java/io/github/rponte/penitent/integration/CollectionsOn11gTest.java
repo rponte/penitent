@@ -148,6 +148,10 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 	interface Blocks {
 		@PlsqlBlock("begin :result := cfo_pkg.count_of(:p); end;")
 		BigDecimal countOf(@PlsqlType("CFO_PKG.NUMS_T") List<BigDecimal> p);
+
+		@PlsqlBlock(value = "declare l cfo_pkg.ib_nums_t; begin l(3) := 7; :result := l; end;",
+				resultType = "CFO_PKG.IB_NUMS_T")
+		List<BigDecimal> ibNumbers();
 	}
 
 	private static HikariDataSource pool;
@@ -579,5 +583,8 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 				.hasMessageContaining("parameter p is a PENITENT_IT_CORE.CFO_PKG.NUMS_T, a collection a package"
 						+ " declares, which Oracle binds from 12c on")
 				.hasMessageContaining("CREATE TYPE ... AS TABLE OF");
+		assertThatThrownBy(() -> blocks.ibNumbers()).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("PENITENT_IT_CORE.CFO_PKG.IB_NUMS_T, a collection a package declares, which"
+						+ " Oracle binds from 12c on");
 	}
 }

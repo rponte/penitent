@@ -140,6 +140,7 @@ class BlockIndexByTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a RECORD with an INDEX BY field is sent, the field from index 1, as a routine's is (#227)")
 	void in_record_sent() {
+		assumePackageTypesBound();
 		SentInRecord sent = PlsqlPackages.create(SentInRecord.class, DATA_SOURCE);
 		assertThat(sent.count(new WithNumbers(List.of(BigDecimal.ONE, BigDecimal.TEN)))).isEqualTo(2);
 	}
@@ -186,12 +187,14 @@ class BlockIndexByTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("the same INDEX BY read into List<OffsetDateTime> works")
 	void offset_read() {
+		assumePackageTypesBound();
 		assertThat(PlsqlPackages.create(OffsetResult.class, DATA_SOURCE).moments()).isNotEmpty().doesNotContainNull();
 	}
 
 	@Test
 	@DisplayName("reading one is unchanged: its values in index order")
 	void read() {
+		assumePackageTypesBound();
 		assertThat(PlsqlPackages.create(Read.class, DATA_SOURCE).numbers())
 				.containsExactly(new BigDecimal(7), new BigDecimal(8));
 	}

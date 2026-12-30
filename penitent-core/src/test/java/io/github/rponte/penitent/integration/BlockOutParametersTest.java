@@ -328,6 +328,7 @@ class BlockOutParametersTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("an INDEX BY, OUT")
 		void index_by() {
+			assumePackageTypesBound();
 			PlsqlOut<List<BigDecimal>> numbers = new PlsqlOut<>();
 			outputs.outIndexBy(numbers);
 			assertThat(numbers.get()).containsExactly(new BigDecimal(7));
@@ -402,6 +403,7 @@ class BlockOutParametersTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("an INDEX BY nothing assigns is an empty list: Oracle never makes it NULL")
 		void index_by_not_assigned() {
+			assumePackageTypesBound();
 			PlsqlOut<List<BigDecimal>> numbers = new PlsqlOut<>();
 			nulls.indexByNotAssigned(numbers);
 			assertThat(numbers.get()).isEmpty();
@@ -578,6 +580,7 @@ class BlockOutParametersTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("an INDEX BY output holding a value: the driver would write it from index 0")
 		void index_by_in_out() {
+			assumePackageTypesBound();
 			IndexByInOut proxy = PlsqlPackages.create(IndexByInOut.class, DATA_SOURCE);
 			PlsqlOut<List<BigDecimal>> numbers = PlsqlOut.of(List.of(BigDecimal.ONE));
 			assertThatThrownBy(() -> proxy.change(numbers))

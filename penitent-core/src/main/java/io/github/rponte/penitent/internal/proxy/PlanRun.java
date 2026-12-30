@@ -205,7 +205,8 @@ final class PlanRun {
 		BlockMetadata.DeclaredType declared = sessionTypes.of(slot.declaredType());
 		io.github.rponte.penitent.internal.convert.CompositeType composite = declared.composite();
 		io.github.rponte.penitent.internal.convert.CollectionType collection = declared.collection();
-		if (collection != null && collection.inPackage() && collection.indexBy() == null) {
+		// an INDEX BY too, which only a package declares (#679)
+		if (collection != null && collection.inPackage()) {
 			throw new PlsqlMappingException(what + " is a " + collection.bindName().replace("\"", "") + ", a"
 					+ " collection a package declares, which Oracle binds from 12c on, and this database is Oracle "
 					+ session.driver().database() + ": declare it with a type of the schema, CREATE TYPE ... AS TABLE"
