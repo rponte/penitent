@@ -1750,7 +1750,8 @@ public final class Dictionary {
 
 	/**
 	 * What {@link CollectionOf#indexBy} holds for an {@code INDEX BY} read from {@code ALL_ARGUMENTS}, which lists an
-	 * {@code INDEX BY PLS_INTEGER} and an {@code INDEX BY VARCHAR2} alike, as {@code PL/SQL TABLE}, without its key.
+	 * {@code INDEX BY PLS_INTEGER} and an {@code INDEX BY VARCHAR2} alike, as {@code PL/SQL TABLE}, without its key,
+	 * before PL/SQL tells it ({@link #keysOf}).
 	 */
 	public static final String UNKNOWN_KEY = "?";
 
@@ -1963,6 +1964,7 @@ public final class Dictionary {
 		Map<String, CollectionOf> found = new HashMap<>();
 		Map<ObjectName, List<Field>> tables = new LinkedHashMap<>();
 		boolean[] tablesRead = { false };
+		Map<String, ArgumentNode> indexBy = new LinkedHashMap<>();
 		packageTypesFromArguments(owner, packageName, collections).forEach((type, node) -> {
 			if ("PL/SQL RECORD".equals(node.dataType()) || node.children().isEmpty()) {
 				return;
@@ -1971,8 +1973,83 @@ public final class Dictionary {
 			found.put(type, new CollectionOf(new Element(element.owner(), element.packageName(), element.name(),
 					element.modifier(), element.precision(), element.scale(), element.length(), element.charUsed()),
 					"PL/SQL TABLE".equals(node.dataType()) ? UNKNOWN_KEY : null));
+			if ("PL/SQL TABLE".equals(node.dataType())) {
+				indexBy.put(type, node);
+			}
 		});
+		if (!indexBy.isEmpty()) {
+			Map<String, String> keys = keysOf(owner, packageName, indexBy);
+			keys.forEach((type, key) -> found.computeIfPresent(type,
+					(name, collection) -> new CollectionOf(collection.element(), key)));
+		}
 		return found;
+	}
+
+	/**
+	 * The keys of {@code indexBy}, a package's {@code INDEX BY} types, as {@code ALL_PLSQL_COLL_TYPES} spells them,
+	 * {@code BINARY_INTEGER} or {@code VARCHAR2(n)}, asked of PL/SQL in one block, as Oracle 11.2's dictionary does not
+	 * give them (#679). A key no number converts to, {@code 'A'}, deleted from a variable of the type raises
+	 * {@code VALUE_ERROR} if its key is a number, and nothing if it is a text: measured on 11.2.0.2 XE, 11.2.0.4 EE and
+	 * 12.2, against {@code ALL_PLSQL_COLL_TYPES}, for every key PL/SQL takes, {@code PLS_INTEGER},
+	 * {@code BINARY_INTEGER}, their subtypes, {@code VARCHAR2}, {@code STRING}, {@code LONG}, a subtype and a column's
+	 * {@code %TYPE}. A text's length, in bytes, or in characters as {@code CHAR} says, is the longest key an element
+	 * takes, found by halves, where its element takes a {@code NULL}: assigning, unlike {@code DELETE}, checks it. A
+	 * variable of the type runs nothing of the package, whose initialization only its variables and routines run.
+	 */
+	private Map<String, String> keysOf(String owner, String packageName, Map<String, ArgumentNode> indexBy) {
+		StringBuilder block = new StringBuilder("declare r varchar2(32767); begin\n");
+		List<String> types = new ArrayList<>(indexBy.keySet());
+		for (String type : types) {
+			ArgumentNode element = indexBy.get(type).children().get(0);
+			// what takes a NULL: an element; a RECORD's first field; nothing for an INDEX BY, which takes none
+			ArgumentNode first = element.children().isEmpty() ? null : element.children().get(0);
+			String held = "PL/SQL RECORD".equals(element.dataType())
+					? first != null && !takesNoNull(first) ? "t(k)." + quoted(first.name()) + " := null; " : null
+					: takesNoNull(element) ? null : "t(k) := null; ";
+			block.append("  declare t ").append(quoted(owner)).append('.').append(quoted(packageName)).append('.')
+					.append(quoted(type)).append("; k varchar2(32767); key varchar2(64); lo pls_integer := 0;"
+							+ " hi pls_integer := 32767; mid pls_integer; b pls_integer; m pls_integer;\n");
+			block.append(held == null ? "" : "    function fits(k varchar2) return boolean is begin " + held
+					+ "t.delete; return true; exception when value_error then return false; end;\n");
+			block.append("  begin\n    begin t.delete('A'); key := 'VARCHAR2';"
+					+ " exception when value_error then key := 'BINARY_INTEGER'; end;\n");
+			if (held != null) {
+				block.append("    if key = 'VARCHAR2' then\n"
+						+ "      while lo < hi loop mid := trunc((lo + hi + 1) / 2);"
+						+ " if fits(rpad('A', mid, 'A')) then lo := mid; else hi := mid - 1; end if; end loop;\n"
+						+ "      b := lengthb(unistr('\\00e7')); m := least(lo, trunc(32767 / b));\n"
+						+ "      if lo > 0 then key := 'VARCHAR2(' || lo || case when b > 1 and m * b > lo"
+						+ " and fits(rpad(unistr('\\00e7'), m, unistr('\\00e7'))) then ' CHAR' end || ')'; end if;\n"
+						+ "    end if;\n");
+			}
+			block.append("    r := r || key || ';';\n  end;\n");
+		}
+		block.append("  ? := r;\nend;");
+		String sql = block.toString();
+		try (java.sql.CallableStatement statement = connection.prepareCall(sql)) {
+			statement.registerOutParameter(1, java.sql.Types.VARCHAR);
+			statement.execute();
+			String[] keys = statement.getString(1).split(";");
+			Map<String, String> found = new LinkedHashMap<>();
+			for (int i = 0; i < types.size(); i++) {
+				found.put(types.get(i), keys[i]);
+			}
+			return found;
+		} catch (SQLException e) {
+			throw new SqlFailure(sql, e, PlsqlFailure.Phase.DICTIONARY);
+		} catch (io.github.rponte.penitent.internal.driver.DriverFailure e) {
+			throw e.ofCall("reading the dictionary", sql, PlsqlFailure.Phase.DICTIONARY);
+		}
+	}
+
+	/** Whether a {@code NULL} cannot be assigned to {@code node}: a RECORD or an {@code INDEX BY}. */
+	private static boolean takesNoNull(ArgumentNode node) {
+		return "PL/SQL RECORD".equals(node.dataType()) || "PL/SQL TABLE".equals(node.dataType());
+	}
+
+	/** {@code name}, as PL/SQL quotes it. */
+	private static String quoted(String name) {
+		return "\"" + name.replace("\"", "\"\"") + "\"";
 	}
 
 	/**
@@ -1993,9 +2070,9 @@ public final class Dictionary {
 	}
 
 	/**
-	 * {@code collections}, read from the arguments, without an {@code INDEX BY}, whose key Oracle 11.2's dictionary
-	 * does not give, {@code PLS_INTEGER} or {@code VARCHAR2}, which reading and sending it needs, as a {@code List} or a
-	 * {@code Map} of its keys; nor an element of a {@code %ROWTYPE} whose table it does not name (#451).
+	 * {@code collections}, read from the arguments, without an {@code INDEX BY} whose key PL/SQL did not tell
+	 * ({@link #keysOf}), {@code PLS_INTEGER} or {@code VARCHAR2}, which reading and sending it needs, as a {@code List}
+	 * or a {@code Map} of its keys; nor an element of a {@code %ROWTYPE} whose table it does not name (#451, #679).
 	 */
 	static Map<String, CollectionOf> requireKeysKnown(Map<String, CollectionOf> collections, String owner,
 			String packageName) {
