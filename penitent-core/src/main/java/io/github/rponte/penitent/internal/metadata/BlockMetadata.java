@@ -398,18 +398,19 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 		List<String> parts = RoutineMetadata.normalizeParts(declared);
 		if (parts.size() == 3) {
 			ObjectName pkg = dictionary.objectBehind(parts.get(0), parts.get(1), true, "PACKAGE").orElse(null);
-			return packageType(types, dictionary, pkg != null ? pkg : new ObjectName(parts.get(0), parts.get(1)), parts.get(2));
+			return packageType(types, dictionary, pkg != null ? pkg : new ObjectName(parts.get(0), parts.get(1)), parts.get(2),
+					pkg != null);
 		}
 		if (parts.size() == 2) {
 			ObjectName pkg = dictionary.objectBehind(schema, parts.get(0), false, "PACKAGE").orElse(null);
 			if (pkg != null && hasPackageType(types, dictionary, pkg, parts.get(1))) {
-				return packageType(types, dictionary, pkg, parts.get(1));
+				return packageType(types, dictionary, pkg, parts.get(1), true);
 			}
 			ObjectName type = dictionary.objectBehind(parts.get(0), parts.get(1), true, "TYPE").orElse(null);
 			if (type != null) {
 				return schemaType(types, dictionary, type);
 			}
-			return packageType(types, dictionary, new ObjectName(schema, parts.get(0)), parts.get(1));
+			return packageType(types, dictionary, new ObjectName(schema, parts.get(0)), parts.get(1), pkg != null);
 		}
 		if (parts.size() != 1) {
 			throw new PlsqlMappingException("type " + declared + ": declare TYPE, PACKAGE.TYPE, SCHEMA.TYPE,"
@@ -436,10 +437,16 @@ public record BlockMetadata(String sql, List<String> placeholders, String result
 		return types.typecode(new TypeDescription.TypeName(pkg.owner(), pkg.name(), name), dictionary).isPresent();
 	}
 
-	private static DeclaredType packageType(TypeDescriptions types, Dictionary dictionary, ObjectName pkg, String name) {
+	/**
+	 * A type of {@code pkg}, a collection or else a RECORD; {@code found} when the package is there, or else left to
+	 * {@link io.github.rponte.penitent.internal.binding.TypeBinding}, which says why it is not, as through a broken
+	 * synonym or a database link.
+	 */
+	private static DeclaredType packageType(TypeDescriptions types, Dictionary dictionary, ObjectName pkg, String name,
+			boolean found) {
 		Optional<String> typecode = types.typecode(new TypeDescription.TypeName(pkg.owner(), pkg.name(), name),
 				dictionary);
-		if (typecode.isEmpty() && !dictionary.dialect().hasPlsqlTypeViews()) {
+		if (found && typecode.isEmpty() && !dictionary.dialect().hasPlsqlTypeViews()) {
 			// Oracle 11.2 has no view of a package's types: they are read from the arguments of its routines, and
 			// one no routine takes or returns, as one only blocks use, cannot be told a RECORD or a collection (#722)
 			throw new PlsqlMappingException("type " + pkg.name() + "." + name + " is not described on Oracle 11.2,"
