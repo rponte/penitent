@@ -122,8 +122,15 @@ class StubDottedNamesTest {
 	}
 
 	@Test
-	@DisplayName("an object type the driver names as it names a type of a package, refused naming both")
+	@DisplayName("an object type the driver names as it names a type of a package, refused naming both; on Oracle 11.2,"
+			+ " whose driver binds no type of a package, the object type's")
 	void twin_names() {
+		if (TestDatabase.oracle().majorVersion() < 12) {
+			// Oracle 11.2's driver binds no type of a package, so the name it gives is the object type's alone (#706)
+			when(mocks.mock(Dots.class).twinOf(BigDecimal.ONE)).thenReturn(CRATE);
+			assertThat(dots.twinOf(BigDecimal.ONE)).isEqualTo(CRATE);
+			return;
+		}
 		assertThatThrownBy(() -> when(mocks.mock(Dots.class).twinOf(BigDecimal.ONE)).thenReturn(CRATE))
 				.hasMessageContaining("the driver names both \"PENITENT_IT_MOCKS\".\"Twin.Box_T\" and"
 						+ " \"PENITENT_IT_MOCKS\".\"Twin\".\"Box_T\" PENITENT_IT_MOCKS.Twin.Box_T")

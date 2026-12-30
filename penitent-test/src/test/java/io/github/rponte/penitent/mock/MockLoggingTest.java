@@ -160,7 +160,10 @@ class MockLoggingTest {
 	@Test
 	@DisplayName("at DEBUG: the subtype a %ROWTYPE record goes by in the edition, once per test, and its DDL at TRACE;"
 			+ " the call log shows the name each call binds")
-	void row_type() {
+	void row_type() throws SQLException {
+		// Oracle 11.2's calls send a %ROWTYPE field by field, through no type of the mocks (#452, #706)
+		org.junit.jupiter.api.Assumptions.assumeTrue(databaseMajorVersion() >= 12,
+				"Oracle 11.2 names no %ROWTYPE for the driver");
 		logger().setLevel(Level.TRACE);
 		Logger calls = (Logger) LoggerFactory.getLogger("io.github.rponte.penitent.call");
 		Level callsConfigured = calls.getLevel();
@@ -231,8 +234,10 @@ class MockLoggingTest {
 	}
 
 	@Test
-	@DisplayName("each table gets a package of its own, numbered in the order the test binds them, created once")
-	void row_type_per_table() {
+	@DisplayName("each table gets a package of its own, numbered in the order the test binds them, created once; none on"
+			+ " Oracle 11.2, whose calls send a %ROWTYPE field by field, and whose blocks take none (#452, #706)")
+	void row_type_per_table() throws SQLException {
+		boolean legacy = databaseMajorVersion() < 12;
 		logger().setLevel(Level.DEBUG);
 		Freights freights = PlsqlPackages.create(Freights.class, dataSource);
 		Blocks blocks = PlsqlPackages.create(Blocks.class, dataSource);
@@ -240,10 +245,16 @@ class MockLoggingTest {
 			mocks.begin();
 			assertThat(freights.describe(new FreightItem(1L, "SP"))).isEqualTo("1/SP");
 			assertThat(freights.describeRegion(new Region(2L, "CE", "Ceara"))).isEqualTo("2/CE");
-			assertThat(blocks.describe(new FreightItem(3L, "RJ"))).isEqualTo("3/RJ");
+			if (!legacy) {
+				assertThat(blocks.describe(new FreightItem(3L, "RJ"))).isEqualTo("3/RJ");
+			}
 			assertThat(freights.describeRegion(new Region(4L, "BA", "Bahia"))).isEqualTo("4/BA");
 		}
 
+		if (legacy) {
+			assertThat(lines()).filteredOn(line -> line.contains("Aliased row type")).isEmpty();
+			return;
+		}
 		assertThat(lines()).filteredOn(line -> line.contains("Aliased row type")).satisfiesExactly(
 				line -> assertThat(line).matches("DEBUG Aliased row type    : \"PENITENT_IT_MOCKS\"\\.FREIGHT_ITEM%ROWTYPE as"
 						+ " PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w{12}_1\\.ROW_T in \\d+ ms"),
@@ -253,7 +264,7 @@ class MockLoggingTest {
 
 	@Test
 	@DisplayName("two tables of the same columns: a package each, and before 18c, whose dictionary does not name the"
-			+ " table, the first by owner and name for both, which makes the same call (#351)")
+			+ " table, the first by owner and name for both, which makes the same call (#351); none on Oracle 11.2")
 	void row_type_of_tables_of_the_same_columns() throws SQLException {
 		logger().setLevel(Level.DEBUG);
 		Archive archive = PlsqlPackages.create(Archive.class, dataSource);
@@ -265,7 +276,10 @@ class MockLoggingTest {
 
 		String item = "DEBUG Aliased row type    : \"PENITENT_IT_MOCKS\"\\.FREIGHT_ITEM%ROWTYPE as"
 				+ " PENITENT_IT_MOCKS\\.PENITENT_ROW_\\w{12}_1\\.ROW_T in \\d+ ms";
-		if (databaseMajorVersion() < 18) {
+		if (databaseMajorVersion() < 12) {
+			// Oracle 11.2's calls send a %ROWTYPE field by field, through no type of the mocks (#452, #706)
+			assertThat(lines()).filteredOn(line -> line.contains("Aliased row type")).isEmpty();
+		} else if (databaseMajorVersion() < 18) {
 			assertThat(lines()).filteredOn(line -> line.contains("Aliased row type")).satisfiesExactly(
 					line -> assertThat(line).matches(item));
 		} else {

@@ -69,6 +69,13 @@ class CursorRowtypeTest {
 	@DisplayName("a stub returns one, a NULL column included, and sets one as OUT")
 	void returned_and_out() {
 		CursorArgs mock = mocks.mock(CursorArgs.class);
+		if (legacy()) {
+			// Oracle 11.2's dictionary does not tell a cursor's %ROWTYPE: the core refuses it (#687)
+			assertThatThrownBy(() -> when(mock.rowOf(BigDecimal.ONE)).thenReturn(new ItemNote(1L, "SP", "first")))
+					.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
+					.hasMessageContaining("Oracle 11.2's dictionary says neither of which table, view or cursor");
+			return;
+		}
 		when(mock.rowOf(BigDecimal.ONE)).thenReturn(new ItemNote(1L, "SP", "first"));
 		when(mock.rowOf(BigDecimal.TEN)).thenReturn(new ItemNote(10L, null, null));
 		doNothing().when(mock).loadRow(eq(new BigDecimal("2")), out(new ItemNote(2L, "CE", "out")));
@@ -84,6 +91,12 @@ class CursorRowtypeTest {
 	@DisplayName("a stub matches one by value, column by column, and verify counts it")
 	void matched_by_value() {
 		CursorArgs mock = mocks.mock(CursorArgs.class);
+		if (legacy()) {
+			// Oracle 11.2's dictionary does not tell a cursor's %ROWTYPE, a RECORD to the mocks, matched with any() (#687)
+			assertThatThrownBy(() -> when(mock.takesRow(new ItemNote(1L, "SP", "n"))).thenReturn(BigDecimal.ONE))
+					.hasMessageContaining("P_ROW is of PL/SQL RECORD, which the mocks match with any() only");
+			return;
+		}
 		when(mock.takesRow(new ItemNote(1L, "SP", "n"))).thenReturn(BigDecimal.ONE);
 
 		assertThat(args.takesRow(new ItemNote(1L, "SP", "n"))).isEqualByComparingTo("1");
@@ -92,5 +105,10 @@ class CursorRowtypeTest {
 					e -> assertThat(e.getCode()).isEqualTo(20999));
 		}
 		verify(mock).takesRow(new ItemNote(1L, "SP", "n"));
+	}
+
+	/** Whether the database is Oracle 11.2, legacy, whose dictionary does not tell a cursor's %ROWTYPE (#687). */
+	private static boolean legacy() {
+		return TestDatabase.oracle().majorVersion() < 12;
 	}
 }

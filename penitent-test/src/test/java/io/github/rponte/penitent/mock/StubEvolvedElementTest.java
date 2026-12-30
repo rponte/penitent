@@ -2,6 +2,7 @@ package io.github.rponte.penitent.mock;
 
 import static io.github.rponte.penitent.mock.PlsqlMocks.any;
 import static io.github.rponte.penitent.mock.PlsqlMocks.when;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
@@ -59,9 +60,17 @@ class StubEvolvedElementTest {
 	}
 
 	@Test
-	@DisplayName("a stub that returns one is refused, naming the return value and ORA-01427")
+	@DisplayName("a stub that returns one is refused, naming the return value and ORA-01427; on Oracle 11.2, carried"
+			+ " through Oracle's lists (#679)")
 	void returned() {
 		Agents mock = mocks.mock(Agents.class);
+		if (TestDatabase.oracle().majorVersion() < 12) {
+			// Oracle 11.2's core sends and reads it through Oracle's lists, which take no type (#679)
+			when(mock.agentsOf(BigDecimal.ONE)).thenReturn(Map.of(1, new Agent("A", "x")));
+			assertThat(PlsqlPackages.create(Agents.class, dataSource).agentsOf(BigDecimal.ONE))
+					.isEqualTo(Map.of(1, new Agent("A", "x")));
+			return;
+		}
 
 		assertThatThrownBy(() -> when(mock.agentsOf(BigDecimal.ONE)).thenReturn(Map.of(1, new Agent("A", "x"))))
 				.isInstanceOf(PlsqlMappingException.class)
@@ -72,11 +81,17 @@ class StubEvolvedElementTest {
 	}
 
 	@Test
-	@DisplayName("a call to a mocked routine that takes one is refused before it runs")
+	@DisplayName("a call to a mocked routine that takes one is refused before it runs; on Oracle 11.2, carried through"
+			+ " Oracle's lists (#679)")
 	void taken() {
 		Agents mock = mocks.mock(Agents.class);
 		when(mock.takesAgents(any())).thenReturn(BigDecimal.ONE);
 		Agents agents = PlsqlPackages.create(Agents.class, dataSource);
+		if (TestDatabase.oracle().majorVersion() < 12) {
+			// Oracle 11.2's core sends it through Oracle's lists, which take no type (#679)
+			assertThat(agents.takesAgents(Map.of(1, new Agent("A", "x")))).isEqualByComparingTo("1");
+			return;
+		}
 
 		assertThatThrownBy(() -> agents.takesAgents(Map.of())).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("P_AGENTS of")
