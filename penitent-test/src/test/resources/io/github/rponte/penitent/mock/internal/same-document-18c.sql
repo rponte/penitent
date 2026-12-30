@@ -2,14 +2,14 @@
       l_bytes   BLOB;
       l_to      INTEGER := 1;
       l_from    INTEGER := 1;
-      l_context INTEGER := DBMS_LOB.DEFAULT_LANG_CTX;
+      l_context INTEGER := SYS.DBMS_LOB.DEFAULT_LANG_CTX;
       l_warning INTEGER;
     BEGIN
-      IF NVL(DBMS_LOB.GETLENGTH(p_text), 0) = 0 THEN
+      IF NVL(SYS.DBMS_LOB.GETLENGTH(p_text), 0) = 0 THEN
         RETURN NULL;
       END IF;
-      DBMS_LOB.CREATETEMPORARY(l_bytes, TRUE, DBMS_LOB.CALL);
-      DBMS_LOB.CONVERTTOBLOB(l_bytes, p_text, DBMS_LOB.LOBMAXSIZE, l_to, l_from, NLS_CHARSET_ID('AL32UTF8'),
+      SYS.DBMS_LOB.CREATETEMPORARY(l_bytes, TRUE, SYS.DBMS_LOB.CALL);
+      SYS.DBMS_LOB.CONVERTTOBLOB(l_bytes, p_text, SYS.DBMS_LOB.LOBMAXSIZE, l_to, l_from, NLS_CHARSET_ID('AL32UTF8'),
         l_context, l_warning);
       RETURN l_bytes;
     END l_penitent_utf8;
@@ -18,8 +18,8 @@
 
     FUNCTION l_penitent_same_text(p_a CLOB, p_b CLOB) RETURN BOOLEAN IS
     BEGIN
-      RETURN NVL(DBMS_LOB.GETLENGTH(p_a), 0) = NVL(DBMS_LOB.GETLENGTH(p_b), 0)
-        AND (NVL(DBMS_LOB.GETLENGTH(p_a), 0) = 0 OR DBMS_LOB.COMPARE(p_a, p_b) = 0);
+      RETURN NVL(SYS.DBMS_LOB.GETLENGTH(p_a), 0) = NVL(SYS.DBMS_LOB.GETLENGTH(p_b), 0)
+        AND (NVL(SYS.DBMS_LOB.GETLENGTH(p_a), 0) = 0 OR SYS.DBMS_LOB.COMPARE(p_a, p_b) = 0);
     END l_penitent_same_text;
 
     FUNCTION l_penitent_same_member(p_a JSON_OBJECT_T, p_b JSON_OBJECT_T, p_key VARCHAR2) RETURN BOOLEAN IS

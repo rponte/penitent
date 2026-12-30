@@ -53,6 +53,11 @@ All notable changes to this project are listed here. The format follows
   ([#678](https://github.com/rponte/penitent/issues/678)). A session the database killed in a test held the edition
   for under half a second on Oracle 12.2, and every later test of the run failed with it. A connection the test left
   open still fails `end()`, after 3 attempts.
+- The library's own PL/SQL names Oracle's packages with their owner, `SYS`: `DBMS_ASSERT`, `DBMS_UTILITY`,
+  `DBMS_SQL` and `UTL_I18N` in the core, and `DBMS_LOB`, `UTL_RAW`, `UTL_I18N` and `DBMS_SESSION` in `penitent-test`
+  ([#711](https://github.com/rponte/penitent/issues/711)). In a schema with a package of one of those names, PL/SQL
+  reached that package instead, and every call failed to describe its routine, with `PLS-00302`; a stub, its
+  recording and `verify` failed too.
 - A stub of a package of another schema, `@PlsqlPackage(schema = ...)` or through a synonym, is refused before
   anything is compiled, saying to stub the routine of the schema of the mocks that calls it
   ([#705](https://github.com/rponte/penitent/issues/705)). When the schema of the mocks could read its body, with

@@ -186,7 +186,7 @@ final class BodyRewriter {
 			if (!argument.isBoolean() && national(argument)) {
 				String parameter = argument.name();
 				String variable = "l_penitent_text_" + (i + 1);
-				String piece = lob(argument) ? "DBMS_LOB.SUBSTR(" + parameter + ", " + NATIONAL_PIECE + ", l_penitent_piece * "
+				String piece = lob(argument) ? "SYS.DBMS_LOB.SUBSTR(" + parameter + ", " + NATIONAL_PIECE + ", l_penitent_piece * "
 						+ NATIONAL_PIECE + " + 1)" : "SUBSTR(" + parameter + ", l_penitent_piece * " + NATIONAL_PIECE + " + 1, "
 						+ NATIONAL_PIECE + ")";
 				code.append("    IF ").append(parameter).append(" IS NOT NULL THEN\n")
@@ -194,7 +194,7 @@ final class BodyRewriter {
 						.append("      FOR l_penitent_piece IN 0 .. TRUNC((LENGTH(").append(parameter).append(") - 1) / ")
 						.append(NATIONAL_PIECE).append(") LOOP\n")
 						.append("        ").append(variable).append(" := ").append(variable)
-						.append(" || RAWTOHEX(UTL_I18N.STRING_TO_RAW(").append(piece).append(", 'AL16UTF16'));\n")
+						.append(" || RAWTOHEX(SYS.UTL_I18N.STRING_TO_RAW(").append(piece).append(", 'AL16UTF16'));\n")
 						.append("      END LOOP;\n")
 						.append("    END IF;\n");
 			}
@@ -241,7 +241,7 @@ final class BodyRewriter {
 							? "JSON_EQUAL(" + parameter.name() + ", " + written(parameter, ((Matcher.Equal) matcher).value())
 									+ ")"
 							: byValue && lob(parameter)
-									? "DBMS_LOB.COMPARE(" + parameter.name() + ", "
+									? "SYS.DBMS_LOB.COMPARE(" + parameter.name() + ", "
 											+ PlsqlLiterals.of(((Matcher.Equal) matcher).value()) + ") = 0"
 									: matcher.condition(parameter.name());
 					if (check != null) {
@@ -255,12 +255,12 @@ final class BodyRewriter {
 		// no stub matched (#320): the arguments as written, not as recorded, their start and their length when there is
 		// more; and the stubs, as the test wrote them, the last first, as they were tried. A message holds 2,048 bytes
 		code.append(shownArguments == null ? "" : shownArguments)
-				.append("    l_penitent_cut := SUBSTRB(DBMS_LOB.SUBSTR(").append(shown).append(", ").append(ARGUMENTS_SHOWN)
+				.append("    l_penitent_cut := SUBSTRB(SYS.DBMS_LOB.SUBSTR(").append(shown).append(", ").append(ARGUMENTS_SHOWN)
 				.append(", 1), 1, ").append(ARGUMENTS_SHOWN).append(");\n")
 				.append("    RAISE_APPLICATION_ERROR(-20999, '").append(qualified)
 				.append(": no stub matches the arguments ' || l_penitent_cut")
-				.append(" || CASE WHEN DBMS_LOB.GETLENGTH(").append(shown).append(") > NVL(LENGTH(l_penitent_cut), 0) THEN")
-				.append(" '... (' || DBMS_LOB.GETLENGTH(").append(shown).append(") || ' characters)' END || ")
+				.append(" || CASE WHEN SYS.DBMS_LOB.GETLENGTH(").append(shown).append(") > NVL(LENGTH(l_penitent_cut), 0) THEN")
+				.append(" '... (' || SYS.DBMS_LOB.GETLENGTH(").append(shown).append(") || ' characters)' END || ")
 				.append(PlsqlLiterals.of(shownStubs(stubs))).append(");\n  END ").append(name);
 		return code.toString();
 	}
@@ -354,11 +354,11 @@ final class BodyRewriter {
 	 */
 	private static String compared(String argument, String value, String leftOut, String stripper) {
 		if (leftOut == null) {
-			return "DBMS_LOB.COMPARE(" + argument + ", " + value + ") = 0";
+			return "SYS.DBMS_LOB.COMPARE(" + argument + ", " + value + ") = 0";
 		}
 		String paths = PlsqlLiterals.of(leftOut);
 		// the function gives the AL32UTF8 bytes, whatever the database's character set (#345)
-		return "DBMS_LOB.COMPARE(" + stripper + "(" + argument + ", " + paths + "), " + stripper + "(" + value + ", "
+		return "SYS.DBMS_LOB.COMPARE(" + stripper + "(" + argument + ", " + paths + "), " + stripper + "(" + value + ", "
 				+ paths + ")) = 0";
 	}
 

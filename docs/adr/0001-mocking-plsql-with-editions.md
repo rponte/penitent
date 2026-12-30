@@ -272,12 +272,12 @@ FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT
     END IF;
     l_text := REPLACE(REPLACE(p_value, '\', '\\'), '"', '\"');
     FOR l_code IN 0 .. 31 LOOP
-      IF DBMS_LOB.INSTR(l_text, CHR(l_code)) > 0 THEN
+      IF SYS.DBMS_LOB.INSTR(l_text, CHR(l_code)) > 0 THEN
         l_text := REPLACE(l_text, CHR(l_code), CASE l_code WHEN 8 THEN '\b' WHEN 9 THEN '\t'
           WHEN 10 THEN '\n' WHEN 12 THEN '\f' WHEN 13 THEN '\r' ELSE '\u00' || TO_CHAR(l_code, 'FM0X') END);
       END IF;
     END LOOP;
-    IF DBMS_LOB.INSTR(l_text, CHR(127)) > 0 THEN
+    IF SYS.DBMS_LOB.INSTR(l_text, CHR(127)) > 0 THEN
       l_text := REPLACE(l_text, CHR(127), '\u007F');
     END IF;
     -- U+2028 and U+2029, where the database's character set holds them: in another, UNISTR gives a
@@ -285,7 +285,7 @@ FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT
     FOR l_code IN 8232 .. 8233 LOOP
       l_separator := TO_CHAR(UNISTR('\' || TO_CHAR(l_code, 'FM0XXX')));
       IF ASCIISTR(l_separator) = '\' || TO_CHAR(l_code, 'FM0XXX')
-          AND DBMS_LOB.INSTR(l_text, l_separator) > 0 THEN
+          AND SYS.DBMS_LOB.INSTR(l_text, l_separator) > 0 THEN
         l_text := REPLACE(l_text, l_separator, '\u' || TO_CHAR(l_code, 'FM0XXX'));
       END IF;
     END LOOP;
@@ -297,8 +297,8 @@ FUNCTION calculate(p_origin freight_item.uf%TYPE, p_destination VARCHAR2 DEFAULT
     IF P_ORIGIN = 'SP' AND P_DESTINATION = 'CE' THEN
       RETURN 24.90;
     END IF;
-    l_penitent_cut := SUBSTRB(DBMS_LOB.SUBSTR(l_penitent_args, 1000, 1), 1, 1000);
-    RAISE_APPLICATION_ERROR(-20999, 'SHOP.FREIGHTS.CALCULATE: no stub matches the arguments ' || l_penitent_cut || CASE WHEN DBMS_LOB.GETLENGTH(l_penitent_args) > NVL(LENGTH(l_penitent_cut), 0) THEN '... (' || DBMS_LOB.GETLENGTH(l_penitent_args) || ' characters)' END || '; the stubs, the last first: ["SP","CE"]');
+    l_penitent_cut := SUBSTRB(SYS.DBMS_LOB.SUBSTR(l_penitent_args, 1000, 1), 1, 1000);
+    RAISE_APPLICATION_ERROR(-20999, 'SHOP.FREIGHTS.CALCULATE: no stub matches the arguments ' || l_penitent_cut || CASE WHEN SYS.DBMS_LOB.GETLENGTH(l_penitent_args) > NVL(LENGTH(l_penitent_cut), 0) THEN '... (' || SYS.DBMS_LOB.GETLENGTH(l_penitent_args) || ' characters)' END || '; the stubs, the last first: ["SP","CE"]');
   END calculate;
 ```
 

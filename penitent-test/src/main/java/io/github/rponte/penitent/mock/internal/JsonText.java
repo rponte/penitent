@@ -46,12 +46,12 @@ final class JsonText {
 				    END IF;
 				    l_text := REPLACE(REPLACE(p_value, '\\', '\\\\'), '"', '\\"');
 				    FOR l_code IN 0 .. 31 LOOP
-				      IF DBMS_LOB.INSTR(l_text, CHR(l_code)) > 0 THEN
+				      IF SYS.DBMS_LOB.INSTR(l_text, CHR(l_code)) > 0 THEN
 				        l_text := REPLACE(l_text, CHR(l_code), CASE l_code WHEN 8 THEN '\\b' WHEN 9 THEN '\\t'
 				          WHEN 10 THEN '\\n' WHEN 12 THEN '\\f' WHEN 13 THEN '\\r' ELSE '\\u00' || TO_CHAR(l_code, 'FM0X') END);
 				      END IF;
 				    END LOOP;
-				    IF DBMS_LOB.INSTR(l_text, CHR(127)) > 0 THEN
+				    IF SYS.DBMS_LOB.INSTR(l_text, CHR(127)) > 0 THEN
 				      l_text := REPLACE(l_text, CHR(127), '\\u007F');
 				    END IF;
 				    -- U+2028 and U+2029, where the database's character set holds them: in another, UNISTR gives a
@@ -59,7 +59,7 @@ final class JsonText {
 				    FOR l_code IN 8232 .. 8233 LOOP
 				      l_separator := TO_CHAR(UNISTR('\\' || TO_CHAR(l_code, 'FM0XXX')));
 				      IF ASCIISTR(l_separator) = '\\' || TO_CHAR(l_code, 'FM0XXX')
-				          AND DBMS_LOB.INSTR(l_text, l_separator) > 0 THEN
+				          AND SYS.DBMS_LOB.INSTR(l_text, l_separator) > 0 THEN
 				        l_text := REPLACE(l_text, l_separator, '\\u' || TO_CHAR(l_code, 'FM0XXX'));
 				      END IF;
 				    END LOOP;
@@ -224,9 +224,9 @@ final class JsonText {
 				      RETURN 'null';
 				    END IF;
 				    l_hex := '"';
-				    FOR l_piece IN 0 .. CEIL(UTL_RAW.LENGTH(p_value) / 8000) - 1 LOOP
-				      l_hex := l_hex || RAWTOHEX(UTL_RAW.SUBSTR(p_value, l_piece * 8000 + 1,
-				        LEAST(8000, UTL_RAW.LENGTH(p_value) - l_piece * 8000)));
+				    FOR l_piece IN 0 .. CEIL(SYS.UTL_RAW.LENGTH(p_value) / 8000) - 1 LOOP
+				      l_hex := l_hex || RAWTOHEX(SYS.UTL_RAW.SUBSTR(p_value, l_piece * 8000 + 1,
+				        LEAST(8000, SYS.UTL_RAW.LENGTH(p_value) - l_piece * 8000)));
 				    END LOOP;
 				    RETURN l_hex || '"';
 				  END l_penitent_raw;
@@ -240,8 +240,8 @@ final class JsonText {
 				      RETURN 'null';
 				    END IF;
 				    l_hex := '"';
-				    FOR l_piece IN 0 .. CEIL(DBMS_LOB.GETLENGTH(p_value) / 8000) - 1 LOOP
-				      l_hex := l_hex || RAWTOHEX(DBMS_LOB.SUBSTR(p_value, 8000, l_piece * 8000 + 1));
+				    FOR l_piece IN 0 .. CEIL(SYS.DBMS_LOB.GETLENGTH(p_value) / 8000) - 1 LOOP
+				      l_hex := l_hex || RAWTOHEX(SYS.DBMS_LOB.SUBSTR(p_value, 8000, l_piece * 8000 + 1));
 				    END LOOP;
 				    RETURN l_hex || '"';
 				  END l_penitent_blob;

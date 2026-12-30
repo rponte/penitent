@@ -156,8 +156,8 @@ public final class Dictionary {
 				  sort varchar2(64);
 				  procedure restore is
 				  begin
-				    execute immediate 'alter session set nls_comp = ' || dbms_assert.simple_sql_name(comp)
-				      || ' nls_sort = ' || dbms_assert.simple_sql_name(sort);
+				    execute immediate 'alter session set nls_comp = ' || sys.dbms_assert.simple_sql_name(comp)
+				      || ' nls_sort = ' || sys.dbms_assert.simple_sql_name(sort);
 				  end;
 				begin
 				  select max(decode(parameter, 'NLS_COMP', value)), max(decode(parameter, 'NLS_SORT', value))
@@ -274,7 +274,7 @@ public final class Dictionary {
 		for (int i = 0; i < names.size(); i++) {
 			block.append("""
 					  begin
-					    dbms_utility.name_resolve(?, :context, ?, ?, ?, ?, ?, ?);
+					    sys.dbms_utility.name_resolve(?, :context, ?, ?, ?, ?, ?, ?);
 					  exception when others then
 					    ? := -sqlcode; ? := sqlerrm;
 					  end;
@@ -488,8 +488,8 @@ public final class Dictionary {
 				  links texts;
 				  procedure restore is
 				  begin
-				    execute immediate 'alter session set nls_comp = ' || dbms_assert.simple_sql_name(comp)
-				      || ' nls_sort = ' || dbms_assert.simple_sql_name(sort);
+				    execute immediate 'alter session set nls_comp = ' || sys.dbms_assert.simple_sql_name(comp)
+				      || ' nls_sort = ' || sys.dbms_assert.simple_sql_name(sort);
 				  end;
 				begin
 				  select max(decode(parameter, 'NLS_COMP', value)), max(decode(parameter, 'NLS_SORT', value))

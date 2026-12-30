@@ -1856,18 +1856,18 @@ public final class MockSession implements RowTypes {
 		if (nullable) {
 			code.append("    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n");
 		}
-		code.append("    DBMS_LOB.CREATETEMPORARY(l_json, TRUE);\n");
+		code.append("    SYS.DBMS_LOB.CREATETEMPORARY(l_json, TRUE);\n");
 		for (int i = 0; i < members.size(); i++) {
 			Member member = members.get(i);
 			String value = writing(connection, member, "p_value." + PlsqlLiterals.quoted(List.of(member.name())), writer);
 			if (value == null) {
 				return null;
 			}
-			code.append("    DBMS_LOB.APPEND(l_json, ")
+			code.append("    SYS.DBMS_LOB.APPEND(l_json, ")
 					.append(PlsqlLiterals.of((i == 0 ? "{" : ",") + JsonText.key(member.name()) + ":")).append(" || ")
 					.append(value).append(");\n");
 		}
-		return new Generated(code.append("    DBMS_LOB.APPEND(l_json, '}');\n    RETURN l_json;\n").toString(),
+		return new Generated(code.append("    SYS.DBMS_LOB.APPEND(l_json, '}');\n    RETURN l_json;\n").toString(),
 				nullable, writer.declarations());
 	}
 
@@ -1880,11 +1880,11 @@ public final class MockSession implements RowTypes {
 		}
 		String code = "    l_json  CLOB;\n    l_index PLS_INTEGER;\n  BEGIN\n"
 				+ "    IF p_value IS NULL THEN\n      RETURN NULL;\n    END IF;\n"
-				+ "    DBMS_LOB.CREATETEMPORARY(l_json, TRUE);\n    DBMS_LOB.APPEND(l_json, '[');\n"
+				+ "    SYS.DBMS_LOB.CREATETEMPORARY(l_json, TRUE);\n    SYS.DBMS_LOB.APPEND(l_json, '[');\n"
 				+ "    l_index := p_value.FIRST;\n    WHILE l_index IS NOT NULL LOOP\n"
-				+ "      DBMS_LOB.APPEND(l_json, CASE WHEN l_index <> p_value.FIRST THEN ',' END || " + value + ");\n"
+				+ "      SYS.DBMS_LOB.APPEND(l_json, CASE WHEN l_index <> p_value.FIRST THEN ',' END || " + value + ");\n"
 				+ "      l_index := p_value.NEXT(l_index);\n    END LOOP;\n"
-				+ "    DBMS_LOB.APPEND(l_json, ']');\n    RETURN l_json;\n";
+				+ "    SYS.DBMS_LOB.APPEND(l_json, ']');\n    RETURN l_json;\n";
 		return new Generated(code, true, writer.declarations());
 	}
 
@@ -1902,12 +1902,12 @@ public final class MockSession implements RowTypes {
 			return null;
 		}
 		String code = "    l_json  CLOB;\n    l_index " + (byText ? "VARCHAR2(32767)" : "PLS_INTEGER") + ";\n  BEGIN\n"
-				+ "    DBMS_LOB.CREATETEMPORARY(l_json, TRUE);\n    DBMS_LOB.APPEND(l_json, '{');\n"
+				+ "    SYS.DBMS_LOB.CREATETEMPORARY(l_json, TRUE);\n    SYS.DBMS_LOB.APPEND(l_json, '{');\n"
 				+ "    l_index := p_value.FIRST;\n    WHILE l_index IS NOT NULL LOOP\n"
-				+ "      DBMS_LOB.APPEND(l_json, CASE WHEN l_index <> p_value.FIRST THEN ',' END || " + key + " || ':' || "
+				+ "      SYS.DBMS_LOB.APPEND(l_json, CASE WHEN l_index <> p_value.FIRST THEN ',' END || " + key + " || ':' || "
 				+ value + ");\n"
 				+ "      l_index := p_value.NEXT(l_index);\n    END LOOP;\n"
-				+ "    DBMS_LOB.APPEND(l_json, '}');\n    RETURN l_json;\n";
+				+ "    SYS.DBMS_LOB.APPEND(l_json, '}');\n    RETURN l_json;\n";
 		return new Generated(code, true, writer.declarations());
 	}
 
@@ -1982,10 +1982,10 @@ public final class MockSession implements RowTypes {
 			  FUNCTION hex_of_nclob(p_value NCLOB) RETURN CLOB IS
 			    l_hex CLOB;
 			  BEGIN
-			    DBMS_LOB.CREATETEMPORARY(l_hex, TRUE);
-			    FOR l_piece IN 0 .. CEIL(DBMS_LOB.GETLENGTH(p_value) / %1$d) - 1 LOOP
-			      DBMS_LOB.APPEND(l_hex, TO_CLOB(RAWTOHEX(UTL_I18N.STRING_TO_RAW(
-			        DBMS_LOB.SUBSTR(p_value, %1$d, l_piece * %1$d + 1), 'AL16UTF16'))));
+			    SYS.DBMS_LOB.CREATETEMPORARY(l_hex, TRUE);
+			    FOR l_piece IN 0 .. CEIL(SYS.DBMS_LOB.GETLENGTH(p_value) / %1$d) - 1 LOOP
+			      SYS.DBMS_LOB.APPEND(l_hex, TO_CLOB(RAWTOHEX(SYS.UTL_I18N.STRING_TO_RAW(
+			        SYS.DBMS_LOB.SUBSTR(p_value, %1$d, l_piece * %1$d + 1), 'AL16UTF16'))));
 			    END LOOP;
 			    RETURN l_hex;
 			  END hex_of_nclob;
@@ -1998,9 +1998,9 @@ public final class MockSession implements RowTypes {
 			  FUNCTION hex_of_text(p_value NVARCHAR2) RETURN CLOB IS
 			    l_hex CLOB;
 			  BEGIN
-			    DBMS_LOB.CREATETEMPORARY(l_hex, TRUE);
+			    SYS.DBMS_LOB.CREATETEMPORARY(l_hex, TRUE);
 			    FOR l_piece IN 0 .. CEIL(LENGTH(p_value) / %1$d) - 1 LOOP
-			      DBMS_LOB.APPEND(l_hex, TO_CLOB(RAWTOHEX(UTL_I18N.STRING_TO_RAW(
+			      SYS.DBMS_LOB.APPEND(l_hex, TO_CLOB(RAWTOHEX(SYS.UTL_I18N.STRING_TO_RAW(
 			        SUBSTR(p_value, l_piece * %1$d + 1, %1$d), 'AL16UTF16'))));
 			    END LOOP;
 			    RETURN l_hex;
