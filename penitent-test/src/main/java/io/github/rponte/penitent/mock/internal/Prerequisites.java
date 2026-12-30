@@ -21,16 +21,20 @@ final class Prerequisites {
 		String schema = value(connection, "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL");
 		List<String> missing = new ArrayList<>();
 		// the schema's own view of it: DBA_USERS.EDITIONS_ENABLED needs a DBA to be read
-		List<String> editioned = values(connection, "SELECT OBJECT_TYPE FROM USER_EDITIONED_TYPES");
+		java.util.Set<String> editioned = EditionedTypes.of(connection);
+		String admin = EditionedTypes.adminScript(connection);
 		if (!editioned.contains("PACKAGE") || !editioned.contains("PACKAGE BODY")) {
-			missing.add("editions are not enabled for " + schema + " packages, only for " + editioned
-					+ " (penitent-mock-admin.sql)");
+			missing.add(Oracle11gEditions.isLegacy(connection)
+					? "editions are not enabled for " + schema + ", on Oracle 11.2, legacy, which enables them for"
+							+ " every editionable type at once (" + admin + ")"
+					: "editions are not enabled for " + schema + " packages, only for " + new java.util.TreeSet<>(editioned)
+							+ " (" + admin + ")");
 		}
 		List<String> privileges = values(connection, "SELECT PRIVILEGE FROM SESSION_PRIVS"
 				+ " WHERE PRIVILEGE IN ('CREATE ANY EDITION', 'DROP ANY EDITION')");
 		for (String privilege : List.of("CREATE ANY EDITION", "DROP ANY EDITION")) {
 			if (!privileges.contains(privilege)) {
-				missing.add(schema + " lacks the privilege " + privilege + " (penitent-mock-admin.sql)");
+				missing.add(schema + " lacks the privilege " + privilege + " (" + admin + ")");
 			}
 		}
 		Integer version = schemaVersion(connection);
@@ -43,7 +47,7 @@ final class Prerequisites {
 		}
 		if (!missing.isEmpty()) {
 			throw new IllegalStateException("the schema " + schema + " is not ready for mocks:\n  - "
-					+ String.join("\n  - ", missing) + "\nApply penitent-mock-admin.sql, as a DBA, and"
+					+ String.join("\n  - ", missing) + "\nApply " + admin + ", as a DBA, and"
 					+ " penitent-mock-schema.sql, as " + schema + ": both are in penitent-test, under"
 					+ " io/github/rponte/penitent/mock/. On a disposable database, PlsqlMocks.prepare applies them.");
 		}

@@ -2639,7 +2639,7 @@ public final class MockSession implements RowTypes {
 					+ routine.schema() + ", and the mocks stub standalone routines of the schema of the mocks only, "
 					+ schema + ", whose editions can be checked");
 		}
-		if (!strings(connection, "SELECT OBJECT_TYPE FROM USER_EDITIONED_TYPES").contains(type)) {
+		if (!EditionedTypes.of(connection).contains(type)) {
 			throw new IllegalStateException(routine.qualifiedName() + " is a standalone " + type + ", and " + schema
 					+ " does not edition its " + type + " objects, so its stub would replace the real one for every"
 					+ " session, for good. On a test database, a DBA can run ALTER USER " + schema

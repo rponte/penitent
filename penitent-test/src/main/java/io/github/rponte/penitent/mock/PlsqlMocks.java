@@ -106,7 +106,8 @@ public final class PlsqlMocks implements AutoCloseable {
 	 * database, since {@code ENABLE EDITIONS} cannot be undone.
 	 */
 	public static void prepare(DataSource admin, DataSource owner, String schema) {
-		Scripts.apply(Scripts.ADMIN, admin, schema);
+		// Oracle 11.2, legacy, has an admin script of its own (#454)
+		Scripts.apply(Scripts.adminFor(admin), admin, schema);
 		Scripts.apply(Scripts.SCHEMA, owner, schema);
 	}
 

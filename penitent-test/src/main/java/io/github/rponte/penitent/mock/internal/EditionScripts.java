@@ -1,10 +1,7 @@
 package io.github.rponte.penitent.mock.internal;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -42,7 +39,7 @@ public final class EditionScripts {
 	 */
 	public static void requireEditioned(List<PlsqlScript.Statement> statements, String schema, Connection connection)
 			throws SQLException {
-		Set<String> editioned = editionedTypes(connection);
+		Set<String> editioned = EditionedTypes.of(connection);
 		for (PlsqlScript.Statement statement : statements) {
 			if (statement.owner() != null && !statement.owner().equals(schema)) {
 				throw new IllegalStateException(statement.where() + ": " + statement.object() + " is of the schema "
@@ -61,14 +58,4 @@ public final class EditionScripts {
 		}
 	}
 
-	private static Set<String> editionedTypes(Connection connection) throws SQLException {
-		Set<String> types = new HashSet<>();
-		try (PreparedStatement select = connection.prepareStatement("SELECT OBJECT_TYPE FROM USER_EDITIONED_TYPES");
-				ResultSet rows = select.executeQuery()) {
-			while (rows.next()) {
-				types.add(rows.getString(1));
-			}
-		}
-		return types;
-	}
 }
