@@ -257,7 +257,8 @@ final class JsonText {
 
 		/**
 		 * The function that writes a {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT}: by {@code JSON_ARRAY}, through
-		 * dynamic SQL, since 12.2's does not take the type ({@code ORA-40654}); and where it does not, by the fewest of
+		 * dynamic SQL, since 12.2's does not take the type ({@code ORA-40654}), and Oracle 11.2 has none, whose parser
+		 * stops at its {@code NULL ON NULL} ({@code ORA-00907}, #707); and where it does not, by the fewest of
 		 * {@code digits} digits that read back as the same value.
 		 */
 		private static String binary(String name, String type, int digits) {
@@ -268,7 +269,9 @@ final class JsonText {
 					    l_digits    VARCHAR2(100);
 					    l_exponent  PLS_INTEGER;
 					    l_not_taken EXCEPTION;
+					    l_no_json   EXCEPTION;
 					    PRAGMA EXCEPTION_INIT(l_not_taken, -40654);
+					    PRAGMA EXCEPTION_INIT(l_no_json, -907);
 					  BEGIN
 					    IF p_value IS NULL THEN
 					      RETURN 'null';
@@ -277,7 +280,7 @@ final class JsonText {
 					      EXECUTE IMMEDIATE 'SELECT JSON_ARRAY(:v NULL ON NULL) FROM DUAL' INTO l_array USING p_value;
 					      RETURN SUBSTR(l_array, 2, LENGTH(l_array) - 2);
 					    EXCEPTION
-					      WHEN l_not_taken THEN
+					      WHEN l_not_taken OR l_no_json THEN
 					        NULL;
 					    END;
 					    IF p_value IS NAN THEN
