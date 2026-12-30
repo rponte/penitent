@@ -115,31 +115,21 @@ class BinaryExactTest {
 						+ " is the application's");
 	}
 
+	/**
+	 * Before Java 19, {@code Double.toString} and {@code Float.toString} wrote a longer decimal now and then
+	 * (JDK-4511638): what the type holds is the same, and the rule, written in {@link BinaryFloatingPoint}, does not
+	 * depend on the JVM.
+	 */
+	static final boolean JAVA_WRITES_SHORTEST = Runtime.version().feature() >= 19;
+
 	@Test
 	@DisplayName("every double and every float, written as Java writes it, goes as that value, and one digit more does not")
 	void what_java_writes_goes() {
-		// before Java 19, Double.toString and Float.toString wrote a longer decimal now and then (JDK-4511638): what
-		// the type holds is the same, and the rule, written in BinaryFloatingPoint, does not depend on the JVM
-		boolean shortest = Runtime.version().feature() >= 19;
+		// 50,000 draws reach every exponent of a double many times; 200,000 took half a minute in the CI (#714)
 		java.util.SplittableRandom random = new java.util.SplittableRandom(508);
-		for (int i = 0; i < 200_000; i++) {
-			double d = Double.longBitsToDouble(random.nextLong());
-			float f = Float.intBitsToFloat(random.nextInt());
-			if (Double.isFinite(d) && shortest) {
-				assertThat(sent(new BigDecimal(Double.toString(d)), DOUBLE)).as("%s", d).isEqualTo(d);
-				assertThat(sent(new BigDecimal(d), DOUBLE)).as("%s exactly", d).isEqualTo(d);
-				BigDecimal off = new BigDecimal(Double.toString(d)).add(new BigDecimal(d).ulp().movePointLeft(1));
-				if (off.doubleValue() == d && off.compareTo(new BigDecimal(d)) != 0) {
-					assertThatThrownBy(() -> sent(off, DOUBLE)).as("%s", off).isInstanceOf(PlsqlMappingException.class);
-				}
-			}
-			if (Float.isFinite(f)) {
-				if (shortest) {
-					assertThat(sent(new BigDecimal(Float.toString(f)), FLOAT)).as("%s", f).isEqualTo(f);
-				}
-				assertThat(sent((double) f, FLOAT)).as("%s as a double", f).isEqualTo(f);
-				assertThat(sent(f, DOUBLE)).as("%s to a double", f).isEqualTo((double) f);
-			}
+		for (int i = 0; i < 50_000; i++) {
+			goesAsJavaWritesIt(Double.longBitsToDouble(random.nextLong()));
+			goesAsJavaWritesIt(Float.intBitsToFloat(random.nextInt()));
 			long whole = random.nextLong() >> random.nextInt(64);
 			Object toDouble = attempt(whole, DOUBLE);
 			assertThat(toDouble == null).as("%s", whole)
@@ -147,6 +137,68 @@ class BinaryExactTest {
 							&& BinaryFloatingPoint.shortest(new BigDecimal((double) whole), true)
 									.compareTo(BigDecimal.valueOf(whole)) != 0);
 		}
+	}
+
+	@Test
+	@DisplayName("every power of two, where the values below are twice as close as those above, and its neighbours")
+	void powers_of_two() {
+		// a random draw is a power of two once in 2⁵² for a double: the shortest decimal there may be the one just
+		// outside the rounding to n digits, which BinaryFloatingPoint.shortest tries too (#714)
+		for (int exponent = Double.MIN_EXPONENT - 52; exponent <= Double.MAX_EXPONENT; exponent++) {
+			double power = Math.scalb(1.0, exponent);
+			for (double d : new double[] {power, Math.nextUp(power), Math.nextDown(power)}) {
+				if (d == 0) {
+					// below the least double; a BigDecimal has no negative zero
+					continue;
+				}
+				goesAsJavaWritesIt(d);
+				goesAsJavaWritesIt(-d);
+			}
+		}
+		for (int exponent = Float.MIN_EXPONENT - 23; exponent <= Float.MAX_EXPONENT; exponent++) {
+			float power = Math.scalb(1f, exponent);
+			for (float f : new float[] {power, Math.nextUp(power), Math.nextDown(power)}) {
+				if (f == 0) {
+					continue;
+				}
+				goesAsJavaWritesIt(f);
+				goesAsJavaWritesIt(-f);
+			}
+		}
+	}
+
+	/** {@code d} goes as Java writes it and as its exact value, and a decimal one digit longer that rounds to it does not. */
+	static void goesAsJavaWritesIt(double d) {
+		if (!Double.isFinite(d) || !JAVA_WRITES_SHORTEST) {
+			return;
+		}
+		BigDecimal exact = new BigDecimal(d);
+		assertThat(sent(new BigDecimal(Double.toString(d)), DOUBLE)).as("%s", d).isEqualTo(d);
+		assertThat(sent(exact, DOUBLE)).as("%s exactly", d).isEqualTo(d);
+		BigDecimal off = new BigDecimal(Double.toString(d)).add(exact.ulp().movePointLeft(1));
+		if (off.doubleValue() == d && off.compareTo(exact) != 0) {
+			assertThatThrownBy(() -> sent(off, DOUBLE)).as("%s", off).isInstanceOf(PlsqlMappingException.class);
+		}
+	}
+
+	/**
+	 * {@code f} goes as Java writes it, as a double, and to a {@code BINARY_DOUBLE}, and a decimal one digit longer
+	 * that rounds to it does not.
+	 */
+	static void goesAsJavaWritesIt(float f) {
+		if (!Float.isFinite(f)) {
+			return;
+		}
+		if (JAVA_WRITES_SHORTEST) {
+			assertThat(sent(new BigDecimal(Float.toString(f)), FLOAT)).as("%s", f).isEqualTo(f);
+			BigDecimal exact = new BigDecimal(f);
+			BigDecimal off = new BigDecimal(Float.toString(f)).add(exact.ulp().movePointLeft(1));
+			if (off.floatValue() == f && off.compareTo(exact) != 0) {
+				assertThatThrownBy(() -> sent(off, FLOAT)).as("%s", off).isInstanceOf(PlsqlMappingException.class);
+			}
+		}
+		assertThat(sent((double) f, FLOAT)).as("%s as a double", f).isEqualTo(f);
+		assertThat(sent(f, DOUBLE)).as("%s to a double", f).isEqualTo((double) f);
 	}
 
 	/** {@code null} when refused. */
