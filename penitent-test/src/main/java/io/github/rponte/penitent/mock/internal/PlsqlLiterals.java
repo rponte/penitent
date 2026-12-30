@@ -347,10 +347,19 @@ public final class PlsqlLiterals {
 				for (int i = 0; i < types.length && i < metadata.getColumnCount(); i++) {
 					types[i] = metadata.getColumnType(i + 1);
 				}
+			} else {
+				// the core's, held for Oracle 11.2's block, which the driver does not describe: each field's type as the
+				// dictionary declares it, so that a national text is written as a national literal (#706)
+				for (int i = 0; i < types.length && i < mark.attributeTypes().size(); i++) {
+					types[i] = nationalType(mark.attributeTypes().get(i));
+				}
 			}
 			return arguments(mark, attributes, types, marks, connection);
 		}
 		if (value instanceof OracleArray array) {
+			return written(array, marks, connection);
+		}
+		if (value instanceof io.github.rponte.penitent.internal.binding.LocalArray array) {
 			return written(array, marks, connection);
 		}
 		if (value instanceof io.github.rponte.penitent.internal.driver.IndexByText.Sent sent) {
@@ -395,6 +404,38 @@ public final class PlsqlLiterals {
 		}
 		int[] types = new int[elements.length];
 		java.util.Arrays.fill(types, array.getBaseType());
+		return arguments(mark, elements, types, keys, marks, connection);
+	}
+
+	/**
+	 * A collection a package declares, held by the core where the driver binds none, Oracle 11.2 (#452, #679, #706): its
+	 * elements as the core's writers gave them, a RECORD's a {@code LocalStruct}, written as {@link #written(OracleArray,
+	 * TypeMarks, Connection)} writes the driver's, an {@code INDEX BY}'s at its keys; a national text's element, which
+	 * the array does not type, by the element's type in the dictionary.
+	 */
+	private static String written(io.github.rponte.penitent.internal.binding.LocalArray array, TypeMarks marks,
+			Connection connection) throws SQLException {
+		Object[] elements = java.util.Arrays.copyOf((Object[]) array.getArray(), ((Object[]) array.getArray()).length,
+				Object[].class);
+		Object[] held = array.keys();
+		List<?> keys = null;
+		if (held != null) {
+			boolean fromOne = true;
+			for (int i = 0; i < held.length; i++) {
+				fromOne &= held[i] instanceof Number number && number.longValue() == i + 1;
+			}
+			keys = fromOne ? null : java.util.Arrays.asList(held);
+		}
+		Mark mark = marks.of(array.getBaseTypeName());
+		if (mark.isBoolean(0)) {
+			for (int i = 0; i < elements.length; i++) {
+				if (bitOf(elements[i]) != null) {
+					elements[i] = bitOf(elements[i]);
+				}
+			}
+		}
+		int[] types = new int[elements.length];
+		java.util.Arrays.fill(types, nationalType(mark.attributeTypes().isEmpty() ? null : mark.attributeTypes().get(0)));
 		return arguments(mark, elements, types, keys, marks, connection);
 	}
 
@@ -496,11 +537,38 @@ public final class PlsqlLiterals {
 			} else if (value instanceof oracle.sql.TIMESTAMPLTZ local) {
 				attributes[i] = OracleTimeZoneCodec.decodeTimestampLtz(local.toBytes(),
 						OracleTimeZoneCodec.databaseZone(connection), OracleTimeZoneCodec.sessionZone(connection));
-			} else if (value instanceof Number number && mark.isBoolean(i)) {
-				attributes[i] = number.intValue() != 0;
+			} else if (mark.isBoolean(i) && bitOf(value) != null) {
+				attributes[i] = bitOf(value);
 			}
 		}
 		return attributes;
+	}
+
+	/**
+	 * The JDBC type a value of the dictionary's {@code type} is written by: a national text's, {@code NVARCHAR} or
+	 * {@code NCLOB}, as a national literal; {@code OTHER} for the rest, written by its Java class.
+	 */
+	private static int nationalType(String type) {
+		if (type == null) {
+			return java.sql.Types.OTHER;
+		}
+		String base = type.replaceAll("\\(.*", "").trim();
+		return "NCLOB".equals(base) ? java.sql.Types.NCLOB
+				: "NVARCHAR2".equals(base) || "NCHAR".equals(base) ? java.sql.Types.NVARCHAR : java.sql.Types.OTHER;
+	}
+
+	/**
+	 * A {@code BOOLEAN}'s value as the core binds it where the driver binds none: {@code 1} or {@code 0}, a number, or,
+	 * held for Oracle 11.2's block, the text {@code "1"} or {@code "0"} (#452, #706); {@code null} for any other value.
+	 */
+	private static Boolean bitOf(Object value) {
+		if (value instanceof Number number) {
+			return number.intValue() != 0;
+		}
+		if ("1".equals(value) || "0".equals(value)) {
+			return "1".equals(value);
+		}
+		return null;
 	}
 
 	/**
