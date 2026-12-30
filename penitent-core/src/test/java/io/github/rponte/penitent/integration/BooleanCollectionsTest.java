@@ -182,6 +182,7 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a block's TABLE OF BOOLEAN: sent with driver 23; refused by validate and before the call with 19 and 21")
 	void block_table_of_boolean() {
+		assumePackageTypesBound();
 		Blocks blocks = pkg(Blocks.class);
 		if (sendsBooleanElements()) {
 			PlsqlPackages.validate(blocks);

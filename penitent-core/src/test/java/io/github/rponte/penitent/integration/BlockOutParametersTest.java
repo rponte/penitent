@@ -315,6 +315,7 @@ class BlockOutParametersTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("a schema collection, IN OUT, and a package one, OUT")
 		void collections() {
+			assumePackageTypesBound();
 			PlsqlOut<List<String>> names = PlsqlOut.of(List.of("a"));
 			outputs.changeNames(names);
 			assertThat(names.get()).isNotNull();
