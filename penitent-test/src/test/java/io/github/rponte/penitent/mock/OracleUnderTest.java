@@ -83,13 +83,13 @@ abstract class OracleUnderTest {
 	abstract void startContainer();
 
 	/**
-	 * Leaves the database with {@value #USER}, with the grants of gvenzl's Oracle XE, and nothing else of the tests,
-	 * which a reused container has from a previous module. The users the tests create are named
-	 * {@code PENITENT_IT_<MODULE>[_<ROLE>]}, as {@value #USER} is (#299), but the dictionary report's, {@code ERP_APP},
-	 * {@code ERP_OTHER} and {@code APP_USER}; an image's own users are not, and the Autonomous Database creates some of
-	 * them after it is healthy, such as ORDS's, still connected. Those users are dropped, with their public synonyms,
-	 * and the editions under {@code ORA$BASE}, which the mocks' tests create; then {@value #USER} is created again, also
-	 * on a new gvenzl container, whose image created it with the same grants.
+	 * Leaves the database with {@value #USER}, with the grants of gvenzl's Oracle XE, and nothing else of this module's
+	 * tests, which a reused container has from a previous run. The users this module's tests create are named
+	 * {@code PENITENT_IT_MOCKS[_<ROLE>]}, as {@value #USER} is (#299). Those users are dropped, with their public
+	 * synonyms, and the editions under {@code ORA$BASE}, which only this module's tests create. Another module's users,
+	 * and what the image or the Autonomous Database creates, such as ORDS's users, are left alone, so that two modules
+	 * can run their tests on one database at once (#713). Then {@value #USER} is created again, also on a new gvenzl
+	 * container, whose image created it with the same grants.
 	 */
 	private void prepare() {
 		// one connection for all of it: one per statement made a burst the listener refused, with ORA-12516
@@ -100,8 +100,7 @@ abstract class OracleUnderTest {
 				statement.execute("DROP EDITION \"" + edition + "\" CASCADE");
 			}
 			for (String user : query(statement, "SELECT username FROM dba_users WHERE oracle_maintained = 'N'"
-					+ " AND (username LIKE 'PENITENT\\_IT\\_%' ESCAPE '\\'"
-					+ " OR username IN ('ERP_APP', 'ERP_OTHER', 'APP_USER'))")) {
+					+ " AND username LIKE 'PENITENT\\_IT\\_MOCKS%' ESCAPE '\\'")) {
 				for (String synonym : query(statement, "SELECT synonym_name FROM dba_synonyms WHERE owner = 'PUBLIC'"
 						+ " AND table_owner = '" + user + "'")) {
 					statement.execute("DROP PUBLIC SYNONYM \"" + synonym + "\"");
