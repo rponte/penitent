@@ -1919,6 +1919,25 @@ public final class Dictionary {
 		return nodes;
 	}
 
+	/**
+	 * Every type of {@code packageName} with its typecode, by name: from {@code ALL_PLSQL_TYPES}, a cursor's
+	 * {@code %ROWTYPE} included; before 12.1, which lacks it, the types its routines' arguments name, at any depth,
+	 * read as {@link #typecodesFromArguments} reads them, a type no routine takes left out (#706).
+	 */
+	public Map<String, String> packageTypecodes(String owner, String packageName) {
+		Map<String, String> typecodes = new java.util.TreeMap<>();
+		if (dialect().hasPlsqlTypeViews()) {
+			query("select type_name, typecode from all_plsql_types where owner = ? and package_name = ?",
+					(rs, n) -> typecodes.put(rs.getString(1), rs.getString(2)), owner, packageName);
+			return typecodes;
+		}
+		List<String> named = new ArrayList<>();
+		query("select distinct type_subname from all_arguments where type_owner = ? and type_name = ?"
+				+ " and type_subname is not null", (rs, n) -> named.add(rs.getString(1)), owner, packageName);
+		typecodes.putAll(typecodesFromArguments(owner, packageName, named));
+		return typecodes;
+	}
+
 	/** The typecodes {@link #typecodesOf} reads, of a package's types, from its routines' arguments (#451). */
 	public Map<String, String> typecodesFromArguments(String owner, String packageName, Collection<String> types) {
 		Map<String, String> typecodes = new HashMap<>();
