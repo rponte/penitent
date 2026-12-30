@@ -106,16 +106,62 @@ jobs:
             maven-build-${{ matrix.artifact }}-${{ matrix.version || 'bom' }}-
             maven-build-
 
-      # the same command as on a developer's machine: the build pins its own locale and time zone. One Oracle for
-      # the whole job: each module's tests reuse the container the first one started, instead of starting their own,
-      # which on 19c took a minute and a half each time; OracleUnderTest drops what the previous module left (#294).
-      # The runner goes away with the container
+      # the tests in two tracks at once, on one Oracle (#713): the core's, and spring's, the starter's and the mocks',
+      # which need only the core's jar, installed first, and waited for the core's tests, 7 of a job's 16 minutes on
+      # the 19c Autonomous Database. Each module's OracleUnderTest drops only what its own tests left, and the
+      # instance-wide classes, which change the database for every session, run alone after. One Oracle for the
+      # whole job: the second track reuses the container the first one started, once started, instead of starting its
+      # own, which on 19c takes a minute and a half (#294); the runner goes away with it. The two Maven builds share
+      # the local repository, with the resolver's file locks for what they download at once. Each track's log is in
+      # its own group, after it ends, and their times are in the job's summary. The build pins its own locale and time
+      # zone, as on a developer's machine
       - env:
           TESTCONTAINERS_REUSE_ENABLE: true
-        run: >-
-          ./mvnw -B verify -Doracle.jdbc.artifact=${{ matrix.artifact }}
-          ${{ matrix.version && format('-Doracle.jdbc.version={0}', matrix.version) || '' }}
-          ${{ matrix.image && format('-Doracle.database.image={0}', matrix.image) || '' }}
+          ARTIFACT: ${{ matrix.artifact }}
+          VERSION: ${{ matrix.version }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          # each exit code is kept and checked at the end, so that both tracks run to their end and log it
+          set +e
+          args=(-B "-Doracle.jdbc.artifact=$ARTIFACT")
+          [ -n "$VERSION" ] && args+=("-Doracle.jdbc.version=$VERSION")
+          [ -n "$IMAGE" ] && args+=("-Doracle.database.image=$IMAGE")
+          locks=(-Daether.syncContext.named.factory=file-lock -Daether.syncContext.named.nameMapper=file-gav)
+          ./mvnw "${args[@]}" install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true || exit 1
+
+          track() { # name, then Maven's arguments: the log in <name>.log, the exit code and the seconds it took after
+            local name=$1 start=$SECONDS; shift
+            ./mvnw "${args[@]}" "${locks[@]}" "$@" > "$name.log" 2>&1
+            echo "$? $((SECONDS - start))" > "$name.result"
+          }
+          track core verify -pl penitent-core -DexcludedGroups=instance-wide &
+          core=$!
+          until grep -qE 'started in PT|Reusing existing container' core.log 2>/dev/null || ! kill -0 "$core" 2>/dev/null; do
+            sleep 2
+          done
+          track others verify -pl penitent-spring,penitent-spring-boot-starter,penitent-test &
+          wait
+          for name in core others; do
+            echo "::group::$name"; cat "$name.log"; echo "::endgroup::"
+          done
+          start=$SECONDS
+          ./mvnw "${args[@]}" verify -pl penitent-core -Dgroups=instance-wide
+          wide=$?
+
+          read core_code core_time < core.result
+          read others_code others_time < others.result
+          {
+            echo "| Track | Result | Time |"
+            echo "|---|---|---|"
+            echo "| core, but instance-wide | $core_code | ${core_time} s |"
+            echo "| spring, starter, test | $others_code | ${others_time} s |"
+            echo "| core's instance-wide, after | $wide | $((SECONDS - start)) s |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$core_code" -eq 0 ] && [ "$others_code" -eq 0 ] && [ "$wide" -eq 0 ]
+
+      # the library's snapshot, installed for the second track, stays out of the Maven cache this job may save
+      - if: always()
+        run: rm -rf ~/.m2/repository/io/github/rponte/penitent*
 
       - if: failure()
         uses: actions/upload-artifact@v7
