@@ -19,6 +19,18 @@
 -- Synonyms are not enabled otherwise: an object type, a table or a materialized view using one of the schema's private
 -- synonyms, a common pattern, makes ENABLE EDITIONS FOR SYNONYM fail the same way. A test that applies a script with a
 -- synonym, in a schema whose synonyms are not editioned, is refused with what to do.
+--
+-- For Oracle 12.1 and later. Oracle 11.2, which has no ENABLE EDITIONS FOR, takes penitent-mock-admin-11g.sql: this
+-- script refuses it first, and its next block does not compile there, so nothing is changed.
+
+BEGIN
+    IF DBMS_DB_VERSION.VERSION < 12 THEN
+        RAISE_APPLICATION_ERROR(-20998, 'penitent-mock-admin.sql is for Oracle 12.1 and later, and this database is'
+                || ' Oracle ' || DBMS_DB_VERSION.VERSION || '.' || DBMS_DB_VERSION.RELEASE || ', legacy, which has no'
+                || ' ENABLE EDITIONS FOR: apply penitent-mock-admin-11g.sql instead. Nothing was changed.');
+    END IF;
+END;
+/
 
 DECLARE
     -- the schema, as the dictionary names it
@@ -149,6 +161,8 @@ BEGIN
     enable_editions('VIEW');
     enable_editions('FUNCTION');
     enable_editions('PROCEDURE');
+    -- in the block, so that a refusal above changes nothing
+    EXECUTE IMMEDIATE 'GRANT CREATE ANY EDITION, DROP ANY EDITION TO ${schema}';
     DBMS_APPLICATION_INFO.SET_MODULE(NULL, NULL);
 EXCEPTION
     WHEN OTHERS THEN
@@ -156,5 +170,3 @@ EXCEPTION
         RAISE;
 END;
 /
-
-GRANT CREATE ANY EDITION, DROP ANY EDITION TO ${schema};

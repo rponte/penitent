@@ -53,7 +53,10 @@ class ApplyScriptSynonymTest {
 				"GRANT CONNECT, RESOURCE, CREATE VIEW, CREATE SYNONYM TO " + SCHEMA);
 		pool = TestDatabase.newPool(SCHEMA);
 		PlsqlMocks.prepare(TestDatabase.adminPool(), pool, SCHEMA);
-		oracle.executeAsAdmin("ALTER USER " + SCHEMA + " ENABLE EDITIONS FOR SYNONYM");
+		// Oracle 11.2, legacy, has no FOR, and editions synonyms with everything else (#454)
+		if (oracle.majorVersion() >= 12) {
+			oracle.executeAsAdmin("ALTER USER " + SCHEMA + " ENABLE EDITIONS FOR SYNONYM");
+		}
 		TestDatabase.execute(pool,
 				"CREATE PACKAGE real_rates AS FUNCTION rate RETURN NUMBER; END real_rates;",
 				"CREATE PACKAGE BODY real_rates AS FUNCTION rate RETURN NUMBER IS BEGIN RETURN 1; END; END real_rates;",

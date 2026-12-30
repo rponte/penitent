@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -32,7 +34,8 @@ import io.github.rponte.penitent.PlsqlPackages;
  * so {@code prepare} enables editions for synonyms too, when they are what stands in the way; anything else it
  * refuses, before changing the schema, naming each object and what to do.
  *
- * <p>Each test has a schema of its own, as {@code ENABLE EDITIONS} cannot be undone.
+ * <p>Each test has a schema of its own, as {@code ENABLE EDITIONS} cannot be undone. From Oracle 12.1 on: Oracle 11.2,
+ * legacy, has a script of its own, in {@link PrepareEditions11gTest}.
  */
 class PrepareEditionsTest {
 
@@ -41,10 +44,36 @@ class PrepareEditionsTest {
 	/** The pools of the schemas a test created, closed after it, so that their sessions do not pile up (#418). */
 	private static final List<HikariDataSource> POOLS = new ArrayList<>();
 
+	@BeforeAll
+	static void fromOracle12c() {
+		Assumptions.assumeTrue(TestDatabase.oracle().majorVersion() >= 12, "Oracle 11.2 has a script of its own");
+	}
+
 	@AfterEach
 	void closePools() {
+		closeSchemaPools();
+	}
+
+	static void closeSchemaPools() {
 		POOLS.forEach(HikariDataSource::close);
 		POOLS.clear();
+	}
+
+	@Test
+	@DisplayName("penitent-mock-admin-11g.sql, Oracle 11.2's, refused on a later version before any change, naming the"
+			+ " script to apply")
+	void the_11g_script_refused() {
+		Schema schema = Schema.create();
+		schema.execute("CREATE PACKAGE rates_pkg AS FUNCTION rate RETURN NUMBER; END rates_pkg;");
+
+		assertThatThrownBy(() -> io.github.rponte.penitent.mock.internal.Scripts.apply(
+				io.github.rponte.penitent.mock.internal.Scripts.ADMIN_11G, TestDatabase.adminPool(), schema.name))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageStartingWith("penitent-mock-admin-11g.sql is for Oracle 11.2 only")
+				.hasMessageContaining("apply penitent-mock-admin.sql instead")
+				.hasMessageContaining("Nothing was changed");
+		assertThat(schema.editionedTypes()).isEmpty();
+		assertThat(schema.list("SELECT privilege FROM user_sys_privs WHERE privilege LIKE '% EDITION'")).isEmpty();
 	}
 
 	@PlsqlPackage("RATES_PKG")
@@ -248,11 +277,12 @@ class PrepareEditionsTest {
 	}
 
 	/** A schema of the test's own, created by the administrator, with its pool. */
-	private record Schema(String name, HikariDataSource pool) {
+	record Schema(String name, HikariDataSource pool) {
 
 		static Schema create() {
 			TestDatabase.pool();
-			String name = "PENITENT_IT_MOCKS_PREP_" + SCHEMAS.incrementAndGet() + "_" + System.nanoTime() % 100_000;
+			// within the 30 bytes of a name on Oracle 11.2 (#454)
+			String name = "PENITENT_IT_MOCKS_P" + SCHEMAS.incrementAndGet() + "_" + System.nanoTime() % 100_000;
 			OracleUnderTest oracle = TestDatabase.oracle();
 			oracle.executeAsAdmin(
 					"CREATE USER " + name + " IDENTIFIED BY \"" + OracleUnderTest.PASSWORD + "\" QUOTA UNLIMITED ON "

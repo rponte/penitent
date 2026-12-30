@@ -136,6 +136,15 @@ abstract class OracleUnderTest {
 		}
 	}
 
+	/** The database's major version, as 11 for Oracle 11.2. */
+	int majorVersion() {
+		try (Connection connection = admin()) {
+			return connection.getMetaData().getDatabaseMajorVersion();
+		} catch (SQLException e) {
+			throw new IllegalStateException("failed to read the version of the test database", e);
+		}
+	}
+
 	/** The tablespace a new user's tables go to, for its quota. */
 	String defaultTablespace() {
 		try (Connection connection = admin();

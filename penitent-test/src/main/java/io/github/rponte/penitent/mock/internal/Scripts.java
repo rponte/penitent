@@ -19,6 +19,8 @@ import javax.sql.DataSource;
 public final class Scripts {
 
 	public static final String ADMIN = "penitent-mock-admin.sql";
+	/** The admin script of Oracle 11.2, legacy, which has no ENABLE EDITIONS FOR (#454). */
+	public static final String ADMIN_11G = "penitent-mock-admin-11g.sql";
 	public static final String SCHEMA = "penitent-mock-schema.sql";
 
 	/** The name is already used (ORA-00955): the script ran before. */
@@ -39,6 +41,15 @@ public final class Scripts {
 		String text = start < 0 ? message : message.substring(start + "ORA-20998: ".length());
 		int stack = text.indexOf("\nORA-06512");
 		return stack < 0 ? text.strip() : text.substring(0, stack).strip();
+	}
+
+	/** The admin script for the database of {@code dataSource}. */
+	public static String adminFor(DataSource dataSource) {
+		try (Connection connection = dataSource.getConnection()) {
+			return EditionedTypes.adminScript(connection);
+		} catch (SQLException e) {
+			throw new IllegalStateException("failed to read the database's version: " + e.getMessage(), e);
+		}
 	}
 
 	public static void apply(String script, DataSource dataSource, String schema) {

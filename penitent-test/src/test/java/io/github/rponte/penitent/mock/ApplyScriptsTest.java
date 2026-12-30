@@ -125,6 +125,9 @@ class ApplyScriptsTest {
 	@Test
 	@DisplayName("a type the schema does not edition is refused before running, with what a DBA has to run")
 	void type_not_editioned() {
+		// Oracle 11.2, legacy, editions every editionable type, synonyms too (#454)
+		org.junit.jupiter.api.Assumptions.assumeTrue(TestDatabase.oracle().majorVersion() >= 12,
+				"Oracle 11.2 editions every editionable type");
 		assertThatThrownBy(() -> mocks.applyScriptText("CREATE OR REPLACE SYNONYM items FOR freight_item;"))
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessageContaining("SYNONYM")

@@ -303,7 +303,9 @@ class PlsqlMocksLifecycleTest {
 					.hasMessageContaining("editions are not enabled for PENITENT_IT_MOCKS_UNPREPARED")
 					.hasMessageContaining("CREATE ANY EDITION")
 					.hasMessageContaining("PENITENT_MOCK")
-					.hasMessageContaining("penitent-mock-admin.sql")
+					// Oracle 11.2, legacy, has an admin script of its own (#454)
+					.hasMessageContaining(TestDatabase.oracle().majorVersion() < 12 ? "penitent-mock-admin-11g.sql"
+							: "penitent-mock-admin.sql")
 					.hasMessageContaining("penitent-mock-schema.sql");
 		}
 	}
