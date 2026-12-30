@@ -56,6 +56,12 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 	record Inner(String code, BigDecimal qty) {
 	}
 
+	record Pair(BigDecimal n, String s) {
+	}
+
+	record Keyed(Long id, Map<Integer, BigDecimal> seen, Map<Integer, Pair> lines) {
+	}
+
 	record Point(BigDecimal x, LocalDateTime stamp, List<String> names) {
 	}
 
@@ -123,6 +129,20 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 		@PlsqlRoutine("ECHO_POINTS") List<Point> points(List<Point> p);
 
 		@PlsqlRoutine("ECHO_SPOT") Spot spot(Spot p);
+
+		@PlsqlRoutine("ECHO_IB_NUMS") Map<Integer, BigDecimal> ibNumbers(Map<Integer, BigDecimal> p);
+
+		@PlsqlRoutine("ECHO_IB_NUMS") List<BigDecimal> ibNumbersAsList(List<BigDecimal> p);
+
+		@PlsqlRoutine("ECHO_IB_NAMES") Map<String, BigDecimal> ibNames(Map<String, BigDecimal> p);
+
+		@PlsqlRoutine("IB_WIDE_COUNT") BigDecimal ibWideCount(Map<String, BigDecimal> p);
+
+		@PlsqlRoutine("IB_CLOBS_COUNT") BigDecimal ibClobsCount(Map<Integer, String> p);
+
+		@PlsqlRoutine("ECHO_KEYED") Keyed keyed(Keyed p);
+
+		@PlsqlRoutine("ADD_IB") void addIb(PlsqlOut<Map<Integer, BigDecimal>> p);
 	}
 
 	interface Blocks {
@@ -190,7 +210,15 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 				+ " PROCEDURE grow(p IN OUT holder_t);"
 				+ " TYPE points_t IS TABLE OF cfo_point_t; FUNCTION echo_points(p points_t) RETURN points_t;"
 				+ " TYPE spot_t IS RECORD (id NUMBER, point cfo_point_t, tags tags_t);"
-				+ " FUNCTION echo_spot(p spot_t) RETURN spot_t; END;");
+				+ " FUNCTION echo_spot(p spot_t) RETURN spot_t;"
+				+ " TYPE ib_nums_t IS TABLE OF NUMBER INDEX BY PLS_INTEGER; TYPE ib_names_t IS TABLE OF NUMBER INDEX BY"
+				+ " VARCHAR2(5); TYPE ib_wide_t IS TABLE OF NUMBER INDEX BY VARCHAR2(32767);"
+				+ " TYPE ib_clobs_t IS TABLE OF CLOB INDEX BY PLS_INTEGER; TYPE ib_pair_t IS RECORD (n NUMBER, s VARCHAR2(10));"
+				+ " TYPE ib_lines_t IS TABLE OF ib_pair_t INDEX BY PLS_INTEGER; TYPE keyed_t IS RECORD (id NUMBER, seen ib_nums_t, lines ib_lines_t);"
+				+ " FUNCTION echo_ib_nums(p ib_nums_t) RETURN ib_nums_t; FUNCTION echo_ib_names(p ib_names_t)"
+				+ " RETURN ib_names_t; FUNCTION ib_wide_count(p ib_wide_t) RETURN NUMBER;"
+				+ " FUNCTION ib_clobs_count(p ib_clobs_t) RETURN NUMBER; FUNCTION echo_keyed(p keyed_t) RETURN keyed_t;"
+				+ " PROCEDURE add_ib(p IN OUT ib_nums_t); END;");
 		body.append(" FUNCTION echo_matrix(p matrix_t) RETURN matrix_t IS BEGIN RETURN p; END;"
 				+ " FUNCTION echo_holder(p holder_t) RETURN holder_t IS BEGIN RETURN p; END;"
 				+ " FUNCTION echo_holders(p holders_t) RETURN holders_t IS BEGIN RETURN p; END;"
@@ -198,7 +226,13 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 				+ " p.tags.EXTEND; p.tags(p.tags.LAST) := 'grown'; p.names := NULL;"
 				+ " p.grid.EXTEND; p.grid(p.grid.LAST) := nums_t(7, 8); END;"
 				+ " FUNCTION echo_points(p points_t) RETURN points_t IS BEGIN RETURN p; END;"
-				+ " FUNCTION echo_spot(p spot_t) RETURN spot_t IS BEGIN RETURN p; END; END;");
+				+ " FUNCTION echo_spot(p spot_t) RETURN spot_t IS BEGIN RETURN p; END;"
+				+ " FUNCTION echo_ib_nums(p ib_nums_t) RETURN ib_nums_t IS BEGIN RETURN p; END;"
+				+ " FUNCTION echo_ib_names(p ib_names_t) RETURN ib_names_t IS BEGIN RETURN p; END;"
+				+ " FUNCTION ib_wide_count(p ib_wide_t) RETURN NUMBER IS BEGIN RETURN p.COUNT; END;"
+				+ " FUNCTION ib_clobs_count(p ib_clobs_t) RETURN NUMBER IS BEGIN RETURN p.COUNT; END;"
+				+ " FUNCTION echo_keyed(p keyed_t) RETURN keyed_t IS BEGIN RETURN p; END;"
+				+ " PROCEDURE add_ib(p IN OUT ib_nums_t) IS BEGIN p(-7) := p.COUNT; END; END;");
 		execute("CREATE OR REPLACE TYPE cfo_names_t AS TABLE OF VARCHAR2(20)",
 				"CREATE OR REPLACE TYPE cfo_point_t AS OBJECT (x NUMBER, stamp DATE, names cfo_names_t)",
 				spec.toString(), body.toString());
@@ -433,6 +467,64 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 	void collection_of_records_with_collections() {
 		List<Holder> holders = of(holder(1), new Holder(2L, null, List.of(), null), holder(3));
 		assertThat(lists().holders(holders)).isEqualTo(holders);
+	}
+
+	@Test
+	@DisplayName("an INDEX BY PLS_INTEGER at its keys, sparse and negative, both ways, as a List from 1 too, and IN OUT")
+	void index_by_numbers() {
+		Map<Integer, BigDecimal> sparse = new java.util.LinkedHashMap<>();
+		sparse.put(-5, BigDecimal.ONE);
+		sparse.put(3, null);
+		sparse.put(1_000_000, BigDecimal.TEN);
+		assertThat(lists().ibNumbers(sparse)).containsExactlyEntriesOf(sparse);
+		assertThat(lists().ibNumbers(Map.of())).isEmpty();
+		assertThat(lists().ibNumbersAsList(List.of(BigDecimal.ONE, BigDecimal.TEN)))
+				.containsExactly(BigDecimal.ONE, BigDecimal.TEN);
+
+		PlsqlOut<Map<Integer, BigDecimal>> inOut = PlsqlOut.of(Map.of(2, BigDecimal.ONE));
+		lists().addIb(inOut);
+		assertThat(inOut.get()).containsExactly(Map.entry(-7, BigDecimal.ONE), Map.entry(2, BigDecimal.ONE));
+	}
+
+	@Test
+	@DisplayName("an INDEX BY VARCHAR2 at its keys, in Oracle's order; a key longer than it declares, or above the"
+			+ " 4,000 bytes of its list, refused, naming it")
+	void index_by_texts() {
+		Map<String, BigDecimal> named = new java.util.LinkedHashMap<>();
+		named.put("b", BigDecimal.ONE);
+		named.put("a", null);
+		named.put("ç", BigDecimal.TEN);
+		java.util.List<Map.Entry<String, BigDecimal>> ordered = new java.util.ArrayList<>(List.of(
+				Map.entry("b", BigDecimal.ONE), Map.entry("ç", BigDecimal.TEN)));
+		ordered.add(0, new java.util.AbstractMap.SimpleEntry<>("a", null));
+		assertThat(lists().ibNames(named).entrySet()).containsExactlyElementsOf(ordered);
+
+		assertThatThrownBy(() -> lists().ibNames(Map.of("toolong", BigDecimal.ONE)))
+				.isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("is INDEX BY VARCHAR2(5), and the key 'toolong' does not fit it");
+		assertThat(lists().ibWideCount(Map.of("x".repeat(4000), BigDecimal.ONE))).isEqualByComparingTo("1");
+		assertThatThrownBy(() -> lists().ibWideCount(Map.of("x".repeat(4001), BigDecimal.ONE)))
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("a key of 4001 bytes")
+				.hasMessageContaining("keys of at most 4,000 bytes");
+	}
+
+	@Test
+	@DisplayName("a RECORD with INDEX BY fields, of numbers and of RECORDs, both ways")
+	void index_by_in_a_record() {
+		Map<Integer, Pair> lines = new java.util.LinkedHashMap<>();
+		lines.put(-1, new Pair(BigDecimal.ONE, "one"));
+		lines.put(9, new Pair(null, null));
+		Keyed keyed = new Keyed(1L, Map.of(-3, BigDecimal.ONE), lines);
+		assertThat(lists().keyed(keyed)).isEqualTo(keyed);
+		Keyed empty = new Keyed(2L, Map.of(), Map.of());
+		assertThat(lists().keyed(empty)).isEqualTo(empty);
+	}
+
+	@Test
+	@DisplayName("an INDEX BY of CLOB refused, naming it: no list holds a LOB")
+	void index_by_refused() {
+		assertThatThrownBy(() -> lists().ibClobsCount(Map.of(1, "x"))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("CFO_PKG.IB_CLOBS_T's element is CLOB, which no list holds");
 	}
 
 	private static Point point(int x) {

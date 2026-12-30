@@ -171,6 +171,7 @@ class IndexByKeysSendTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("called directly, the keys carried by the driver, a Map's both ways (#643): no block around the call")
 	void called_directly() {
+		assumePackageTypesBound();
 		List<String> sql = new CopyOnWriteArrayList<>();
 		Keys recorded = PlsqlPackages.create(Keys.class, recording(DATA_SOURCE, sql));
 

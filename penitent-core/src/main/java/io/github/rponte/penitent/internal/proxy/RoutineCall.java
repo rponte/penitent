@@ -541,9 +541,8 @@ final class RoutineCall {
 			Connection connection) {
 		// an INDEX BY VARCHAR2's go through a block, as numbers, whatever the driver (#227)
 		boolean byText = collection.indexBy() != null && collection.indexBy().contains("CHAR");
-		// a package's TABLE OF and VARRAY go through lists on 11.2, as numbers too (#452)
-		boolean listed = collection.inPackage() && collection.indexBy() == null
-				&& !Session.of(connection).driver().bindsPackageTypes();
+		// a package's collections go through lists on 11.2, as numbers too (#452, #679)
+		boolean listed = collection.inPackage() && !Session.of(connection).driver().bindsPackageTypes();
 		if (collection.holdsBooleans() && !byText && !listed) {
 			Session.of(connection).driver().requireBooleanElementsSent(parameter, collection.innermost().bindName());
 		}
@@ -718,7 +717,9 @@ final class RoutineCall {
 			}
 			io.github.rponte.penitent.internal.convert.CollectionType collection = types.collectionType(argument,
 					routine.schema(), connection);
-			if (collection.indexBy() == null || !collection.indexBy().contains("CHAR")) {
+			if (collection.indexBy() == null || !collection.indexBy().contains("CHAR")
+					|| !Session.of(connection).driver().bindsPackageTypes()) {
+				// on Oracle 11.2, through lists the driver binds, as any type a package declares (#679)
 				continue;
 			}
 			io.github.rponte.penitent.internal.driver.IndexByText.Values values = collection.scalar() == null ? null
@@ -759,7 +760,8 @@ final class RoutineCall {
 						+ routine.qualifiedName();
 				carriers.put(argument.position(), io.github.rponte.penitent.internal.binding.TypeBinding
 						.recordCarrierOf(types.descriptions(), types.dictionary(connection), type, what));
-			} else if (argument.isCollection() && !argument.isIndexBy()) {
+			} else if (argument.isCollection()) {
+				// an INDEX BY too, at its keys (#679)
 				io.github.rponte.penitent.internal.convert.CollectionType collection = types.collectionType(argument,
 						routine.schema(), connection);
 				if (!collection.inPackage()) {

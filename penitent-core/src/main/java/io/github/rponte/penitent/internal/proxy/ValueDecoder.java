@@ -132,11 +132,28 @@ final class ValueDecoder {
 
 		if (slot instanceof CallPlan.RoutineSlot listed
 				&& listed.carrier() instanceof io.github.rponte.penitent.internal.driver.CollectionLists lists) {
-			// a collection a package declares on 11.2, read back through lists the driver binds (#452)
-			Object[] raw = (Object[]) lists.read(statement, position);
+			// a collection a package declares on 11.2, read back through lists the driver binds (#452), an INDEX BY's
+			// with its keys, in Oracle's order (#679)
+			io.github.rponte.penitent.internal.binding.LocalArray taken =
+					(io.github.rponte.penitent.internal.binding.LocalArray) lists.taken(statement, position);
+			Object[] raw = taken == null ? null : (Object[]) taken.getArray();
 			received(log, slot, raw);
-			return raw == null ? null
-					: readerOf(listed.arrays(), type, javaElement, applied, target.literals()).read(raw, connection);
+			if (raw == null) {
+				return null;
+			}
+			Object read = readerOf(listed.arrays(), type, javaElement, applied, target.literals()).read(raw, connection);
+			if (!keyed) {
+				return read;
+			}
+			List<?> values = (List<?>) read;
+			java.util.Map<Object, Object> map = java.util.SortedMap.class.isAssignableFrom(target.type())
+					? new java.util.TreeMap<>()
+					: new java.util.LinkedHashMap<>(raw.length * 2);
+			Object[] keys = taken.keys();
+			for (int i = 0; i < raw.length; i++) {
+				map.put(keys[i], values.get(i));
+			}
+			return map;
 		}
 		Array array = (Array) statement.getObject(position);
 		if (array == null) {

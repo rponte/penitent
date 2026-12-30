@@ -384,6 +384,16 @@ final class PlanRun {
 		return sqlType;
 	}
 
+	/**
+	 * Whether {@code argument} is an {@code INDEX BY VARCHAR2} a carrier sends, by its keys and values (#227), or
+	 * through lists on Oracle 11.2 (#679).
+	 */
+	private static boolean textKeyed(CallPlan.RoutineSlot argument) {
+		return argument.carrier() instanceof io.github.rponte.penitent.internal.driver.IndexByText
+				|| argument.carrier() instanceof io.github.rponte.penitent.internal.driver.CollectionLists lists
+						&& lists.keyedByText();
+	}
+
 	/** Binds {@code value} to {@code parameter}, and returns it as bound. */
 	private Object bindValue(CallableStatement statement, int position, Object value, CallPlan.RoutineSlot argument,
 			PlsqlBoolean literals, RoutineMetadata routine, Connection connection, Session session, CallListener log)
@@ -395,8 +405,7 @@ final class PlanRun {
 			// empty one, which is what NULL is for an INDEX BY in PL/SQL
 			value = value == null ? java.util.Map.of() : value;
 			// an INDEX BY VARCHAR2's keys, Strings, are checked as they are written (#227)
-			if (value instanceof java.util.Map<?, ?> map
-					&& !(argument.carrier() instanceof io.github.rponte.penitent.internal.driver.IndexByText)) {
+			if (value instanceof java.util.Map<?, ?> map && !textKeyed(argument)) {
 				ValueEncoder.requireIntegerKeys(map, parameter.name() + " of " + routine.qualifiedName());
 			}
 		}
@@ -409,7 +418,7 @@ final class PlanRun {
 						connection);
 		} catch (ScalarCodec.ConversionException e) {
 			// an INDEX BY VARCHAR2's key or value, said with the argument it is (#227)
-			if (argument.carrier() instanceof io.github.rponte.penitent.internal.driver.IndexByText) {
+			if (textKeyed(argument)) {
 				throw new PlsqlMappingException(parameter.name() + " of " + routine.qualifiedName() + ": "
 						+ e.getMessage(), e);
 			}

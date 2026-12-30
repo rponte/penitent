@@ -136,6 +136,7 @@ class DocsReleaseTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a package collection of an evolved type refused, naming the field; ignored, the call goes")
 	void evolved_collection() {
+		assumePackageTypesBound();
 		Notices notices = PlsqlPackages.create(Notices.class, DATA_SOURCE);
 		assertThatThrownBy(() -> notices.sent(new Notices.Notice("Shipped", Map.of())))
 				.isInstanceOf(PlsqlMappingException.class)

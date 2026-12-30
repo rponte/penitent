@@ -61,6 +61,7 @@ class IndexByLobsTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("sent with its keys, a CLOB beyond 32 KB, a NULL one and a BLOB, on every version")
 	void sent() {
+		assumePackageTypesBound();
 		assertThat(lobs.seenTexts(texts())).isEqualTo("3: -5=1 7=- 42=40000 ");
 		assertThat(lobs.seenBytes(Map.of(3, new byte[] { 1, 2, (byte) 255 }))).isEqualTo("1: 3=0102FF ");
 	}
@@ -85,6 +86,7 @@ class IndexByLobsTest extends OracleIntegrationTest {
 	@DisplayName("read before 18c, which frees the LOBs first: said with why, with its keys and as a list, an OBJECT's,"
 			+ " an OUT")
 	void read_before_18c() {
+		assumePackageTypesBound();
 		if (DATABASE_MAJOR_VERSION >= 18) {
 			return;
 		}
