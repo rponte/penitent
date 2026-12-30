@@ -755,11 +755,10 @@ final class RoutineCall {
 						|| type.kind() == io.github.rponte.penitent.internal.convert.CompositeType.Kind.OBJECT) {
 					continue;
 				}
-				List<io.github.rponte.penitent.internal.driver.RecordFields.Field> fields =
-						io.github.rponte.penitent.internal.binding.TypeBinding.fieldsOf(types.descriptions(),
-								types.dictionary(connection), type);
-				carriers.put(argument.position(), new io.github.rponte.penitent.internal.driver.RecordFields(
-						type.qualifiedBindName(), type.qualifiedBindName(), fields));
+				String what = (argument.isReturnValue() ? "the return value" : argument.name()) + " of "
+						+ routine.qualifiedName();
+				carriers.put(argument.position(), io.github.rponte.penitent.internal.binding.TypeBinding
+						.recordCarrierOf(types.descriptions(), types.dictionary(connection), type, what));
 			} else if (argument.isCollection() && !argument.isIndexBy()) {
 				io.github.rponte.penitent.internal.convert.CollectionType collection = types.collectionType(argument,
 						routine.schema(), connection);

@@ -235,7 +235,7 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void rich_record() {
 		assertCost(RecordAndRowtypeTest.Composites.class, s -> s.echoRichRecord(new RecordAndRowtypeTest.RichRecord(1L,
 				new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE), new RecordAndRowtypeTest.Address("A", 1),
-				List.of("a"), List.of("b"))), before18c(11, 9), before18c(14, 11));
+				List.of("a"), List.of("b"))), byVersion(16, 11, 9), byVersion(19, 14, 11));
 	}
 
 	@Test

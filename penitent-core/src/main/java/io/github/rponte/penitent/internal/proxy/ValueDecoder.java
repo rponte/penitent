@@ -42,9 +42,13 @@ final class ValueDecoder {
 
 		if (argument.isStruct()) {
 			// field by field where the driver binds no type a package declares (#452)
-			Struct struct = slot instanceof CallPlan.RoutineSlot carried
-					&& carried.carrier() instanceof io.github.rponte.penitent.internal.driver.RecordFields fields
-							? fields.read(statement, position)
+			// field by field, or through lists holding a collection, where the driver binds no type a package declares
+			io.github.rponte.penitent.internal.driver.Carrier carrier = slot instanceof CallPlan.RoutineSlot carried
+					? carried.carrier() : null;
+			Struct struct = carrier instanceof io.github.rponte.penitent.internal.driver.RecordFields fields
+					? fields.read(statement, position)
+					: carrier instanceof io.github.rponte.penitent.internal.driver.CollectionLists lists
+							? (Struct) lists.read(statement, position)
 							: (Struct) statement.getObject(position);
 			received(log, slot, struct);
 			return struct == null ? null
@@ -129,7 +133,7 @@ final class ValueDecoder {
 		if (slot instanceof CallPlan.RoutineSlot listed
 				&& listed.carrier() instanceof io.github.rponte.penitent.internal.driver.CollectionLists lists) {
 			// a collection a package declares on 11.2, read back through lists the driver binds (#452)
-			Object[] raw = lists.read(statement, position);
+			Object[] raw = (Object[]) lists.read(statement, position);
 			received(log, slot, raw);
 			return raw == null ? null
 					: readerOf(listed.arrays(), type, javaElement, applied, target.literals()).read(raw, connection);

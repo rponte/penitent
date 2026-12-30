@@ -56,6 +56,15 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 	record Inner(String code, BigDecimal qty) {
 	}
 
+	record Point(BigDecimal x, LocalDateTime stamp, List<String> names) {
+	}
+
+	record Spot(Long id, Point point, List<String> tags) {
+	}
+
+	record Holder(Long id, List<String> tags, List<String> names, List<List<BigDecimal>> grid) {
+	}
+
 	record Line(Long id, Boolean flag, LocalDateTime stamp, ZonedDateTime zoned, byte[] bytes, Inner inner) {
 	}
 
@@ -102,6 +111,18 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 		@PlsqlRoutine("LONG_TEXTS") List<String> longTexts(int length);
 
 		@PlsqlRoutine("ECHO_CLOBS") List<String> clobs(List<String> p);
+
+		@PlsqlRoutine("ECHO_MATRIX") List<List<BigDecimal>> matrix(List<List<BigDecimal>> p);
+
+		@PlsqlRoutine("ECHO_HOLDER") Holder holder(Holder p);
+
+		@PlsqlRoutine("ECHO_HOLDERS") List<Holder> holders(List<Holder> p);
+
+		@PlsqlRoutine("GROW") void grow(PlsqlOut<Holder> p);
+
+		@PlsqlRoutine("ECHO_POINTS") List<Point> points(List<Point> p);
+
+		@PlsqlRoutine("ECHO_SPOT") Spot spot(Spot p);
 	}
 
 	interface Blocks {
@@ -148,7 +169,7 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 				+ " PROCEDURE bump(p IN OUT lines_t);"
 				+ " FUNCTION sparse RETURN nums_t;"
 				+ " FUNCTION count_of(p nums_t) RETURN NUMBER;"
-				+ " FUNCTION long_texts(n PLS_INTEGER) RETURN texts_t; END;");
+				+ " FUNCTION long_texts(n PLS_INTEGER) RETURN texts_t;");
 		body.append(" FUNCTION echo_vnums(p vnums_t) RETURN vnums_t IS BEGIN RETURN p; END;"
 				+ " FUNCTION echo_lines(p lines_t) RETURN lines_t IS BEGIN RETURN p; END;"
 				+ " PROCEDURE give(n PLS_INTEGER, p OUT nums_t) IS BEGIN IF n >= 0 THEN p := nums_t();"
@@ -160,8 +181,27 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 				+ " FUNCTION count_of(p nums_t) RETURN NUMBER IS BEGIN RETURN CASE WHEN p IS NULL THEN -1"
 				+ " ELSE p.COUNT END; END;"
 				+ " FUNCTION long_texts(n PLS_INTEGER) RETURN texts_t IS BEGIN"
-				+ " RETURN texts_t('short', RPAD('x', n, 'x')); END; END;");
-		execute(spec.toString(), body.toString());
+				+ " RETURN texts_t('short', RPAD('x', n, 'x')); END;");
+		spec.append(" TYPE matrix_t IS TABLE OF nums_t; FUNCTION echo_matrix(p matrix_t) RETURN matrix_t;"
+				+ " TYPE tags_t IS TABLE OF VARCHAR2(20);"
+				+ " TYPE holder_t IS RECORD (id NUMBER, tags tags_t, names cfo_names_t, grid matrix_t);"
+				+ " TYPE holders_t IS TABLE OF holder_t;"
+				+ " FUNCTION echo_holder(p holder_t) RETURN holder_t; FUNCTION echo_holders(p holders_t) RETURN holders_t;"
+				+ " PROCEDURE grow(p IN OUT holder_t);"
+				+ " TYPE points_t IS TABLE OF cfo_point_t; FUNCTION echo_points(p points_t) RETURN points_t;"
+				+ " TYPE spot_t IS RECORD (id NUMBER, point cfo_point_t, tags tags_t);"
+				+ " FUNCTION echo_spot(p spot_t) RETURN spot_t; END;");
+		body.append(" FUNCTION echo_matrix(p matrix_t) RETURN matrix_t IS BEGIN RETURN p; END;"
+				+ " FUNCTION echo_holder(p holder_t) RETURN holder_t IS BEGIN RETURN p; END;"
+				+ " FUNCTION echo_holders(p holders_t) RETURN holders_t IS BEGIN RETURN p; END;"
+				+ " PROCEDURE grow(p IN OUT holder_t) IS BEGIN p.id := p.id + 1; IF p.tags IS NULL THEN p.tags := tags_t(); END IF;"
+				+ " p.tags.EXTEND; p.tags(p.tags.LAST) := 'grown'; p.names := NULL;"
+				+ " p.grid.EXTEND; p.grid(p.grid.LAST) := nums_t(7, 8); END;"
+				+ " FUNCTION echo_points(p points_t) RETURN points_t IS BEGIN RETURN p; END;"
+				+ " FUNCTION echo_spot(p spot_t) RETURN spot_t IS BEGIN RETURN p; END; END;");
+		execute("CREATE OR REPLACE TYPE cfo_names_t AS TABLE OF VARCHAR2(20)",
+				"CREATE OR REPLACE TYPE cfo_point_t AS OBJECT (x NUMBER, stamp DATE, names cfo_names_t)",
+				spec.toString(), body.toString());
 		try (Connection c = DATA_SOURCE.getConnection(); Statement s = c.createStatement();
 				java.sql.ResultSet errors = s.executeQuery("SELECT type || ' ' || line || ': ' || text FROM user_errors"
 						+ " WHERE name = 'CFO_PKG'")) {
@@ -175,7 +215,7 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 
 	@AfterAll
 	static void drop() throws SQLException {
-		execute("DROP PACKAGE cfo_pkg");
+		execute("DROP PACKAGE cfo_pkg", "DROP TYPE cfo_point_t", "DROP TYPE cfo_names_t");
 		if (pool != null) {
 			pool.close();
 		}
@@ -354,6 +394,73 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 		assertThat(inOut.get().get(1).id()).isEqualTo(99L);
 	}
 
+	private static List<BigDecimal> numbers(int... values) {
+		return Arrays.stream(values).mapToObj(BigDecimal::valueOf).toList();
+	}
+
+	@Test
+	@DisplayName("a TABLE OF TABLE OF: inner NULL and empty ones kept apart, in order")
+	void collection_of_collections() {
+		List<List<BigDecimal>> matrix = of(numbers(1, 2), null, List.of(), numbers(3), Arrays.asList((BigDecimal) null));
+		assertThat(lists().matrix(matrix)).isEqualTo(matrix);
+		assertThat(lists().matrix(List.of())).isEmpty();
+		assertThat(lists().matrix(null)).isNull();
+	}
+
+	private static Holder holder(long id) {
+		return new Holder(id, of("a", null, "c"), of("x", "y"), of(numbers(1), null, List.of()));
+	}
+
+	@Test
+	@DisplayName("a RECORD with collection fields, a package's, a schema's and a TABLE OF TABLE OF, both ways, NULL"
+			+ " and empty ones apart, and as an IN OUT that grows them")
+	void record_with_collections() {
+		assertThat(lists().holder(holder(1))).isEqualTo(holder(1));
+		Holder empties = new Holder(2L, List.of(), List.of(), List.of());
+		assertThat(lists().holder(empties)).isEqualTo(empties);
+		Holder nulls = new Holder(3L, null, null, null);
+		assertThat(lists().holder(nulls)).isEqualTo(nulls);
+		assertThat(lists().holder(null)).isEqualTo(new Holder(null, null, null, null));
+
+		PlsqlOut<Holder> inOut = PlsqlOut.of(holder(5));
+		lists().grow(inOut);
+		assertThat(inOut.get()).isEqualTo(new Holder(6L, of("a", null, "c", "grown"), null,
+				of(numbers(1), null, List.of(), numbers(7, 8))));
+	}
+
+	@Test
+	@DisplayName("a TABLE OF RECORD with collection fields, each element's its own")
+	void collection_of_records_with_collections() {
+		List<Holder> holders = of(holder(1), new Holder(2L, null, List.of(), null), holder(3));
+		assertThat(lists().holders(holders)).isEqualTo(holders);
+	}
+
+	private static Point point(int x) {
+		return new Point(BigDecimal.valueOf(x), BEFORE_CHRIST, of("n" + x, null));
+	}
+
+	@Test
+	@DisplayName("an OBJECT by its attributes, a schema collection among them: in a package's TABLE OF, NULL ones kept"
+			+ " apart, and in a RECORD with a collection")
+	void objects() {
+		List<Point> points = of(point(1), null, new Point(null, null, null), new Point(BigDecimal.TEN, null, List.of()));
+		assertThat(lists().points(points)).isEqualTo(points);
+		Spot spot = new Spot(1L, point(2), of("t"));
+		assertThat(lists().spot(spot)).isEqualTo(spot);
+		Spot without = new Spot(2L, null, null);
+		assertThat(lists().spot(without)).isEqualTo(without);
+	}
+
+	@Test
+	@DisplayName("refused: more than 32,767 values at one level, counted across the elements")
+	void limit_counted_across_elements() {
+		List<BigDecimal> half = Collections.nCopies(20000, BigDecimal.ONE);
+		assertThatThrownBy(() -> lists().matrix(of(half, half))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("holds 40000 values of one kind at one level");
+		List<BigDecimal> fits = Collections.nCopies(16000, BigDecimal.ONE);
+		assertThat(lists().matrix(of(fits, fits))).hasSize(2);
+	}
+
 	@Test
 	@DisplayName("refused, naming it: a text above 4,000 bytes, sent and read; a RAW above 2,000; over 32,767"
 			+ " elements; a CLOB element")
@@ -361,15 +468,15 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 		assertThatThrownBy(() -> lists().texts(of("a".repeat(4001)))).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("P of").hasMessageContaining("4001 bytes");
 		assertThatThrownBy(() -> lists().longTexts(4001)).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("the return value of").hasMessageContaining("its element 2");
+				.hasMessageContaining("the return value of").hasMessageContaining("does not fit the list");
 		assertThat(lists().longTexts(4000)).containsExactly("short", "x".repeat(4000));
 		assertThatThrownBy(() -> lists().raws(of(new byte[2001]))).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("2001 bytes");
 		assertThatThrownBy(() -> lists().numbers(Collections.nCopies(32768, BigDecimal.ONE)))
-				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("32768 elements");
+				.isInstanceOf(PlsqlMappingException.class).hasMessageContaining("holds 32768 values");
 		assertThat(lists().countOf(Collections.nCopies(32767, BigDecimal.ONE))).isEqualByComparingTo("32767");
 		assertThatThrownBy(() -> lists().clobs(of("a"))).isInstanceOf(PlsqlMappingException.class)
-				.hasMessageContaining("its element is CLOB, which no list holds");
+				.hasMessageContaining("CFO_PKG.CLOBS_T's element is CLOB, which no list holds");
 	}
 
 	@Test

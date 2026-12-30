@@ -1019,65 +1019,99 @@ public final class TypeBinding {
 
 	/**
 	 * The carrier of {@code collection}, a {@code TABLE OF} or a {@code VARRAY} a package declares, where the driver
-	 * binds no such type, Oracle 11.2 (#452): its elements through lists the driver binds, a RECORD's by its fields.
-	 * Refused, naming the element or the field, if one is of a type no list holds: a {@code LOB}, an OBJECT, a
-	 * collection, and what a RECORD cannot carry field by field.
+	 * binds no such type, Oracle 11.2 (#452): through lists the driver binds, its elements whole, a RECORD's by its
+	 * fields, a collection's by its count and its own elements, at any depth. Refused, naming where, if it holds what
+	 * no list holds: a {@code LOB}, an OBJECT, an {@code INDEX BY}, a cursor's {@code %ROWTYPE}.
 	 *
 	 * @param type the collection, as PL/SQL declares a variable of it
 	 * @param what the argument, as {@code P_VALUE of OWNER.PKG.F}
 	 */
 	public static io.github.rponte.penitent.internal.driver.CollectionLists listsOf(TypeDescriptions types,
 			Dictionary dictionary, CollectionType collection, String type, String what) {
-		String shown = what + " is " + collection.bindName().replace("\"", "") + ", a collection a package declares,"
-				+ " which Oracle 11.2's driver does not bind, and Penitent sends through lists the driver binds (#452):";
-		String wayOut = "; declare it with a type of the schema, CREATE TYPE ... AS TABLE OF, which the driver binds";
-		OracleScalar scalar = collection.scalar();
-		if (scalar != null) {
+		io.github.rponte.penitent.internal.driver.CollectionLists.Node node = nodeOf(types, dictionary, collection,
+				collection.bindName().replace("\"", ""));
+		io.github.rponte.penitent.internal.driver.CollectionLists.Unheld unheld =
+				io.github.rponte.penitent.internal.driver.CollectionLists.unheld(node);
+		if (unheld != null) {
+			throw new PlsqlMappingException(what + " is " + collection.bindName().replace("\"", "") + ", a collection"
+					+ " a package declares, which Oracle 11.2's driver does not bind, and Penitent sends through lists"
+					+ " the driver binds (#452): " + unheld.what() + ", which no list holds; declare it with a type of"
+					+ " the schema, CREATE TYPE ... AS TABLE OF, which the driver binds");
+		}
+		return new io.github.rponte.penitent.internal.driver.CollectionLists(type, node, what);
+	}
+
+	/**
+	 * The carrier of {@code type}, a RECORD or a {@code %ROWTYPE}, where the driver binds no type a package declares,
+	 * Oracle 11.2 (#452): field by field, or, holding a collection, through lists the driver binds, as a collection is.
+	 */
+	public static io.github.rponte.penitent.internal.driver.BlockCarrier recordCarrierOf(TypeDescriptions types,
+			Dictionary dictionary, CompositeType type, String what) {
+		io.github.rponte.penitent.internal.driver.CollectionLists.Node node = nodeOf(types, dictionary, type,
+				type.qualifiedBindName().replace("\"", ""));
+		if (!io.github.rponte.penitent.internal.driver.CollectionLists.holdsCollection(node)) {
+			return new io.github.rponte.penitent.internal.driver.RecordFields(type.qualifiedBindName(),
+					type.qualifiedBindName(), fieldsOf(types, dictionary, type));
+		}
+		io.github.rponte.penitent.internal.driver.CollectionLists.Unheld unheld =
+				io.github.rponte.penitent.internal.driver.CollectionLists.unheld(node);
+		if (unheld != null) {
+			throw new PlsqlMappingException(what + " is " + type.qualifiedBindName().replace("\"", "") + ", which"
+					+ " Oracle 11.2's driver does not bind, and Penitent sends through lists the driver binds, as it"
+					+ " holds a collection (#452): " + unheld.what() + ", which no list holds");
+		}
+		return new io.github.rponte.penitent.internal.driver.CollectionLists(type.qualifiedBindName(), node, what);
+	}
+
+	/** {@code description}, at {@code path}, as the lists carry it. */
+	private static io.github.rponte.penitent.internal.driver.CollectionLists.Node nodeOf(TypeDescriptions types,
+			Dictionary dictionary, OracleTypeDescription description, String path) {
+		if (description instanceof OracleScalar scalar) {
 			Integer sqlType = fieldSqlTypeOf(scalar);
 			io.github.rponte.penitent.internal.driver.CollectionLists.Kind kind = sqlType == null ? null
 					: io.github.rponte.penitent.internal.driver.CollectionLists.Kind.of(sqlType, scalar.isBoolean());
-			if (kind == null) {
-				throw new PlsqlMappingException(shown + " its element is " + scalar.type() + ", which no list holds"
-						+ wayOut);
+			return kind == null
+					? new io.github.rponte.penitent.internal.driver.CollectionLists.Unheld(path + " is " + scalar.type())
+					: new io.github.rponte.penitent.internal.driver.CollectionLists.Scalar(kind);
+		}
+		if (description instanceof CollectionType collection) {
+			if (collection.indexBy() != null) {
+				return new io.github.rponte.penitent.internal.driver.CollectionLists.Unheld(path + " is an INDEX BY, "
+						+ collection.bindName().replace("\"", ""));
 			}
-			return new io.github.rponte.penitent.internal.driver.CollectionLists(type, kind, what);
+			OracleTypeDescription element = collection.scalar() != null ? collection.scalar()
+					: collection.compositeElement() != null ? collection.compositeElement()
+					: collection.collectionElement();
+			return new io.github.rponte.penitent.internal.driver.CollectionLists.Collection(collection.bindName(),
+					nodeOf(types, dictionary, element, path + "'s element"));
 		}
-		CompositeType composite = collection.compositeElement();
-		if (composite == null || composite.kind() == CompositeType.Kind.OBJECT || composite.isCursorRowtype()) {
-			throw new PlsqlMappingException(shown + " its element is " + collection.elementTypeName() + ", "
-					+ (composite == null ? "a collection"
-							: composite.isCursorRowtype() ? "a cursor's %ROWTYPE" : "an OBJECT")
-					+ ", which no list holds" + wayOut);
+		CompositeType composite = (CompositeType) description;
+		if (composite.isCursorRowtype()) {
+			return new io.github.rponte.penitent.internal.driver.CollectionLists.Unheld(path + " is a cursor's"
+					+ " %ROWTYPE");
 		}
-		List<io.github.rponte.penitent.internal.driver.RecordFields.Field> fields = fieldsOf(types, dictionary,
-				composite);
-		String unheld = unheldField(fields, "");
-		if (unheld != null) {
-			throw new PlsqlMappingException(shown + " its element is " + composite.qualifiedBindName().replace("\"", "")
-					+ ", whose field " + unheld + ", which no list holds" + wayOut);
-		}
-		return new io.github.rponte.penitent.internal.driver.CollectionLists(type,
-				new io.github.rponte.penitent.internal.driver.CollectionLists.Shape(composite.qualifiedBindName(),
-						fields),
-				what);
-	}
-
-	/** The first of {@code fields}, at any depth, that no list holds, named with its type; or {@code null}. */
-	private static String unheldField(List<io.github.rponte.penitent.internal.driver.RecordFields.Field> fields,
-			String path) {
-		for (io.github.rponte.penitent.internal.driver.RecordFields.Field field : fields) {
-			String name = path + field.name().replace("\"", "");
-			if (field.fields() != null) {
-				String nested = unheldField(field.fields(), name + ".");
-				if (nested != null) {
-					return nested;
-				}
-			} else if (io.github.rponte.penitent.internal.driver.CollectionLists.Kind.of(field.sqlType(),
-					field.flag()) == null) {
-				return name + " is " + field.type();
+		List<String> names = new java.util.ArrayList<>();
+		List<io.github.rponte.penitent.internal.driver.CollectionLists.Node> fields = new java.util.ArrayList<>();
+		for (Dictionary.Attribute attribute : types.composite(composite, dictionary).attributes()) {
+			names.add("\"" + attribute.name().replace("\"", "\"\"") + "\"");
+			String field = path + "." + attribute.name();
+			if (attribute.isRef() || attribute.isXmlType()) {
+				fields.add(new io.github.rponte.penitent.internal.driver.CollectionLists.Unheld(field + " is "
+						+ (attribute.isRef() ? "a REF" : "an XMLTYPE")));
+				continue;
 			}
+			fields.add(nodeOf(types, dictionary, descriptionOf(types, dictionary, composite.schema(),
+					attribute.typePackage(), attribute.typeOwner(), attribute.typeName(),
+					new OracleScalar(attribute.typeName(), null, attribute.precision(), attribute.scale(),
+							attribute.length(), attribute.charUsed())),
+					field));
 		}
-		return null;
+		// an OBJECT by its attributes, made with its attribute-value constructor where it is not NULL
+		return composite.kind() == CompositeType.Kind.OBJECT
+				? new io.github.rponte.penitent.internal.driver.CollectionLists.ObjectType(
+						composite.qualifiedBindName(), names, fields)
+				: new io.github.rponte.penitent.internal.driver.CollectionLists.Record(composite.qualifiedBindName(),
+						names, fields);
 	}
 
 	/**
