@@ -541,7 +541,10 @@ final class RoutineCall {
 			Connection connection) {
 		// an INDEX BY VARCHAR2's go through a block, as numbers, whatever the driver (#227)
 		boolean byText = collection.indexBy() != null && collection.indexBy().contains("CHAR");
-		if (collection.holdsBooleans() && !byText) {
+		// a package's TABLE OF and VARRAY go through lists on 11.2, as numbers too (#452)
+		boolean listed = collection.inPackage() && collection.indexBy() == null
+				&& !Session.of(connection).driver().bindsPackageTypes();
+		if (collection.holdsBooleans() && !byText && !listed) {
 			Session.of(connection).driver().requireBooleanElementsSent(parameter, collection.innermost().bindName());
 		}
 	}
@@ -689,8 +692,8 @@ final class RoutineCall {
 		DriverProfile profile = session.driver();
 		CallPlan plan = plans.of(method, routine, profile, p -> {
 			Carriers carriers = Carriers.of(p).byText(byTextOf(routine, args.length, expectsResult, connection))
-					.records(p.bindsPackageTypes() ? java.util.Map.of()
-							: recordsOf(routine, args.length, expectsResult, connection));
+					.packageTypes(p.bindsPackageTypes() ? java.util.Map.of()
+							: packageTypesOf(routine, args.length, expectsResult, connection));
 			return CallPlan.of(method, routine, routine.statementLayout(args.length, expectsResult, carriers),
 					types.converters(), carriers);
 		});
@@ -733,30 +736,42 @@ final class RoutineCall {
 	}
 
 	/**
-	 * The carriers of {@code routine}'s RECORD and {@code %ROWTYPE} arguments, at their positions in the dictionary, a
-	 * return value's 0, where the driver binds no type a package declares (#452): each sent and read field by field, or
-	 * refused, naming the field it cannot carry so.
+	 * The carriers of {@code routine}'s arguments of types a package declares, at their positions in the dictionary, a
+	 * return value's 0, where the driver binds no such type (#452): a RECORD and a {@code %ROWTYPE} sent and read field
+	 * by field, a {@code TABLE OF} and a {@code VARRAY} through lists the driver binds; or refused, naming what they
+	 * cannot carry.
 	 */
-	private java.util.Map<Integer, io.github.rponte.penitent.internal.driver.RecordFields> recordsOf(
+	private java.util.Map<Integer, io.github.rponte.penitent.internal.driver.BlockCarrier> packageTypesOf(
 			RoutineMetadata routine, int given, boolean expectsResult, Connection connection) {
-		java.util.Map<Integer, io.github.rponte.penitent.internal.driver.RecordFields> carriers = new java.util.HashMap<>();
+		java.util.Map<Integer, io.github.rponte.penitent.internal.driver.BlockCarrier> carriers = new java.util.HashMap<>();
 		List<Argument> arguments = new java.util.ArrayList<>(routine.parameters().subList(0, given));
 		if (expectsResult) {
 			routine.returnValue().ifPresent(arguments::add);
 		}
 		for (Argument argument : arguments) {
-			if (!argument.isStruct()) {
-				continue;
+			if (argument.isStruct()) {
+				io.github.rponte.penitent.internal.convert.CompositeType type = argument.compositeType(routine.schema());
+				if (type == null
+						|| type.kind() == io.github.rponte.penitent.internal.convert.CompositeType.Kind.OBJECT) {
+					continue;
+				}
+				List<io.github.rponte.penitent.internal.driver.RecordFields.Field> fields =
+						io.github.rponte.penitent.internal.binding.TypeBinding.fieldsOf(types.descriptions(),
+								types.dictionary(connection), type);
+				carriers.put(argument.position(), new io.github.rponte.penitent.internal.driver.RecordFields(
+						type.qualifiedBindName(), type.qualifiedBindName(), fields));
+			} else if (argument.isCollection() && !argument.isIndexBy()) {
+				io.github.rponte.penitent.internal.convert.CollectionType collection = types.collectionType(argument,
+						routine.schema(), connection);
+				if (!collection.inPackage()) {
+					continue;
+				}
+				String what = (argument.isReturnValue() ? "the return value" : argument.name()) + " of "
+						+ routine.qualifiedName();
+				carriers.put(argument.position(),
+						io.github.rponte.penitent.internal.binding.TypeBinding.listsOf(types.descriptions(),
+								types.dictionary(connection), collection, argument.collectionBindName(), what));
 			}
-			io.github.rponte.penitent.internal.convert.CompositeType type = argument.compositeType(routine.schema());
-			if (type == null || type.kind() == io.github.rponte.penitent.internal.convert.CompositeType.Kind.OBJECT) {
-				continue;
-			}
-			List<io.github.rponte.penitent.internal.driver.RecordFields.Field> fields =
-					io.github.rponte.penitent.internal.binding.TypeBinding.fieldsOf(types.descriptions(),
-							types.dictionary(connection), type);
-			carriers.put(argument.position(), new io.github.rponte.penitent.internal.driver.RecordFields(
-					type.qualifiedBindName(), type.qualifiedBindName(), fields));
 		}
 		return carriers;
 	}

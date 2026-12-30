@@ -113,6 +113,7 @@ class DriverAddressingTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a TABLE OF RECORD comes back as an Array of Struct, the element addressed by PACKAGE.RECORD")
 	void collection_of_records_returned() throws SQLException {
+		assumePackageTypesBound();
 		Array echo = call("ECHO_RECORDS", Types.ARRAY, PACKAGE + ".MINI_ITEM_LIST",
 				connection -> records(connection, 10, 32));
 
@@ -125,6 +126,7 @@ class DriverAddressingTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a TABLE OF %ROWTYPE comes back as an Array of Struct, the element carrying the suffix")
 	void collection_of_rowtypes_returned() throws SQLException {
+		assumePackageTypesBound();
 		Array echo = call("ECHO_ROWTYPES", Types.ARRAY, PACKAGE + ".ITEM_LIST",
 				connection -> rowtypes(connection, 10, 32));
 
@@ -139,6 +141,7 @@ class DriverAddressingTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a TABLE OF RECORD goes in as an IN parameter, with its values intact")
 	void collection_of_records_as_parameter() throws SQLException {
+		assumePackageTypesBound();
 		Array echo = call("ECHO_RECORDS", Types.ARRAY, PACKAGE + ".MINI_ITEM_LIST",
 				connection -> records(connection, 10, 32));
 
@@ -148,6 +151,7 @@ class DriverAddressingTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a TABLE OF %ROWTYPE goes in as an IN parameter, with its values intact")
 	void collection_of_rowtypes_as_parameter() throws SQLException {
+		assumePackageTypesBound();
 		Array echo = call("ECHO_ROWTYPES", Types.ARRAY, PACKAGE + ".ITEM_LIST",
 				connection -> rowtypes(connection, 10, 32));
 

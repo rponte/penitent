@@ -75,6 +75,7 @@ class LobCollectionsTest extends OracleIntegrationTest {
 	@DisplayName("a TABLE OF CLOB, of NCLOB and of BLOB as an IN, short, empty, NULL and above 32 KB, an NCLOB's with"
 			+ " characters beyond the database's character set")
 	void parameters() {
+		assumePackageTypesBound();
 		// an empty text is an empty LOB, apart from NULL, as for a LOB attribute
 		List<String> texts = Arrays.asList("42", "", null, LONG_TEXT);
 		assertThat(lobs.echoClobs(texts)).isEqualTo(texts);

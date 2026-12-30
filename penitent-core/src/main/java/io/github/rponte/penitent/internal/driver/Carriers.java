@@ -13,14 +13,17 @@ public final class Carriers {
 	private final DriverProfile profile;
 	/** The carriers of the {@code INDEX BY VARCHAR2} arguments, by their position in the dictionary (#227). */
 	private final java.util.Map<Integer, IndexByText> byText;
-	/** The carriers of the RECORD and {@code %ROWTYPE} arguments on 11.2, by their position in the dictionary (#452). */
-	private final java.util.Map<Integer, RecordFields> records;
+	/**
+	 * The carriers of the arguments of types a package declares on 11.2, a RECORD, a {@code %ROWTYPE}, a
+	 * {@code TABLE OF} or a {@code VARRAY}, by their position in the dictionary (#452).
+	 */
+	private final java.util.Map<Integer, BlockCarrier> packageTypes;
 
 	private Carriers(DriverProfile profile, java.util.Map<Integer, IndexByText> byText,
-			java.util.Map<Integer, RecordFields> records) {
+			java.util.Map<Integer, BlockCarrier> packageTypes) {
 		this.profile = profile;
 		this.byText = byText;
-		this.records = records;
+		this.packageTypes = packageTypes;
 	}
 
 	public static Carriers of(DriverProfile profile) {
@@ -32,14 +35,15 @@ public final class Carriers {
 	 * value's 0, which the plan resolves from each collection's description (#227).
 	 */
 	public Carriers byText(java.util.Map<Integer, IndexByText> carriers) {
-		return new Carriers(profile, java.util.Map.copyOf(carriers), records);
+		return new Carriers(profile, java.util.Map.copyOf(carriers), packageTypes);
 	}
 
 	/**
-	 * These carriers, and the RECORD and {@code %ROWTYPE} arguments' at their positions in the dictionary, a return
-	 * value's 0, where the driver binds no type a package declares (#452).
+	 * These carriers, and the arguments' of types a package declares, a RECORD, a {@code %ROWTYPE}, a {@code TABLE OF}
+	 * or a {@code VARRAY}, at their positions in the dictionary, a return value's 0, where the driver binds no such
+	 * type (#452).
 	 */
-	public Carriers records(java.util.Map<Integer, RecordFields> carriers) {
+	public Carriers packageTypes(java.util.Map<Integer, ? extends BlockCarrier> carriers) {
 		return new Carriers(profile, byText, java.util.Map.copyOf(carriers));
 	}
 
@@ -49,9 +53,9 @@ public final class Carriers {
 		if (text != null && argument.isIndexBy()) {
 			return Optional.of(text);
 		}
-		RecordFields record = records.get(argument.position());
-		if (record != null && argument.isStruct()) {
-			return Optional.of(record);
+		BlockCarrier packaged = packageTypes.get(argument.position());
+		if (packaged != null && (argument.isStruct() || argument.isCollection())) {
+			return Optional.of(packaged);
 		}
 		// beside an INDEX BY VARCHAR2, whose block branches before the call, JSON goes as text: a JSON output bound after
 		// a branch fails with ORA-00600 on 21c and 23ai, 23.9, with drivers 21 and 23; 26ai runs it (#315, #227)

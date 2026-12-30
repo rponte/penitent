@@ -123,6 +123,7 @@ class LongRawCompositeTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a collection of LONG RAW read, as a return value and an OUT, with a NULL element: works")
 	void a_collection_read() {
+		assumePackageTypesBound();
 		ReadList read = pkg(ReadList.class);
 		List<byte[]> list = read.listOf();
 		assertThat(list).hasSize(2);

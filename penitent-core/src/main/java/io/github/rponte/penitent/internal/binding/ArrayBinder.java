@@ -119,7 +119,9 @@ public final class ArrayBinder {
 		if (type.indexBy() != null && type.indexBy().contains("CHAR")) {
 			return byText(value, literals, session, connection, asOutput);
 		}
-		if (!asOutput && booleans) {
+		boolean listed = type.inPackage() && type.indexBy() == null && !session.driver().bindsPackageTypes();
+		// held in lists, which send a BOOLEAN as a number, whatever the driver (#452)
+		if (!asOutput && booleans && !listed) {
 			session.driver().requireBooleanElementsSent(null, bindName);
 		}
 		java.util.Map<?, ?> keyed = type.indexBy() != null && value instanceof java.util.Map<?, ?> map ? map : null;
@@ -131,6 +133,11 @@ public final class ArrayBinder {
 		UnaryOperator<Object> encoding = encodingOf.apply(literals);
 		for (int i = 0; i < elements.length; i++) {
 			encoded[i] = element.write(elements[i], i, where, literals, encoding, session, connection, asOutput);
+		}
+		if (listed) {
+			// held in Java where the driver binds no type a package declares, Oracle 11.2, and sent through lists the
+			// driver binds by the call's block (#452)
+			return new LocalArray(bindName, encoded);
 		}
 		String name = TypeNameIntegration.collectionNameOf(connection, bindName);
 		if (type.indexBy() == null) {
