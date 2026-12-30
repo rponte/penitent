@@ -176,11 +176,9 @@ class PackageTypesFromArgumentsTest extends OracleIntegrationTest {
 			differences.add(type + ": " + views + " / " + arguments);
 			return;
 		}
-		if (views.indexBy() == null ? arguments.indexBy() != null
-				: !Dictionary.UNKNOWN_KEY.equals(arguments.indexBy())) {
+		// an INDEX BY's key, which PL/SQL tells where the arguments do not (#679)
+		if (!java.util.Objects.equals(views.indexBy(), arguments.indexBy())) {
 			differences.add(type + " index by: " + views.indexBy() + " / " + arguments.indexBy());
-		} else if (views.indexBy() != null) {
-			gaps.add(type + " INDEX BY " + views.indexBy());
 		}
 		Element v = views.element();
 		Element a = arguments.element();
