@@ -72,6 +72,13 @@ class ExactRowtypeTest {
 	@DisplayName("a stub returns one and sets one as OUT, its scale and fraction whole")
 	void returned_and_out() {
 		ExactArgs mock = mocks.mock(ExactArgs.class);
+		if (legacy()) {
+			// Oracle 11.2's dictionary does not tell a cursor's %ROWTYPE: the core refuses it (#687)
+			assertThatThrownBy(() -> when(mock.rowOf(BigDecimal.ONE)).thenReturn(new Amount(new BigDecimal("1.55"), PLACED)))
+					.isInstanceOf(io.github.rponte.penitent.exception.PlsqlMappingException.class)
+					.hasMessageContaining("Oracle 11.2's dictionary says neither of which table, view or cursor");
+			return;
+		}
 		when(mock.rowOf(BigDecimal.ONE)).thenReturn(new Amount(new BigDecimal("1.55"), PLACED));
 		doNothing().when(mock).loadRow(eq(new BigDecimal("2")), out(new Amount(new BigDecimal("2.25"), PLACED)));
 
@@ -88,6 +95,12 @@ class ExactRowtypeTest {
 	@DisplayName("a stub matches one by its exact value, and verify counts it")
 	void matched_by_value() {
 		ExactArgs mock = mocks.mock(ExactArgs.class);
+		if (legacy()) {
+			// Oracle 11.2's dictionary does not tell a cursor's %ROWTYPE, a RECORD to the mocks, matched with any() (#687)
+			assertThatThrownBy(() -> when(mock.takesRow(new Amount(new BigDecimal("1.55"), PLACED))).thenReturn(BigDecimal.ONE))
+					.hasMessageContaining("P_ROW is of PL/SQL RECORD, which the mocks match with any() only");
+			return;
+		}
 		when(mock.takesRow(new Amount(new BigDecimal("1.55"), PLACED))).thenReturn(BigDecimal.ONE);
 
 		assertThat(args.takesRow(new Amount(new BigDecimal("1.55"), PLACED))).isEqualByComparingTo("1");
@@ -97,5 +110,10 @@ class ExactRowtypeTest {
 					e -> assertThat(e.getCode()).isEqualTo(20999));
 		}
 		verify(mock).takesRow(new Amount(new BigDecimal("1.55"), PLACED));
+	}
+
+	/** Whether the database is Oracle 11.2, legacy, whose dictionary does not tell a cursor's %ROWTYPE (#687). */
+	private static boolean legacy() {
+		return TestDatabase.oracle().majorVersion() < 12;
 	}
 }

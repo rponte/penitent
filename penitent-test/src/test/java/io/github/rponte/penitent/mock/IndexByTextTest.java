@@ -212,10 +212,16 @@ class IndexByTextTest {
 					.hasMessageContaining("the return value of PENITENT_IT_MOCKS.FREIGHT_INDEX_BY_TEXT.NOTES_OF")
 					.hasMessageContaining("Oracle before 18c frees a LOB an INDEX BY holds");
 		}
-		// a null one makes no LOB, and goes on any version
+		// a null one makes no LOB, and goes on any version but Oracle 11.2, where the core refuses the call: no list of
+		// Oracle's holds a CLOB (#452)
 		Map<String, String> none = new LinkedHashMap<>();
 		none.put("SP", null);
 		when(mock.notesOf(BigDecimal.TEN)).thenReturn(none);
+		if (major() < 12) {
+			assertThatThrownBy(() -> freights.notesOf(BigDecimal.TEN)).isInstanceOf(PlsqlMappingException.class)
+					.hasMessageContaining("CLOB, which no list holds");
+			return;
+		}
 		assertThat(freights.notesOf(BigDecimal.TEN)).containsExactlyEntriesOf(none);
 	}
 
