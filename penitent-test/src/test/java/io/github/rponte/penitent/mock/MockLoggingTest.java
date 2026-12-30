@@ -113,8 +113,15 @@ class MockLoggingTest {
 		logger().setLevel(configured);
 	}
 
+	/**
+	 * The lines logged, as {@code LEVEL message}, but for those of a drop's transient errors, which the database answers
+	 * now and then and DropEditionRetryTest tests: a drop tried again after a deadlock, as 19c showed in the CI (#697),
+	 * and one that answered ORA-38802 though it removed the edition (#480).
+	 */
 	private List<String> lines() {
-		return events.list.stream().map(e -> e.getLevel() + " " + e.getFormattedMessage()).toList();
+		return events.list.stream().map(e -> e.getLevel() + " " + e.getFormattedMessage())
+				.filter(line -> !line.startsWith("WARN Retried drop ") && !line.startsWith("WARN Dropped despite "))
+				.toList();
 	}
 
 	@Test
