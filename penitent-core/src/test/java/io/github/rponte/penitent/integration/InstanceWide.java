@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Tag;
  * whose measurements another session's work would change, as the buffer gets that {@code V$SQL} counts, which a parse
  * after another session's DDL adds to (#713). The tests of another module, running on the same database at once,
  * would fail or measure wrong: such a run leaves them out, with {@code -DexcludedGroups=instance-wide}, and runs them
- * alone afterwards, with {@code -Dgroups=instance-wide}.
+ * alone before, with {@code -Dgroups=instance-wide}, on the database as the core's tests alone find it.
  */
 @Target({ ElementType.TYPE, ElementType.METHOD })
 @Retention(RetentionPolicy.RUNTIME)
