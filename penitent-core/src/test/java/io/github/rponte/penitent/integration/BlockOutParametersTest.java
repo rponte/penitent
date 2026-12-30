@@ -246,6 +246,7 @@ class BlockOutParametersTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("a PL/SQL BOOLEAN, IN OUT")
 		void plsql_boolean() {
+			assumePlsqlBooleanBound();
 			PlsqlOut<Boolean> value = PlsqlOut.of(true);
 			outputs.invertBoolean(value);
 			assertThat(value.get()).isFalse();

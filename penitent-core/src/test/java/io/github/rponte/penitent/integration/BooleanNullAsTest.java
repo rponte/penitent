@@ -209,6 +209,7 @@ class BooleanNullAsTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a block's BOOLEAN with nullAs alone stays a BOOLEAN, :result and a bind alike, as a routine's (#553)")
 	void block_boolean_with_null_as_alone() {
+		assumePlsqlBooleanBound();
 		Blocks blocks = PlsqlPackages.create(Blocks.class, DATA_SOURCE);
 		if (!nullBooleanOutputMisread()) {
 			// driver 23 reads a null BOOLEAN from a block as true or false before 23ai, which the library warns of: see

@@ -74,6 +74,7 @@ class NullBooleanOutputTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("driver 23 against a database before 23ai, JDBC by hand: a null BOOLEAN that comes back is not null")
 	void the_driver_misreads_the_null() throws java.sql.SQLException {
+		assumePlsqlBooleanBound();
 		assumeTrue(nullBooleanOutputMisread(), "only driver 23 or later against a database before 23ai");
 
 		try (java.sql.Connection c = DATA_SOURCE.getConnection();
@@ -99,6 +100,7 @@ class NullBooleanOutputTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("only a block's :result warns, once per method: a routine's return value and OUT read right")
 	void warns_once_per_method() {
+		assumePlsqlBooleanBound();
 		assumeTrue(nullBooleanOutputMisread(), "only driver 23 or later against a database before 23ai");
 
 		List<String> warnings = warnings(() -> {
@@ -118,6 +120,7 @@ class NullBooleanOutputTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a block's PlsqlOut of a BOOLEAN warns as its :result does, once per method (#552)")
 	void block_plsql_out_warns() {
+		assumePlsqlBooleanBound();
 		assumeTrue(nullBooleanOutputMisread(), "only driver 23 or later against a database before 23ai");
 
 		List<String> warnings = warnings(() -> {
@@ -133,6 +136,7 @@ class NullBooleanOutputTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a BOOLEAN that only goes in does not warn")
 	void boolean_in_does_not_warn() {
+		assumePlsqlBooleanBound();
 		assumeTrue(nullBooleanOutputMisread(), "only driver 23 or later against a database before 23ai");
 
 		assertThat(warnings(() -> pkg(Blocks.class).describe(null))).isEmpty();
