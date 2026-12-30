@@ -1359,6 +1359,8 @@ public final class MockSession implements RowTypes {
 		String key = BodyRewriter.callKey(routine);
 		// what each argument compared in Java takes, by its index in the recording
 		Map<Integer, Check> checks = new LinkedHashMap<>();
+		// what each argument compared by SQL, as its type, takes
+		List<Typed> typed = new ArrayList<>();
 		int calls;
 		String actual;
 		try (Connection connection = connection()) {
@@ -1368,7 +1370,7 @@ public final class MockSession implements RowTypes {
 					continue;
 				}
 				Matcher matcher = byParameter.get(parameter.name());
-				String recorded = recorded(parameter, index);
+				String recorded = recorded(parameter, Typed.COLUMN);
 				String serializer = serializers.get(parameter.name());
 				if (serializer != null) {
 					// recorded as {"v": json}, or {} for SQL NULL (see BodyRewriter.recordedComposite): the value
@@ -1392,7 +1394,8 @@ public final class MockSession implements RowTypes {
 									&& written.equals(leftOut == null ? json : stripped(connection, json, leftOut));
 						});
 					} else if (matcher instanceof Matcher.IsNull || matcher instanceof Matcher.Equal) {
-						sql.append(" AND NOT JSON_EXISTS(ARGS, '$[").append(index).append("].v')");
+						// SQL NULL, recorded as {}
+						checks.put(index, element -> compositeOf(element) == null);
 					}
 					index++;
 					continue;
@@ -1433,9 +1436,7 @@ public final class MockSession implements RowTypes {
 						String text = (String) expected.value();
 						checks.put(index, element -> text.equals(textOf(element)));
 					} else {
-						sql.append(" AND ").append(guarded(recorded)).append(" = ?");
-						guard(binds, key);
-						binds.add(expected::bind);
+						typed.add(new Typed(index, parameter, recorded + " = ?", expected));
 					}
 				} else if (recorded == null) {
 					// text, which only Java reads whole on every version: NULL is the JSON null
@@ -1443,23 +1444,23 @@ public final class MockSession implements RowTypes {
 						checks.put(index, element -> textOf(element) == null);
 					}
 				} else {
-					String check = matcher == null ? null : matcher.condition(guarded(recorded));
+					String check = matcher == null ? null : matcher.condition(recorded);
 					if (check != null) {
-						sql.append(" AND ").append(check);
-						guard(binds, key);
+						typed.add(new Typed(index, parameter, check, null));
 					}
 				}
 				index++;
 			}
-			try (PreparedStatement count = connection.prepareStatement((checks.isEmpty() ? "SELECT COUNT(*)"
-					: "SELECT ARGS") + sql)) {
+			boolean counted = checks.isEmpty() && typed.isEmpty();
+			try (PreparedStatement count = connection.prepareStatement((counted ? "SELECT COUNT(*)" : "SELECT ARGS")
+					+ sql)) {
 				count.setString(1, edition);
 				count.setString(2, key);
 				for (int i = 0; i < binds.size(); i++) {
 					binds.get(i).bind(count, i + 3);
 				}
 				try (ResultSet rows = count.executeQuery()) {
-					calls = checks.isEmpty() ? rows.next() ? rows.getInt(1) : 0 : matching(rows, checks);
+					calls = counted ? rows.next() ? rows.getInt(1) : 0 : matching(connection, rows, checks, typed);
 				}
 			}
 			actual = calls == times ? null : callsOf(connection, routine, invocation);
@@ -2293,24 +2294,24 @@ public final class MockSession implements RowTypes {
 			value = java.util.HexFormat.of().withUpperCase()
 					.formatHex(national.getBytes(java.nio.charset.StandardCharsets.UTF_16BE));
 		}
-		boolean text = recorded(parameter, 0) == null;
+		boolean text = recorded(parameter, Typed.COLUMN) == null;
 		return new Expected(text ? String.valueOf(value) : value, text, parameter.dataType());
 	}
 
 	/**
-	 * The SQL expression of a recorded argument read back as its type, from the text the mocked body wrote (see
-	 * {@link JsonText}), with the formats it wrote it in, so that it is compared as the database holds it (#348): a
-	 * number by {@code RETURNING NUMBER}; a date, a timestamp and a time zone by {@code TO_DATE},
-	 * {@code TO_TIMESTAMP} and {@code TO_TIMESTAMP_TZ}, a year BC included, an offset of zero written {@code Z}; a
-	 * {@code TIMESTAMP WITH LOCAL TIME ZONE} as one with a time zone, as it was written; an interval by
-	 * {@code TO_DSINTERVAL} and {@code TO_YMINTERVAL}, which read ISO 8601; a {@code BINARY_DOUBLE} or a
-	 * {@code BINARY_FLOAT} by {@code TO_BINARY_DOUBLE}, which reads {@code Nan} and {@code Inf}, its point the
-	 * session's. {@code JSON_VALUE} without {@code RETURNING} gives the text, on every version, where
-	 * {@code RETURNING} lacks a type before 19c, and gave a negative offset positive on 12.2. {@code null} for text,
-	 * bytes and booleans, which the recording keeps as text, compared in Java (see {@link #matching}).
+	 * The SQL expression of a recorded argument read back as its type, from {@code text}, the text the mocked body
+	 * wrote (see {@link JsonText}), which Java takes out of the recording and binds (see {@link #typedMatching}), with
+	 * the formats it wrote it in, so that it is compared as the database holds it (#348): a date, a timestamp and a time
+	 * zone by {@code TO_DATE}, {@code TO_TIMESTAMP} and {@code TO_TIMESTAMP_TZ}, a year BC included, an offset of zero
+	 * written {@code Z}; a {@code TIMESTAMP WITH LOCAL TIME ZONE} as one with a time zone, as it was written; an
+	 * interval by {@code TO_DSINTERVAL} and {@code TO_YMINTERVAL}, which read ISO 8601, from Oracle 11.2 on; a
+	 * {@code BINARY_DOUBLE} or a {@code BINARY_FLOAT} by {@code TO_BINARY_DOUBLE}, which reads {@code Nan} and
+	 * {@code Inf}, its point the session's; a number as itself, bound as a {@code BigDecimal}. Not through
+	 * {@code JSON_VALUE}, which Oracle 11.2 lacks, and which, on 12.2, read a number with a fraction as {@code NULL}
+	 * where the session's decimal separator is a comma (#707, #716). {@code null} for text, bytes and booleans, which
+	 * the recording keeps as text, compared in Java (see {@link #matching}).
 	 */
-	private static String recorded(RoutineMetadata.Argument parameter, int index) {
-		String text = "JSON_VALUE(ARGS, '$[" + index + "]')";
+	private static String recorded(RoutineMetadata.Argument parameter, String text) {
 		String type = parameter.dataType();
 		if (type.equals("DATE")) {
 			return "TO_DATE(" + text + ", 'SYYYY-MM-DD\"T\"HH24:MI:SS')";
@@ -2330,30 +2331,25 @@ public final class MockSession implements RowTypes {
 			return "TO_" + type + "(REPLACE(" + text + ", '.', TO_CHAR(0, 'FMD')))";
 		}
 		if (parameter.isNumeric()) {
-			return "JSON_VALUE(ARGS, '$[" + index + "]' RETURNING NUMBER)";
+			return text;
 		}
 		return null;
 	}
 
 	/**
-	 * {@code recorded}, a recorded argument read back as its type (see {@link #recorded}), converted only on the calls
-	 * of the routine verified, in the test's edition (#472). The table holds the calls of every routine of the test,
-	 * each argument as its own type wrote it, and Oracle promises no order for the conditions of a {@code WHERE}: by
-	 * the table's statistics, the optimizer may put the conversion before {@code ROUTINE = ?}, and then convert
-	 * another routine's argument, as {@code TO_DATE} of a number's {@code 24.9}, which raises {@code ORA-01840}. A
-	 * searched {@code CASE} never evaluates the expression of a condition that is not true, as Oracle documents its
-	 * short-circuit evaluation: on another routine's call the expression is {@code NULL}, and the call is left out by
-	 * the query's own {@code ROUTINE = ?}, even for {@code IS NULL}; a conversion that fails on the routine's own call
-	 * still raises. Its two binds, the edition and the routine's key, are added by {@link #guard}, in the same place.
+	 * An argument compared by SQL, as its type: its index in the recording, its parameter, and the condition on
+	 * {@link #COLUMN}, the text Java took out of the recording read back as the type (see {@link #recorded}), with the
+	 * value expected, bound, or {@code null} for a condition without one, as {@code IS NULL}.
 	 */
-	private static String guarded(String recorded) {
-		return "CASE WHEN EDITION_NAME = ? AND ROUTINE = ? THEN " + recorded + " END";
-	}
+	private record Typed(int index, RoutineMetadata.Argument parameter, String condition, Expected expected) {
 
-	/** Binds the edition and the routine's key of a {@link #guarded} expression, in its place among {@code binds}. */
-	private void guard(List<Bind> binds, String key) {
-		binds.add((statement, position) -> statement.setString(position, edition));
-		binds.add((statement, position) -> statement.setString(position, key));
+		/** The column the condition reads; numbered by {@link #typedMatching}, one for each argument. */
+		static final String COLUMN = "PENITENT_ARG";
+
+		/** Whether its text is bound as a number, which {@link #recorded} reads as itself. */
+		boolean number() {
+			return recorded(parameter, COLUMN).equals(COLUMN);
+		}
 	}
 
 	/** A value bound to a verification's query at its position. */
@@ -2377,8 +2373,9 @@ public final class MockSession implements RowTypes {
 	 * measured on 12.2.0.1. PL/SQL's {@code JSON_ARRAY_T.get_Clob} reads it, but gives it in the database's character
 	 * set, which may not hold it; Java reads the recording already, and compares without a conversion.
 	 */
-	private static int matching(ResultSet rows, Map<Integer, Check> checks) throws SQLException {
-		int count = 0;
+	private static int matching(Connection connection, ResultSet rows, Map<Integer, Check> checks, List<Typed> typed)
+			throws SQLException {
+		List<List<String>> kept = new ArrayList<>();
 		calls: while (rows.next()) {
 			List<String> elements = elements(rows.getString(1));
 			for (Map.Entry<Integer, Check> check : checks.entrySet()) {
@@ -2386,7 +2383,65 @@ public final class MockSession implements RowTypes {
 					continue calls;
 				}
 			}
-			count++;
+			kept.add(elements);
+		}
+		return typed.isEmpty() ? kept.size() : typedMatching(connection, kept, typed);
+	}
+
+	/** The calls of a query of {@link #typedMatching} at most, as each takes a bind for each argument compared. */
+	private static final int CALLS_PER_QUERY = 500;
+
+	/**
+	 * How many of {@code calls}, each the elements of a recording, take what {@code typed} asks, each argument read
+	 * back by SQL as its type, from its text, which Java took out of the recording: a text, as JSON wrote it,
+	 * unescaped; a number, a {@code BINARY_DOUBLE}'s too, as written (#707). In a query for each
+	 * {@value #CALLS_PER_QUERY} calls, which bind each call's texts as rows of {@code DUAL}, so that its cost does not
+	 * grow with a query for each call: measured on 11.2, 12.2 and 26ai, 5,000 calls in about 20 ms, past fetching them.
+	 * Measured as well, the 89 scalars {@code JsonTextTest} writes at their edges come back with the same
+	 * {@code DUMP} as through {@code JSON_VALUE}, under other NLS too, on 11.2, 12.2 and 26ai.
+	 */
+	private static int typedMatching(Connection connection, List<List<String>> calls, List<Typed> typed)
+			throws SQLException {
+		StringJoiner conditions = new StringJoiner(" AND ");
+		for (int i = 0; i < typed.size(); i++) {
+			conditions.add(typed.get(i).condition().replace(Typed.COLUMN, Typed.COLUMN + "_" + i));
+		}
+		int count = 0;
+		for (int from = 0; from < calls.size(); from += CALLS_PER_QUERY) {
+			List<List<String>> chunk = calls.subList(from, Math.min(calls.size(), from + CALLS_PER_QUERY));
+			StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM (");
+			for (int row = 0; row < chunk.size(); row++) {
+				sql.append(row == 0 ? "SELECT " : " UNION ALL SELECT ");
+				for (int i = 0; i < typed.size(); i++) {
+					sql.append(i == 0 ? "" : ", ").append("?").append(row == 0 ? " " + Typed.COLUMN + "_" + i : "");
+				}
+				sql.append(" FROM DUAL");
+			}
+			sql.append(") WHERE ").append(conditions);
+			try (PreparedStatement query = connection.prepareStatement(sql.toString())) {
+				int position = 1;
+				for (List<String> call : chunk) {
+					for (Typed each : typed) {
+						String element = call.get(each.index());
+						String text = element.equals("null") ? null
+								: element.startsWith("\"") ? (String) JsonCodec.document(element) : element;
+						if (each.number()) {
+							query.setBigDecimal(position++, text == null ? null : new java.math.BigDecimal(text));
+						} else {
+							query.setString(position++, text);
+						}
+					}
+				}
+				for (Typed each : typed) {
+					if (each.expected() != null) {
+						each.expected().bind(query, position++);
+					}
+				}
+				try (ResultSet rows = query.executeQuery()) {
+					rows.next();
+					count += rows.getInt(1);
+				}
+			}
 		}
 		return count;
 	}
