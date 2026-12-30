@@ -130,7 +130,7 @@ public final class EditionDataSource implements DataSource {
 	private static void changeEdition(Connection connection, String edition, boolean resets) throws SQLException {
 		execute(connection, "ALTER SESSION SET EDITION = " + edition);
 		if (resets) {
-			execute(connection, "BEGIN DBMS_SESSION.RESET_PACKAGE; END;");
+			execute(connection, "BEGIN SYS.DBMS_SESSION.RESET_PACKAGE; END;");
 		}
 	}
 

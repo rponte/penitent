@@ -14,7 +14,7 @@ import java.util.List;
  * family, both ways.
  *
  * <pre>{@code
- * DECLARE penitent_0 PKG.NUMBERS; penitent_0k DBMS_SQL.VARCHAR2A; penitent_0v DBMS_SQL.NUMBER_TABLE;
+ * DECLARE penitent_0 PKG.NUMBERS; penitent_0k SYS.DBMS_SQL.VARCHAR2A; penitent_0v SYS.DBMS_SQL.NUMBER_TABLE;
  *         penitent_0i PLS_INTEGER; penitent_0x VARCHAR2(32767);
  * BEGIN penitent_0k := ?; penitent_0v := ?; penitent_0i := penitent_0k.FIRST;
  * WHILE penitent_0i IS NOT NULL LOOP
@@ -169,7 +169,7 @@ public final class IndexByText implements BlockCarrier {
 			return switch (this) {
 				case FLAGS -> "(" + value + " = 1)";
 				case RAWS -> "HEXTORAW(" + value + ")";
-				case NATIONAL_TEXTS -> "UTL_I18N.RAW_TO_NCHAR(HEXTORAW(" + value + "), 'AL32UTF8')";
+				case NATIONAL_TEXTS -> "SYS.UTL_I18N.RAW_TO_NCHAR(HEXTORAW(" + value + "), 'AL32UTF8')";
 				default -> value;
 			};
 		}
@@ -179,7 +179,7 @@ public final class IndexByText implements BlockCarrier {
 			return switch (this) {
 				case FLAGS -> "CASE WHEN " + element + " THEN 1 WHEN NOT " + element + " THEN 0 END";
 				case RAWS -> "RAWTOHEX(" + element + ")";
-				case NATIONAL_TEXTS -> "RAWTOHEX(UTL_I18N.STRING_TO_RAW(" + element + ", 'AL32UTF8'))";
+				case NATIONAL_TEXTS -> "RAWTOHEX(SYS.UTL_I18N.STRING_TO_RAW(" + element + ", 'AL32UTF8'))";
 				default -> element;
 			};
 		}
@@ -225,8 +225,8 @@ public final class IndexByText implements BlockCarrier {
 
 	@Override
 	public List<String> declarations(String variable) {
-		return List.of(variable + " " + type + ";", variable + "k DBMS_SQL.VARCHAR2A;",
-				variable + "v DBMS_SQL." + values.table + ";", variable + "i PLS_INTEGER;",
+		return List.of(variable + " " + type + ";", variable + "k " + KEYS + ";",
+				variable + "v " + values.table() + ";", variable + "i PLS_INTEGER;",
 				variable + "x VARCHAR2(32767);");
 	}
 

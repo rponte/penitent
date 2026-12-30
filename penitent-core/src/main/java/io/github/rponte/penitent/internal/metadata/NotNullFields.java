@@ -86,7 +86,7 @@ public final class NotNullFields {
 			      execute immediate blocks(i);
 			    exception
 			      when others then
-			        errors(i) := dbms_utility.format_error_stack;
+			        errors(i) := sys.dbms_utility.format_error_stack;
 			    end;
 			  end loop;
 			  ? := errors;
