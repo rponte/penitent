@@ -625,24 +625,20 @@ public final class MockSession implements RowTypes {
 			partsByDriverName.put(driverName, parts);
 		}
 		if (parts.size() == 3) {
-			try (PreparedStatement select = connection.prepareStatement("SELECT INDEX_BY, ELEM_TYPE_NAME FROM"
-					+ " ALL_PLSQL_COLL_TYPES WHERE OWNER = ? AND PACKAGE_NAME = ? AND TYPE_NAME = ?")) {
-				for (int i = 0; i < 3; i++) {
-					select.setString(i + 1, parts.get(i));
-				}
-				try (ResultSet rows = select.executeQuery()) {
-					boolean collection = rows.next();
-					boolean indexed = collection && rows.getString(1) != null;
-					if (qualifiedExpressions || collection && !indexed) {
-						// a RECORD's fields by their types, a collection's element by its own, which a BOOLEAN's value
-						// needs (#557, #558)
-						return new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), indexed, collection
-								? java.util.Collections.singletonList(rows.getString(2)) : fieldTypes(connection, parts));
-					}
-					// below 18c, a RECORD and an INDEX BY have no qualified expression: their builders stand for it
-					return built(connection, parts.get(0), parts.get(1), parts.get(2), collection ? rows.getString(2) : null);
-				}
+			// as the core reads it, from ALL_ARGUMENTS on Oracle 11.2, which lacks ALL_PLSQL_COLL_TYPES (#706)
+			Dictionary.CollectionOf of = new Dictionary(connection)
+					.collectionsOf(parts.get(0), parts.get(1), List.of(parts.get(2))).get(parts.get(2));
+			boolean collection = of != null;
+			boolean indexed = collection && of.indexBy() != null;
+			String element = collection ? of.element().name() : null;
+			if (qualifiedExpressions || collection && !indexed) {
+				// a RECORD's fields by their types, a collection's element by its own, which a BOOLEAN's value needs
+				// (#557, #558)
+				return new PlsqlLiterals.Mark(PlsqlLiterals.quoted(parts), indexed, collection
+						? java.util.Collections.singletonList(element) : fieldTypes(connection, parts));
 			}
+			// below 18c, a RECORD and an INDEX BY have no qualified expression: their builders stand for it
+			return built(connection, parts.get(0), parts.get(1), parts.get(2), element);
 		}
 		if (parts.size() == 2) {
 			try (PreparedStatement select = connection.prepareStatement("SELECT 1 FROM ALL_TYPES WHERE OWNER = ? AND"
@@ -679,15 +675,9 @@ public final class MockSession implements RowTypes {
 		if (parts.length != 3) {
 			return null;
 		}
-		try (PreparedStatement select = connection.prepareStatement("SELECT 1 FROM ALL_PLSQL_TYPES WHERE OWNER = ? AND"
-				+ " PACKAGE_NAME = ? AND TYPE_NAME = ? AND TYPECODE = 'CURSOR ROWTYPE'")) {
-			for (int i = 0; i < 3; i++) {
-				select.setString(i + 1, parts[i]);
-			}
-			try (ResultSet rows = select.executeQuery()) {
-				return rows.next() ? CompositeType.cursorRowtype(parts[0], parts[1], parts[2]) : null;
-			}
-		}
+		// none on Oracle 11.2, whose dictionary does not tell a cursor's %ROWTYPE (#687, #706)
+		String typecode = new Dictionary(connection).typecodesOf(parts[0], parts[1], List.of(parts[2])).get(parts[2]);
+		return "CURSOR ROWTYPE".equals(typecode) ? CompositeType.cursorRowtype(parts[0], parts[1], parts[2]) : null;
 	}
 
 	/** The types of an object type's attributes, in their order, as the dictionary declares them; none for a collection. */
@@ -698,18 +688,43 @@ public final class MockSession implements RowTypes {
 	 */
 	private static List<String> fieldTypes(Connection connection, List<String> parts) throws SQLException {
 		List<String> types = new ArrayList<>();
-		try (PreparedStatement select = connection.prepareStatement("SELECT ATTR_TYPE_NAME FROM ALL_PLSQL_TYPE_ATTRS"
-				+ " WHERE OWNER = ? AND PACKAGE_NAME = ? AND TYPE_NAME = ? ORDER BY ATTR_NO")) {
-			for (int i = 0; i < 3; i++) {
-				select.setString(i + 1, parts.get(i));
-			}
-			try (ResultSet rows = select.executeQuery()) {
-				while (rows.next()) {
-					types.add(rows.getString(1));
-				}
-			}
+		for (Dictionary.Attribute field : fieldsOf(connection, parts.get(0), parts.get(1), parts.get(2))) {
+			types.add(field.typeName());
 		}
 		return types;
+	}
+
+	/**
+	 * What {@code describe} tells of {@code names}, at once; one by one, leaving out those it refuses, when it refuses
+	 * any, as on Oracle 11.2 an {@code INDEX BY} whose key PL/SQL does not tell or a {@code %ROWTYPE} it does not name
+	 * (#706): a type the test does not stub must not keep the others from their builders.
+	 */
+	private static <T> Map<String, T> described(List<String> names,
+			java.util.function.Function<List<String>, Map<String, T>> describe) {
+		if (names.isEmpty()) {
+			return Map.of();
+		}
+		try {
+			return describe.apply(names);
+		} catch (io.github.rponte.penitent.exception.PlsqlMappingException refused) {
+			Map<String, T> described = new HashMap<>();
+			for (String name : names) {
+				try {
+					described.putAll(describe.apply(List.of(name)));
+				} catch (io.github.rponte.penitent.exception.PlsqlMappingException alone) {
+					// left out
+				}
+			}
+			return described;
+		}
+	}
+
+	/** A package RECORD's fields, in their order, as the core reads them: from ALL_ARGUMENTS on Oracle 11.2 (#706). */
+	private static List<Dictionary.Attribute> fieldsOf(Connection connection, String owner, String pkg, String record) {
+		List<Dictionary.Attribute> fields = new ArrayList<>(new Dictionary(connection)
+				.attributesOf(CompositeType.Kind.PLSQL_RECORD, owner, pkg, List.of(record)).getOrDefault(record, List.of()));
+		fields.sort(java.util.Comparator.comparingInt(Dictionary.Attribute::position));
+		return fields;
 	}
 
 	private static List<String> attributeTypes(Connection connection, List<String> parts) throws SQLException {
@@ -757,9 +772,12 @@ public final class MockSession implements RowTypes {
 	}
 
 	private static boolean exists(List<String> reading, Connection connection) throws SQLException {
-		String sql = reading.size() == 3
-				? "SELECT 1 FROM ALL_PLSQL_TYPES WHERE OWNER = ? AND PACKAGE_NAME = ? AND TYPE_NAME = ?"
-				: "SELECT 1 FROM ALL_TYPES WHERE OWNER = ? AND TYPE_NAME = ? UNION ALL SELECT 1 FROM ALL_OBJECTS"
+		if (reading.size() == 3) {
+			// a package's type, as the core reads it (#706)
+			return new Dictionary(connection).typecodesOf(reading.get(0), reading.get(1), List.of(reading.get(2)))
+					.containsKey(reading.get(2));
+		}
+		String sql = "SELECT 1 FROM ALL_TYPES WHERE OWNER = ? AND TYPE_NAME = ? UNION ALL SELECT 1 FROM ALL_OBJECTS"
 						+ " WHERE OWNER = ? AND OBJECT_NAME = ? AND OBJECT_TYPE IN ('TABLE', 'VIEW')";
 		try (PreparedStatement select = connection.prepareStatement(sql)) {
 			for (int i = 0; i < reading.size(); i++) {
@@ -1009,8 +1027,12 @@ public final class MockSession implements RowTypes {
 			// numbered as the tables come: no two tables of a test share a package, and none is compiled twice
 			String pkg = "PENITENT_ROW_" + current.substring(PREFIX.length()) + "_" + (rowTypes.size() + 1);
 			try (Connection connection = connection()) {
+				// on Oracle 11.2, whose dictionary describes a package's types only through the arguments that take
+				// them, a procedure that takes LITERAL_T, declared, never defined nor called (#706)
+				String described = new Dictionary(connection).dialect().hasPlsqlTypeViews() ? ""
+						: "  PROCEDURE DESCRIBED(P_LITERAL LITERAL_T);\n";
 				String ddl = "CREATE OR REPLACE PACKAGE \"" + schema + "\"." + pkg + " AS\n  SUBTYPE ROW_T IS "
-						+ name + ";\n" + literalOf(connection, name, type) + "END " + pkg + ";";
+						+ name + ";\n" + literalOf(connection, name, type) + described + "END " + pkg + ";";
 				List<String> errors = compileInEdition(connection, ddl, schema, pkg, "PACKAGE");
 				if (!errors.isEmpty()) {
 					throw new IllegalStateException("the subtype of " + name + " for the test's edition does not"
@@ -1083,10 +1105,12 @@ public final class MockSession implements RowTypes {
 	// ---------------------------------------------------------------- builders, below 18c
 
 	/**
-	 * The builders of a package's types: the package, as PL/SQL names it, the RECORDs it builds, and the nested table
-	 * each {@code INDEX BY}'s builder takes its elements as, by the type's name, empty for one it does not build.
+	 * The builders of a package's types: the package, as PL/SQL names it, the RECORDs it builds, the nested table
+	 * each {@code INDEX BY}'s builder takes its elements as, by the type's name, empty for one it does not build, and
+	 * each RECORD's fields' types, read in the test's edition, where a {@code %ROWTYPE}'s {@code LITERAL_T} is (#706).
 	 */
-	private record Builders(String name, java.util.Set<String> records, Map<String, String> lists) {
+	private record Builders(String name, java.util.Set<String> records, Map<String, String> lists,
+			Map<String, List<String>> fieldTypes) {
 	}
 
 	/** The {@link PlsqlLiterals.Mark} of {@code owner.pkg.type}, a RECORD or an {@code INDEX BY}, by its builder. */
@@ -1100,7 +1124,7 @@ public final class MockSession implements RowTypes {
 		Builders built = buildersOf(connection, owner, pkg);
 		String builder = built.name() + "." + PlsqlLiterals.quoted(List.of(type));
 		if (built.records().contains(type)) {
-			return new PlsqlLiterals.Mark(builder, false, fieldTypes(connection, List.of(owner, pkg, type)));
+			return new PlsqlLiterals.Mark(builder, false, built.fieldTypes().get(type));
 		}
 		String list = built.lists().get(type);
 		if (list == null || list.isEmpty()) {
@@ -1137,6 +1161,8 @@ public final class MockSession implements RowTypes {
 					+ " IS TABLE OF VARCHAR2(32767);\n");
 			StringBuilder body = new StringBuilder("CREATE OR REPLACE PACKAGE BODY \"" + schema + "\"." + name + " AS\n");
 			java.util.Set<String> records = new java.util.HashSet<>();
+			// each RECORD's fields' types, read in the edition, where a %ROWTYPE's LITERAL_T is
+			Map<String, List<String>> fieldTypes = new HashMap<>();
 			Map<String, String> lists = new HashMap<>();
 			List<String[]> types;
 			List<String[]> fields;
@@ -1144,13 +1170,35 @@ public final class MockSession implements RowTypes {
 			// in the edition, where the package of a %ROWTYPE's RECORD is
 			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
 			try {
-				types = rows(connection, "SELECT TYPE_NAME, TYPECODE FROM ALL_PLSQL_TYPES WHERE OWNER = ? AND"
-						+ " PACKAGE_NAME = ? ORDER BY TYPE_NAME", owner, pkg);
-				fields = rows(connection, "SELECT TYPE_NAME, ATTR_NAME FROM ALL_PLSQL_TYPE_ATTRS WHERE OWNER = ? AND"
-						+ " PACKAGE_NAME = ? ORDER BY TYPE_NAME, ATTR_NO", owner, pkg);
-				collections = rows(connection, "SELECT TYPE_NAME, INDEX_BY, ELEM_TYPE_NAME, ELEM_TYPE_OWNER,"
-						+ " ELEM_TYPE_PACKAGE FROM ALL_PLSQL_COLL_TYPES WHERE OWNER = ? AND PACKAGE_NAME = ?"
-						+ " ORDER BY TYPE_NAME", owner, pkg);
+				// as the core reads them, from ALL_ARGUMENTS on Oracle 11.2, which lacks the views of a package's
+				// types (#706)
+				Dictionary dictionary = new Dictionary(connection);
+				types = new ArrayList<>();
+				List<String> recordNames = new ArrayList<>();
+				List<String> otherNames = new ArrayList<>();
+				dictionary.packageTypecodes(owner, pkg).forEach((type, typecode) -> {
+					types.add(new String[] { type, typecode });
+					("PL/SQL RECORD".equals(typecode) ? recordNames : otherNames).add(type);
+				});
+				fields = new ArrayList<>();
+				Map<String, List<Dictionary.Attribute>> described = described(recordNames,
+						names -> dictionary.attributesOf(CompositeType.Kind.PLSQL_RECORD, owner, pkg, names));
+				for (String record : recordNames) {
+					List<Dictionary.Attribute> ordered = new ArrayList<>(described.getOrDefault(record, List.of()));
+					ordered.sort(java.util.Comparator.comparingInt(Dictionary.Attribute::position));
+					List<String> typed = new ArrayList<>();
+					for (Dictionary.Attribute field : ordered) {
+						fields.add(new String[] { record, field.name() });
+						typed.add(field.typeName());
+					}
+					fieldTypes.put(record, typed);
+				}
+				// a RECORD Oracle 11.2 cannot describe gets no builder: a stub of it is refused, with the reason
+				types.removeIf(type -> "PL/SQL RECORD".equals(type[1]) && !described.containsKey(type[0]));
+				collections = new ArrayList<>();
+				described(otherNames, names -> dictionary.collectionsOf(owner, pkg, names)).forEach((type, of) ->
+						collections.add(new String[] { type, of.indexBy(), of.element().name(), of.element().owner(),
+								of.element().packageName() }));
 			} finally {
 				EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + defaultEdition);
 			}
@@ -1218,7 +1266,7 @@ public final class MockSession implements RowTypes {
 							+ String.join("\n  ", errors) + "\n" + unit[0]);
 				}
 			}
-			Builders built = new Builders("\"" + schema + "\"." + name, records, lists);
+			Builders built = new Builders("\"" + schema + "\"." + name, records, lists, fieldTypes);
 			builders.put(source, built);
 			MockLog.built(source, schema + "." + name, start);
 			MockLog.generated(spec + "\n" + body);
@@ -1764,12 +1812,14 @@ public final class MockSession implements RowTypes {
 			return members(connection, columns, false);
 		}
 		if (type.pkg() != null) {
-			List<String[]> found = rows(connection, "SELECT TYPECODE, NULL, NULL, NULL FROM ALL_PLSQL_TYPES WHERE"
-					+ " OWNER = ? AND PACKAGE_NAME = ? AND TYPE_NAME = ?", type.owner(), type.pkg(), type.name());
-			if (found.isEmpty()) {
+			// as the core reads them, from ALL_ARGUMENTS on Oracle 11.2, which lacks the views of a package's types
+			// (#706)
+			Dictionary dictionary = new Dictionary(connection);
+			String typecode = dictionary.typecodesOf(type.owner(), type.pkg(), List.of(type.name())).get(type.name());
+			if (typecode == null) {
 				return null;
 			}
-			if ("CURSOR ROWTYPE".equals(found.get(0)[0])) {
+			if ("CURSOR ROWTYPE".equals(typecode)) {
 				// a cursor's %ROWTYPE: its columns as the core reads them, named before 18c too, or none (#350)
 				List<Member> columns = new ArrayList<>();
 				List<Dictionary.Attribute> described;
@@ -1788,29 +1838,27 @@ public final class MockSession implements RowTypes {
 				}
 				return members(connection, columns, false);
 			}
-			if ("PL/SQL RECORD".equals(found.get(0)[0])) {
+			if ("PL/SQL RECORD".equals(typecode)) {
 				List<Member> fields = new ArrayList<>();
-				for (String[] row : rows(connection, "SELECT ATTR_NAME, ATTR_TYPE_NAME, ATTR_TYPE_OWNER,"
-						+ " ATTR_TYPE_PACKAGE, ATTR_TYPE_MOD FROM ALL_PLSQL_TYPE_ATTRS WHERE OWNER = ? AND PACKAGE_NAME = ?"
-						+ " AND TYPE_NAME = ? ORDER BY ATTR_NO", type.owner(), type.pkg(), type.name())) {
-					if (row[4] != null) {
+				for (Dictionary.Attribute field : fieldsOf(connection, type.owner(), type.pkg(), type.name())) {
+					if (field.modifier() != null) {
 						return null;
 					}
-					fields.add(new Member(row[0], row[1], TypeRef.of(row[2], row[3], row[1])));
+					fields.add(new Member(field.name(), field.typeName(),
+							TypeRef.of(field.typeOwner(), field.typePackage(), field.typeName())));
 				}
 				return members(connection, fields, false);
 			}
-			List<String[]> collection = rows(connection, "SELECT ELEM_TYPE_NAME, ELEM_TYPE_OWNER, ELEM_TYPE_PACKAGE,"
-					+ " ELEM_TYPE_MOD, INDEX_BY FROM ALL_PLSQL_COLL_TYPES WHERE OWNER = ? AND PACKAGE_NAME = ? AND"
-					+ " TYPE_NAME = ?", type.owner(), type.pkg(), type.name());
-			if (collection.isEmpty() || collection.get(0)[3] != null) {
+			Dictionary.CollectionOf collection = dictionary
+					.collectionsOf(type.owner(), type.pkg(), List.of(type.name())).get(type.name());
+			if (collection == null || collection.element().modifier() != null) {
 				return null;
 			}
-			String[] row = collection.get(0);
-			Member element = new Member(null, row[0], TypeRef.of(row[1], row[2], row[0]));
-			if (row[4] != null) {
+			Dictionary.Element of = collection.element();
+			Member element = new Member(null, of.name(), TypeRef.of(of.owner(), of.packageName(), of.name()));
+			if (collection.indexBy() != null) {
 				// an INDEX BY with its keys (#227), a PLS_INTEGER's or a VARCHAR2's
-				return keyed(connection, element, row[4].contains("CHAR"));
+				return keyed(connection, element, collection.indexBy().contains("CHAR"));
 			}
 			return elements(connection, element);
 		}
