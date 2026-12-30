@@ -53,6 +53,12 @@ All notable changes to this project are listed here. The format follows
   ([#678](https://github.com/rponte/penitent/issues/678)). A session the database killed in a test held the edition
   for under half a second on Oracle 12.2, and every later test of the run failed with it. A connection the test left
   open still fails `end()`, after 3 attempts.
+- A stub of a package of another schema, `@PlsqlPackage(schema = ...)` or through a synonym, is refused before
+  anything is compiled, saying to stub the routine of the schema of the mocks that calls it
+  ([#705](https://github.com/rponte/penitent/issues/705)). When the schema of the mocks could read its body, with
+  `CREATE ANY PROCEDURE` or a `DEBUG` grant, the stub was accepted and had no effect: the body, read without its
+  owner, was compiled in the schema of the mocks, where it did not compile, and the code under test got the real
+  routine. The real body was never changed.
 
 ## [0.38.0]
 

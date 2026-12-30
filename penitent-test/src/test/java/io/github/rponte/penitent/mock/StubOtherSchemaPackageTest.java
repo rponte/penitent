@@ -1,0 +1,208 @@
+package io.github.rponte.penitent.mock;
+
+import static io.github.rponte.penitent.mock.PlsqlMocks.when;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.sql.DataSource;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import com.zaxxer.hikari.HikariDataSource;
+
+import io.github.rponte.penitent.PlsqlPackage;
+import io.github.rponte.penitent.PlsqlPackages;
+
+/**
+ * A stub of a package of another schema is refused before anything is compiled, called with its owner or through a
+ * synonym, whether that schema editions its packages or not (#705). Before, its body, read without its owner from
+ * {@code ALL_SOURCE}, was compiled in the schema of the mocks, where it did not compile, and the stub was accepted
+ * with no effect.
+ */
+class StubOtherSchemaPackageTest {
+
+	/** Another schema whose packages are editioned, created here. */
+	static final String CARRIERS = "PENITENT_IT_MOCKS_CARRIERS";
+
+	/** The schema of the mocks, as the dictionary names it. */
+	private static final String MOCKS = OracleUnderTest.USER.toUpperCase(java.util.Locale.ROOT);
+
+	@PlsqlPackage(value = "OSP_RATES", schema = TestDatabase.REGISTRY)
+	interface RegistryRates {
+		BigDecimal getRate(String pFrom);
+	}
+
+	@PlsqlPackage(value = "OSP_RATES", schema = CARRIERS)
+	interface CarriersRates {
+		BigDecimal getRate(String pFrom);
+	}
+
+	/** Created by its owner, whose source names no schema; OSP_RATES is created by the administrator with it. */
+	@PlsqlPackage(value = "OSP_OWN_RATES", schema = CARRIERS)
+	interface CarriersOwnRates {
+		BigDecimal getRate(String pFrom);
+	}
+
+	/** Another schema's package, through a private synonym of the schema of the mocks. */
+	@PlsqlPackage("OSP_RATES_SYN")
+	interface SynonymRates {
+		BigDecimal getRate(String pFrom);
+	}
+
+	/** A package of the schema of the mocks, calling the other schemas' packages with their owner. */
+	@PlsqlPackage("OSP_CALLER")
+	interface Caller {
+		BigDecimal registryRate();
+
+		BigDecimal carriersRate();
+
+		BigDecimal carriersOwnRate();
+	}
+
+	private static DataSource pool;
+	private static DataSource dataSource;
+	private static HikariDataSource carriersPool;
+
+	private PlsqlMocks mocks;
+
+	@BeforeAll
+	static void startDatabase() {
+		pool = TestDatabase.pool();
+		OracleUnderTest oracle = TestDatabase.oracle();
+		String registry = TestDatabase.REGISTRY;
+		oracle.executeAsAdmin(
+				"CREATE OR REPLACE PACKAGE " + registry + ".OSP_RATES AS FUNCTION get_rate(p_from VARCHAR2) RETURN NUMBER;"
+						+ " END;",
+				"CREATE OR REPLACE PACKAGE BODY " + registry + ".OSP_RATES AS FUNCTION get_rate(p_from VARCHAR2) RETURN"
+						+ " NUMBER IS BEGIN RETURN 10; END; END;",
+				"GRANT EXECUTE ON " + registry + ".OSP_RATES TO " + OracleUnderTest.USER,
+				// lets the schema of the mocks read the body in ALL_SOURCE, without a privilege to create code there
+				"GRANT DEBUG ON " + registry + ".OSP_RATES TO " + OracleUnderTest.USER,
+				"CREATE USER " + CARRIERS + " IDENTIFIED BY \"" + OracleUnderTest.PASSWORD + "\" QUOTA UNLIMITED ON "
+						+ oracle.defaultTablespace(),
+				"GRANT CREATE SESSION, CREATE PROCEDURE TO " + CARRIERS,
+				"ALTER USER " + CARRIERS + " ENABLE EDITIONS FOR PACKAGE",
+				"CREATE OR REPLACE PACKAGE " + CARRIERS + ".OSP_RATES AS FUNCTION get_rate(p_from VARCHAR2) RETURN NUMBER;"
+						+ " END;",
+				"CREATE OR REPLACE PACKAGE BODY " + CARRIERS + ".OSP_RATES AS FUNCTION get_rate(p_from VARCHAR2) RETURN"
+						+ " NUMBER IS BEGIN RETURN 20; END; END;",
+				"GRANT EXECUTE ON " + CARRIERS + ".OSP_RATES TO " + OracleUnderTest.USER,
+				"GRANT DEBUG ON " + CARRIERS + ".OSP_RATES TO " + OracleUnderTest.USER);
+		carriersPool = TestDatabase.newPool(CARRIERS);
+		TestDatabase.execute(carriersPool,
+				"CREATE OR REPLACE PACKAGE osp_own_rates AS FUNCTION get_rate(p_from VARCHAR2) RETURN NUMBER; END;",
+				"CREATE OR REPLACE PACKAGE BODY osp_own_rates AS FUNCTION get_rate(p_from VARCHAR2) RETURN NUMBER IS"
+						+ " BEGIN RETURN 30; END; END;",
+				"GRANT EXECUTE ON osp_own_rates TO " + OracleUnderTest.USER,
+				"GRANT DEBUG ON osp_own_rates TO " + OracleUnderTest.USER);
+		TestDatabase.execute(pool,
+				"CREATE OR REPLACE SYNONYM osp_rates_syn FOR " + registry + ".OSP_RATES",
+				"CREATE OR REPLACE PACKAGE osp_caller AS FUNCTION registry_rate RETURN NUMBER;"
+						+ " FUNCTION carriers_rate RETURN NUMBER; FUNCTION carriers_own_rate RETURN NUMBER; END;",
+				"CREATE OR REPLACE PACKAGE BODY osp_caller AS"
+						+ " FUNCTION registry_rate RETURN NUMBER IS BEGIN RETURN " + registry + ".osp_rates.get_rate('X');"
+						+ " END;"
+						+ " FUNCTION carriers_rate RETURN NUMBER IS BEGIN RETURN " + CARRIERS + ".osp_rates.get_rate('X');"
+						+ " END;"
+						+ " FUNCTION carriers_own_rate RETURN NUMBER IS BEGIN RETURN " + CARRIERS
+						+ ".osp_own_rates.get_rate('X'); END; END;");
+		dataSource = PlsqlMocks.wrap(pool);
+	}
+
+	@AfterAll
+	static void closePool() {
+		if (carriersPool != null) {
+			carriersPool.close();
+		}
+	}
+
+	@BeforeEach
+	void begin() {
+		mocks = PlsqlMocks.on(dataSource);
+		mocks.begin();
+	}
+
+	@AfterEach
+	void end() {
+		mocks.end();
+	}
+
+	@Test
+	@DisplayName("a package of a schema that does not edition its packages, readable in ALL_SOURCE: refused, nothing compiled")
+	void not_editioned() {
+		RegistryRates rates = mocks.mock(RegistryRates.class);
+
+		assertThatThrownBy(() -> when(rates.getRate("X")).thenReturn(new BigDecimal("99")))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage(TestDatabase.REGISTRY + ".OSP_RATES is a package of the schema " + TestDatabase.REGISTRY
+						+ ", and the mocks stub packages of the schema of the mocks only, " + MOCKS
+						+ ". Stub instead the routine of " + MOCKS + " that calls it");
+		assertThat(PlsqlPackages.create(Caller.class, dataSource).registryRate()).isEqualByComparingTo("10");
+		assertThat(objectsNamed("OSP_RATES")).isEmpty();
+	}
+
+	@Test
+	@DisplayName("a package of a schema that editions its packages, even with CREATE ANY PROCEDURE: refused, nothing compiled")
+	void editioned() {
+		TestDatabase.oracle().executeAsAdmin("GRANT CREATE ANY PROCEDURE TO " + OracleUnderTest.USER);
+		try {
+			CarriersRates rates = mocks.mock(CarriersRates.class);
+			CarriersOwnRates own = mocks.mock(CarriersOwnRates.class);
+
+			assertThatThrownBy(() -> when(rates.getRate("X")).thenReturn(new BigDecimal("99")))
+					.isInstanceOf(IllegalStateException.class)
+					.hasMessageStartingWith(CARRIERS + ".OSP_RATES is a package of the schema " + CARRIERS);
+			assertThatThrownBy(() -> when(own.getRate("X")).thenReturn(new BigDecimal("98")))
+					.isInstanceOf(IllegalStateException.class)
+					.hasMessageStartingWith(CARRIERS + ".OSP_OWN_RATES is a package of the schema " + CARRIERS);
+			Caller caller = PlsqlPackages.create(Caller.class, dataSource);
+			assertThat(caller.carriersRate()).isEqualByComparingTo("20");
+			assertThat(caller.carriersOwnRate()).isEqualByComparingTo("30");
+			assertThat(objectsNamed("OSP_RATES")).isEmpty();
+			assertThat(objectsNamed("OSP_OWN_RATES")).isEmpty();
+		} finally {
+			TestDatabase.oracle().executeAsAdmin("REVOKE CREATE ANY PROCEDURE FROM " + OracleUnderTest.USER);
+		}
+	}
+
+	@Test
+	@DisplayName("another schema's package through a private synonym of the schema of the mocks: refused, naming the package")
+	void through_synonym() {
+		SynonymRates rates = mocks.mock(SynonymRates.class);
+
+		assertThatThrownBy(() -> when(rates.getRate("X")).thenReturn(new BigDecimal("99")))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageStartingWith(TestDatabase.REGISTRY + ".OSP_RATES is a package of the schema "
+						+ TestDatabase.REGISTRY);
+		assertThat(PlsqlPackages.create(SynonymRates.class, dataSource).getRate("X")).isEqualByComparingTo("10");
+		assertThat(objectsNamed("OSP_RATES")).isEmpty();
+	}
+
+	/** The schema of the mocks' own objects of that name, in any edition: a stub compiled in the wrong schema. */
+	private static List<String> objectsNamed(String name) {
+		List<String> values = new ArrayList<>();
+		try (Connection connection = pool.getConnection(); Statement statement = connection.createStatement();
+				ResultSet rows = statement.executeQuery("SELECT object_type || ' ' || edition_name FROM user_objects_ae"
+						+ " WHERE object_name = '" + name + "'")) {
+			while (rows.next()) {
+				values.add(rows.getString(1));
+			}
+		} catch (SQLException e) {
+			throw new IllegalStateException(e);
+		}
+		return values;
+	}
+}

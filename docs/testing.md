@@ -876,7 +876,9 @@ stubs that do not fit are counted. Use `any()` for a stub that should answer eve
   cursor yet, nor set one as an `OUT`, but leave it `NULL`, read as an empty list, or raise an error
   ([#63](https://github.com/rponte/penitent/issues/63)), nor a package behind a database link, refused as
   the call is ([#391](https://github.com/rponte/penitent/issues/391)). A private routine has no
-  method to stub it through, and a wrapped body cannot be read. A routine is stubbed through one interface in a
+  method to stub it through, and a wrapped body cannot be read. A package of another schema, called with its owner
+  or through a synonym, is refused before anything is compiled: stub instead the routine of the test user's schema
+  that calls it ([#705](https://github.com/rponte/penitent/issues/705)). A routine is stubbed through one interface in a
   test: two that bind it differently, by position and by name, are refused
   ([#87](https://github.com/rponte/penitent/issues/87)).
 

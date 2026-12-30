@@ -312,6 +312,7 @@ public final class MockSession implements RowTypes {
 		requireBegun();
 		long start = System.nanoTime();
 		RoutineMetadata routine = routineOf(stub.invocation());
+		requireOwnPackage(routine);
 		stub = new Stub(resolved(routine, stub.invocation(), false), stub.action());
 		Map<String, String> serializers = serializers(routine);
 		requireMatchable(routine, byParameter(routine, stub.invocation()), serializers);
@@ -2622,6 +2623,21 @@ public final class MockSession implements RowTypes {
 			return "PACKAGE BODY";
 		}
 		return routine.returnValue().isPresent() ? "FUNCTION" : "PROCEDURE";
+	}
+
+	/**
+	 * A package of another schema is refused before anything is compiled (#705). Its body, read from
+	 * {@code ALL_SOURCE} without its owner, was compiled in the schema of the mocks, where it did not compile, and the
+	 * stub was accepted with no effect; compiled under its owner, it would replace the real body for good where that
+	 * schema does not edition its packages, and where it does, the code a stub generates calls the schema of the
+	 * mocks' own objects, which the owner can neither name nor run.
+	 */
+	private void requireOwnPackage(RoutineMetadata routine) {
+		if (routine.packageName() != null && !routine.schema().equals(schema)) {
+			throw new IllegalStateException(packageOf(routine) + " is a package of the schema " + routine.schema()
+					+ ", and the mocks stub packages of the schema of the mocks only, " + schema + ". Stub instead the"
+					+ " routine of " + schema + " that calls it");
+		}
 	}
 
 	/**
