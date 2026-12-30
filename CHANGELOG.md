@@ -46,6 +46,11 @@ All notable changes to this project are listed here. The format follows
   ([#678](https://github.com/rponte/penitent/issues/678)). Oracle 12.2 frees the LOB the stub makes as it hands the
   `INDEX BY` back, so the call failed reading it, and now and then the database killed the session freeing it, with
   `ORA-00600 [kghufree_06]`. A `null` LOB goes, and 18c and later return it whole, as before.
+- A number sent to a `BINARY_DOUBLE` or a `BINARY_FLOAT` that the type does not hold exactly, as a `BigDecimal`, is
+  checked about 4 times faster ([#714](https://github.com/rponte/penitent/issues/714)): finding the shortest decimal of
+  what the type holds took about 6 µs for a value of ordinary size, and now 1.5 µs. It went through the binary
+  value's exact decimal, of up to 767 digits, for every candidate. What goes and what is refused is the same,
+  compared on 8 million values.
 
 ### Fixed
 
