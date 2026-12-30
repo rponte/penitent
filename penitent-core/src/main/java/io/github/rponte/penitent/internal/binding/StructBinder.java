@@ -88,8 +88,7 @@ final class StructBinder {
 		}
 		shape.requireNotNullFilled(values, connection);
 		try {
-			return connection.createStruct(TypeNameIntegration.compositeNameOf(connection, type),
-					ScalarCodec.forComposite(values));
+			return Structs.create(connection, type, ScalarCodec.forComposite(values));
 		} catch (IllegalArgumentException | ClassCastException | DriverFailure e) {
 			// the driver converts the value right here, and does not say which attribute it was; behind the boundary,
 			// any runtime exception of the driver comes marked (#147)

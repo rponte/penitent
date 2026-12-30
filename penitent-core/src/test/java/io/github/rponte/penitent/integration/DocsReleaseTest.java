@@ -166,6 +166,7 @@ class DocsReleaseTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a RECORD with a field of an integer subtype with a RANGE refused; one of PLS_INTEGER read")
 	void record_with_a_range_field() {
+		assumePackageTypesBound();
 		Parcels parcels = PlsqlPackages.create(Parcels.class, DATA_SOURCE);
 		assertThatThrownBy(() -> parcels.boxOf("B1")).isInstanceOf(PlsqlMappingException.class)
 				.satisfies(e -> Docs.assertPagesShow(Docs.asDocumented(e.getMessage(), getClass()),

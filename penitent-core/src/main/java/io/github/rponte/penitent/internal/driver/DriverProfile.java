@@ -170,6 +170,17 @@ public record DriverProfile(int driver, int database) {
 	}
 
 	/**
+	 * Whether the driver binds a type a package declares, a RECORD or a {@code %ROWTYPE}, as a {@code Struct} it asks
+	 * the database to describe: from Oracle 12.1 on (#452). The JDBC Developer's Guide of 19c, "Using PL/SQL Types":
+	 * "Starting from Oracle Database 12c Release 1 (12.1), you can map schema-level PL/SQL types as generic
+	 * java.sql.Struct type"; on 11.2 every driver fails to describe one, with {@code ORA-17060}, measured (#453). There a
+	 * routine's RECORD goes field by field, through a variable of its type in the call's block.
+	 */
+	public boolean bindsPackageTypes() {
+		return database >= 12;
+	}
+
+	/**
 	 * Refuses a PL/SQL {@code BOOLEAN} that a {@code @PlsqlBlock} binds, {@code what} naming it, when the database does
 	 * not bind one (see {@link #bindsPlsqlBoolean()}). A routine's goes as a number, through a variable the library
 	 * declares around the call; a block's PL/SQL is the user's, which the library never rewrites, and a number sent in

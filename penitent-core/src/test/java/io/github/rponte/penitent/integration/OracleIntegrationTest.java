@@ -108,6 +108,20 @@ abstract class OracleIntegrationTest {
 		return DATABASE_MAJOR_VERSION >= 12;
 	}
 
+	/** Whether the driver binds a type a package or a table declares, a RECORD or a %ROWTYPE: from 12c on (#452). */
+	protected static boolean packageTypesBound() {
+		return DATABASE_MAJOR_VERSION >= 12;
+	}
+
+	/**
+	 * Skips the test where a RECORD or a {@code %ROWTYPE} does not go through the driver, Oracle 11.2 (#452): a block's
+	 * is refused there, and a routine's goes field by field, see {@code RecordsOn11gTest}.
+	 */
+	protected static void assumePackageTypesBound() {
+		org.junit.jupiter.api.Assumptions.assumeTrue(packageTypesBound(),
+				"a RECORD or a %ROWTYPE goes field by field on Oracle 11.2, and a block's is refused: see RecordsOn11gTest");
+	}
+
 	/** Skips the test where a {@code @PlsqlBlock}'s PL/SQL {@code BOOLEAN} is refused, on 11.2 (#452). */
 	protected static void assumePlsqlBooleanBound() {
 		org.junit.jupiter.api.Assumptions.assumeTrue(plsqlBooleanBound(),

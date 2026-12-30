@@ -50,6 +50,7 @@ class CheckNotNullRecordFieldsFeatureTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("off: a null in a NOT NULL field goes in, as a parameter, an IN OUT, an element and a block's value")
 	void a_field() {
+		assumePackageTypesBound();
 		NotNulls notNulls = unchecked(NotNulls.class);
 
 		assertThat(notNulls.seen(Kinds.filled().withWritten(null))).isEqualTo("/-/t");
@@ -66,6 +67,7 @@ class CheckNotNullRecordFieldsFeatureTest extends OracleIntegrationTest {
 	@DisplayName("off: a null record goes in as PL/SQL's NULL record, its fields NULL: a parameter, an IN OUT, an"
 			+ " element, a field and a block's value")
 	void a_whole_record() {
+		assumePackageTypesBound();
 		NotNulls notNulls = unchecked(NotNulls.class);
 
 		assertThat(notNulls.seen(null)).isEqualTo("/-/");
@@ -79,6 +81,7 @@ class CheckNotNullRecordFieldsFeatureTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("off: a NOT NULL field ignored with writesNull passes validate, and is sent NULL")
 	void ignored_with_writes_null() {
+		assumePackageTypesBound();
 		WithoutText withoutText = unchecked(WithoutText.class);
 
 		PlsqlPackages.validate(withoutText);

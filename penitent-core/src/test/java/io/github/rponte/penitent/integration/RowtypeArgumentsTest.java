@@ -162,6 +162,7 @@ class RowtypeArgumentsTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a table's %ROWTYPE and a cursor's of the same types, named otherwise, each by its own names")
 	void a_tables_and_a_cursors_of_the_same_types() {
+		assumePackageTypesBound();
 		Twins twins = pkg(Twins.class);
 		assertThat(twins.codeOf(new Pair(8L, "eight"))).isEqualTo(8L);
 		assertThat(twins.textOf(new Renamed(9L, "nine"))).isEqualTo("nine");

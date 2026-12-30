@@ -166,6 +166,7 @@ class CallLoggingTest extends OracleIntegrationTest {
 	@DisplayName("whether the driver describes a RECORD with an integer field of PL/SQL: the type, the answer and the"
 			+ " time at debug, once per type; none for a RECORD without one (#478)")
 	void driver_describes() {
+		assumePackageTypesBound();
 		enable(CALL, Level.DEBUG);
 		RecordConstrainedSubtypeTest.Subtypes subtypes = pkg(RecordConstrainedSubtypeTest.Subtypes.class);
 

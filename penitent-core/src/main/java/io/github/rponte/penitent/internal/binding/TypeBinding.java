@@ -435,6 +435,10 @@ public final class TypeBinding {
 
 	/** Whether the driver describes the type: {@code null} if it fails otherwise, which says neither. */
 	private Boolean describes(Connection connection) {
+		if (Structs.heldLocally(connection, type)) {
+			// the driver binds none on 11.2: the call's block sends it field by field, and Oracle checks each (#452)
+			return true;
+		}
 		long start = System.nanoTime();
 		String name = type.qualifiedBindName().replace("\"", "");
 		try {
@@ -969,6 +973,101 @@ public final class TypeBinding {
 					+ dictionary.unresolvedHint());
 		}
 		return attributes;
+	}
+
+	/**
+	 * The fields of {@code type}, a RECORD or a {@code %ROWTYPE}, as {@code RecordFields} sends them one by one where
+	 * the driver binds no type a package declares, Oracle 11.2 (#452): a nested RECORD by its own fields, an OBJECT as a
+	 * whole, which the driver binds. Refused, naming the field, if one of them is not carried so: a collection, which
+	 * phase 3 of #452 carries, a cursor's {@code %ROWTYPE}, a {@code REF}, an {@code XMLTYPE} or a type no JDBC type
+	 * binds, as {@code JSON} or {@code LONG RAW}.
+	 */
+	public static List<io.github.rponte.penitent.internal.driver.RecordFields.Field> fieldsOf(TypeDescriptions types,
+			Dictionary dictionary, CompositeType type) {
+		List<io.github.rponte.penitent.internal.driver.RecordFields.Field> fields = new java.util.ArrayList<>();
+		for (Dictionary.Attribute attribute : types.composite(type, dictionary).attributes()) {
+			String name = "\"" + attribute.name().replace("\"", "\"\"") + "\"";
+			if (attribute.isRef() || attribute.isXmlType()) {
+				throw notFieldByField(type, attribute, attribute.isRef() ? "a REF" : "an XMLTYPE");
+			}
+			OracleTypeDescription description = descriptionOf(types, dictionary, type.schema(), attribute.typePackage(),
+					attribute.typeOwner(), attribute.typeName(), new OracleScalar(attribute.typeName(), null,
+							attribute.precision(), attribute.scale(), attribute.length(), attribute.charUsed()));
+			if (description instanceof CompositeType composite) {
+				if (composite.kind() == CompositeType.Kind.OBJECT) {
+					fields.add(io.github.rponte.penitent.internal.driver.RecordFields.Field.scalar(name,
+							composite.qualifiedBindName(), java.sql.Types.STRUCT, false));
+				} else if (composite.isCursorRowtype()) {
+					throw notFieldByField(type, attribute, "a cursor's %ROWTYPE");
+				} else {
+					fields.add(io.github.rponte.penitent.internal.driver.RecordFields.Field.record(name,
+							composite.qualifiedBindName(), fieldsOf(types, dictionary, composite)));
+				}
+			} else if (description instanceof OracleScalar scalar) {
+				Integer sqlType = fieldSqlTypeOf(scalar);
+				if (sqlType == null) {
+					throw notFieldByField(type, attribute, attribute.typeName());
+				}
+				fields.add(io.github.rponte.penitent.internal.driver.RecordFields.Field.scalar(name,
+						attribute.typeName(), sqlType, scalar.isBoolean()));
+			} else {
+				throw notFieldByField(type, attribute, "a collection, " + attribute.typeName());
+			}
+		}
+		return fields;
+	}
+
+	/**
+	 * The JDBC type a field of {@code scalar} is bound and read with, field by field, by its family, whichever spelling
+	 * its view gives, as {@code PL/SQL BINARY INTEGER} or {@code TIMESTAMP(6) WITH TZ}; a {@code BOOLEAN} as a number;
+	 * a date and a timestamp read back as the driver's own types, as a {@code Struct}'s attributes are; or {@code null}.
+	 */
+	private static Integer fieldSqlTypeOf(OracleScalar scalar) {
+		if (scalar.isBoolean() || scalar.isNumber() && !scalar.isBinaryFloatingPoint()) {
+			return java.sql.Types.NUMERIC;
+		}
+		if (scalar.isBinaryFloatingPoint()) {
+			return scalar.isBinaryFloat() ? io.github.rponte.penitent.internal.convert.SqlTypes.BINARY_FLOAT
+					: io.github.rponte.penitent.internal.convert.SqlTypes.BINARY_DOUBLE;
+		}
+		if (scalar.isClob()) {
+			return scalar.isInNationalSet() ? java.sql.Types.NCLOB : java.sql.Types.CLOB;
+		}
+		if (scalar.isBlob()) {
+			return java.sql.Types.BLOB;
+		}
+		if (scalar.isLong() || scalar.isLongRaw()) {
+			return null;
+		}
+		if (scalar.isText()) {
+			return scalar.isNationalText() ? java.sql.Types.NVARCHAR : java.sql.Types.VARCHAR;
+		}
+		if (scalar.isRowid()) {
+			return java.sql.Types.VARCHAR;
+		}
+		if (scalar.isRaw()) {
+			return java.sql.Types.BINARY;
+		}
+		if (scalar.isDateTime()) {
+			String name = scalar.type().toUpperCase(java.util.Locale.ROOT);
+			return name.contains(" LOCAL ") ? io.github.rponte.penitent.internal.convert.SqlTypes.TIMESTAMPLTZ
+					: name.contains(" WITH ") ? io.github.rponte.penitent.internal.convert.SqlTypes.TIMESTAMPTZ
+					: name.startsWith("TIMESTAMP") ? java.sql.Types.TIMESTAMP : java.sql.Types.DATE;
+		}
+		if (scalar.isDayToSecond()) {
+			return io.github.rponte.penitent.internal.convert.SqlTypes.INTERVALDS;
+		}
+		if (scalar.isYearToMonth()) {
+			return io.github.rponte.penitent.internal.convert.SqlTypes.INTERVALYM;
+		}
+		return null;
+	}
+
+	private static PlsqlMappingException notFieldByField(CompositeType type, Dictionary.Attribute attribute,
+			String what) {
+		return new PlsqlMappingException(type.qualifiedBindName().replace("\"", "") + " goes field by field on Oracle"
+				+ " 11.2, whose driver binds no type a package declares, and its field " + attribute.name() + " is " + what
+				+ ", which Penitent does not send so yet (#452)");
 	}
 
 	/**

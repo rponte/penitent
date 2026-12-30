@@ -95,6 +95,6 @@ public final class EmptyRecord {
 		for (int i = 0; i < fields.length; i++) {
 			values[i] = fields[i] == null ? null : fields[i].toStruct(connection);
 		}
-		return connection.createStruct(TypeNameIntegration.compositeNameOf(connection, type), values);
+		return Structs.create(connection, type, values);
 	}
 }
