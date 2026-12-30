@@ -193,7 +193,8 @@ class RecordRowtypeFieldTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("of a cursor, of a RECORD only a block names: from 18c on, taken; before, refused before the call")
+	@DisplayName("of a cursor, of a RECORD only a block names: from 18c on, taken; before, refused before the call, on"
+			+ " 11.2 as a type its dictionary does not describe (#723)")
 	void of_a_cursor_only_a_block_names() {
 		EntryHolder value = new EntryHolder(new Entry(4L, "d"), "e");
 		CursorFieldOnly block = pkg(CursorFieldOnly.class);
@@ -201,7 +202,13 @@ class RecordRowtypeFieldTest extends OracleIntegrationTest {
 			assertThat(block.noteOf(value)).isEqualTo("e");
 			return;
 		}
-		String refusal = "field ITEM of FIXTURE_CURSOR_FIELD_ONLY.HOLDER_T is FIXTURE_CURSOR_FIELD_ONLY.ITEM_IDS%ROWTYPE,"
+		// Oracle 11.2 describes a package's types only through its routines' arguments, and no routine takes HOLDER_T
+		// (#723); 12.2 describes it, but not its cursor's columns
+		String refusal = DATABASE_MAJOR_VERSION < 12
+				? "type FIXTURE_CURSOR_FIELD_ONLY.HOLDER_T is not described on Oracle 11.2, whose dictionary describes a"
+						+ " package's types only through the arguments of its routines, and no routine of"
+						+ " FIXTURE_CURSOR_FIELD_ONLY takes or returns it"
+				: "field ITEM of FIXTURE_CURSOR_FIELD_ONLY.HOLDER_T is FIXTURE_CURSOR_FIELD_ONLY.ITEM_IDS%ROWTYPE,"
 				+ " a cursor's %ROWTYPE, whose columns this database's dictionary does not name, as before Oracle 19c,"
 				+ " nor a routine of its package that takes or returns it: declare the field as a RECORD of the package,"
 				+ " with the cursor's columns as its fields, or as a table's or a view's %ROWTYPE";
