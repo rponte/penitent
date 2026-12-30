@@ -145,8 +145,8 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	@DisplayName("the first call of a routine that takes a package RECORD")
 	void record() {
 		assertCost(RecordAndRowtypeTest.Composites.class,
-				s -> s.echoRecord(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE)), before18c(5, 3),
-				before18c(8, 5));
+				s -> s.echoRecord(new RecordAndRowtypeTest.MiniItem(1L, "one", BigDecimal.ONE)), byVersion(6, 5, 3),
+				byVersion(9, 8, 5));
 	}
 
 	@Test
@@ -203,7 +203,8 @@ class DictionaryQueriesTest extends OracleIntegrationTest {
 	void record_through_a_synonym() {
 		TypesThroughSynonymsTest.Entry entry = new TypesThroughSynonymsTest.Entry(1, "one");
 		assertCost(TypesThroughSynonymsTest.Synonyms.class,
-				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), before18c(9, 6), before18c(12, 8));
+				s -> s.publicEntry(entry, new PlsqlOut<>(), PlsqlOut.of(entry)), byVersion(16, 9, 6),
+				byVersion(19, 12, 8));
 	}
 
 	@Test

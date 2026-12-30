@@ -72,6 +72,7 @@ class RecordTemporaryLobTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a RECORD's CLOB, NCLOB and BLOB field, returned and OUT: explained, naming the field")
 	void fields() {
+		assumePackageTypesBound();
 		explained(() -> records.textsOf("hello"), "attribute C of");
 		explained(() -> records.giveTexts("hello", new PlsqlOut<>()), "attribute C of");
 		explained(() -> records.bytesOf(), "attribute B of");
@@ -80,6 +81,7 @@ class RecordTemporaryLobTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a nested RECORD's field, a RECORD's collection of CLOB and a %ROWTYPE's CLOB column: explained")
 	void nested_list_and_rowtype() {
+		assumePackageTypesBound();
 		explained(() -> records.outerOf("hello"), "attribute C of");
 		explained(() -> records.listOf("hello"), "TEXTS");
 		explained(() -> records.rowOf("hello"), "attribute BODY of");

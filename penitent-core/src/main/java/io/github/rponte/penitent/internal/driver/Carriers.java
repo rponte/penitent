@@ -13,14 +13,18 @@ public final class Carriers {
 	private final DriverProfile profile;
 	/** The carriers of the {@code INDEX BY VARCHAR2} arguments, by their position in the dictionary (#227). */
 	private final java.util.Map<Integer, IndexByText> byText;
+	/** The carriers of the RECORD and {@code %ROWTYPE} arguments on 11.2, by their position in the dictionary (#452). */
+	private final java.util.Map<Integer, RecordFields> records;
 
-	private Carriers(DriverProfile profile, java.util.Map<Integer, IndexByText> byText) {
+	private Carriers(DriverProfile profile, java.util.Map<Integer, IndexByText> byText,
+			java.util.Map<Integer, RecordFields> records) {
 		this.profile = profile;
 		this.byText = byText;
+		this.records = records;
 	}
 
 	public static Carriers of(DriverProfile profile) {
-		return new Carriers(profile, java.util.Map.of());
+		return new Carriers(profile, java.util.Map.of(), java.util.Map.of());
 	}
 
 	/**
@@ -28,7 +32,15 @@ public final class Carriers {
 	 * value's 0, which the plan resolves from each collection's description (#227).
 	 */
 	public Carriers byText(java.util.Map<Integer, IndexByText> carriers) {
-		return new Carriers(profile, java.util.Map.copyOf(carriers));
+		return new Carriers(profile, java.util.Map.copyOf(carriers), records);
+	}
+
+	/**
+	 * These carriers, and the RECORD and {@code %ROWTYPE} arguments' at their positions in the dictionary, a return
+	 * value's 0, where the driver binds no type a package declares (#452).
+	 */
+	public Carriers records(java.util.Map<Integer, RecordFields> carriers) {
+		return new Carriers(profile, byText, java.util.Map.copyOf(carriers));
 	}
 
 	/** The carrier of the argument, or empty when the driver knows its type. */
@@ -36,6 +48,10 @@ public final class Carriers {
 		IndexByText text = byText.get(argument.position());
 		if (text != null && argument.isIndexBy()) {
 			return Optional.of(text);
+		}
+		RecordFields record = records.get(argument.position());
+		if (record != null && argument.isStruct()) {
+			return Optional.of(record);
 		}
 		// beside an INDEX BY VARCHAR2, whose block branches before the call, JSON goes as text: a JSON output bound after
 		// a branch fails with ORA-00600 on 21c and 23ai, 23.9, with drivers 21 and 23; 26ai runs it (#315, #227)

@@ -62,6 +62,7 @@ class DriverAddressingTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a package RECORD binds as a Struct by PACKAGE.TYPE")
 	void record_as_struct() throws SQLException {
+		assumePackageTypesBound();
 		Struct echo = call("ECHO_RECORD", Types.STRUCT, PACKAGE + ".MINI_ITEM",
 				connection -> connection.createStruct(PACKAGE + ".MINI_ITEM", miniItem(7)));
 
@@ -72,6 +73,7 @@ class DriverAddressingTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a %ROWTYPE binds as a Struct by TABLE%ROWTYPE, with the literal suffix, from driver 23 on")
 	void rowtype_as_struct() throws SQLException {
+		assumePackageTypesBound();
 		assumeTrue(DRIVER >= 23, "before driver 23, see rowtype_before_driver_23");
 		Struct echo = call("ECHO_ROWTYPE", Types.STRUCT, "FIXTURE_ITEM%ROWTYPE",
 				connection -> connection.createStruct("FIXTURE_ITEM%ROWTYPE", item(7)));
@@ -93,6 +95,7 @@ class DriverAddressingTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("with the owner in quotes, a %ROWTYPE binds on every driver, in both directions")
 	void rowtype_with_quoted_owner() throws SQLException {
+		assumePackageTypesBound();
 		String name = "\"PENITENT_IT_CORE\".FIXTURE_ITEM%ROWTYPE";
 		Struct echo = call("ECHO_ROWTYPE", Types.STRUCT, name, connection -> connection.createStruct(name, item(7)));
 
@@ -169,6 +172,7 @@ class DriverAddressingTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("so is a %ROWTYPE's table, and a package RECORD's name: each reaches the type of that exact case")
 	void exact_case_of_a_rowtype_and_a_record() throws SQLException {
+		assumePackageTypesBound();
 		assertThat(structOnNewConnection("\"PENITENT_IT_CORE\".Mixed%ROWTYPE", BigDecimal.ONE, "one").getAttributes())
 				.hasSize(2);
 		assertThat(structOnNewConnection("\"PENITENT_IT_CORE\".MIXED%ROWTYPE", "code").getAttributes()).hasSize(1);

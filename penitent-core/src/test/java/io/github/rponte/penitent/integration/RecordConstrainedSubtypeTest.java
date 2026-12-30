@@ -111,6 +111,7 @@ class RecordConstrainedSubtypeTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a record with a NATURAL field is refused before the call, naming it, its field and a way out")
 	void message() {
+		assumePackageTypesBound();
 		assertThatThrownBy(() -> subtypes.ofNat(new One(0)))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessage("ofNat(One): " + type("NAT_T") + " cannot be sent nor read (ORA-17060): its field A is of an"
@@ -122,6 +123,7 @@ class RecordConstrainedSubtypeTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a record of several integer fields: one of them is the cause, and that field is the one to declare")
 	void message_of_several() {
+		assumePackageTypesBound();
 		assertThatThrownBy(() -> subtypes.seen(All.filled()))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessage("seen(All): " + type("ALL_T") + " cannot be sent nor read (ORA-17060): one of its fields NAT,"
@@ -134,6 +136,7 @@ class RecordConstrainedSubtypeTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("each subtype with a RANGE: of STANDARD, NOT NULL or not, a package's subtype of one, and a RANGE of its own")
 	void each_subtype() {
+		assumePackageTypesBound();
 		assertRefused(() -> subtypes.ofNat(new One(0)), "NAT_T", "its field A is");
 		assertRefused(() -> subtypes.ofNatn(new One(0)), "NATN_T", "its field A is");
 		assertRefused(() -> subtypes.ofNatn(new One(null)), "NATN_T", "its field A is");
@@ -147,6 +150,7 @@ class RecordConstrainedSubtypeTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a record of every subtype: sent, returned, OUT and IN OUT, each refused, and the routine never runs")
 	void every_direction() {
+		assumePackageTypesBound();
 		int before = subtypes.calls();
 		String fields = "one of its fields NAT, NATN, POS, POSN or SIGN is";
 
@@ -162,6 +166,7 @@ class RecordConstrainedSubtypeTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a collection of such records, a record holding one, and a @PlsqlBlock's value and result")
 	void every_place() {
+		assumePackageTypesBound();
 		String fields = "one of its fields NAT, NATN, POS, POSN or SIGN is";
 		int before = subtypes.calls();
 
@@ -176,6 +181,7 @@ class RecordConstrainedSubtypeTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("validate refuses it too, before any call")
 	void validate() {
+		assumePackageTypesBound();
 		assertThatThrownBy(() -> PlsqlPackages.validate(pkg(Made.class)))
 				.isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("made(int): " + type("ALL_T") + " cannot be sent nor read (ORA-17060)");

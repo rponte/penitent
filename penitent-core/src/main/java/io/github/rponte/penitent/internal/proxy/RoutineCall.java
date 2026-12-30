@@ -688,7 +688,9 @@ final class RoutineCall {
 		Session session = Session.of(connection);
 		DriverProfile profile = session.driver();
 		CallPlan plan = plans.of(method, routine, profile, p -> {
-			Carriers carriers = Carriers.of(p).byText(byTextOf(routine, args.length, expectsResult, connection));
+			Carriers carriers = Carriers.of(p).byText(byTextOf(routine, args.length, expectsResult, connection))
+					.records(p.bindsPackageTypes() ? java.util.Map.of()
+							: recordsOf(routine, args.length, expectsResult, connection));
 			return CallPlan.of(method, routine, routine.statementLayout(args.length, expectsResult, carriers),
 					types.converters(), carriers);
 		});
@@ -726,6 +728,35 @@ final class RoutineCall {
 					+ routine.qualifiedName() + " is INDEX BY " + collection.indexBy();
 			carriers.put(argument.position(), new io.github.rponte.penitent.internal.driver.IndexByText(
 					argument.collectionBindName(), values, what));
+		}
+		return carriers;
+	}
+
+	/**
+	 * The carriers of {@code routine}'s RECORD and {@code %ROWTYPE} arguments, at their positions in the dictionary, a
+	 * return value's 0, where the driver binds no type a package declares (#452): each sent and read field by field, or
+	 * refused, naming the field it cannot carry so.
+	 */
+	private java.util.Map<Integer, io.github.rponte.penitent.internal.driver.RecordFields> recordsOf(
+			RoutineMetadata routine, int given, boolean expectsResult, Connection connection) {
+		java.util.Map<Integer, io.github.rponte.penitent.internal.driver.RecordFields> carriers = new java.util.HashMap<>();
+		List<Argument> arguments = new java.util.ArrayList<>(routine.parameters().subList(0, given));
+		if (expectsResult) {
+			routine.returnValue().ifPresent(arguments::add);
+		}
+		for (Argument argument : arguments) {
+			if (!argument.isStruct()) {
+				continue;
+			}
+			io.github.rponte.penitent.internal.convert.CompositeType type = argument.compositeType(routine.schema());
+			if (type == null || type.kind() == io.github.rponte.penitent.internal.convert.CompositeType.Kind.OBJECT) {
+				continue;
+			}
+			List<io.github.rponte.penitent.internal.driver.RecordFields.Field> fields =
+					io.github.rponte.penitent.internal.binding.TypeBinding.fieldsOf(types.descriptions(),
+							types.dictionary(connection), type);
+			carriers.put(argument.position(), new io.github.rponte.penitent.internal.driver.RecordFields(
+					type.qualifiedBindName(), type.qualifiedBindName(), fields));
 		}
 		return carriers;
 	}

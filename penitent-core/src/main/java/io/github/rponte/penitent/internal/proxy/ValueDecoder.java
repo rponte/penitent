@@ -41,7 +41,11 @@ final class ValueDecoder {
 		String outName = slot.index() == CallPlan.Slot.RESULT ? null : slot.name();
 
 		if (argument.isStruct()) {
-			Struct struct = (Struct) statement.getObject(position);
+			// field by field where the driver binds no type a package declares (#452)
+			Struct struct = slot instanceof CallPlan.RoutineSlot carried
+					&& carried.carrier() instanceof io.github.rponte.penitent.internal.driver.RecordFields fields
+							? fields.read(statement, position)
+							: (Struct) statement.getObject(position);
 			received(log, slot, struct);
 			return struct == null ? null
 					: types.binding(target.type(), argument.compositeType(routine.schema()), connection)
