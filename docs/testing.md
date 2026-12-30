@@ -878,7 +878,12 @@ stubs that do not fit are counted. Use `any()` for a stub that should answer eve
   the call is ([#391](https://github.com/rponte/penitent/issues/391)). A private routine has no
   method to stub it through, and a wrapped body cannot be read. A package of another schema, called with its owner
   or through a synonym, is refused before anything is compiled: stub instead the routine of the test user's schema
-  that calls it ([#705](https://github.com/rponte/penitent/issues/705)). A routine is stubbed through one interface in a
+  that calls it ([#705](https://github.com/rponte/penitent/issues/705)). A package of Oracle's, such as `DBMS_SESSION`,
+  is refused too, for the most specific reason ([#658](https://github.com/rponte/penitent/issues/658)): a spec that
+  is wrapped, such as `DBMS_AQ`'s; the interface, or a unit of the schema, naming the package with its owner, as
+  `SYS.DBMS_SESSION`, in a call or only in a type, which the dictionary does not tell apart; a private synonym of the
+  package's name, in a schema that does not edition its synonyms; or, otherwise, that Oracle's packages are not
+  stubbed yet. A routine is stubbed through one interface in a
   test: two that bind it differently, by position and by name, are refused
   ([#87](https://github.com/rponte/penitent/issues/87)).
 

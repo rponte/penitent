@@ -2626,17 +2626,121 @@ public final class MockSession implements RowTypes {
 	}
 
 	/**
-	 * A package of another schema is refused before anything is compiled (#705). Its body, read from
+	 * A package of another schema is refused before anything is compiled (#705), with the reason of
+	 * {@link #refusalOfAnotherSchemas}. Its body, read from
 	 * {@code ALL_SOURCE} without its owner, was compiled in the schema of the mocks, where it did not compile, and the
 	 * stub was accepted with no effect; compiled under its owner, it would replace the real body for good where that
 	 * schema does not edition its packages, and where it does, the code a stub generates calls the schema of the
 	 * mocks' own objects, which the owner can neither name nor run.
 	 */
 	private void requireOwnPackage(RoutineMetadata routine) {
-		if (routine.packageName() != null && !routine.schema().equals(schema)) {
-			throw new IllegalStateException(packageOf(routine) + " is a package of the schema " + routine.schema()
-					+ ", and the mocks stub packages of the schema of the mocks only, " + schema + ". Stub instead the"
-					+ " routine of " + schema + " that calls it");
+		if (routine.packageName() == null || routine.schema().equals(schema)) {
+			return;
+		}
+		String refusal;
+		try (Connection connection = connection()) {
+			refusal = refusalOfAnotherSchemas(routine, connection);
+		} catch (SQLException e) {
+			throw new IllegalStateException("failed to look at " + packageOf(routine) + ": " + e.getMessage(), e);
+		}
+		throw new IllegalStateException(refusal);
+	}
+
+	/** How many of the units that name a package with its owner a refusal names. */
+	private static final int UNITS_NAMED = 10;
+
+	/**
+	 * Why a stub of {@code routine}'s package, of another schema, is refused (#658, phase 1): the most specific reason,
+	 * for what no mock of it could ever reach first. A package of Oracle's is to be mocked by a package of the schema of
+	 * the mocks named as Oracle's, in the test's edition, which PL/SQL resolves a name without its owner to before the
+	 * public synonym. So a spec that is wrapped, which such a package cannot be declared from; a call that names the
+	 * owner, from a unit of the schema or from the interface, which goes past it; and a private synonym of that name
+	 * that the schema does not edition, which it would have to replace for good, are refused for what they are. A
+	 * unit depending on the package itself, rather than on its public synonym, names its owner: the dictionary does
+	 * not tell whether in a call or only in a type, so both are refused.
+	 */
+	private String refusalOfAnotherSchemas(RoutineMetadata routine, Connection connection) throws SQLException {
+		String owner = routine.schema();
+		String name = routine.packageName();
+		String pkg = packageOf(routine);
+		String instead = ". Stub instead the routine of " + schema + " that calls it";
+		if (!oracleMaintained(connection, owner)) {
+			return pkg + " is a package of the schema " + owner + ", and the mocks stub packages of the schema of the"
+					+ " mocks only, " + schema + instead;
+		}
+		List<String> spec = values(connection, "SELECT TEXT FROM ALL_SOURCE WHERE OWNER = ? AND NAME = ? AND TYPE ="
+				+ " 'PACKAGE' AND LINE = 1", owner, name);
+		// a wrapped source's first row holds many lines, the first ending in "wrapped"
+		if (!spec.isEmpty() && spec.get(0).lines().findFirst().orElse("").toUpperCase(Locale.ROOT)
+				.matches(".*\\bWRAPPED\\s*$")) {
+			return pkg + " is Oracle's, and its spec is wrapped, so the mocks cannot declare a package like it in "
+					+ schema + ". Put a package of " + schema + " in front of it, which the code under test calls, and"
+					+ " stub that one";
+		}
+		List<String> units = values(connection, "SELECT DISTINCT NAME || ' (' || TYPE || ')' FROM USER_DEPENDENCIES"
+				+ " WHERE REFERENCED_OWNER = ? AND REFERENCED_NAME = ? AND REFERENCED_TYPE = 'PACKAGE' AND TYPE <>"
+				+ " 'SYNONYM' ORDER BY 1", owner, name);
+		boolean fromInterface = routine.via() == null;
+		if (fromInterface || !units.isEmpty()) {
+			StringJoiner who = new StringJoiner(", and ");
+			if (fromInterface) {
+				who.add("the interface");
+			}
+			if (!units.isEmpty()) {
+				who.add(String.join(", ", units.subList(0, Math.min(UNITS_NAMED, units.size())))
+						+ (units.size() > UNITS_NAMED ? " and " + (units.size() - UNITS_NAMED) + " more units" : ""));
+			}
+			int namers = (fromInterface ? 1 : 0) + units.size();
+			return pkg + " is Oracle's, and " + who + (namers == 1 ? " names" : " name")
+					+ " it with its owner, " + owner + ", so a call there never reaches a mock of it, which is a"
+					+ " package of " + schema + " named " + name + " in the test's edition. Name it without its owner,"
+					+ " as " + name + (fromInterface ? ", leaving the schema out of the interface's @PlsqlPackage" : "")
+					+ (units.isEmpty() ? "" : ", in " + (units.size() == 1 ? "that unit" : "those units") + ", in calls"
+							+ " and types alike, which the dictionary does not tell apart")
+					+ ", and stub it again";
+		}
+		if (!values(connection, "SELECT 1 FROM USER_SYNONYMS WHERE SYNONYM_NAME = ?", name).isEmpty()
+				&& !strings(connection, "SELECT OBJECT_TYPE FROM USER_EDITIONED_TYPES").contains("SYNONYM")) {
+			return pkg + " is Oracle's, and " + schema + " has a private synonym " + name + ", which a mock of it"
+					+ " would have to replace in the test's edition; " + schema + " does not edition its synonyms, so"
+					+ " the synonym would change for every session, for good. On a test database, a DBA can run ALTER"
+					+ " USER " + schema + " ENABLE EDITIONS FOR SYNONYM, which cannot be undone and rules out some"
+					+ " objects using the schema's synonyms afterwards, or drop the synonym";
+		}
+		return pkg + " is Oracle's, and the mocks do not stub Oracle's packages yet" + instead;
+	}
+
+	/**
+	 * Whether {@code owner} is one of Oracle's own schemas, as {@code ALL_USERS.ORACLE_MAINTAINED} says from 12.1 on;
+	 * without that column, only {@code SYS}.
+	 */
+	private static boolean oracleMaintained(Connection connection, String owner) throws SQLException {
+		try {
+			return !values(connection, "SELECT 1 FROM ALL_USERS WHERE USERNAME = ? AND ORACLE_MAINTAINED = 'Y'", owner)
+					.isEmpty();
+		} catch (SQLException e) {
+			if (e.getErrorCode() == INVALID_IDENTIFIER) {
+				return owner.equals("SYS");
+			}
+			throw e;
+		}
+	}
+
+	private static final int INVALID_IDENTIFIER = 904;
+
+	/** The first column of {@code sql}'s rows, {@code binds} bound in order. */
+	private static List<String> values(Connection connection, String sql, String... binds) throws SQLException {
+		try (PreparedStatement select = connection.prepareStatement(sql)) {
+			for (int i = 0; i < binds.length; i++) {
+				select.setString(i + 1, binds[i]);
+			}
+			List<String> rows = new ArrayList<>();
+			try (ResultSet rs = select.executeQuery()) {
+				while (rs.next()) {
+					rows.add(rs.getString(1));
+				}
+			}
+			return rows;
 		}
 	}
 
