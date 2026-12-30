@@ -202,8 +202,16 @@ final class PlanRun {
 		if (slot.cursor() || slot.declaredType() == null || session.driver().bindsPackageTypes()) {
 			return;
 		}
-		io.github.rponte.penitent.internal.convert.CompositeType composite = sessionTypes.of(slot.declaredType())
-				.composite();
+		BlockMetadata.DeclaredType declared = sessionTypes.of(slot.declaredType());
+		io.github.rponte.penitent.internal.convert.CompositeType composite = declared.composite();
+		io.github.rponte.penitent.internal.convert.CollectionType collection = declared.collection();
+		if (collection != null && collection.inPackage() && collection.indexBy() == null) {
+			throw new PlsqlMappingException(what + " is a " + collection.bindName().replace("\"", "") + ", a"
+					+ " collection a package declares, which Oracle binds from 12c on, and this database is Oracle "
+					+ session.driver().database() + ": declare it with a type of the schema, CREATE TYPE ... AS TABLE"
+					+ " OF, which the driver binds; or call a routine that takes it, which Penitent sends through lists"
+					+ " the driver binds");
+		}
 		if (composite == null || composite.kind() == io.github.rponte.penitent.internal.convert.CompositeType.Kind.OBJECT) {
 			return;
 		}

@@ -31,16 +31,18 @@ import org.junit.jupiter.api.Test;
 
 import com.zaxxer.hikari.HikariDataSource;
 
+import io.github.rponte.penitent.PlsqlBlock;
 import io.github.rponte.penitent.PlsqlOut;
 import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 import io.github.rponte.penitent.PlsqlRoutine;
+import io.github.rponte.penitent.PlsqlType;
 import io.github.rponte.penitent.exception.PlsqlMappingException;
 
 /**
  * A {@code TABLE OF} and a {@code VARRAY} a package declares where the driver binds no such type, Oracle 11.2 (#452):
  * a routine's goes through lists the driver binds, each element whole, by its family, in every direction, a RECORD's
- * by its fields; what does not fit a list is refused, naming it.
+ * by its fields; what does not fit a list is refused, naming it; a {@code @PlsqlBlock}'s is refused before the call.
  * Each family round-trips its limits: a number of 38 digits, a text of 4,000 bytes, a {@code RAW} of 2,000, a date
  * and a timestamp before Christ, nanoseconds, an hour the JVM's zone skips, a region and an offset, a negative
  * interval, NaN and the infinities.
@@ -100,6 +102,11 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 		@PlsqlRoutine("LONG_TEXTS") List<String> longTexts(int length);
 
 		@PlsqlRoutine("ECHO_CLOBS") List<String> clobs(List<String> p);
+	}
+
+	interface Blocks {
+		@PlsqlBlock("begin :result := cfo_pkg.count_of(:p); end;")
+		BigDecimal countOf(@PlsqlType("CFO_PKG.NUMS_T") List<BigDecimal> p);
 	}
 
 	private static HikariDataSource pool;
@@ -365,4 +372,13 @@ class CollectionsOn11gTest extends OracleIntegrationTest {
 				.hasMessageContaining("its element is CLOB, which no list holds");
 	}
 
+	@Test
+	@DisplayName("a block's collection a package declares is refused before the call, naming the way around it")
+	void block_refused() {
+		Blocks blocks = PlsqlPackages.create(Blocks.class, on11g);
+		assertThatThrownBy(() -> blocks.countOf(of(BigDecimal.ONE))).isInstanceOf(PlsqlMappingException.class)
+				.hasMessageContaining("parameter p is a PENITENT_IT_CORE.CFO_PKG.NUMS_T, a collection a package"
+						+ " declares, which Oracle binds from 12c on")
+				.hasMessageContaining("CREATE TYPE ... AS TABLE OF");
+	}
 }

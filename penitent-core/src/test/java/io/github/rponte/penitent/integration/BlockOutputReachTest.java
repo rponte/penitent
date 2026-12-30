@@ -282,6 +282,7 @@ class BlockOutputReachTest extends OracleIntegrationTest {
 		@Test
 		@DisplayName("a field of an element: of a RECORD, of an OBJECT, and as a routine's OUT argument")
 		void field_of_an_element() {
+			assumePackageTypesBound();
 			PlsqlOut<List<Leg>> legs = PlsqlOut.of(new ArrayList<>(List.of(LEG)));
 			works.fieldOfARecordElement(legs);
 			PlsqlOut<List<Address>> selected = PlsqlOut.of(new ArrayList<>(List.of(new Address("a", 1))));
