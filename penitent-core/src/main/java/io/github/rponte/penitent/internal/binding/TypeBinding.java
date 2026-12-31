@@ -221,8 +221,10 @@ public final class TypeBinding {
 		requireIgnoredNullable(connection);
 		for (Attribute attribute : attributes) {
 			// the element's type, resolved once with the binding: a block's call runs this each time (#598)
-			if (attribute.collection() != null && attribute.type().declared().isBoolean()) {
-				// a collection of BOOLEAN, which drivers before 23 send wrong (#224)
+			// a collection of BOOLEAN, which drivers before 23 send wrong (#224); a package's goes through lists on
+			// 11.2, which send a BOOLEAN as a number, whatever the driver (#452, #733)
+			if (attribute.collection() != null && attribute.type().declared().isBoolean()
+					&& !(attribute.collection().inPackage() && !driver.bindsPackageTypes())) {
 				driver.requireBooleanElementsSent(where(attribute), attribute.collection().bindName());
 			}
 			if (attribute.nested() != null) {
