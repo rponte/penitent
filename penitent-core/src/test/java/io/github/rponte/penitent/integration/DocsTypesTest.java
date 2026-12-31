@@ -561,7 +561,8 @@ class DocsTypesTest extends OracleIntegrationTest {
 
 		assertThat(survey.tallyNumbers(answers)).isEqualTo("yes=2 no=1 blank=1");
 		assertThat(blocks.tally(answers)).isEqualTo("yes=2 no=1 blank=1");
-		if (new oracle.jdbc.OracleDriver().getMajorVersion() >= 23) {
+		// on 11.2 a package's collection goes through lists of numbers, with every driver (#452, #733)
+		if (new oracle.jdbc.OracleDriver().getMajorVersion() >= 23 || !packageTypesBound()) {
 			assertThat(survey.tally(answers)).isEqualTo("yes=2 no=1 blank=1");
 		} else {
 			assertThatThrownBy(() -> survey.tally(answers)).isInstanceOf(PlsqlMappingException.class)
