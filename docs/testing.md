@@ -878,14 +878,50 @@ stubs that do not fit are counted. Use `any()` for a stub that should answer eve
   the call is ([#391](https://github.com/rponte/penitent/issues/391)). A private routine has no
   method to stub it through, and a wrapped body cannot be read. A package of another schema, called with its owner
   or through a synonym, is refused before anything is compiled: stub instead the routine of the test user's schema
-  that calls it ([#705](https://github.com/rponte/penitent/issues/705)). A package of Oracle's, such as `DBMS_SESSION`,
-  is refused too, for the most specific reason ([#658](https://github.com/rponte/penitent/issues/658)): a spec that
-  is wrapped, such as `DBMS_AQ`'s; the interface, or a unit of the schema, naming the package with its owner, as
-  `SYS.DBMS_SESSION`, in a call or only in a type, which the dictionary does not tell apart; a private synonym of the
-  package's name, in a schema that does not edition its synonyms; or, otherwise, that Oracle's packages are not
-  stubbed yet. A routine is stubbed through one interface in a
+  that calls it ([#705](https://github.com/rponte/penitent/issues/705)). A routine of a package of Oracle's, called
+  through its public synonym, as `DBMS_RANDOM.value`, is stubbed: see
+  [Stubbing a routine of Oracle's packages](#stubbing-a-routine-of-oracles-packages). A routine is stubbed through one interface in a
   test: two that bind it differently, by position and by name, are refused
   ([#87](https://github.com/rponte/penitent/issues/87)).
+
+## Stubbing a routine of Oracle's packages
+
+A routine of one of Oracle's packages, called without its owner, as the code usually does, is stubbed as any other
+([#658](https://github.com/rponte/penitent/issues/658)):
+
+<!-- snippet: untested -->
+```java
+@PlsqlPackage("DBMS_UTILITY")
+interface Utility {
+    BigDecimal getTime();
+}
+
+Utility utility = mocks.mock(Utility.class);
+when(utility.getTime()).thenReturn(new BigDecimal("42"));
+```
+
+The mocks compile in the test's edition a package of the test user's schema named as Oracle's, a copy of its spec
+whose routines call Oracle's: PL/SQL resolves a name without its owner to the schema's own package before the public
+synonym. A routine without a stub answers as the real one, and the copy goes with the edition. The schema's units
+that call the package without its owner, compiled before, are compiled again in the edition, so they reach the copy.
+
+A stub of such a routine is refused before anything is left compiled, saying why:
+
+- **the spec declares pipelined functions**, as `DBMS_XPLAN`'s, `DBMS_STATS`'s and `DBMS_METADATA`'s, which the copy
+  does not call through yet ([#725](https://github.com/rponte/penitent/issues/725));
+- **the spec declares variables**, as `OWA_UTIL`'s and `DBMS_TYPES`'s, whose state the copy's own would keep apart
+  from Oracle's ([#726](https://github.com/rponte/penitent/issues/726));
+- **the copy does not compile**, as `DBMS_SQL`'s, whose spec uses types no package can declare; Oracle's errors are
+  in the message;
+- **a unit the edition does not hold calls the package**, as a trigger or an object type, which the admin script does
+  not edition, so it would never reach the copy ([#727](https://github.com/rponte/penitent/issues/727));
+- **the spec is wrapped**, as `DBMS_AQ`'s;
+- **the interface, or a unit of the schema, names the package with its owner**, as `SYS.DBMS_UTILITY`, in a call or
+  only in a type, which the dictionary does not tell apart: such a call never reaches the copy;
+- **the schema has a private synonym of the package's name** and does not edition its synonyms.
+
+For each of these, put a package of the schema in front of Oracle's, which the code under test calls, and stub that
+one.
 
 ## Seeing what the mocks do
 
