@@ -24,15 +24,15 @@ All notable changes to this project are listed here. The format follows
   ([#677](https://github.com/rponte/penitent/issues/677)). Its time zone file, version 32, still has Brazil's
   abolished daylight saving time, as 12.2's does.
 
-- `penitent-test` stubs a routine of Oracle's packages called through its public synonym, as `DBMS_RANDOM.value` or
-  `DBMS_UTILITY.get_time` ([#658](https://github.com/rponte/penitent/issues/658)). The mocks compile in the test's
+- `penitent-test` stubs a routine of Oracle's packages called through its public synonym, as `DBMS_UTILITY.get_time` or
+  `UTL_RAW.length` ([#658](https://github.com/rponte/penitent/issues/658)). The mocks compile in the test's
   edition a package of the schema of the mocks named as Oracle's, from its spec, whose routines call Oracle's, so a
   routine without a stub answers as the real one; and compile there again the schema's units that call the package
   without its owner, which PL/SQL then resolves to it. It goes with the edition. Measured on 26ai, 19c and 12.2: the
   copy compiles for 25 of 32 common packages, `DBMS_LOB`, `UTL_RAW`, `DBMS_SESSION`, `UTL_FILE` and `DBMS_LOCK`
   among them. Refused before anything is left compiled, saying why:
   - a spec declaring pipelined functions, as `DBMS_XPLAN`'s, `DBMS_STATS`'s and `DBMS_METADATA`'s
-    ([#725](https://github.com/rponte/penitent/issues/725)), or variables, as `OWA_UTIL`'s and `DBMS_TYPES`'s
+    ([#725](https://github.com/rponte/penitent/issues/725)), or variables, as `OWA_UTIL`'s, `DBMS_TYPES`'s and, on 21c only, `DBMS_RANDOM`'s
     ([#726](https://github.com/rponte/penitent/issues/726)), the functions or variables named;
   - a copy that does not compile, as `DBMS_SQL`'s, with Oracle's errors;
   - a unit of the schema the edition does not hold calling the package, as a trigger, the unit named
