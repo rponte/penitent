@@ -97,7 +97,7 @@ remove it with `docker rm -f` when you are done.
 So two modules can run their tests on one database at once, as two Maven builds
 ([#713](https://github.com/rponte/penitent/issues/713)): the core's, and the others'. The classes tagged
 `instance-wide` change the database for every session, as `ALTER SYSTEM` does, or measure what another session's work
-would change: leave them out of such a run, with `-DexcludedGroups=instance-wide`, and run them alone before, with
+would change: leave them out of such a run, with `-DexcludedGroups=instance-wide`, and run them alone after, with
 `-Dgroups=instance-wide`.
 
 ### Measuring how routines are described
