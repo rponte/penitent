@@ -184,7 +184,8 @@ class BooleanOutputsTest extends OracleIntegrationTest {
 		String debug = "DEBUG " + " ".repeat(22);
 		List<String> sql = lines.stream().dropWhile(l -> !l.startsWith("DEBUG -> SQL"))
 				.takeWhile(l -> !l.startsWith("DEBUG <-")).toList();
-		if (nullBooleanOutputMisread()) {
+		// a block, where the driver misreads a null BOOLEAN that comes back, and on 11.2, which binds none (#452)
+		if (nullBooleanOutputMisread() || !plsqlBooleanBound()) {
 			assertThat(sql).containsExactly(
 					"DEBUG -> SQL              : DECLARE",
 					debug + "  penitent_3 BOOLEAN;",
