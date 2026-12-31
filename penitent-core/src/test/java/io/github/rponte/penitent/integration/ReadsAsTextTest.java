@@ -245,28 +245,34 @@ class ReadsAsTextTest extends OracleIntegrationTest {
 					.append("_t; PROCEDURE out_").append(kind.name()).append("(p_case NUMBER, p_value OUT ")
 					.append(kind.name()).append("_t); FUNCTION coll_").append(kind.name())
 					.append("(p_case NUMBER) RETURN rat_").append(kind.name()).append("_list;");
+			// a CASE statement, as 11.2.0.2 XE gives a CASE expression of datetimes or intervals the default
+			// precisions, 6 digits of fraction and 2 of leading precision, whatever its branches' (#536)
 			StringBuilder cases = new StringBuilder("CASE p_case");
 			int i = 1;
 			for (String value : kind.cases().keySet()) {
-				cases.append(" WHEN ").append(i++).append(" THEN ").append(value);
+				cases.append(" WHEN ").append(i++).append(" THEN v := ").append(value).append(';');
 			}
-			cases.append(" END");
+			// NULL beyond the type's cases, as the cursor reads every type at once, with one case's index
+			cases.append(" ELSE v := NULL; END CASE;");
 			body.append(" FUNCTION ").append(kind.name()).append("(p_case NUMBER) RETURN ").append(kind.name())
-					.append("_t IS BEGIN RETURN ").append(cases).append("; END;")
+					.append("_t IS v ").append(kind.name()).append("_t; BEGIN ").append(cases).append(" RETURN v; END;")
 					.append(" PROCEDURE out_").append(kind.name()).append("(p_case NUMBER, p_value OUT ")
 					.append(kind.name()).append("_t) IS BEGIN p_value := ").append(kind.name()).append("(p_case); END;")
 					.append(" FUNCTION coll_").append(kind.name()).append("(p_case NUMBER) RETURN rat_").append(kind.name())
 					.append("_list IS BEGIN RETURN rat_").append(kind.name()).append("_list(").append(kind.name())
 					.append("(p_case)); END;");
 		}
+		// the object's attributes set one by one, as the record's fields: no CASE expression, as above (#536)
 		StringBuilder objectOf = new StringBuilder();
 		for (Kind kind : KINDS) {
-			objectOf.append(objectOf.length() == 0 ? "" : ", ").append("CASE WHEN p_case <= ")
-					.append(kind.cases().size()).append(" THEN ").append(kind.name()).append("(p_case) END");
+			objectOf.append(" IF p_case <= ").append(kind.cases().size()).append(" THEN o.").append(kind.name())
+					.append(" := ").append(kind.name()).append("(p_case); END IF;");
 		}
 		spec.append(" TYPE rat_rec IS RECORD (").append(attrs).append(");")
 				.append(" FUNCTION obj(p_case NUMBER) RETURN rat_t; FUNCTION rec(p_case NUMBER) RETURN rat_rec; END;");
-		body.append(" FUNCTION obj(p_case NUMBER) RETURN rat_t IS BEGIN RETURN rat_t(").append(objectOf).append("); END;")
+		body.append(" FUNCTION obj(p_case NUMBER) RETURN rat_t IS o rat_t := rat_t(")
+				.append(String.join(", ", java.util.Collections.nCopies(KINDS.size(), "NULL"))).append("); BEGIN")
+				.append(objectOf).append(" RETURN o; END;")
 				.append(" FUNCTION rec(p_case NUMBER) RETURN rat_rec IS r rat_rec; BEGIN");
 		for (Kind kind : KINDS) {
 			body.append(" IF p_case <= ").append(kind.cases().size()).append(" THEN r.").append(kind.name())
