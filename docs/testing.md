@@ -905,6 +905,13 @@ whose routines call Oracle's: PL/SQL resolves a name without its owner to the sc
 synonym. A routine without a stub answers as the real one, and the copy goes with the edition. The schema's units
 that call the package without its owner, compiled before, are compiled again in the edition, so they reach the copy.
 
+Through a private synonym of the schema, `CREATE SYNONYM dbms_utility FOR SYS.DBMS_UTILITY` or one of another name,
+the stub works where the schema editions its synonyms (`ALTER USER ... ENABLE EDITIONS FOR SYNONYM`): the copy takes a
+name of the mocks' own, `PENITENT_COPY_...`, and the synonym is replaced in the test's edition, pointing to it. The
+units calling through the synonym follow it without being compiled again, and the synonym points to Oracle's package
+again once the edition goes. In a schema that does not edition its synonyms, replacing it would change it for every
+session, for good, so the stub is refused.
+
 A stub of such a routine is refused before anything is left compiled, saying why:
 
 - **the spec declares pipelined functions**, as `DBMS_XPLAN`'s, `DBMS_STATS`'s and `DBMS_METADATA`'s, which the copy
