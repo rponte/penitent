@@ -252,9 +252,10 @@ the old types in each connection, or the session had state in a package that was
   [A compilation that fails](deploying.md#a-compilation-that-fails).
   Penitent does not compile it itself: it does not change the database. On 19c, Penitent's lookup of the name
   compiles it already, and the call works.
-- **`ORA-21700: object does not exist or is marked for deletion`, with "A type this call uses was most likely
-  replaced":** a type was replaced with `CREATE OR REPLACE TYPE ... FORCE` since the proxy described it. The call
-  fails once; the next one reads the types again and works.
+- **`ORA-21700: object does not exist or is marked for deletion`, or, on Oracle 11.2, `ORA-00902: invalid
+  datatype`, with "A type this call uses was most likely replaced":** a type was replaced with
+  `CREATE OR REPLACE TYPE ... FORCE` since the proxy described it. The call fails once; the next one reads the types
+  again and works. An `ORA-00902` with an `ORA-06512`, which names the routine, is the routine's own error.
 - **`ORA-17049`, with "The driver keeps, in each connection, a type as it was when the connection first used it":**
   a type changed, and the connection still has the old one. Renew the pool's connections, or restart the
   application.

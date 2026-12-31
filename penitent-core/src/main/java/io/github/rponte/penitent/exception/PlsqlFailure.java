@@ -78,7 +78,12 @@ public record PlsqlFailure(String sql, SQLException cause, Phase phase) {
 	 * there: it counts as the routine's error, as does the same constraint on its return value.
 	 *
 	 * <p>The error stack is not part of the criterion, and an {@code ORA-06550} is always treated as
-	 * a failure of the call, even when it comes from dynamic SQL inside the routine.
+	 * a failure of the call, even when it comes from dynamic SQL inside the routine; but for
+	 * {@code ORA-00902} with no {@code ORA-06512}, which the routine never gave (#691). Measured on
+	 * 11.2, 12.2 and 26ai: the routine's own {@code ORA-00902}, raised or from dynamic SQL, always
+	 * comes with an {@code ORA-06512} that names it; without one, the call failed on a type it sent,
+	 * as when the type was replaced in the database, which Oracle 11.2 reports so, and plain JDBC on
+	 * every version, where the library gets {@code ORA-21700} from 12.2 on.
 	 */
 	public boolean raisedByRoutine() {
 		if (phase != Phase.EXECUTION && phase != Phase.RESULT) {
@@ -88,6 +93,9 @@ public record PlsqlFailure(String sql, SQLException cause, Phase phase) {
 			return false;
 		}
 		int code = cause.getErrorCode();
+		if (code == INVALID_DATATYPE && (cause.getMessage() == null || !cause.getMessage().contains("ORA-06512"))) {
+			return false;
+		}
 		for (int[] range : NOT_FROM_ROUTINE) {
 			if (code >= range[0] && code <= range[1]) {
 				return false;
@@ -95,6 +103,9 @@ public record PlsqlFailure(String sql, SQLException cause, Phase phase) {
 		}
 		return true;
 	}
+
+	/** {@code ORA-00902: invalid datatype}: the routine's own only with an {@code ORA-06512} (#691). */
+	private static final int INVALID_DATATYPE = 902;
 
 	/** Oracle's report anywhere in the chain of causes: the library may wrap the error to explain it. */
 	private boolean sentByTheDatabase() {

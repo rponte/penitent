@@ -67,6 +67,20 @@ class PlsqlFailureTest {
 	}
 
 	@Test
+	@DisplayName("ORA-00902 is the routine's own with an ORA-06512, as the routine raises it; without one, the call"
+			+ " failed on a type it sent, as one replaced in the database (#691)")
+	void invalid_datatype() {
+		String own = "ORA-00902: invalid datatype\nORA-06512: at \"APP.PKG\", line 3\nORA-06512: at line 1";
+		assertThat(new PlsqlFailure("sql", new SQLException(own, "42000", 902,
+				new oracle.jdbc.OracleDatabaseException(0, 902, own, "sql", "sql")), Phase.EXECUTION).raisedByRoutine())
+				.isTrue();
+		String call = "ORA-00902: invalid datatype";
+		assertThat(new PlsqlFailure("sql", new SQLException(call, "42000", 902,
+				new oracle.jdbc.OracleDatabaseException(0, 902, call, "sql", "sql")), Phase.EXECUTION).raisedByRoutine())
+				.isFalse();
+	}
+
+	@Test
 	@DisplayName("when reading the result, the same list as execution applies")
 	void when_reading_the_result() {
 		assertThat(during(Phase.RESULT, 1476).raisedByRoutine()).isTrue();

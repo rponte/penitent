@@ -146,14 +146,79 @@ class InvalidObjectsTest extends OracleIntegrationTest {
 
 			ddl("CREATE OR REPLACE TYPE repl_t FORCE AS OBJECT (a NUMBER)");
 
+			// Oracle 11.2 gives ORA-00902, with no ORA-06512, as plain JDBC does on every version (#691)
+			int code = DATABASE_MAJOR_VERSION < 12 ? 902 : 21700;
 			assertThatThrownBy(() -> replaced.echo(new Value(BigDecimal.TEN)))
 					.isInstanceOf(PlsqlExecutionException.class).isNotInstanceOf(PlsqlRoutineRaisedException.class)
-					.hasMessageContaining("ORA-21700")
+					.hasMessageContaining(String.format(java.util.Locale.ROOT, "ORA-%05d", code))
 					.hasMessageContaining("replaced in the database")
-					.satisfies(e -> assertThat(((PlsqlExecutionException) e).getCode()).isEqualTo(21700));
+					.satisfies(e -> assertThat(((PlsqlExecutionException) e).getCode()).isEqualTo(code));
 			assertThat(replaced.echo(new Value(BigDecimal.TEN))).isEqualTo(new Value(BigDecimal.TEN));
 		} finally {
 			ddl("DROP PACKAGE repl_pkg", "DROP TYPE repl_t FORCE");
+		}
+	}
+
+	@Test
+	@DisplayName("a type replaced with FORCE in another shape: not the routine's error, and the next call says what"
+			+ " changed, with no ORA-00600 on Oracle 11.2 (#691)")
+	void type_replaced_in_another_shape() {
+		ddl("DROP PACKAGE repl_pkg", "DROP TYPE repl_t FORCE", "CREATE TYPE repl_t AS OBJECT (a NUMBER)",
+				"CREATE PACKAGE repl_pkg AS FUNCTION echo(p_value repl_t) RETURN repl_t; END;",
+				"CREATE PACKAGE BODY repl_pkg AS FUNCTION echo(p_value repl_t) RETURN repl_t IS BEGIN RETURN p_value;"
+						+ " END; END;");
+		try {
+			Replaced replaced = PlsqlPackages.create(Replaced.class, DATA_SOURCE);
+			assertThat(replaced.echo(new Value(BigDecimal.ONE))).isEqualTo(new Value(BigDecimal.ONE));
+
+			ddl("CREATE OR REPLACE TYPE repl_t FORCE AS OBJECT (a NUMBER, b VARCHAR2(10))");
+
+			assertThatThrownBy(() -> replaced.echo(new Value(BigDecimal.TEN)))
+					.isInstanceOf(PlsqlExecutionException.class).isNotInstanceOf(PlsqlRoutineRaisedException.class)
+					.hasMessageContaining("replaced in the database");
+			// the proxy read its types again: on 11.2, sending the old shape again gave ORA-00600 and closed the
+			// connection
+			assertThatThrownBy(() -> replaced.echo(new Value(BigDecimal.TEN))).isInstanceOf(PlsqlMappingException.class)
+					.hasMessageContaining("Value does not cover attribute(s) of REPL_T: [B VARCHAR2]");
+		} finally {
+			ddl("DROP PACKAGE repl_pkg", "DROP TYPE repl_t FORCE");
+		}
+	}
+
+	@PlsqlPackage("OWN902_PKG")
+	interface Own902 {
+		BigDecimal raised(BigDecimal pValue);
+
+		BigDecimal cast(BigDecimal pValue);
+
+		BigDecimal echoRaised(Value pValue);
+	}
+
+	@Test
+	@DisplayName("a routine's own ORA-00902, raised or from dynamic SQL, with ORA-06512, is its error, a type it takes"
+			+ " replaced or not (#691)")
+	void routine_own_invalid_datatype() {
+		ddl("DROP PACKAGE own902_pkg", "DROP TYPE own902_t FORCE", "CREATE TYPE own902_t AS OBJECT (a NUMBER)",
+				"CREATE PACKAGE own902_pkg AS FUNCTION raised(p_value NUMBER) RETURN NUMBER;"
+						+ " FUNCTION cast(p_value NUMBER) RETURN NUMBER; FUNCTION echo_raised(p_value own902_t) RETURN NUMBER;"
+						+ " END;",
+				"CREATE PACKAGE BODY own902_pkg AS"
+						+ " FUNCTION raised(p_value NUMBER) RETURN NUMBER IS e EXCEPTION; PRAGMA EXCEPTION_INIT(e, -902);"
+						+ " BEGIN RAISE e; END;"
+						+ " FUNCTION cast(p_value NUMBER) RETURN NUMBER IS l NUMBER; BEGIN"
+						+ " EXECUTE IMMEDIATE 'SELECT CAST(1 AS no_such_type_691) FROM dual' INTO l; RETURN l; END;"
+						+ " FUNCTION echo_raised(p_value own902_t) RETURN NUMBER IS e EXCEPTION;"
+						+ " PRAGMA EXCEPTION_INIT(e, -902); BEGIN RAISE e; END; END;");
+		try {
+			Own902 own = PlsqlPackages.create(Own902.class, DATA_SOURCE);
+			assertThatThrownBy(() -> own.raised(BigDecimal.ONE)).isInstanceOf(PlsqlRoutineRaisedException.class)
+					.hasMessageContaining("ORA-00902").hasMessageContaining("ORA-06512");
+			assertThatThrownBy(() -> own.cast(BigDecimal.ONE)).isInstanceOf(PlsqlRoutineRaisedException.class)
+					.hasMessageContaining("ORA-00902");
+			assertThatThrownBy(() -> own.echoRaised(new Value(BigDecimal.ONE)))
+					.isInstanceOf(PlsqlRoutineRaisedException.class).hasMessageContaining("ORA-00902");
+		} finally {
+			ddl("DROP PACKAGE own902_pkg", "DROP TYPE own902_t FORCE");
 		}
 	}
 }

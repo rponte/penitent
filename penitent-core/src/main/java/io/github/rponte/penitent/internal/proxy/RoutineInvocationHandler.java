@@ -39,19 +39,19 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 	private final PlsqlSettings settings;
 	private final PlsqlExceptionTranslator translator;
 	/**
-	 * {@code ORA-21700: object does not exist or is marked for deletion}: the session's object of a type the call sent
-	 * is gone, as when the type was replaced in the database with {@code FORCE} since this proxy described it (#184,
-	 * A3). Not the routine's error; the next call, its types read again, works.
+	 * {@code failure}, a type the call sent that the database no longer takes, saying what it most likely means, with
+	 * its code and cause kept: {@code ORA-21700: object does not exist or is marked for deletion}, the session's object
+	 * of the type gone, or, on Oracle 11.2, {@code ORA-00902: invalid datatype} with no {@code ORA-06512}, as when the
+	 * type was replaced in the database with {@code FORCE} since this proxy described it (#184, A3; #691). Not the
+	 * routine's error (see {@link PlsqlFailure#raisedByRoutine}); the next call, its types read again, works.
 	 */
-	private static final int OBJECT_GONE = 21700;
-
-	/** {@code failure}, saying what {@code ORA-21700} most likely means, with its code and cause kept. */
-	private static PlsqlFailure objectGone(PlsqlFailure failure) {
+	private static PlsqlFailure typeReplaced(PlsqlFailure failure) {
 		java.sql.SQLException cause = failure.cause();
 		return new PlsqlFailure(failure.sql(), new java.sql.SQLException(cause.getMessage() + "\nA type this call uses"
 				+ " was most likely replaced in the database since this proxy described it, as CREATE OR REPLACE TYPE"
-				+ " ... FORCE does: the session no longer has its object. This proxy reads its types again on the next"
-				+ " call.", cause.getSQLState(), cause.getErrorCode(), cause), failure.phase());
+				+ " ... FORCE does" + (cause.getErrorCode() == 21700 ? ": the session no longer has its object" : "")
+				+ ". This proxy reads its types again on the next call.", cause.getSQLState(), cause.getErrorCode(),
+				cause), failure.phase());
 	}
 
 	/** {@code ORA-17072}: the driver refused a value longer than its attribute, field or element declares. */
@@ -174,9 +174,12 @@ public final class RoutineInvocationHandler implements InvocationHandler {
 				// a value came back in a shape the proxy's types do not describe: the next call reads them again (#183)
 				types.clear();
 			}
-			if (e.failure().cause().getErrorCode() == OBJECT_GONE) {
+			int code = e.failure().cause().getErrorCode();
+			if (code == 21700 || code == 902 && (e.failure().phase() == PlsqlFailure.Phase.EXECUTION
+					|| e.failure().phase() == PlsqlFailure.Phase.RESULT) && !e.failure().raisedByRoutine()) {
+				// on 11.2, a value sent again in the old shape of its type gives ORA-00600 and closes the connection
 				types.clear();
-				throw translator.translate(objectGone(e.failure()));
+				throw translator.translate(typeReplaced(e.failure()));
 			}
 			if (e.failure().cause().getErrorCode() == TOO_LARGE) {
 				throw translator.translate(tooLarge(e.failure()));
