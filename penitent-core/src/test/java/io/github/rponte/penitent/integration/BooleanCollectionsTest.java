@@ -134,9 +134,12 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 		}
 	}
 
-	/** Drivers 19 and 21 send every element of a collection of BOOLEAN that is not null as TRUE. */
+	/**
+	 * Whether a package's collection of BOOLEAN is sent right: drivers 19 and 21 send every element that is not null as
+	 * TRUE, but on Oracle 11.2 a package's collection goes through lists of numbers, with every driver (#452, #733).
+	 */
 	private static boolean sendsBooleanElements() {
-		return new OracleDriver().getMajorVersion() >= 23;
+		return new OracleDriver().getMajorVersion() >= 23 || !packageTypesBound();
 	}
 
 	@Test
@@ -153,16 +156,16 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("a package TABLE OF BOOLEAN with literals declared, sent with driver 23: as a BOOLEAN's")
+	@DisplayName("a package TABLE OF BOOLEAN with literals declared, sent with driver 23, or on 11.2: as a BOOLEAN's")
 	void table_of_boolean_sent_with_literals() {
-		assumeTrue(sendsBooleanElements(), "drivers before 23 send every element as TRUE");
+		assumeTrue(sendsBooleanElements(), "drivers before 23 send every element as TRUE, from 12c on");
 		assertThat(flags.boolsSentSn(Arrays.asList(true, null, false))).isEqualTo("TRUE,NULL,FALSE");
 	}
 
 	@Test
-	@DisplayName("a package TABLE OF BOOLEAN sent, a parameter and a RECORD's field, with driver 23")
+	@DisplayName("a package TABLE OF BOOLEAN sent, a parameter and a RECORD's field, with driver 23, or on 11.2 with any")
 	void table_of_boolean_sent() {
-		assumeTrue(sendsBooleanElements(), "drivers before 23 send every element as TRUE");
+		assumeTrue(sendsBooleanElements(), "drivers before 23 send every element as TRUE, from 12c on");
 		assertThat(flags.boolsSent(Arrays.asList(true, null, false))).isEqualTo("TRUE,NULL,FALSE");
 		assertThat(flags.recordSent(new Holder(1L, Arrays.asList(true, null, false)))).isEqualTo("TRUE,NULL,FALSE");
 	}
@@ -170,7 +173,7 @@ class BooleanCollectionsTest extends OracleIntegrationTest {
 	@Test
 	@DisplayName("a package TABLE OF BOOLEAN sent with drivers 19 and 21: refused, rather than every false sent as TRUE")
 	void table_of_boolean_refused_before_driver_23() {
-		assumeFalse(sendsBooleanElements(), "driver 23 sends the elements right");
+		assumeFalse(sendsBooleanElements(), "driver 23 sends the elements right, and 11.2 sends them as numbers");
 		assertThatThrownBy(() -> flags.boolsSent(Arrays.asList(true, false))).isInstanceOf(PlsqlMappingException.class)
 				.hasMessageContaining("PENITENT_IT_CORE.BCT_PKG.BOOLS is a collection of BOOLEAN, and driver "
 						+ new OracleDriver().getMajorVersion() + " sends each of its elements that is not null as TRUE")
