@@ -140,10 +140,32 @@ public final class RecordFields implements BlockCarrier {
 				statement.setObject(position + i, flag(held), Types.NUMERIC);
 			} else if (leaf.field().sqlType() == Types.STRUCT) {
 				statement.setObject(position + i, held);
+			} else if (isBinaryFloatingPoint(leaf.field().sqlType())) {
+				// through the driver's own methods: driver 19 refuses setObject with the type's code (#733)
+				SqlTypes.setBinaryFloatingPoint(statement, position + i, binaryNumber(held),
+						leaf.field().sqlType() == SqlTypes.BINARY_FLOAT ? "BINARY_FLOAT" : "BINARY_DOUBLE");
 			} else {
 				statement.setObject(position + i, held, leaf.field().sqlType());
 			}
 		}
+	}
+
+	private static boolean isBinaryFloatingPoint(int sqlType) {
+		return sqlType == SqlTypes.BINARY_FLOAT || sqlType == SqlTypes.BINARY_DOUBLE;
+	}
+
+	/** A {@code BINARY_FLOAT} or {@code BINARY_DOUBLE} field's value: a Java number, or the driver's own type. */
+	private static Number binaryNumber(Object held) throws SQLException {
+		if (held instanceof oracle.sql.BINARY_DOUBLE d) {
+			return d.doubleValue();
+		}
+		if (held instanceof oracle.sql.BINARY_FLOAT f) {
+			return f.floatValue();
+		}
+		if (held instanceof oracle.sql.NUMBER n) {
+			return n.bigDecimalValue();
+		}
+		return (Number) held;
 	}
 
 	private static boolean isDateTime(int sqlType) {

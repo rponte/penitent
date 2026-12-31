@@ -193,6 +193,7 @@ class BinaryFloatingPointTest extends OracleIntegrationTest {
 		assertThat(binary.texts(new Texts("42", "2.5")).f()).isEqualTo("2.5");
 		assertThat(binary.flags(new Flags(true, false))).isEqualTo(new Flags(true, false));
 		assertThat(binary.longFields(new Longs(1L << 53, 42L))).isEqualTo(new Longs(1L << 53, 42L));
+		assertThat(binary.longFields(new Longs(null, 42L))).isEqualTo(new Longs(null, 42L));
 		assertThat(binary.decimalFields(new Decimals(new BigDecimal("0.1"), BigDecimal.ONE)).d())
 				.isEqualByComparingTo("0.1");
 		assertThat(pkg(Blocks.class).longs(new Longs(7L, 8L))).isEqualTo(new Longs(7L, 8L));
