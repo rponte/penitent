@@ -879,7 +879,7 @@ stubs that do not fit are counted. Use `any()` for a stub that should answer eve
   method to stub it through, and a wrapped body cannot be read. A package of another schema, called with its owner
   or through a synonym, is refused before anything is compiled: stub instead the routine of the test user's schema
   that calls it ([#705](https://github.com/rponte/penitent/issues/705)). A routine of a package of Oracle's, called
-  through its public synonym, as `DBMS_RANDOM.value`, is stubbed: see
+  through its public synonym, as `DBMS_UTILITY.get_time`, is stubbed: see
   [Stubbing a routine of Oracle's packages](#stubbing-a-routine-of-oracles-packages). A routine is stubbed through one interface in a
   test: two that bind it differently, by position and by name, are refused
   ([#87](https://github.com/rponte/penitent/issues/87)).
@@ -909,7 +909,8 @@ A stub of such a routine is refused before anything is left compiled, saying why
 
 - **the spec declares pipelined functions**, as `DBMS_XPLAN`'s, `DBMS_STATS`'s and `DBMS_METADATA`'s, which the copy
   does not call through yet ([#725](https://github.com/rponte/penitent/issues/725));
-- **the spec declares variables**, as `OWA_UTIL`'s and `DBMS_TYPES`'s, whose state the copy's own would keep apart
+- **the spec declares variables**, as `OWA_UTIL`'s, `DBMS_TYPES`'s and, on 21c only, `DBMS_RANDOM`'s (`CAPTURE_ON`
+  and `REPLAY_ON`), whose state the copy's own would keep apart
   from Oracle's ([#726](https://github.com/rponte/penitent/issues/726));
 - **the copy does not compile**, as `DBMS_SQL`'s, whose spec uses types no package can declare; Oracle's errors are
   in the message;

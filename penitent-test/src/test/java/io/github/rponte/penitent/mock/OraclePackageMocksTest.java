@@ -32,11 +32,6 @@ class OraclePackageMocksTest {
 
 	private static final String ORACLE = "PENITENT_IT_MOCKS_ORACLE_COPY";
 
-	@PlsqlPackage("DBMS_RANDOM")
-	interface Random {
-		BigDecimal value();
-	}
-
 	/** {@code GET_TIME} is stubbed; {@code GET_HASH_VALUE}, called by OPM_APP too, is not. */
 	@PlsqlPackage("DBMS_UTILITY")
 	interface Utility {
@@ -124,11 +119,11 @@ class OraclePackageMocksTest {
 	@Test
 	@DisplayName("a routine of Oracle's package called from Java: the stub answers")
 	void called_from_java() {
-		Random random = mocks.mock(Random.class);
+		Utility utility = mocks.mock(Utility.class);
 
-		when(random.value()).thenReturn(new BigDecimal("7"));
+		when(utility.getTime()).thenReturn(new BigDecimal("7"));
 
-		assertThat(PlsqlPackages.create(Random.class, dataSource).value()).isEqualByComparingTo("7");
+		assertThat(PlsqlPackages.create(Utility.class, dataSource).getTime()).isEqualByComparingTo("7");
 	}
 
 	@Test
