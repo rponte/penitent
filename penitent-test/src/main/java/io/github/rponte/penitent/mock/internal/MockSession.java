@@ -2713,9 +2713,10 @@ public final class MockSession implements RowTypes {
 							+ " and types alike, which the dictionary does not tell apart")
 					+ ", and stub it again";
 		}
-		if (!values(connection, "SELECT 1 FROM USER_SYNONYMS WHERE SYNONYM_NAME = ?", name).isEmpty()
+		String called = copyName(routine);
+		if (!values(connection, "SELECT 1 FROM USER_SYNONYMS WHERE SYNONYM_NAME = ?", called).isEmpty()
 				&& !strings(connection, "SELECT OBJECT_TYPE FROM USER_EDITIONED_TYPES").contains("SYNONYM")) {
-			return pkg + " is Oracle's, and " + schema + " has a private synonym " + name + ", which a mock of it"
+			return pkg + " is Oracle's, and " + schema + " has a private synonym " + called + ", which a mock of it"
 					+ " would have to replace in the test's edition; " + schema + " does not edition its synonyms, so"
 					+ " the synonym would change for every session, for good. On a test database, a DBA can run ALTER"
 					+ " USER " + schema + " ENABLE EDITIONS FOR SYNONYM, which cannot be undone and rules out some"
@@ -2769,7 +2770,8 @@ public final class MockSession implements RowTypes {
 	 * body whose every routine calls Oracle's, see {@link OracleCopy}, and compiles there again the editioned units of
 	 * the schema that call it without its owner, through its public synonym: compiled before, they still call Oracle's
 	 * package, until compiled where the copy is. Gives why it cannot, with nothing of it left in the edition, or
-	 * {@code null} once it is there. A name the spec gives without its owner, which Oracle's packages resolve as
+	 * {@code null} once it is there. Through a private synonym of the schema, which it editions, the copy takes a name
+	 * of the mocks' own, and the synonym is replaced in the edition, pointing to it. A name the spec gives without its owner, which Oracle's packages resolve as
 	 * {@code SYS}'s and the copy does not, is given its owner when that owner has an object of the name.
 	 */
 	private String copied(RoutineMetadata routine, Connection connection) throws SQLException {
@@ -2777,7 +2779,15 @@ public final class MockSession implements RowTypes {
 		String name = routine.packageName();
 		String pkg = packageOf(routine);
 		String copyName = copyName(routine);
-		String mock = "a mock of it, a package of " + schema + " named " + copyName + " in the test's edition";
+		// a private synonym of the name, which the schema editions, as the checks before said: the copy takes a name of
+		// the mocks', and the synonym, replaced in the edition, points to it; the units calling through it follow, as
+		// they would a synonym pointed elsewhere, without being compiled again
+		boolean synonym = !values(connection, "SELECT 1 FROM USER_SYNONYMS WHERE SYNONYM_NAME = ?", copyName).isEmpty();
+		String object = synonym ? "PENITENT_COPY_" + edition.substring(PREFIX.length()) + "_" + (copies.size() + 1)
+				: copyName;
+		String mock = synonym ? "a mock of it, a package of " + schema + " that the synonym " + copyName
+				+ " points to in the test's edition" : "a mock of it, a package of " + schema + " named " + copyName
+						+ " in the test's edition";
 		String instead = "Put a package of " + schema + " in front of it, which the code under test calls, and stub"
 				+ " that one";
 		String source;
@@ -2791,12 +2801,12 @@ public final class MockSession implements RowTypes {
 			read.execute();
 			source = read.getString(3);
 		}
-		OracleCopy copy = OracleCopy.of(owner, name, source == null ? "" : source, schema, copyName);
+		OracleCopy copy = OracleCopy.of(owner, name, source == null ? "" : source, schema, object);
 		if (!copy.obstacles().isEmpty()) {
 			return pkg + " is Oracle's, and " + mock + ", cannot stand for it: " + obstacles(copy.obstacles()) + ". "
 					+ instead;
 		}
-		List<String> errors = compileInEdition(connection, copy.spec(), schema, copyName, "PACKAGE");
+		List<String> errors = compileInEdition(connection, copy.spec(), schema, object, "PACKAGE");
 		for (int round = 0; round < QUALIFYING_ROUNDS && !errors.isEmpty(); round++) {
 			OracleCopy qualified = copy;
 			for (String error : errors) {
@@ -2810,13 +2820,13 @@ public final class MockSession implements RowTypes {
 				break;
 			}
 			copy = qualified;
-			errors = compileInEdition(connection, copy.spec(), schema, copyName, "PACKAGE");
+			errors = compileInEdition(connection, copy.spec(), schema, object, "PACKAGE");
 		}
 		if (errors.isEmpty()) {
-			errors = compileInEdition(connection, copy.body(), schema, copyName, "PACKAGE BODY");
+			errors = compileInEdition(connection, copy.body(), schema, object, "PACKAGE BODY");
 		}
 		if (!errors.isEmpty()) {
-			dropCopy(connection, copyName);
+			dropCopy(connection, object);
 			return pkg + " is Oracle's, and " + mock + ", does not compile there:\n  " + String.join("\n  ", errors)
 					+ "\n" + instead;
 		}
@@ -2825,14 +2835,27 @@ public final class MockSession implements RowTypes {
 				+ " <> 'SYNONYM' ORDER BY 1, 2", copyName)) {
 			List<String> unitErrors = recompileInEdition(connection, unit[0], unit[1]);
 			if (!unitErrors.isEmpty()) {
-				dropCopy(connection, copyName);
+				dropCopy(connection, object);
 				return pkg + " is Oracle's, and " + unit[0] + " (" + unit[1] + "), which calls it, does not"
 						+ " compile against " + mock + ":\n  " + String.join("\n  ", unitErrors) + "\n" + instead;
 			}
 		}
+		if (synonym) {
+			try {
+				EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
+				EditionDataSource.execute(connection, "CREATE OR REPLACE SYNONYM \"" + schema + "\".\"" + copyName
+						+ "\" FOR \"" + schema + "\".\"" + object + "\"");
+			} catch (SQLException e) {
+				dropCopy(connection, object);
+				throw e;
+			} finally {
+				EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + defaultEdition);
+			}
+		}
 		bodies.put(pkg, copy.body());
-		copies.put(pkg, copyName);
-		dataSource.recompiled(pkg, "the copy of " + pkg + ", a package of " + schema + " named " + copyName);
+		copies.put(pkg, object);
+		dataSource.recompiled(pkg, "the copy of " + pkg + ", a package of " + schema + " named " + object
+				+ (synonym ? ", the synonym " + copyName + " pointing to it" : ""));
 		return null;
 	}
 

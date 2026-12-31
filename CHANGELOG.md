@@ -41,7 +41,10 @@ All notable changes to this project are listed here. The format follows
   - the interface, or a unit of the schema, naming the package with its owner, `SYS`, the unit named;
   - a private synonym of the package's name in a schema that does not edition its synonyms.
 
-  It was refused as any other schema's package.
+  Through a private synonym of the schema, of the package's name or another, in a schema that editions its synonyms,
+  the copy takes a name of the mocks' own, and the synonym is replaced in the test's edition, pointing to it: the
+  units calling through it reach the copy without being compiled again, and the synonym points to Oracle's package
+  again once the edition goes. It was refused as any other schema's package.
 
 ### Changed
 - `ORA-00600 [kope2_readstr232]`, which some release updates raise for a value sent in an older shape of its object
