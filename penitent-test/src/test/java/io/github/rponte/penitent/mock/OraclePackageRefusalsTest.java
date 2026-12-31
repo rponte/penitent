@@ -21,19 +21,14 @@ import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 
 /**
- * A stub of a routine of Oracle's packages is refused, for the most specific reason (#658, phase 1): its spec is
- * wrapped; something names the package with its owner, the interface or a unit of the schema, in a call or only in a
- * type; the schema has a private synonym of its name that it does not edition; or, otherwise, Oracle's packages are
- * not stubbed yet. Nothing is compiled, and the real package answers.
+ * A stub of a routine of Oracle's packages is refused, for the most specific reason (#658, phase 1), where no mock of
+ * it could be reached: its spec is wrapped; something names the package with its owner, the interface or a unit of the
+ * schema, in a call or only in a type; the schema has a private synonym of its name that it does not edition. Nothing
+ * is compiled, and the real package answers. What is stubbed is in {@link OraclePackageMocksTest}.
  */
 class OraclePackageRefusalsTest {
 
 	private static final String ORACLE = "PENITENT_IT_MOCKS_ORACLE";
-
-	@PlsqlPackage("DBMS_SESSION")
-	interface Session {
-		String uniqueSessionId();
-	}
 
 	@PlsqlPackage(value = "DBMS_SESSION", schema = "SYS")
 	interface SysSession {
@@ -106,18 +101,6 @@ class OraclePackageRefusalsTest {
 	@AfterEach
 	void end() {
 		mocks.end();
-	}
-
-	@Test
-	@DisplayName("a package of Oracle's called through its public synonym: not stubbed yet")
-	void not_yet() {
-		Session session = mocks.mock(Session.class);
-
-		assertThatThrownBy(() -> when(session.uniqueSessionId()).thenReturn("stubbed"))
-				.isInstanceOf(IllegalStateException.class)
-				.hasMessage("SYS.DBMS_SESSION is Oracle's, and the mocks do not stub Oracle's packages yet. Stub instead"
-						+ " the routine of " + ORACLE + " that calls it");
-		assertThat(PlsqlPackages.create(Session.class, dataSource).uniqueSessionId()).isNotEqualTo("stubbed");
 	}
 
 	@Test
