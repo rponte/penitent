@@ -46,7 +46,20 @@ All notable changes to this project are listed here. The format follows
   units calling through it reach the copy without being compiled again, and the synonym points to Oracle's package
   again once the edition goes. It was refused as any other schema's package.
 
+- `penitent-test` stubs a routine of another schema's package called through a synonym, public or private, as one of
+  Oracle's packages ([#737](https://github.com/rponte/penitent/issues/737)): the copy lives in the schema of the mocks,
+  in the test's edition, and nothing is created or changed in the other schema, which needs no editions. A name the
+  package's spec gives without its owner, as a table whose column's `%TYPE` a parameter takes, is given its owner in
+  the copy. It was refused as any other schema's package; named with its owner, by the interface or by a unit, it
+  still is.
+
 ### Changed
+- A stub of a package of Oracle's, or of another schema, is refused when a name its spec gives without its owner is
+  another object in the copy, in the schema of the mocks, than in the package
+  ([#737](https://github.com/rponte/penitent/issues/737)): a table of the schema of the mocks named as one the spec
+  names, whose column's `%TYPE` a parameter takes, gave the copy another type than the package's, and a value passed
+  through it converted. Both objects are named. It compares the copy's dependencies with the package's, synonyms
+  followed, and refuses none of Oracle's packages whose copy compiles, measured on 26ai, 19c and 12.2.
 - `ORA-00600 [kope2_readstr232]`, which some release updates raise for a value sent in an older shape of its object
   type, adds that a type of the routine probably changed since the proxy described it, as a deploy does, and that the
   next call says what changed ([#416](https://github.com/rponte/penitent/issues/416)). It keeps Oracle's code and
