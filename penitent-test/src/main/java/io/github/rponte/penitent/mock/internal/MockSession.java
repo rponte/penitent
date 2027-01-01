@@ -10,10 +10,12 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -2636,12 +2638,12 @@ public final class MockSession implements RowTypes {
 	}
 
 	/**
-	 * A package of another schema is refused before anything is compiled (#705), with the reason of
-	 * {@link #refusalOfAnotherSchemas}. Its body, read from
-	 * {@code ALL_SOURCE} without its owner, was compiled in the schema of the mocks, where it did not compile, and the
-	 * stub was accepted with no effect; compiled under its owner, it would replace the real body for good where that
-	 * schema does not edition its packages, and where it does, the code a stub generates calls the schema of the
-	 * mocks' own objects, which the owner can neither name nor run.
+	 * A package of another schema, Oracle's or an application's, is mocked by a copy in the schema of the mocks (#658,
+	 * #737), see {@link #copied}, or refused before anything is compiled (#705), with the reason of
+	 * {@link #refusalOfAnotherSchemas}. Its body, read from {@code ALL_SOURCE} without its owner, was compiled in the
+	 * schema of the mocks, where it did not compile, and the stub was accepted with no effect; compiled under its owner,
+	 * it would replace the real body for good where that schema does not edition its packages, and where it does, the
+	 * code a stub generates calls the schema of the mocks' own objects, which the owner can neither name nor run.
 	 */
 	private void requireOwnPackage(RoutineMetadata routine) {
 		if (routine.packageName() == null || routine.schema().equals(schema)
@@ -2650,9 +2652,11 @@ public final class MockSession implements RowTypes {
 		}
 		String refusal;
 		try (Connection connection = connection()) {
-			refusal = refusalOfAnotherSchemas(routine, connection);
+			boolean oracle = oracleMaintained(connection, routine.schema());
+			String whose = oracle ? "is Oracle's" : "is a package of the schema " + routine.schema();
+			refusal = refusalOfAnotherSchemas(routine, connection, oracle, whose);
 			if (refusal == null) {
-				refusal = copied(routine, connection);
+				refusal = copied(routine, connection, whose);
 			}
 		} catch (SQLException e) {
 			throw new IllegalStateException("failed to look at " + packageOf(routine) + ": " + e.getMessage(), e);
@@ -2666,29 +2670,28 @@ public final class MockSession implements RowTypes {
 	private static final int UNITS_NAMED = 10;
 
 	/**
-	 * Why a stub of {@code routine}'s package, of another schema, is refused (#658, phase 1): the most specific reason,
-	 * for what no mock of it could ever reach first. A package of Oracle's is to be mocked by a package of the schema of
-	 * the mocks named as Oracle's, in the test's edition, which PL/SQL resolves a name without its owner to before the
-	 * public synonym. So a spec that is wrapped, which such a package cannot be declared from; a call that names the
-	 * owner, from a unit of the schema or from the interface, which goes past it; and a private synonym of that name
-	 * that the schema does not edition, which it would have to replace for good, are refused for what they are. A
-	 * unit depending on the package itself, rather than on its public synonym, names its owner: the dictionary does
-	 * not tell whether in a call or only in a type, so both are refused.
+	 * Why a stub of {@code routine}'s package, of another schema, is refused (#658, phase 1; #737): the most specific
+	 * reason, for what no mock of it could ever reach first; {@code oracle} tells whether it is one of Oracle's, and
+	 * {@code whose} says so as a refusal starts. A package of Oracle's, or of another application's schema, is to be
+	 * mocked by a package of the schema of the mocks, in the test's edition, named as the synonym the code calls it
+	 * through, which PL/SQL resolves a name without its owner to before a public synonym, or pointed to by the private
+	 * synonym, replaced there. So a spec that is wrapped, which such a package cannot be declared from; a call that names
+	 * the owner, from a unit of the schema or from the interface, which goes past it; and a private synonym of that name
+	 * that the schema does not edition, which it would have to replace for good, are refused for what they are. A unit
+	 * depending on the package itself, rather than on a synonym, names its owner: the dictionary does not tell whether
+	 * in a call or only in a type, so both are refused.
 	 */
-	private String refusalOfAnotherSchemas(RoutineMetadata routine, Connection connection) throws SQLException {
+	private String refusalOfAnotherSchemas(RoutineMetadata routine, Connection connection, boolean oracle,
+			String whose) throws SQLException {
 		String owner = routine.schema();
 		String name = routine.packageName();
 		String pkg = packageOf(routine);
-		if (!oracleMaintained(connection, owner)) {
-			return pkg + " is a package of the schema " + owner + ", and the mocks stub packages of the schema of the"
-					+ " mocks only, " + schema + ". Stub instead the routine of " + schema + " that calls it";
-		}
 		List<String> spec = values(connection, "SELECT TEXT FROM ALL_SOURCE WHERE OWNER = ? AND NAME = ? AND TYPE ="
 				+ " 'PACKAGE' AND LINE = 1", owner, name);
 		// a wrapped source's first row holds many lines, the first ending in "wrapped"
 		if (!spec.isEmpty() && spec.get(0).lines().findFirst().orElse("").toUpperCase(Locale.ROOT)
 				.matches(".*\\bWRAPPED\\s*$")) {
-			return pkg + " is Oracle's, and its spec is wrapped, so the mocks cannot declare a package like it in "
+			return pkg + " " + whose + ", and its spec is wrapped, so the mocks cannot declare a package like it in "
 					+ schema + ". Put a package of " + schema + " in front of it, which the code under test calls, and"
 					+ " stub that one";
 		}
@@ -2705,18 +2708,26 @@ public final class MockSession implements RowTypes {
 				who.add(named(units));
 			}
 			int namers = (fromInterface ? 1 : 0) + units.size();
-			return pkg + " is Oracle's, and " + who + (namers == 1 ? " names" : " name")
+			String where = units.isEmpty() ? "" : (units.size() == 1 ? "that unit" : "those units") + ", in calls and"
+					+ " types alike, which the dictionary does not tell apart";
+			if (!oracle) {
+				// another application's schema: without its owner, only a synonym reaches it
+				return pkg + " " + whose + ", and " + who + (namers == 1 ? " names" : " name") + " it with its owner, "
+						+ owner + ", so a call there never reaches a mock of it, which the mocks compile in " + schema
+						+ " in the test's edition. Call it through a synonym, without its owner, in "
+						+ (fromInterface ? "the interface's @PlsqlPackage, leaving the schema out" : "")
+						+ (fromInterface && !units.isEmpty() ? ", and in " : "") + where + ", and stub it again";
+			}
+			return pkg + " " + whose + ", and " + who + (namers == 1 ? " names" : " name")
 					+ " it with its owner, " + owner + ", so a call there never reaches a mock of it, which is a"
 					+ " package of " + schema + " named " + name + " in the test's edition. Name it without its owner,"
 					+ " as " + name + (fromInterface ? ", leaving the schema out of the interface's @PlsqlPackage" : "")
-					+ (units.isEmpty() ? "" : ", in " + (units.size() == 1 ? "that unit" : "those units") + ", in calls"
-							+ " and types alike, which the dictionary does not tell apart")
-					+ ", and stub it again";
+					+ (units.isEmpty() ? "" : ", in " + where) + ", and stub it again";
 		}
 		String called = copyName(routine);
 		if (!values(connection, "SELECT 1 FROM USER_SYNONYMS WHERE SYNONYM_NAME = ?", called).isEmpty()
 				&& !strings(connection, "SELECT OBJECT_TYPE FROM USER_EDITIONED_TYPES").contains("SYNONYM")) {
-			return pkg + " is Oracle's, and " + schema + " has a private synonym " + called + ", which a mock of it"
+			return pkg + " " + whose + ", and " + schema + " has a private synonym " + called + ", which a mock of it"
 					+ " would have to replace in the test's edition; " + schema + " does not edition its synonyms, so"
 					+ " the synonym would change for every session, for good. On a test database, a DBA can run ALTER"
 					+ " USER " + schema + " ENABLE EDITIONS FOR SYNONYM, which cannot be undone and rules out some"
@@ -2725,7 +2736,7 @@ public final class MockSession implements RowTypes {
 		String copy = copyName(routine);
 		String mock = "a mock of it, which is a package of " + schema + " named " + copy + " in the test's edition";
 		if (routine.via().contains("\".\"")) {
-			return pkg + " is Oracle's, and the interface names it through " + routine.via().replace("\"", "")
+			return pkg + " " + whose + ", and the interface names it through " + routine.via().replace("\"", "")
 					+ ", a synonym with its owner, so a call there never reaches " + mock + ". Name it without its"
 					+ " owner, as " + copy + ", in the interface's @PlsqlPackage, and stub it again";
 		}
@@ -2735,7 +2746,7 @@ public final class MockSession implements RowTypes {
 				+ " AND o.OBJECT_TYPE = d.TYPE AND o.EDITION_NAME IS NOT NULL) ORDER BY 1", copy);
 		if (!noneditioned.isEmpty()) {
 			boolean one = noneditioned.size() == 1;
-			return pkg + " is Oracle's, and " + named(noneditioned) + (one ? " calls" : " call") + " it, but " + schema
+			return pkg + " " + whose + ", and " + named(noneditioned) + (one ? " calls" : " call") + " it, but " + schema
 					+ " does not edition " + (one ? "that kind" : "those kinds") + " of unit, so a call there never"
 					+ " reaches " + mock + " (https://github.com/rponte/penitent/issues/727). Put a package of " + schema
 					+ " in front of it, which " + (one ? "that unit calls" : "those units call") + ", and stub that one";
@@ -2754,7 +2765,7 @@ public final class MockSession implements RowTypes {
 				+ (names.size() > UNITS_NAMED ? " and " + (names.size() - UNITS_NAMED) + " more " + what : "");
 	}
 
-	/** The name the code calls {@code routine}'s package of Oracle's by, its public synonym's: the copy's name. */
+	/** The name the code calls {@code routine}'s package of another schema by, its synonym's: the copy's name. */
 	private static String copyName(RoutineMetadata routine) {
 		String via = routine.via();
 		return via.substring(via.lastIndexOf('.') + 1).replace("\"", "");
@@ -2763,10 +2774,13 @@ public final class MockSession implements RowTypes {
 	/** How many rounds a copy's spec is compiled again with a name {@code PLS-00201} gave qualified. */
 	private static final int QUALIFYING_ROUNDS = 8;
 
-	private static final Pattern UNDECLARED = Pattern.compile("PLS-00201: identifier '([^'.]+)' must be declared");
+	/** A name {@code PLS-00201} gives, its first part taken: {@code OSO_CODES} of {@code OSO_CODES.CODE}, say. */
+	private static final Pattern UNDECLARED = Pattern.compile("PLS-00201: identifier '([^'.]+)(?:\\.[^']*)?' must be"
+			+ " declared");
 
 	/**
-	 * Compiles in the test's edition a copy of {@code routine}'s package of Oracle's (#658, phase 2), its spec and a
+	 * Compiles in the test's edition a copy of {@code routine}'s package of Oracle's (#658, phase 2), or of another
+	 * application's schema (#737), its spec and a
 	 * body whose every routine calls Oracle's, see {@link OracleCopy}, and compiles there again the editioned units of
 	 * the schema that call it without its owner, through its public synonym: compiled before, they still call Oracle's
 	 * package, until compiled where the copy is. Gives why it cannot, with nothing of it left in the edition, or
@@ -2774,7 +2788,7 @@ public final class MockSession implements RowTypes {
 	 * of the mocks' own, and the synonym is replaced in the edition, pointing to it. A name the spec gives without its owner, which Oracle's packages resolve as
 	 * {@code SYS}'s and the copy does not, is given its owner when that owner has an object of the name.
 	 */
-	private String copied(RoutineMetadata routine, Connection connection) throws SQLException {
+	private String copied(RoutineMetadata routine, Connection connection, String whose) throws SQLException {
 		String owner = routine.schema();
 		String name = routine.packageName();
 		String pkg = packageOf(routine);
@@ -2803,7 +2817,7 @@ public final class MockSession implements RowTypes {
 		}
 		OracleCopy copy = OracleCopy.of(owner, name, source == null ? "" : source, schema, object);
 		if (!copy.obstacles().isEmpty()) {
-			return pkg + " is Oracle's, and " + mock + ", cannot stand for it: " + obstacles(copy.obstacles()) + ". "
+			return pkg + " " + whose + ", and " + mock + ", cannot stand for it: " + obstacles(copy.obstacles()) + ". "
 					+ instead;
 		}
 		List<String> errors = compileInEdition(connection, copy.spec(), schema, object, "PACKAGE");
@@ -2823,11 +2837,17 @@ public final class MockSession implements RowTypes {
 			errors = compileInEdition(connection, copy.spec(), schema, object, "PACKAGE");
 		}
 		if (errors.isEmpty()) {
+			String elsewhere = resolvedElsewhere(connection, owner, name, object);
+			if (elsewhere != null) {
+				dropCopy(connection, object);
+				return pkg + " " + whose + ", and " + mock + ", cannot stand for it: its spec names " + elsewhere
+						+ ". " + instead;
+			}
 			errors = compileInEdition(connection, copy.body(), schema, object, "PACKAGE BODY");
 		}
 		if (!errors.isEmpty()) {
 			dropCopy(connection, object);
-			return pkg + " is Oracle's, and " + mock + ", does not compile there:\n  " + String.join("\n  ", errors)
+			return pkg + " " + whose + ", and " + mock + ", does not compile there:\n  " + String.join("\n  ", errors)
 					+ "\n" + instead;
 		}
 		for (String[] unit : rows(connection, "SELECT d.NAME, d.TYPE FROM USER_DEPENDENCIES d WHERE"
@@ -2836,7 +2856,7 @@ public final class MockSession implements RowTypes {
 			List<String> unitErrors = recompileInEdition(connection, unit[0], unit[1]);
 			if (!unitErrors.isEmpty()) {
 				dropCopy(connection, object);
-				return pkg + " is Oracle's, and " + unit[0] + " (" + unit[1] + "), which calls it, does not"
+				return pkg + " " + whose + ", and " + unit[0] + " (" + unit[1] + "), which calls it, does not"
 						+ " compile against " + mock + ":\n  " + String.join("\n  ", unitErrors) + "\n" + instead;
 			}
 		}
@@ -2857,6 +2877,76 @@ public final class MockSession implements RowTypes {
 		dataSource.recompiled(pkg, "the copy of " + pkg + ", a package of " + schema + " named " + object
 				+ (synonym ? ", the synonym " + copyName + " pointing to it" : ""));
 		return null;
+	}
+
+	/**
+	 * A name the copy's spec, compiled in the test's edition as {@code object}, resolves to another object than
+	 * {@code owner.name}'s spec does, as {@code "N, which is O.N (TABLE) there and S.N (TABLE) in the mock"}, or
+	 * {@code null} when there is none (#737). A name the spec gives without its owner resolves in the schema of the
+	 * mocks first, so an object of it of the same name, a table whose column's {@code %TYPE} a parameter takes, say,
+	 * would give the copy another type than the package's, which a value would pass through converted. Each object the
+	 * copy depends on, the package itself aside, is to be one the package's spec depends on, a synonym taken as the
+	 * object it points to: the dictionary records a dependency on a synonym, not on its object. Where
+	 * {@code ALL_DEPENDENCIES} shows none of the package's, only an object of the schema of the mocks is refused.
+	 */
+	private String resolvedElsewhere(Connection connection, String owner, String name, String object)
+			throws SQLException {
+		List<String[]> copyReferences;
+		try {
+			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
+			copyReferences = rows(connection, "SELECT REFERENCED_OWNER, REFERENCED_NAME, REFERENCED_TYPE FROM"
+					+ " USER_DEPENDENCIES WHERE NAME = ? AND TYPE = 'PACKAGE' ORDER BY 2, 1", object);
+		} finally {
+			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + defaultEdition);
+		}
+		Set<String> theirs = new HashSet<>();
+		Map<String, String> theirsByName = new HashMap<>();
+		for (String[] reference : rows(connection, "SELECT REFERENCED_OWNER, REFERENCED_NAME, REFERENCED_TYPE FROM"
+				+ " ALL_DEPENDENCIES WHERE OWNER = ? AND NAME = ? AND TYPE = 'PACKAGE' ORDER BY 2, 1", owner, name)) {
+			String[] resolved = resolved(connection, reference);
+			theirs.add(resolved[0] + "." + resolved[1]);
+			theirsByName.putIfAbsent(reference[1], label(resolved));
+		}
+		for (String[] reference : copyReferences) {
+			String[] resolved = resolved(connection, reference);
+			boolean itself = resolved[0].equals(owner) && resolved[1].equals(name)
+					|| resolved[0].equals(schema) && resolved[1].equals(object);
+			if (itself || theirs.contains(resolved[0] + "." + resolved[1])
+					|| theirs.isEmpty() && !resolved[0].equals(schema)) {
+				continue;
+			}
+			String there = theirsByName.get(reference[1]);
+			return reference[1] + ", which is " + (there == null ? label(resolved) + " in the mock, and nothing the"
+					+ " package depends on" : there + " there and " + label(resolved) + " in the mock");
+		}
+		return null;
+	}
+
+	/** How many synonyms {@link #resolved} follows, one to another. */
+	private static final int SYNONYM_HOPS = 8;
+
+	/**
+	 * The object a dependency {@code OWNER, NAME, TYPE} names, through its synonyms, as {@code ALL_SYNONYMS} shows them,
+	 * its type as {@code ALL_OBJECTS} gives it; the synonym itself where it cannot be followed.
+	 */
+	private static String[] resolved(Connection connection, String[] reference) throws SQLException {
+		String[] at = reference;
+		for (int hop = 0; hop < SYNONYM_HOPS && at[2].equals("SYNONYM"); hop++) {
+			List<String[]> target = rows(connection, "SELECT s.TABLE_OWNER, s.TABLE_NAME, (SELECT MIN(o.OBJECT_TYPE)"
+					+ " FROM ALL_OBJECTS o WHERE o.OWNER = s.TABLE_OWNER AND o.OBJECT_NAME = s.TABLE_NAME AND"
+					+ " o.OBJECT_TYPE NOT LIKE '% BODY') FROM ALL_SYNONYMS s WHERE s.OWNER = ? AND s.SYNONYM_NAME = ?"
+					+ " AND s.DB_LINK IS NULL", at[0], at[1]);
+			if (target.isEmpty() || target.get(0)[2] == null) {
+				break;
+			}
+			at = target.get(0);
+		}
+		return at;
+	}
+
+	/** A dependency's object as {@code OWNER.NAME (TYPE)}. */
+	private static String label(String[] reference) {
+		return reference[0] + "." + reference[1] + " (" + reference[2] + ")";
 	}
 
 	/** The obstacles of a copy, by kind, as a refusal names them. */

@@ -876,10 +876,9 @@ stubs that do not fit are counted. Use `any()` for a stub that should answer eve
   cursor yet, nor set one as an `OUT`, but leave it `NULL`, read as an empty list, or raise an error
   ([#63](https://github.com/rponte/penitent/issues/63)), nor a package behind a database link, refused as
   the call is ([#391](https://github.com/rponte/penitent/issues/391)). A private routine has no
-  method to stub it through, and a wrapped body cannot be read. A package of another schema, called with its owner
-  or through a synonym, is refused before anything is compiled: stub instead the routine of the test user's schema
-  that calls it ([#705](https://github.com/rponte/penitent/issues/705)). A routine of a package of Oracle's, called
-  through its public synonym, as `DBMS_UTILITY.get_time`, is stubbed: see
+  method to stub it through, and a wrapped body cannot be read. A package of another schema, called with its owner,
+  is refused before anything is compiled ([#705](https://github.com/rponte/penitent/issues/705)). A routine of a
+  package of Oracle's, or of another schema, called through a synonym, as `DBMS_UTILITY.get_time`, is stubbed: see
   [Stubbing a routine of Oracle's packages](#stubbing-a-routine-of-oracles-packages). A routine is stubbed through one interface in a
   test: two that bind it differently, by position and by name, are refused
   ([#87](https://github.com/rponte/penitent/issues/87)).
@@ -912,6 +911,26 @@ units calling through the synonym follow it without being compiled again, and th
 again once the edition goes. In a schema that does not edition its synonyms, replacing it would change it for every
 session, for good, so the stub is refused.
 
+A package of another schema of the application, called without its owner through a synonym, is stubbed the same way
+([#737](https://github.com/rponte/penitent/issues/737)): through a public synonym, the copy takes the synonym's name;
+through a private synonym of the test user's schema, which it editions, the synonym points to the copy in the test's
+edition.
+
+<!-- snippet: untested -->
+```java
+// CREATE SYNONYM rates_pkg FOR ledger.rates_pkg, in the test user's schema
+@PlsqlPackage("RATES_PKG")
+interface Rates {
+    BigDecimal getRate(String currency);
+}
+```
+
+Nothing is created or changed in the other schema, which needs no editions. The test user needs `EXECUTE` on the
+package, which it needs to call it anyway, and the grants on what the package's spec names, as a table whose column's
+`%TYPE` a parameter takes. A name the spec gives without its owner is given its owner in the copy. Called with its
+owner, by the interface (`@PlsqlPackage(schema = "LEDGER")`) or by a unit of the schema, the package is refused: call it
+through a synonym.
+
 A stub of such a routine is refused before anything is left compiled, saying why:
 
 - **the spec declares pipelined functions**, as `DBMS_XPLAN`'s, `DBMS_STATS`'s and `DBMS_METADATA`'s, which the copy
@@ -924,8 +943,13 @@ A stub of such a routine is refused before anything is left compiled, saying why
 - **a unit the edition does not hold calls the package**, as a trigger or an object type, which the admin script does
   not edition, so it would never reach the copy ([#727](https://github.com/rponte/penitent/issues/727));
 - **the spec is wrapped**, as `DBMS_AQ`'s;
-- **the interface, or a unit of the schema, names the package with its owner**, as `SYS.DBMS_UTILITY`, in a call or
-  only in a type, which the dictionary does not tell apart: such a call never reaches the copy;
+- **the interface, or a unit of the schema, names the package with its owner**, as `SYS.DBMS_UTILITY` or
+  `LEDGER.RATES_PKG`, in a call or only in a type, which the dictionary does not tell apart: such a call never reaches
+  the copy;
+- **a name of the spec is another object in the copy**, as a table of the test user's schema named as one the
+  package's spec names without its owner, whose column's `%TYPE` a parameter takes: the copy would take another type
+  than the package's, and a value would pass through converted. Both objects are named
+  ([#737](https://github.com/rponte/penitent/issues/737));
 - **the schema has a private synonym of the package's name** and does not edition its synonyms.
 
 For each of these, put a package of the schema in front of Oracle's, which the code under test calls, and stub that

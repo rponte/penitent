@@ -27,10 +27,11 @@ import io.github.rponte.penitent.PlsqlPackage;
 import io.github.rponte.penitent.PlsqlPackages;
 
 /**
- * A stub of a package of another schema is refused before anything is compiled, called with its owner or through a
- * synonym, whether that schema editions its packages or not (#705). Before, its body, read without its owner from
- * {@code ALL_SOURCE}, was compiled in the schema of the mocks, where it did not compile, and the stub was accepted
- * with no effect.
+ * A stub of a package of another schema, named with its owner by the interface or by a unit of the schema of the mocks,
+ * is refused before anything is compiled, whether that schema editions its packages or not (#705, #737). Before, its
+ * body, read without its owner from {@code ALL_SOURCE}, was compiled in the schema of the mocks, where it did not
+ * compile, and the stub was accepted with no effect. Called through a synonym, without its owner, it is stubbed: see
+ * {@link OtherSchemaMocksTest}.
  */
 class StubOtherSchemaPackageTest {
 
@@ -149,21 +150,24 @@ class StubOtherSchemaPackageTest {
 	}
 
 	@Test
-	@DisplayName("a package of a schema that does not edition its packages, readable in ALL_SOURCE: refused, nothing compiled")
+	@DisplayName("with its owner, of a schema that does not edition its packages, readable in ALL_SOURCE: refused, nothing compiled")
 	void not_editioned() {
 		LedgerRates rates = mocks.mock(LedgerRates.class);
 
 		assertThatThrownBy(() -> when(rates.getRate("X")).thenReturn(new BigDecimal("99")))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessage(LEDGER + ".OSP_RATES is a package of the schema " + LEDGER
-						+ ", and the mocks stub packages of the schema of the mocks only, " + MOCKS
-						+ ". Stub instead the routine of " + MOCKS + " that calls it");
+				.hasMessage(LEDGER + ".OSP_RATES is a package of the schema " + LEDGER + ", and the interface, and"
+						+ " OSP_CALLER (PACKAGE BODY) name it with its owner, " + LEDGER + ", so a call there never"
+						+ " reaches a mock of it, which the mocks compile in " + MOCKS + " in the test's edition. Call it"
+						+ " through a synonym, without its owner, in the interface's @PlsqlPackage, leaving the schema out,"
+						+ " and in that unit, in calls and types alike, which the dictionary does not tell apart, and stub"
+						+ " it again");
 		assertThat(PlsqlPackages.create(Caller.class, dataSource).ledgerRate()).isEqualByComparingTo("10");
 		assertThat(objectsNamed("OSP_RATES")).isEmpty();
 	}
 
 	@Test
-	@DisplayName("a package of a schema that editions its packages, even with CREATE ANY PROCEDURE: refused, nothing compiled")
+	@DisplayName("with its owner, of a schema that editions its packages, even with CREATE ANY PROCEDURE: refused, nothing compiled")
 	void editioned() {
 		TestDatabase.oracle().executeAsAdmin("GRANT CREATE ANY PROCEDURE TO " + OracleUnderTest.USER);
 		try {
@@ -187,7 +191,7 @@ class StubOtherSchemaPackageTest {
 	}
 
 	@Test
-	@DisplayName("another schema's package through a private synonym of the schema of the mocks: refused, naming the package")
+	@DisplayName("through a private synonym, with a unit naming it with its owner: refused, naming the package")
 	void through_synonym() {
 		SynonymRates rates = mocks.mock(SynonymRates.class);
 
