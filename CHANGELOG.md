@@ -53,6 +53,15 @@ All notable changes to this project are listed here. The format follows
   the copy. It was refused as any other schema's package; named with its owner, by the interface or by a unit, it
   still is.
 
+- `penitent-test` stubs a routine of another schema's package named with its owner, by the interface or by a unit, as
+  `LEDGER.RATES_PKG` ([#742](https://github.com/rponte/penitent/issues/742)): the package's body is replaced in the
+  test's edition, under its owner, and goes with the edition. The other schema is prepared once, by a DBA, with the new
+  `penitent-mock-admin-other-schema.sql`, or by `PlsqlMocks.prepareOtherSchema(admin, schema, otherSchema)` on a
+  disposable database: editions enabled in the other schema; the units of other schemas calling its packages compiled
+  again, keeping their compiler settings, as their first call would otherwise fail once with `ORA-04068`; `EXECUTE`
+  on `PENITENT_MOCK` granted to it, and `CREATE ANY PROCEDURE` to the schema of the mocks. Until then, the stub is
+  refused, naming what is missing, the script and the method. `penitent-mock-admin.sql` does not change.
+
 ### Changed
 - A stub of a package of Oracle's, or of another schema, is refused when a name its spec gives without its owner is
   another object in the copy, in the schema of the mocks, than in the package

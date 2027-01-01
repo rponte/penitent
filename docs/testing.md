@@ -927,9 +927,23 @@ interface Rates {
 
 Nothing is created or changed in the other schema, which needs no editions. The test user needs `EXECUTE` on the
 package, which it needs to call it anyway, and the grants on what the package's spec names, as a table whose column's
-`%TYPE` a parameter takes. A name the spec gives without its owner is given its owner in the copy. Called with its
-owner, by the interface (`@PlsqlPackage(schema = "LEDGER")`) or by a unit of the schema, the package is refused: call it
-through a synonym.
+`%TYPE` a parameter takes. A name the spec gives without its owner is given its owner in the copy.
+
+Called with its owner, by the interface (`@PlsqlPackage(schema = "LEDGER")`) or by a unit of the schema, as
+`ledger.rates_pkg.get_rate(...)`, no copy catches the call: the package's own body is replaced in the test's edition,
+under its owner, as the schema's own packages are, and goes with the edition
+([#742](https://github.com/rponte/penitent/issues/742)). The other schema has to be prepared for it, once, on a test
+database, by `penitent-mock-admin-other-schema.sql`, or on a disposable one by:
+
+<!-- snippet: untested -->
+```java
+PlsqlMocks.prepare(admin, pool, "APP");
+PlsqlMocks.prepareOtherSchema(admin, "APP", "LEDGER"); // once per other schema, after LEDGER exists
+```
+
+Until then, the stub is refused, naming the schema, the script and the method. What the script does, and what it
+grants, is under [Preparing a shared test database](#preparing-a-shared-test-database). A wrapped body cannot be
+replaced, and is refused.
 
 A stub of such a routine is refused before anything is left compiled, saying why:
 
@@ -943,9 +957,10 @@ A stub of such a routine is refused before anything is left compiled, saying why
 - **a unit the edition does not hold calls the package**, as a trigger or an object type, which the admin script does
   not edition, so it would never reach the copy ([#727](https://github.com/rponte/penitent/issues/727));
 - **the spec is wrapped**, as `DBMS_AQ`'s;
-- **the interface, or a unit of the schema, names the package with its owner**, as `SYS.DBMS_UTILITY` or
-  `LEDGER.RATES_PKG`, in a call or only in a type, which the dictionary does not tell apart: such a call never reaches
-  the copy;
+- **the interface, or a unit of the schema, names the package with its owner**, as `SYS.DBMS_UTILITY`, in a call or
+  only in a type, which the dictionary does not tell apart: such a call never reaches the copy. Another schema's
+  package named with its owner, as `LEDGER.RATES_PKG`, is stubbed in its own body instead, once that schema is
+  prepared ([#742](https://github.com/rponte/penitent/issues/742));
 - **a name of the spec is another object in the copy**, as a table of the test user's schema named as one the
   package's spec names without its owner, whose column's `%TYPE` a parameter takes: the copy would take another type
   than the package's, and a value would pass through converted. Both objects are named
@@ -1040,10 +1055,16 @@ or a container init script:
 |---|---|---|
 | `penitent-mock-admin.sql` | a DBA | enables editions for the schema's packages, views, functions and procedures, and for its synonyms when its own private synonyms point to them, and grants `CREATE ANY EDITION` and `DROP ANY EDITION` |
 | `penitent-mock-schema.sql` | the schema that owns the packages, or another user with the session's current schema set to it, as a migration tool such as Flyway may run it | creates the table `PENITENT_MOCK_CALLS` and the package `PENITENT_MOCK`, which record the calls. A schema prepared by an earlier version is refused by `begin()`, asking for the script to be applied again, which replaces the table |
+| `penitent-mock-admin-other-schema.sql`, only to stub another schema's packages named with their owner | a DBA, after the two above, once per other schema, with `${schema}` and `${other_schema}` | enables editions in the other schema for the same types, the same way; compiles again, keeping their compiler settings, the units of other schemas that call its packages, whose first call after would otherwise fail once with `ORA-04068`; grants `EXECUTE` on `PENITENT_MOCK` to the other schema, whose replaced bodies record their calls there; and grants `CREATE ANY PROCEDURE` to the schema of the mocks ([#742](https://github.com/rponte/penitent/issues/742)) |
 
 > **Only on a test database.** `ENABLE EDITIONS` cannot be undone. The admin script limits it to packages, views and
 > standalone routines, so tables and object types are left as they are, but it is still a change for good to the
-> schema.
+> schema. `CREATE ANY PROCEDURE`, which `penitent-mock-admin-other-schema.sql` grants, lets the schema of the mocks
+> create or replace code in any schema of the database.
+
+With Flyway, a placeholder takes one value per configuration, so `penitent-mock-admin-other-schema.sql` cannot run
+once per schema from one file: for more than one other schema, copy it once per schema, with the names written in
+place of the placeholders, or apply it outside Flyway, as a DBA or from a container init script.
 
 Oracle refuses an object that editions do not cover depending on one they do, with `ORA-38819`, and the admin script
 never uses `FORCE`, which would get past it but leave that object `INVALID` for good: a recompilation, such as a

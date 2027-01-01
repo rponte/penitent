@@ -67,6 +67,11 @@ public final class MockSession implements RowTypes {
 	 * {@code SYS.DBMS_RANDOM}: each copy's name in the schema of the mocks, the one the code calls it by.
 	 */
 	private final Map<String, String> copies = new HashMap<>();
+	/**
+	 * The packages of another application's schema named with their owner whose body is replaced in this test's edition,
+	 * under that owner (#742), as {@code LEDGER.RATES_PKG}.
+	 */
+	private final Set<String> underOwner = new HashSet<>();
 	private final Map<String, List<Stub>> stubsByPackage = new LinkedHashMap<>();
 	/** How a call no stub matches shows each stub, as the test wrote it (#320). */
 	private final Map<Stub, String> shownStubs = new HashMap<>();
@@ -164,6 +169,7 @@ public final class MockSession implements RowTypes {
 		shownStubs.clear();
 		bodies.clear();
 		copies.clear();
+		underOwner.clear();
 		scriptedPackages.clear();
 		synchronized (rowTypes) {
 			rowTypes.clear();
@@ -799,13 +805,27 @@ public final class MockSession implements RowTypes {
 							shownStubs.get(stub)));
 		}
 		Map<String, String> generated = new LinkedHashMap<>();
-		String mocked = BodyRewriter.rewrite(pkg, body, List.copyOf(subprograms.values()), generated);
+		boolean owners = underOwner.contains(pkg);
+		String mocked = BodyRewriter.rewrite(pkg, body, List.copyOf(subprograms.values()), generated,
+				owners ? "\"" + schema + "\"." + BodyRewriter.RECORDER : BodyRewriter.RECORDER);
 		List<String> errors;
 		try (Connection connection = connection()) {
 			requireEditioned(any, connection);
 			String copy = copies.get(pkg);
-			errors = copy != null ? compileInEdition(connection, mocked, schema, copy, "PACKAGE BODY")
-					: compileInEdition(connection, mocked, any.schema(), unitName(any), unitType(any));
+			if (copy != null) {
+				errors = compileInEdition(connection, mocked, schema, copy, "PACKAGE BODY");
+			} else if (owners) {
+				// the body, as ALL_SOURCE has it, names its package without its owner: created where the session's
+				// current schema is, which CREATE ANY PROCEDURE allows (#742)
+				try {
+					EditionDataSource.execute(connection, "ALTER SESSION SET CURRENT_SCHEMA = \"" + any.schema() + "\"");
+					errors = compileInEdition(connection, mocked, any.schema(), unitName(any), unitType(any));
+				} finally {
+					EditionDataSource.execute(connection, "ALTER SESSION SET CURRENT_SCHEMA = \"" + schema + "\"");
+				}
+			} else {
+				errors = compileInEdition(connection, mocked, any.schema(), unitName(any), unitType(any));
+			}
 		} catch (SQLException e) {
 			throw new IllegalStateException("failed to compile the mocked body of " + pkg + ": " + e.getMessage(), e);
 		}
@@ -2647,7 +2667,7 @@ public final class MockSession implements RowTypes {
 	 */
 	private void requireOwnPackage(RoutineMetadata routine) {
 		if (routine.packageName() == null || routine.schema().equals(schema)
-				|| copies.containsKey(packageOf(routine))) {
+				|| copies.containsKey(packageOf(routine)) || underOwner.contains(packageOf(routine))) {
 			return;
 		}
 		String refusal;
@@ -2655,7 +2675,7 @@ public final class MockSession implements RowTypes {
 			boolean oracle = oracleMaintained(connection, routine.schema());
 			String whose = oracle ? "is Oracle's" : "is a package of the schema " + routine.schema();
 			refusal = refusalOfAnotherSchemas(routine, connection, oracle, whose);
-			if (refusal == null) {
+			if (refusal == null && !underOwner.contains(packageOf(routine))) {
 				refusal = copied(routine, connection, whose);
 			}
 		} catch (SQLException e) {
@@ -2711,12 +2731,17 @@ public final class MockSession implements RowTypes {
 			String where = units.isEmpty() ? "" : (units.size() == 1 ? "that unit" : "those units") + ", in calls and"
 					+ " types alike, which the dictionary does not tell apart";
 			if (!oracle) {
-				// another application's schema: without its owner, only a synonym reaches it
-				return pkg + " " + whose + ", and " + who + (namers == 1 ? " names" : " name") + " it with its owner, "
-						+ owner + ", so a call there never reaches a mock of it, which the mocks compile in " + schema
-						+ " in the test's edition. Call it through a synonym, without its owner, in "
-						+ (fromInterface ? "the interface's @PlsqlPackage, leaving the schema out" : "")
-						+ (fromInterface && !units.isEmpty() ? ", and in " : "") + where + ", and stub it again";
+				// another application's schema: its body replaced in the test's edition, under its owner (#742)
+				String named = pkg + " " + whose + ", and " + who + (namers == 1 ? " names" : " name")
+						+ " it with its owner, " + owner;
+				String refusal = refusalUnderOwner(routine, connection, whose, named,
+						"Call it through a synonym, without its owner, in "
+								+ (fromInterface ? "the interface's @PlsqlPackage, leaving the schema out" : "")
+								+ (fromInterface && !units.isEmpty() ? ", and in " : "") + where + ", and stub it again");
+				if (refusal == null) {
+					underOwner.add(pkg);
+				}
+				return refusal;
 			}
 			return pkg + " " + whose + ", and " + who + (namers == 1 ? " names" : " name")
 					+ " it with its owner, " + owner + ", so a call there never reaches a mock of it, which is a"
@@ -2750,6 +2775,55 @@ public final class MockSession implements RowTypes {
 					+ " does not edition " + (one ? "that kind" : "those kinds") + " of unit, so a call there never"
 					+ " reaches " + mock + " (https://github.com/rponte/penitent/issues/727). Put a package of " + schema
 					+ " in front of it, which " + (one ? "that unit calls" : "those units call") + ", and stub that one";
+		}
+		return null;
+	}
+
+	/**
+	 * Why the body of {@code routine}'s package, of another application's schema named with its owner, cannot be
+	 * replaced in the test's edition, under its owner (#742), or {@code null} when it can: {@code named} starts a
+	 * refusal, and {@code throughSynonym} says how to call it through a synonym instead. The owner has to edition its
+	 * packages, or the body would be replaced for good; the schema of the mocks needs {@code CREATE ANY PROCEDURE} to
+	 * replace it, and the owner {@code EXECUTE} on {@code PENITENT_MOCK}, through which the body, running with the
+	 * owner's rights, records its calls. {@code penitent-mock-admin-other-schema.sql} sees to all three. A wrapped body
+	 * cannot be read.
+	 */
+	private String refusalUnderOwner(RoutineMetadata routine, Connection connection, String whose, String named,
+			String throughSynonym) throws SQLException {
+		String owner = routine.schema();
+		String name = routine.packageName();
+		String pkg = packageOf(routine);
+		String prepare = "as a DBA, apply penitent-mock-admin-other-schema.sql, with schema " + schema
+				+ " and other_schema " + owner + ", or call PlsqlMocks.prepareOtherSchema(admin, \"" + schema + "\", \""
+				+ owner + "\")";
+		// a noneditioned package has no edition; the spec's row shows it with EXECUTE alone, unlike the body's
+		if (values(connection, "SELECT EDITION_NAME FROM ALL_OBJECTS WHERE OWNER = ? AND OBJECT_NAME = ? AND OBJECT_TYPE"
+				+ " = 'PACKAGE' AND EDITION_NAME IS NOT NULL", owner, name).isEmpty()) {
+			return named + ", so a call there never reaches a mock of it unless the mocks replace its body in the test's"
+					+ " edition, and " + owner + " does not edition its packages, so that would replace it for good. "
+					+ throughSynonym + "; or, on a test database, let the mocks replace it in the test's edition: "
+					+ prepare + ", which enables editions in " + owner + " for good and lets " + schema
+					+ " create or replace code in any schema";
+		}
+		if (!strings(connection, "SELECT PRIVILEGE FROM SESSION_PRIVS").contains("CREATE ANY PROCEDURE")) {
+			return named + ", so the mocks replace its body in the test's edition, under " + owner + ", which needs"
+					+ " CREATE ANY PROCEDURE, and " + schema + " lacks it. On a test database, " + prepare
+					+ ", and stub it again";
+		}
+		if (values(connection, "SELECT 1 FROM USER_TAB_PRIVS_MADE WHERE GRANTEE IN (?, 'PUBLIC') AND TABLE_NAME ="
+				+ " 'PENITENT_MOCK' AND PRIVILEGE = 'EXECUTE'", owner).isEmpty()) {
+			return named + ", so the mocks replace its body in the test's edition, under " + owner + ", where it"
+					+ " records its calls through " + schema + ".PENITENT_MOCK, and " + owner + " lacks EXECUTE on it."
+					+ " On a test database, " + prepare + ", and stub it again";
+		}
+		List<String> body = values(connection, "SELECT TEXT FROM ALL_SOURCE WHERE OWNER = ? AND NAME = ? AND TYPE ="
+				+ " 'PACKAGE BODY' AND LINE = 1", owner, name);
+		// a wrapped source's first row holds many lines, the first ending in "wrapped"
+		if (!body.isEmpty() && body.get(0).lines().findFirst().orElse("").toUpperCase(Locale.ROOT)
+				.matches(".*\\bWRAPPED\\s*$")) {
+			return pkg + " " + whose + ", and its body is wrapped, so the mocks cannot replace it in the test's"
+					+ " edition. Put a package of " + schema + " in front of it, which the code under test calls, and"
+					+ " stub that one";
 		}
 		return null;
 	}

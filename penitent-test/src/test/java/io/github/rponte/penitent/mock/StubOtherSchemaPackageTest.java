@@ -28,7 +28,8 @@ import io.github.rponte.penitent.PlsqlPackages;
 
 /**
  * A stub of a package of another schema, named with its owner by the interface or by a unit of the schema of the mocks,
- * is refused before anything is compiled, whether that schema editions its packages or not (#705, #737). Before, its
+ * is refused before anything is compiled, whether that schema editions its packages or not, unless
+ * {@code penitent-mock-admin-other-schema.sql} prepared it (#705, #737, #742): see {@link OwnerQualifiedMocksTest}. Before, its
  * body, read without its owner from {@code ALL_SOURCE}, was compiled in the schema of the mocks, where it did not
  * compile, and the stub was accepted with no effect. Called through a synonym, without its owner, it is stubbed: see
  * {@link OtherSchemaMocksTest}.
@@ -158,16 +159,21 @@ class StubOtherSchemaPackageTest {
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessage(LEDGER + ".OSP_RATES is a package of the schema " + LEDGER + ", and the interface, and"
 						+ " OSP_CALLER (PACKAGE BODY) name it with its owner, " + LEDGER + ", so a call there never"
-						+ " reaches a mock of it, which the mocks compile in " + MOCKS + " in the test's edition. Call it"
-						+ " through a synonym, without its owner, in the interface's @PlsqlPackage, leaving the schema out,"
-						+ " and in that unit, in calls and types alike, which the dictionary does not tell apart, and stub"
-						+ " it again");
+						+ " reaches a mock of it unless the mocks replace its body in the test's edition, and " + LEDGER
+						+ " does not edition its packages, so that would replace it for good. Call it through a synonym,"
+						+ " without its owner, in the interface's @PlsqlPackage, leaving the schema out, and in that unit,"
+						+ " in calls and types alike, which the dictionary does not tell apart, and stub it again; or, on a"
+						+ " test database, let the mocks replace it in the test's edition: as a DBA, apply"
+						+ " penitent-mock-admin-other-schema.sql, with schema " + MOCKS + " and other_schema " + LEDGER
+						+ ", or call PlsqlMocks.prepareOtherSchema(admin, \"" + MOCKS + "\", \"" + LEDGER + "\"), which enables"
+						+ " editions in " + LEDGER + " for good and lets " + MOCKS + " create or replace code in any schema");
 		assertThat(PlsqlPackages.create(Caller.class, dataSource).ledgerRate()).isEqualByComparingTo("10");
 		assertThat(objectsNamed("OSP_RATES")).isEmpty();
 	}
 
 	@Test
-	@DisplayName("with its owner, of a schema that editions its packages, even with CREATE ANY PROCEDURE: refused, nothing compiled")
+	@DisplayName("with its owner, of a schema editioned by hand, with CREATE ANY PROCEDURE but without EXECUTE on"
+			+ " PENITENT_MOCK, which penitent-mock-admin-other-schema.sql grants: refused, nothing compiled")
 	void editioned() {
 		TestDatabase.oracle().executeAsAdmin("GRANT CREATE ANY PROCEDURE TO " + OracleUnderTest.USER);
 		try {

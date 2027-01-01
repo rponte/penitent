@@ -75,6 +75,18 @@ final class BodyRewriter {
 	/** As {@link #rewrite}, also putting each generated subprogram, whole, under its {@link #callKey}. */
 	static String rewrite(String qualifiedPackage, String body, List<Subprogram> subprograms,
 			Map<String, String> generatedByCall) {
+		return rewrite(qualifiedPackage, body, subprograms, generatedByCall, RECORDER);
+	}
+
+	/** The package that records the calls, as a body of the schema of the mocks names it. */
+	static final String RECORDER = "PENITENT_MOCK";
+
+	/**
+	 * As {@link #rewrite}, the calls recorded through {@code recorder}: {@link #RECORDER} qualified with the schema of
+	 * the mocks, for a body compiled under another schema (#742).
+	 */
+	static String rewrite(String qualifiedPackage, String body, List<Subprogram> subprograms,
+			Map<String, String> generatedByCall, String recorder) {
 		IslandSqlDocument document = IslandSqlDocument.parse(body);
 		if (!document.getSyntaxErrors().isEmpty()) {
 			throw new IllegalStateException("the body of " + qualifiedPackage + " could not be parsed, so it cannot be"
@@ -107,7 +119,7 @@ final class BodyRewriter {
 				start--;
 			}
 			int stop = bodyOf(definition).getStop().getStopIndex() + 1;
-			String generated = generate(found.get(definition), nameOf(definition));
+			String generated = generate(found.get(definition), nameOf(definition), recorder);
 			// the body of a subprogram, in IslandSQL, ends with its semicolon
 			String replacement = body.substring(start, stop).stripTrailing().endsWith(";") ? generated + ";" : generated;
 			text.replace(start, stop, replacement);
@@ -117,7 +129,7 @@ final class BodyRewriter {
 		return text.toString();
 	}
 
-	private static String generate(Subprogram subprogram, String name) {
+	private static String generate(Subprogram subprogram, String name, String recorder) {
 		RoutineMetadata routine = subprogram.routine();
 		String qualified = routine.qualifiedName();
 		List<RoutineMetadata.Argument> recorded = routine.parameters().stream()
@@ -202,7 +214,7 @@ final class BodyRewriter {
 		// a composite goes as the JSON the mocks wrote it as, and one they do not write is marked, keeping each one's
 		// position
 		code.append(prelude).append("    l_penitent_args := ").append(array(written)).append(";\n");
-		code.append("    PENITENT_MOCK.record('").append(callKey(routine)).append("', l_penitent_args);\n");
+		code.append("    ").append(recorder).append(".record('").append(callKey(routine)).append("', l_penitent_args);\n");
 		List<StubbedCall> stubs = new ArrayList<>(subprogram.stubs());
 		java.util.Collections.reverse(stubs);
 		for (StubbedCall stub : stubs) {
