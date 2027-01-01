@@ -206,7 +206,8 @@ final class RoutineCall {
 					+ "Parameters before: " + routine.parameters() + "; now: "
 					+ fresh.parameters() + ". " + cause.getMessage(), cause.getSQLState(), cause.getErrorCode(), cause),
 					failure.failure().phase());
-		} else if (StaleTypes.OLDER_SHAPE.contains(cause.getErrorCode())) {
+		} else if (StaleTypes.OLDER_SHAPE.contains(cause.getErrorCode())
+				|| cause.getErrorCode() == StaleTypes.CONNECTION_CLOSED && StaleTypes.carriesTypes(routine)) {
 			types.clear();
 			try {
 				validate(method, connection);
