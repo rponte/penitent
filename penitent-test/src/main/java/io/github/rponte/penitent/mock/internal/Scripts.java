@@ -20,6 +20,7 @@ public final class Scripts {
 
 	public static final String ADMIN = "penitent-mock-admin.sql";
 	public static final String SCHEMA = "penitent-mock-schema.sql";
+	public static final String OTHER_SCHEMA = "penitent-mock-admin-other-schema.sql";
 
 	/** The name is already used (ORA-00955): the script ran before. */
 	private static final Set<Integer> ALREADY_APPLIED = Set.of(955);
@@ -42,8 +43,16 @@ public final class Scripts {
 	}
 
 	public static void apply(String script, DataSource dataSource, String schema) {
-		List<String> statements = PlsqlScript.parse(read(script).replace("${schema}", schema), script).stream()
-				.map(PlsqlScript.Statement::sql).toList();
+		apply(script, dataSource, schema, null);
+	}
+
+	/** Applies {@code script}, its {@code ${other_schema}} replaced with {@code otherSchema}, as well. */
+	public static void apply(String script, DataSource dataSource, String schema, String otherSchema) {
+		String text = read(script).replace("${schema}", schema);
+		if (otherSchema != null) {
+			text = text.replace("${other_schema}", otherSchema);
+		}
+		List<String> statements = PlsqlScript.parse(text, script).stream().map(PlsqlScript.Statement::sql).toList();
 		try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
 			for (String sql : statements) {
 				try {

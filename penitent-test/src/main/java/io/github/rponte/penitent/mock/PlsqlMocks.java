@@ -110,6 +110,18 @@ public final class PlsqlMocks implements AutoCloseable {
 		Scripts.apply(Scripts.SCHEMA, owner, schema);
 	}
 
+	/**
+	 * Applies, through {@code admin}, which needs DBA privileges, the script that lets the mocks of {@code schema}
+	 * stub the packages of {@code otherSchema} named with their owner (#742): editions enabled in {@code otherSchema}
+	 * for the types the admin script enables in {@code schema}, {@code EXECUTE} on {@code schema}'s
+	 * {@code PENITENT_MOCK} granted to it, and {@code CREATE ANY PROCEDURE} to {@code schema}. Meant for a disposable
+	 * test database, since {@code ENABLE EDITIONS} cannot be undone, and {@code CREATE ANY PROCEDURE} lets
+	 * {@code schema} create or replace code in any schema.
+	 */
+	public static void prepareOtherSchema(DataSource admin, String schema, String otherSchema) {
+		Scripts.apply(Scripts.OTHER_SCHEMA, admin, schema, otherSchema);
+	}
+
 	/** Starts a test: checks the prerequisites and creates the test's edition. */
 	public void begin() {
 		session.begin();

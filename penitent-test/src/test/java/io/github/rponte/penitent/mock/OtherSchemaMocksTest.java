@@ -233,10 +233,14 @@ class OtherSchemaMocksTest {
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessage(TARGET + ".OSO_DIRECT is a package of the schema " + TARGET + ", and the interface, and"
 						+ " OSO_DIRECT_CALLER (PACKAGE BODY) name it with its owner, " + TARGET + ", so a call there never"
-						+ " reaches a mock of it, which the mocks compile in " + MOCKS + " in the test's edition. Call it"
-						+ " through a synonym, without its owner, in the interface's @PlsqlPackage, leaving the schema out,"
-						+ " and in that unit, in calls and types alike, which the dictionary does not tell apart, and stub"
-						+ " it again");
+						+ " reaches a mock of it unless the mocks replace its body in the test's edition, and " + TARGET
+						+ " does not edition its packages, so that would replace it for good. Call it through a synonym,"
+						+ " without its owner, in the interface's @PlsqlPackage, leaving the schema out, and in that unit,"
+						+ " in calls and types alike, which the dictionary does not tell apart, and stub it again; or, on a"
+						+ " test database, let the mocks replace it in the test's edition: as a DBA, apply"
+						+ " penitent-mock-admin-other-schema.sql, with schema " + MOCKS + " and other_schema " + TARGET
+						+ ", or call PlsqlMocks.prepareOtherSchema(admin, \"" + MOCKS + "\", \"" + TARGET + "\"), which enables"
+						+ " editions in " + TARGET + " for good and lets " + MOCKS + " create or replace code in any schema");
 		assertThat(PlsqlPackages.create(Direct.class, dataSource).getRate()).isEqualByComparingTo("4");
 	}
 
