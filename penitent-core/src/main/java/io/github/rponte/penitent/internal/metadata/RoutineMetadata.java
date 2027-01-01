@@ -132,13 +132,16 @@ public record RoutineMetadata(String schema, String packageName, String routineN
 			return "REF CURSOR".equals(dataType);
 		}
 
-		/** Oracle's {@code XMLTYPE}, which the dictionary gives as {@code OPAQUE/XMLTYPE}: not carried yet (#122). */
 		/** A JSON document in Java: a {@code Map}, a {@code List} or a {@code PlsqlJson}, which no XMLTYPE takes. */
 		public static boolean isJsonDocument(Class<?> javaType) {
 			return Map.class.isAssignableFrom(javaType) || Collection.class.isAssignableFrom(javaType)
 					|| javaType == PlsqlJson.class;
 		}
 
+		/**
+		 * Oracle's {@code XMLTYPE}, which the dictionary gives as {@code OPAQUE/XMLTYPE}, as 11.2.0.2 XE's
+		 * {@code UNDEFINED} is read (#734): not carried yet (#122).
+		 */
 		public boolean isXmlType() {
 			return "OPAQUE/XMLTYPE".equals(dataType);
 		}
