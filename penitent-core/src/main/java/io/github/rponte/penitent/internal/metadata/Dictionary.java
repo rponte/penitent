@@ -654,7 +654,7 @@ public final class Dictionary {
 					version.add(new Argument(
 							rs.getInt("position"),
 							rs.getString("argument_name"),
-							rs.getString("data_type"),
+							argumentDataType(rs.getString("data_type"), rs.getString("type_name")),
 							rs.getString("in_out"),
 							rs.getString("type_owner"),
 							rs.getString("type_name"),
@@ -1433,6 +1433,16 @@ public final class Dictionary {
 	}
 
 	/**
+	 * An argument's {@code DATA_TYPE}, as {@code ALL_ARGUMENTS} gives it from 11.2.0.4 on: Oracle 11.2.0.2 XE gives
+	 * {@code UNDEFINED}, with the type's owner and name, for every opaque type, {@code XMLTYPE}, {@code ANYDATA} and
+	 * the others, where 11.2.0.4 gives {@code OPAQUE/XMLTYPE} for the same ones, so that each is refused as it is there
+	 * (#734). An {@code UNDEFINED} without a type is in both, and is kept.
+	 */
+	static String argumentDataType(String dataType, String typeName) {
+		return "UNDEFINED".equals(dataType) && typeName != null ? "OPAQUE/XMLTYPE" : dataType;
+	}
+
+	/**
 	 * Whether a type is Oracle's {@code XMLTYPE}: {@code SYS}'s, which the dictionary names through its public
 	 * synonym, as {@code PUBLIC}'s.
 	 */
@@ -1884,7 +1894,8 @@ public final class Dictionary {
 				 order by sequence
 				""".replace(":hint", queries().serialHint()), (rs, n) -> {
 					int level = rs.getInt("data_level");
-					ArgumentNode node = new ArgumentNode(rs.getString("argument_name"), rs.getString("data_type"),
+					ArgumentNode node = new ArgumentNode(rs.getString("argument_name"),
+							argumentDataType(rs.getString("data_type"), rs.getString("type_name")),
 							rs.getString("pls_type"), rs.getString("type_owner"), rs.getString("type_name"),
 							rs.getString("type_subname"), integerOrNull(rs, "data_length"),
 							integerOrNull(rs, "data_precision"), integerOrNull(rs, "data_scale"),
