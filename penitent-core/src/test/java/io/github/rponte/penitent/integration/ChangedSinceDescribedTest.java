@@ -195,7 +195,8 @@ class ChangedSinceDescribedTest extends OracleIntegrationTest {
 
 	@Test
 	@DisplayName("an object type gains an attribute the Java record lacks: said as a new proxy would; on a release update"
-			+ " whose ORA-00600 closes the connection, explained, and said at the next call")
+			+ " whose ORA-00600 closes the connection, or on 11.2.0.2 XE, whose server process ends, explained, and said at"
+			+ " the next call")
 	void attribute_added() {
 		pairType();
 		try (HikariDataSource pool = newPool()) {
@@ -211,6 +212,16 @@ class ChangedSinceDescribedTest extends OracleIntegrationTest {
 						.hasMessageContaining("a type of PENITENT_IT_CORE.CHG_OBJ.ECHO probably changed in the database"
 								+ " since this proxy described it, as a deploy does, and the error closed the connection."
 								+ " The proxy describes its types again on the next call, which says what changed");
+			} else if (first instanceof PlsqlExecutionException failed && failed.getCode() == 3113) {
+				// 11.2.0.2 XE ends the server process where 11.2.0.4 EE raises the ORA-00600 above: the connection is
+				// lost, and the proxy describes its types again, so that the next call says what changed (#537)
+				assertThat(DATABASE_MAJOR_VERSION).isEqualTo(11);
+				assertThat(failed).hasMessageContaining("ORA-03113")
+						.hasMessageContaining("The connection closed during a call of PENITENT_IT_CORE.CHG_OBJ.ECHO, which"
+								+ " sends or returns an object type, a RECORD or a collection. Oracle 11.2.0.2 XE does so,"
+								+ " ending its server process, for a value sent in an older shape of its object type: if a"
+								+ " type of the routine changed in the database since this proxy described it, as a deploy"
+								+ " does, the next call says what changed, as the proxy describes its types again");
 			} else {
 				assertThat(first).isInstanceOf(PlsqlMappingException.class)
 						.hasMessageContaining("a type of PENITENT_IT_CORE.CHG_OBJ.ECHO changed since this proxy described it")

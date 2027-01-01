@@ -3,6 +3,7 @@ package io.github.rponte.penitent.internal.proxy;
 import java.sql.SQLException;
 
 import io.github.rponte.penitent.internal.metadata.Dictionary.SqlFailure;
+import io.github.rponte.penitent.internal.metadata.RoutineMetadata;
 
 /**
  * The errors of a type that changed in the database after a connection first used it. The driver keeps, in each
@@ -26,17 +27,47 @@ final class StaleTypes {
 	/** The internal error some release updates raise reading a value in an older shape of its object type. */
 	static final String OLDER_SHAPE_BUG = "kope2_readstr";
 
+	/**
+	 * {@code ORA-03113}: the connection closed. Oracle 11.2.0.2 XE ends the server process for a value sent in an older
+	 * shape of its object type, where 11.2.0.4 EE raises the {@code ORA-00600} above; a network or a database that went
+	 * down closes it as well, so it says only that a type may have changed (#537).
+	 */
+	static final int CONNECTION_CLOSED = 3113;
+
+	/**
+	 * Whether {@code routine} sends or returns an object type, a RECORD or a collection, in which a value in an older
+	 * shape of its type may travel: only such a call's {@code ORA-03113} may come from a type changed.
+	 */
+	static boolean carriesTypes(RoutineMetadata routine) {
+		for (RoutineMetadata.Argument argument : routine.parameters()) {
+			if (argument.isStruct() || argument.isCollection()) {
+				return true;
+			}
+		}
+		return routine.returnValue().map(value -> value.isStruct() || value.isCollection()).orElse(false);
+	}
+
 	private StaleTypes() {
 	}
 
 	/**
 	 * {@code failure}, an {@code ORA-00600 [kope2_readstr232]} after which the dictionary could not be read, explained:
 	 * measured on 12.2, 21c and 19.19 on premises, not on the 19c Autonomous Database nor 23ai and 26ai, it closes the
-	 * connection, so that only the next call can say what changed (#416, #537). Oracle's code, SQLState and message are
-	 * kept, the original as the cause. Any other failure is returned as it is.
+	 * connection, so that only the next call can say what changed (#416, #537). So is an {@code ORA-03113} of a call
+	 * that carries types, as 11.2.0.2 XE's, which says only that a type may have changed (#537). Oracle's code,
+	 * SQLState and message are kept, the original as the cause. Any other failure is returned as it is.
 	 */
 	static SqlFailure explainedLostConnection(SqlFailure failure, String routine) {
 		SQLException cause = failure.failure().cause();
+		if (cause.getErrorCode() == CONNECTION_CLOSED) {
+			SQLException explained = new SQLException(cause.getMessage() + "\nThe connection closed during a call of "
+					+ routine + ", which sends or returns an object type, a RECORD or a collection. Oracle 11.2.0.2 XE"
+					+ " does so, ending its server process, for a value sent in an older shape of its object type: if a"
+					+ " type of the routine changed in the database since this proxy described it, as a deploy does, the"
+					+ " next call says what changed, as the proxy describes its types again; see \"Changing PL/SQL while"
+					+ " the application runs\" in the documentation", cause.getSQLState(), cause.getErrorCode(), cause);
+			return new SqlFailure(failure.failure().sql(), explained, failure.failure().phase());
+		}
 		if (cause.getErrorCode() != 600 || !String.valueOf(cause.getMessage()).contains(OLDER_SHAPE_BUG)) {
 			return failure;
 		}
