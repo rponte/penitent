@@ -63,6 +63,11 @@ public final class MockSession implements RowTypes {
 	}
 	private final Map<String, String> bodies = new HashMap<>();
 	/**
+	 * The PL/SQL compiler settings each mocked unit is compiled with in this test's edition, by the unit, as
+	 * {@code bodies}: the real unit's, or, for a copy, the real spec's (#744).
+	 */
+	private final Map<String, Map<String, String>> compilerSettings = new HashMap<>();
+	/**
 	 * The copies of Oracle's packages compiled in this test's edition (#658), by the package they stand for, as
 	 * {@code SYS.DBMS_RANDOM}: each copy's name in the schema of the mocks, the one the code calls it by.
 	 */
@@ -168,6 +173,7 @@ public final class MockSession implements RowTypes {
 		stubsByPackage.clear();
 		shownStubs.clear();
 		bodies.clear();
+		compilerSettings.clear();
 		copies.clear();
 		underOwner.clear();
 		scriptedPackages.clear();
@@ -811,20 +817,25 @@ public final class MockSession implements RowTypes {
 		List<String> errors;
 		try (Connection connection = connection()) {
 			requireEditioned(any, connection);
+			Map<String, String> settings = compilerSettings.get(pkg);
+			if (settings == null) {
+				settings = realCompilerSettings(connection, any.schema(), unitName(any), unitType(any));
+				compilerSettings.put(pkg, settings);
+			}
 			String copy = copies.get(pkg);
 			if (copy != null) {
-				errors = compileInEdition(connection, mocked, schema, copy, "PACKAGE BODY");
+				errors = compileInEdition(connection, mocked, schema, copy, "PACKAGE BODY", settings);
 			} else if (owners) {
 				// the body, as ALL_SOURCE has it, names its package without its owner: created where the session's
 				// current schema is, which CREATE ANY PROCEDURE allows (#742)
 				try {
 					EditionDataSource.execute(connection, "ALTER SESSION SET CURRENT_SCHEMA = \"" + any.schema() + "\"");
-					errors = compileInEdition(connection, mocked, any.schema(), unitName(any), unitType(any));
+					errors = compileInEdition(connection, mocked, any.schema(), unitName(any), unitType(any), settings);
 				} finally {
 					EditionDataSource.execute(connection, "ALTER SESSION SET CURRENT_SCHEMA = \"" + schema + "\"");
 				}
 			} else {
-				errors = compileInEdition(connection, mocked, any.schema(), unitName(any), unitType(any));
+				errors = compileInEdition(connection, mocked, any.schema(), unitName(any), unitType(any), settings);
 			}
 		} catch (SQLException e) {
 			throw new IllegalStateException("failed to compile the mocked body of " + pkg + ": " + e.getMessage(), e);
@@ -899,14 +910,129 @@ public final class MockSession implements RowTypes {
 	/** Runs {@code ddl} in the test's edition, and gives the compilation errors of the object it creates. */
 	private List<String> compileInEdition(Connection connection, String ddl, String owner, String name, String type)
 			throws SQLException {
+		return compileInEdition(connection, ddl, owner, name, type, null);
+	}
+
+	/**
+	 * Runs {@code ddl} in the test's edition, with the PL/SQL compiler settings {@code settings}, those of the real unit
+	 * it stands for, when not {@code null}, and gives the compilation errors of the object it creates (#744). A
+	 * {@code CREATE OR REPLACE} takes its settings from the session, which cannot read them back: {@code V$PARAMETER}
+	 * and {@code DBMS_UTILITY.GET_PARAMETER_VALUE} are a DBA's. So the unit is compiled first, which stores the
+	 * session's settings with it, in the edition; where one differs from {@code settings}, the session takes the real
+	 * ones, the unit is compiled again, and the session takes back those the first compilation stored. Compiling it with
+	 * {@code ALTER ... COMPILE} and the real settings instead would need {@code ALTER ANY PROCEDURE} for another
+	 * schema's. A warning, which the real unit's {@code PLSQL_WARNINGS} may enable, is not an error, nor is an error of
+	 * a unit left valid, as {@code PLS-00924}, of {@code PLSQL_CODE_TYPE = NATIVE} where the platform has no native
+	 * compilation.
+	 */
+	private List<String> compileInEdition(Connection connection, String ddl, String owner, String name, String type,
+			Map<String, String> settings) throws SQLException {
 		try {
 			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + edition);
 			EditionDataSource.execute(connection, ddl);
-			return strings(connection, "SELECT LINE || ': ' || TEXT FROM ALL_ERRORS WHERE OWNER = '" + owner
-					+ "' AND NAME = '" + name + "' AND TYPE = '" + type + "' ORDER BY SEQUENCE");
+			if (settings != null) {
+				Map<String, String> session = compilerSettings(connection, owner, name, type);
+				Map<String, String> differing = new LinkedHashMap<>();
+				settings.forEach((parameter, value) -> {
+					if (session.containsKey(parameter) && !value.equals(session.get(parameter))) {
+						differing.put(parameter, value);
+					}
+				});
+				if (!differing.isEmpty()) {
+					try {
+						for (Map.Entry<String, String> setting : differing.entrySet()) {
+							EditionDataSource.execute(connection, alterSession(setting.getKey(), setting.getValue()));
+						}
+						EditionDataSource.execute(connection, ddl);
+					} finally {
+						for (String parameter : differing.keySet()) {
+							EditionDataSource.execute(connection, alterSession(parameter, session.get(parameter)));
+						}
+					}
+				}
+			}
+			// an error of a unit left valid is none: PLS-00924, where the platform compiles no native code, which the
+			// real unit shows too, compiled as interpreted code
+			return strings(connection, "SELECT LINE || ': ' || TEXT FROM ALL_ERRORS e WHERE OWNER = '" + owner
+					+ "' AND NAME = '" + name + "' AND TYPE = '" + type + "' AND ATTRIBUTE = 'ERROR' AND NOT EXISTS"
+					+ " (SELECT 1 FROM ALL_OBJECTS o WHERE o.OWNER = e.OWNER AND o.OBJECT_NAME = e.NAME AND"
+					+ " o.OBJECT_TYPE = e.TYPE AND o.STATUS = 'VALID') ORDER BY SEQUENCE");
 		} finally {
 			EditionDataSource.execute(connection, "ALTER SESSION SET EDITION = " + defaultEdition);
 		}
+	}
+
+	/**
+	 * The PL/SQL compiler settings that {@code ALTER SESSION} sets, of the columns of {@code ALL_PLSQL_OBJECT_SETTINGS}
+	 * (#744). {@code PLSQL_DEBUG}, deprecated, is not among them below 23ai, and does not change what the code does;
+	 * {@code PLSQL_IMPLICIT_CONVERSION_BOOL} is there from 23ai.
+	 */
+	private static final List<String> COMPILER_SETTINGS = List.of("PLSQL_OPTIMIZE_LEVEL", "PLSQL_CODE_TYPE",
+			"PLSQL_WARNINGS", "NLS_LENGTH_SEMANTICS", "PLSQL_CCFLAGS", "PLSCOPE_SETTINGS",
+			"PLSQL_IMPLICIT_CONVERSION_BOOL");
+
+	/**
+	 * The compiler settings of the unit {@code owner.name} of type {@code type}, as the session's edition has it, by
+	 * parameter, or an empty map when the schema of the mocks cannot see them. A setting with no value, as
+	 * {@code PLSQL_CCFLAGS} without flags, is empty.
+	 */
+	private static Map<String, String> compilerSettings(Connection connection, String owner, String name, String type)
+			throws SQLException {
+		Map<String, String> settings = new LinkedHashMap<>();
+		try (PreparedStatement select = connection.prepareStatement("SELECT * FROM ALL_PLSQL_OBJECT_SETTINGS WHERE"
+				+ " OWNER = ? AND NAME = ? AND TYPE = ?")) {
+			select.setString(1, owner);
+			select.setString(2, name);
+			select.setString(3, type);
+			try (ResultSet rows = select.executeQuery()) {
+				if (rows.next()) {
+					java.sql.ResultSetMetaData columns = rows.getMetaData();
+					for (int i = 1; i <= columns.getColumnCount(); i++) {
+						String column = columns.getColumnName(i).toUpperCase(Locale.ROOT);
+						if (COMPILER_SETTINGS.contains(column)) {
+							String value = rows.getString(i);
+							settings.put(column, value == null ? "" : value);
+						}
+					}
+				}
+			}
+		}
+		return settings;
+	}
+
+	/**
+	 * The compiler settings of the real unit {@code owner.name}, of type {@code type}, in the default edition, where
+	 * the session is, which a unit standing for it in the test's edition is compiled with (#744). Refused when the
+	 * schema of the mocks cannot see them, rather than compiling it with the session's.
+	 */
+	private static Map<String, String> realCompilerSettings(Connection connection, String owner, String name,
+			String type) throws SQLException {
+		Map<String, String> settings = compilerSettings(connection, owner, name, type);
+		if (settings.isEmpty()) {
+			throw new IllegalStateException("the PL/SQL compiler settings of " + owner + "." + name + " (" + type
+					+ ") cannot be read from ALL_PLSQL_OBJECT_SETTINGS, so the mocks cannot compile it in the test's"
+					+ " edition as the real one is compiled");
+		}
+		return settings;
+	}
+
+	/**
+	 * The compiler settings of the schema's unit {@code name} of type {@code type}, in the default edition, where the
+	 * session is, which compiling it again in the test's edition keeps, or {@code null} for a unit that has none, as a
+	 * view (#744). Compiled again with {@code REUSE SETTINGS} instead, a unit lost its {@code PLSQL_WARNINGS} in the
+	 * edition on Oracle 12.2.
+	 */
+	private Map<String, String> unitCompilerSettings(Connection connection, String name, String type)
+			throws SQLException {
+		Map<String, String> settings = compilerSettings(connection, schema, name, type);
+		return settings.isEmpty() ? null : settings;
+	}
+
+	/** {@code ALTER SESSION} setting {@code parameter} to {@code value}, as {@code ALL_PLSQL_OBJECT_SETTINGS} gives it. */
+	private static String alterSession(String parameter, String value) {
+		// a number or a boolean is refused quoted, with ORA-02017 or ORA-00922; a text, as PLSQL_WARNINGS's, needs it
+		boolean bare = value.matches("-?\\d+") || value.equals("TRUE") || value.equals("FALSE");
+		return "ALTER SESSION SET " + parameter + " = " + (bare ? value : "'" + value.replace("'", "''") + "'");
 	}
 
 	// ---------------------------------------------------------------- scripts
@@ -945,7 +1071,8 @@ public final class MockSession implements RowTypes {
 			}
 			for (PlsqlScript.Statement spec : specsWithoutBody(statements, connection)) {
 				List<String> errors = compileInEdition(connection, "ALTER PACKAGE \"" + schema + "\".\"" + spec.name()
-						+ "\" COMPILE BODY", schema, spec.name(), "PACKAGE BODY");
+						+ "\" COMPILE BODY", schema, spec.name(), "PACKAGE BODY",
+						unitCompilerSettings(connection, spec.name(), "PACKAGE BODY"));
 				if (!errors.isEmpty()) {
 					throw new IllegalStateException(spec.where() + ": the spec of " + schema + "." + spec.name()
 							+ " replaced without its body leaves the body invalid in the test's edition, since the body"
@@ -2894,7 +3021,10 @@ public final class MockSession implements RowTypes {
 			return pkg + " " + whose + ", and " + mock + ", cannot stand for it: " + obstacles(copy.obstacles()) + ". "
 					+ instead;
 		}
-		List<String> errors = compileInEdition(connection, copy.spec(), schema, object, "PACKAGE");
+		// the copy, spec and body, takes the real spec's compiler settings, which EXECUTE on it shows: the real body
+		// answers the routines without a stub, with its own (#744)
+		Map<String, String> settings = realCompilerSettings(connection, owner, name, "PACKAGE");
+		List<String> errors = compileInEdition(connection, copy.spec(), schema, object, "PACKAGE", settings);
 		for (int round = 0; round < QUALIFYING_ROUNDS && !errors.isEmpty(); round++) {
 			OracleCopy qualified = copy;
 			for (String error : errors) {
@@ -2908,7 +3038,7 @@ public final class MockSession implements RowTypes {
 				break;
 			}
 			copy = qualified;
-			errors = compileInEdition(connection, copy.spec(), schema, object, "PACKAGE");
+			errors = compileInEdition(connection, copy.spec(), schema, object, "PACKAGE", settings);
 		}
 		if (errors.isEmpty()) {
 			String elsewhere = resolvedElsewhere(connection, owner, name, object);
@@ -2917,7 +3047,7 @@ public final class MockSession implements RowTypes {
 				return pkg + " " + whose + ", and " + mock + ", cannot stand for it: its spec names " + elsewhere
 						+ ". " + instead;
 			}
-			errors = compileInEdition(connection, copy.body(), schema, object, "PACKAGE BODY");
+			errors = compileInEdition(connection, copy.body(), schema, object, "PACKAGE BODY", settings);
 		}
 		if (!errors.isEmpty()) {
 			dropCopy(connection, object);
@@ -2947,6 +3077,7 @@ public final class MockSession implements RowTypes {
 			}
 		}
 		bodies.put(pkg, copy.body());
+		compilerSettings.put(pkg, settings);
 		copies.put(pkg, object);
 		dataSource.recompiled(pkg, "the copy of " + pkg + ", a package of " + schema + " named " + object
 				+ (synonym ? ", the synonym " + copyName + " pointing to it" : ""));
@@ -3060,7 +3191,7 @@ public final class MockSession implements RowTypes {
 			default -> "ALTER " + type + " " + quoted + " COMPILE";
 		};
 		try {
-			return compileInEdition(connection, ddl, schema, name, type);
+			return compileInEdition(connection, ddl, schema, name, type, unitCompilerSettings(connection, name, type));
 		} catch (SQLException e) {
 			return List.of(e.getMessage().strip());
 		}

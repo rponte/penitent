@@ -112,6 +112,13 @@ All notable changes to this project are listed here. The format follows
   `CREATE ANY PROCEDURE` or a `DEBUG` grant, the stub was accepted and had no effect: the body, read without its
   owner, was compiled in the schema of the mocks, where it did not compile, and the code under test got the real
   routine. The real body was never changed.
+- `penitent-test` compiles what it puts in the test's edition in place of a real unit with the real unit's PL/SQL
+  compiler settings, as `PLSQL_CCFLAGS` and `NLS_LENGTH_SEMANTICS`, not the session's
+  ([#744](https://github.com/rponte/penitent/issues/744)): a mocked body, a copy of another schema's package (its
+  spec's), and the units compiled again there. A `CREATE OR REPLACE`, and an `ALTER ... COMPILE` without `REUSE
+  SETTINGS`, took the session's, so a routine without a stub could answer otherwise than the real one: a `$IF` on a
+  flag took the other branch, and a `VARCHAR2(n)` of `CHAR` semantics became `BYTE`, failing with `ORA-06502` on
+  multibyte text. The session's own settings are set back after.
 
 ## [0.38.0]
 
